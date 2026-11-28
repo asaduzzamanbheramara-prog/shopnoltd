@@ -6,7 +6,8 @@ This work is intentionally isolated from production deployment and existing devi
 
 - A signed-in user selects **Auto Connect** on an existing account-owned device.
 - The website creates a short-lived pairing session bound to the authenticated user, existing device ID, platform, nonce, expiry, and one-time use.
-- The browser never receives a long-lived executor credential and never places a pairing secret in a URL, command line, analytics event, or log.
+- The browser receives only a short-lived, single-use pairing secret in authenticated API memory and packages it into a per-session local setup file; it is not displayed in the page, placed in a URL, or passed as a process command-line argument. The file self-deletes after execution where Windows permits.
+- The native installer consumes the pairing grant directly over HTTPS; the browser never contacts localhost or requests Local Network Access.
 - The target device completes one OS-authorized first-time bootstrap. A normal website cannot silently install privileged software or bypass UAC, Android package installation, MediaProjection, Accessibility, or other OS consent prompts.
 - After bootstrap, the local service reconnects automatically; users do not repeat terminal commands for ordinary reconnects.
 
@@ -15,11 +16,12 @@ This work is intentionally isolated from production deployment and existing devi
 - [x] Registry pairing-session create/status/revoke/consume endpoints added on this branch.
 - [x] Gateway exposes owner-authorized create/status/revoke endpoints and a local-bootstrapper consume endpoint.
 - [x] Registry security tests cover hashed secret storage, single use, expiry, platform binding, and revocation.
-- [ ] Replace the current command/token UI with a website pairing wizard.
+- [x] Replace the Windows command/token UI with a website-first setup-file flow.
+- [x] Remove the Windows browser loopback listener and use direct outbound HTTPS pairing.
 - [ ] Deliver a signed native bootstrapper for each supported OS and implement automatic reconnect.
 - [ ] Verify real-device heartbeat and independent MeshCentral screen readiness.
 
-The current API work is a backend foundation only. It does not yet remove the existing commands from the live website or install an agent on a device.
+The Windows website-first implementation is committed on the feature branch only. It is not deployed, and no production device has been enrolled by this change.
 
 ## Required implementation stages
 
@@ -53,7 +55,7 @@ The current API work is a backend foundation only. It does not yet remove the ex
 
 - Existing device IDs and owner IDs remain unchanged.
 - Cross-user, wrong-device, wrong-platform, expired, revoked, and replayed pairing attempts fail.
-- Pairing secrets are stored hashed and never appear in browser-visible responses, URLs, command-line arguments, or logs.
+- Pairing secrets are stored hashed in the registry; the short-lived secret is not rendered in the UI, placed in a URL, passed on a process command line, or logged. It is embedded in a local one-time setup file and consumed once.
 - A fresh signed heartbeat is required for Online.
 - MeshCentral ownership and reachability are required for Screen Ready.
 - Reconnect after first-time setup requires no repeated manual command.
@@ -61,4 +63,4 @@ The current API work is a backend foundation only. It does not yet remove the ex
 
 ## Rollout boundary
 
-This branch is not deployed. No production database, Kubernetes Secret, PVC, Render service setting, or existing device record is changed by this planning artifact. Production rollout requires separate review and explicit approval.
+This branch is not deployed. No production database, Kubernetes Secret, PVC, Render service setting, or existing device record is changed by this implementation. Production rollout requires successful CI, interactive Windows setup validation, and a disposable-device enrollment before merge/deployment.
