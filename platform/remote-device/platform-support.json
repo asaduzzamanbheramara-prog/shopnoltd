@@ -1,0 +1,372 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schema_version": 1,
+  "product": "Shopnoltd Cloud Devices",
+  "manifest_version": "2026.11.29",
+  "policy": {
+    "never_claim_supported_without_install_test": true,
+    "version_status_values": [
+      "candidate_requires_validation",
+      "supported_verified",
+      "unsupported",
+      "not_applicable"
+    ],
+    "installer_integrity": "sha256_required",
+    "pairing": "short_lived_single_use_https",
+    "device_ownership": "authenticated_gateway_only"
+  },
+  "platforms": [
+    {
+      "id": "windows",
+      "label": "Windows",
+      "family": "desktop",
+      "version_detection": "Windows NT version + architecture from signed agent",
+      "versions": [
+        {
+          "range": "Windows 10 22H2",
+          "status": "candidate_requires_validation"
+        },
+        {
+          "range": "Windows 11 23H2/24H2/25H2",
+          "status": "candidate_requires_validation"
+        },
+        {
+          "range": "Windows Server 2019/2022/2025",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "x64",
+        "arm64"
+      ],
+      "installer": {
+        "formats": [
+          ".ps1",
+          ".cmd bootstrapper"
+        ],
+        "entrypoint": "platform/remote-device/executor/install-windows.ps1",
+        "status": "implementation_exists_requires_e2e_validation"
+      },
+      "capabilities": {
+        "heartbeat": "candidate_requires_validation",
+        "inventory": "candidate_requires_validation",
+        "approved_diagnostics": "candidate_requires_validation",
+        "screen_control": "meshcentral_separate_agent"
+      }
+    },
+    {
+      "id": "linux",
+      "label": "Linux",
+      "family": "desktop",
+      "version_detection": "os-release + kernel + architecture from agent",
+      "versions": [
+        {
+          "range": "Ubuntu 22.04/24.04/26.04",
+          "status": "candidate_requires_validation"
+        },
+        {
+          "range": "Debian 12/13",
+          "status": "candidate_requires_validation"
+        },
+        {
+          "range": "Fedora 40+",
+          "status": "candidate_requires_validation"
+        },
+        {
+          "range": "Linux Mint 21/22",
+          "status": "candidate_requires_validation"
+        },
+        {
+          "range": "Raspberry Pi OS 64-bit",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "x64",
+        "arm64",
+        "armhf"
+      ],
+      "installer": {
+        "formats": [
+          ".sh",
+          ".deb",
+          ".rpm"
+        ],
+        "entrypoint": "platform/remote-device/executor/install-wsl.sh",
+        "status": "systemd_wsl_path_exists_native_linux_packaging_not_verified"
+      },
+      "capabilities": {
+        "heartbeat": "candidate_requires_validation",
+        "inventory": "candidate_requires_validation",
+        "approved_diagnostics": "candidate_requires_validation",
+        "screen_control": "meshcentral_separate_agent"
+      }
+    },
+    {
+      "id": "macos",
+      "label": "macOS",
+      "family": "desktop",
+      "version_detection": "sw_vers + uname architecture from agent",
+      "versions": [
+        {
+          "range": "macOS 13 Ventura and later",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "x64",
+        "arm64"
+      ],
+      "installer": {
+        "formats": [
+          ".sh",
+          ".pkg"
+        ],
+        "entrypoint": "platform/remote-device/executor/install-macos.sh",
+        "status": "implementation_exists_physical_mac_test_required"
+      },
+      "capabilities": {
+        "heartbeat": "candidate_requires_validation",
+        "inventory": "candidate_requires_validation",
+        "approved_diagnostics": "candidate_requires_validation",
+        "screen_control": "meshcentral_separate_agent"
+      }
+    },
+    {
+      "id": "android",
+      "label": "Android phone/tablet",
+      "family": "mobile",
+      "version_detection": "Android SDK/API level and ABI from Termux agent; browser UA is advisory only",
+      "versions": [
+        {
+          "range": "Android 10–16",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86_64"
+      ],
+      "installer": {
+        "formats": [
+          "Termux shell script"
+        ],
+        "entrypoint": "platform/remote-device/executor/install-termux.sh",
+        "status": "experimental_termux_agent"
+      },
+      "capabilities": {
+        "heartbeat": "experimental",
+        "inventory": "experimental",
+        "approved_diagnostics": "experimental",
+        "screen_view": "not_implemented",
+        "remote_input": "not_implemented",
+        "native_foreground_service": "not_implemented"
+      }
+    },
+    {
+      "id": "android_tv",
+      "label": "Android TV / Google TV",
+      "family": "tv",
+      "version_detection": "Android TV API level/device model via TV app or approved bridge",
+      "versions": [
+        {
+          "range": "Android TV 10–14",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "arm64-v8a",
+        "armeabi-v7a"
+      ],
+      "installer": {
+        "formats": [
+          "TV-compatible APK"
+        ],
+        "entrypoint": null,
+        "status": "not_implemented"
+      },
+      "capabilities": {
+        "heartbeat": "not_implemented",
+        "screen_view": "not_implemented",
+        "remote_input": "not_implemented"
+      }
+    },
+    {
+      "id": "tizen_tv",
+      "label": "Samsung Tizen TV",
+      "family": "tv",
+      "version_detection": "Tizen TV platform API via signed TV app",
+      "versions": [
+        {
+          "range": "Tizen TV 6–9",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "vendor_specific"
+      ],
+      "installer": {
+        "formats": [
+          "Samsung TV package"
+        ],
+        "entrypoint": null,
+        "status": "not_implemented"
+      },
+      "capabilities": {
+        "heartbeat": "not_implemented",
+        "screen_view": "not_implemented",
+        "remote_input": "not_implemented"
+      }
+    },
+    {
+      "id": "webos_tv",
+      "label": "LG webOS TV",
+      "family": "tv",
+      "version_detection": "webOS TV platform API via signed TV app",
+      "versions": [
+        {
+          "range": "webOS TV 6–25",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "vendor_specific"
+      ],
+      "installer": {
+        "formats": [
+          "webOS IPK"
+        ],
+        "entrypoint": null,
+        "status": "not_implemented"
+      },
+      "capabilities": {
+        "heartbeat": "not_implemented",
+        "screen_view": "not_implemented",
+        "remote_input": "not_implemented"
+      }
+    },
+    {
+      "id": "roku_tv",
+      "label": "Roku TV",
+      "family": "tv",
+      "version_detection": "Roku OS version via Roku app/SDK",
+      "versions": [
+        {
+          "range": "Roku OS 11–15",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "vendor_specific"
+      ],
+      "installer": {
+        "formats": [
+          "Roku channel package"
+        ],
+        "entrypoint": null,
+        "status": "not_implemented"
+      },
+      "capabilities": {
+        "heartbeat": "not_implemented",
+        "screen_view": "not_implemented",
+        "remote_input": "not_implemented"
+      }
+    },
+    {
+      "id": "ios",
+      "label": "iPhone / iPad",
+      "family": "mobile",
+      "version_detection": "iOS/iPadOS version via browser UA is advisory; native app required for reliable details",
+      "versions": [
+        {
+          "range": "iOS/iPadOS 16 and later",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "arm64"
+      ],
+      "installer": {
+        "formats": [
+          "App Store app / managed app"
+        ],
+        "entrypoint": null,
+        "status": "not_implemented"
+      },
+      "capabilities": {
+        "heartbeat": "not_implemented",
+        "screen_view": "not_supported_by_current_design",
+        "remote_input": "not_implemented"
+      }
+    },
+    {
+      "id": "browser",
+      "label": "Browser profile",
+      "family": "web",
+      "version_detection": "navigator.userAgentData where available; userAgent fallback",
+      "versions": [
+        {
+          "range": "Chrome / Edge / Firefox / Safari / Opera current and previous major",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "browser_runtime"
+      ],
+      "installer": {
+        "formats": [
+          "browser extension / authenticated web session"
+        ],
+        "entrypoint": null,
+        "status": "profile_only_extension_not_implemented"
+      },
+      "capabilities": {
+        "browser_session": "profile_only",
+        "native_agent": "not_applicable"
+      }
+    },
+    {
+      "id": "render_service",
+      "label": "Render cloud service",
+      "family": "cloud_service",
+      "version_detection": "Render service metadata/API",
+      "versions": [
+        {
+          "range": "Render managed runtime",
+          "status": "not_applicable"
+        }
+      ],
+      "architectures": [
+        "managed"
+      ],
+      "installer": {
+        "formats": [
+          "Render service integration"
+        ],
+        "entrypoint": null,
+        "status": "integration_not_implemented"
+      },
+      "capabilities": {
+        "service_health": "not_implemented",
+        "deployments": "not_implemented",
+        "logs": "not_implemented",
+        "host_agent": "not_applicable"
+      }
+    },
+    {
+      "id": "other",
+      "label": "Other device",
+      "family": "other",
+      "version_detection": "manual identification",
+      "versions": [],
+      "architectures": [],
+      "installer": {
+        "formats": [],
+        "entrypoint": null,
+        "status": "not_implemented"
+      },
+      "capabilities": {}
+    }
+  ]
+}
