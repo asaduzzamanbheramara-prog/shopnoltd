@@ -56,7 +56,7 @@ This bootstrap path currently targets Windows x64.
 
 The signed-in Shopnoltd Devices website creates an owner-authorized, device-bound,
 single-use pairing session with a short expiry. The browser downloads a
-per-session Windows PowerShell setup file. That file contains only the
+per-session Windows command setup file. That file contains only the
 short-lived pairing grant; it is never displayed in the page, placed in a URL,
 or passed as a process command-line argument. The setup file removes itself
 after execution where Windows permits. Users open the downloaded setup file
