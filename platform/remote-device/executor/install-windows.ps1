@@ -3,7 +3,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]{10,100}$')]
     [string]$DeviceId,
     [string]$GatewayUrl = 'https://devices.shopnoltd.dpdns.org',
-    [switch]$BrowserHandoff
+    [string]$PairingSecret = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -109,115 +109,32 @@ if ($actualAgentHash -ne $expectedAgentHash) {
 }
 
 $pairingBody = $null
-if ($BrowserHandoff) {
-    $listener = [System.Net.HttpListener]::new()
-    $listener.Prefixes.Add('http://127.0.0.1:43821/')
-    $challengeBytes = New-Object byte[] 32
-    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-    $rng.GetBytes($challengeBytes)
-    $challenge = [Convert]::ToBase64String($challengeBytes).TrimEnd('=').Replace('+','-').Replace('/','_')
-    try {
-        $listener.Start()
-        Write-Host 'Waiting for the signed-in Shopnoltd website to complete the local pairing handoff...' -ForegroundColor Cyan
-        Write-Host 'Keep this Administrator PowerShell window open. The listener is restricted to 127.0.0.1.' -ForegroundColor Yellow
-        while ($true) {
-            $contextTask = $listener.GetContextAsync()
-            if (-not $contextTask.Wait([TimeSpan]::FromMinutes(10))) {
-                throw 'Website pairing handoff timed out after 10 minutes. Close this window and start Auto Connect again.'
-            }
-            $context = $contextTask.Result
-            $request = $context.Request
-            $response = $context.Response
-            $origin = $request.Headers['Origin']
-            if ($origin -ne 'https://devices.shopnoltd.dpdns.org') {
-                $response.StatusCode = 403
-                $response.Close()
-                continue
-            }
-            $response.Headers.Add('Access-Control-Allow-Origin', $origin)
-            $response.Headers.Add('Vary', 'Origin')
-            $response.Headers.Add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-            $response.Headers.Add('Access-Control-Allow-Headers', 'Content-Type')
-            $response.Headers.Add('Access-Control-Allow-Private-Network', 'true')
-            $response.Headers.Add('Cache-Control', 'no-store')
-            if ($request.HttpMethod -eq 'OPTIONS') {
-                $response.StatusCode = 204
-                $response.Close()
-                continue
-            }
-            if ($request.HttpMethod -eq 'GET' -and $request.Url.AbsolutePath -eq '/ready') {
-                $payload = @{ challenge = $challenge } | ConvertTo-Json -Compress
-                $bytes = [Text.Encoding]::UTF8.GetBytes($payload)
-                $response.ContentType = 'application/json'
-                $response.StatusCode = 200
-                $response.OutputStream.Write($bytes, 0, $bytes.Length)
-                $response.Close()
-                continue
-            }
-            if ($request.HttpMethod -eq 'POST' -and $request.Url.AbsolutePath -eq '/pair') {
-                if ($request.ContentType -notmatch '^application/json(?:;|$)') {
-                    $response.StatusCode = 415
-                    $response.Close()
-                    continue
-                }
-                if ($request.ContentLength64 -gt 4096 -or $request.ContentLength64 -lt 1) {
-                    $response.StatusCode = 413
-                    $response.Close()
-                    throw 'Local pairing handoff payload is too large.'
-                }
-                $reader = [IO.StreamReader]::new($request.InputStream, $request.ContentEncoding)
-                try { $handoff = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-                if ($handoff.challenge -cne $challenge -or $handoff.device_id -cne $DeviceId -or [string]::IsNullOrWhiteSpace($handoff.pairing_secret)) {
-                    $response.StatusCode = 403
-                    $response.Close()
-                    throw 'Local pairing handoff challenge or device identity did not match.'
-                }
-                $pairingBody = @{
-                    device_id = $DeviceId
-                    pairing_secret = [string]$handoff.pairing_secret
-                    hostname = $env:COMPUTERNAME
-                    platform = 'windows'
-                    agent_version = '2.1'
-                } | ConvertTo-Json -Compress
-                $response.ContentType = 'application/json'
-                $ok = [Text.Encoding]::UTF8.GetBytes('{"ok":true}')
-                $response.StatusCode = 200
-                $response.OutputStream.Write($ok, 0, $ok.Length)
-                $response.Close()
-                break
-            }
-            $response.StatusCode = 404
-            $response.Close()
-        }
-    }
-    finally {
-        if ($listener.IsListening) { $listener.Stop() }
-        $listener.Close()
-        [Array]::Clear($challengeBytes, 0, $challengeBytes.Length)
-        $rng.Dispose()
-    }
-} else {
-    $pairingSecret = Read-Host 'Paste the one-time Shopnoltd pairing code (input hidden)' -AsSecureString
-    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($pairingSecret)
+if ([string]::IsNullOrWhiteSpace($PairingSecret)) {
+    $securePairingSecret = Read-Host 'Paste the one-time Shopnoltd pairing code (input hidden)' -AsSecureString
+    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePairingSecret)
     try {
         $pairingCode = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-        if ([string]::IsNullOrWhiteSpace($pairingCode) -or $pairingCode.Length -lt 20) {
-            throw 'The pairing code is missing or invalid.'
-        }
-        $pairingBody = @{
-            device_id = $DeviceId
-            pairing_secret = $pairingCode
-            hostname = $env:COMPUTERNAME
-            platform = 'windows'
-            agent_version = '2.1'
-        } | ConvertTo-Json -Compress
     }
     finally {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-        $pairingCode = $null
-        $pairingSecret.Dispose()
+        $securePairingSecret.Dispose()
     }
+} else {
+    $pairingCode = $PairingSecret
 }
+if ([string]::IsNullOrWhiteSpace($pairingCode) -or $pairingCode.Length -lt 20 -or $pairingCode.Length -gt 128) {
+    $pairingCode = $null
+    throw 'The one-time pairing credential is missing or invalid.'
+}
+$pairingBody = @{
+    device_id = $DeviceId
+    pairing_secret = $pairingCode
+    hostname = $env:COMPUTERNAME
+    platform = 'windows'
+    agent_version = '2.1'
+} | ConvertTo-Json -Compress
+$pairingCode = $null
+$PairingSecret = $null
 $pairing = Invoke-RestMethod -Uri ($GatewayUrl.TrimEnd('/') + '/api/pairing/consume') -Method Post -ContentType 'application/json' -Body $pairingBody
 $pairingBody = $null
 if (-not $pairing.enrollment_token) { throw 'Pairing service did not return an enrollment grant.' }
