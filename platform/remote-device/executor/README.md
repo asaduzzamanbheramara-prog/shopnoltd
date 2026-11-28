@@ -61,8 +61,8 @@ prompts. After that local bootstrapper is waiting, the signed-in website can
 send the short-lived pairing secret directly to a loopback-only listener; the
 secret is not rendered, copied to the clipboard, placed in a URL, or saved in
 browser storage. The listener binds only to `127.0.0.1:43821`, checks the exact
-Shopnoltd Devices origin, requires a fresh in-memory challenge, accepts one
-pairing handoff, and closes before the installer consumes the pairing grant
+Shopnoltd Devices origin, requires a fresh in-memory challenge, expires after 10 minutes, accepts one
+bounded JSON pairing handoff, and closes before the installer consumes the pairing grant
 over HTTPS.
 
 This is currently a Windows-only handoff. Linux/macOS native bootstrapper
