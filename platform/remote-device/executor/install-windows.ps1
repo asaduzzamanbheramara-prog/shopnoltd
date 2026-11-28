@@ -16,21 +16,73 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Open PowerShell with Run as administrator, then run this installer again.'
 }
 
-$python = Get-Command python.exe -ErrorAction SilentlyContinue
-$pythonArgs = ''
-if (-not $python) {
-    $python = Get-Command py.exe -ErrorAction SilentlyContinue
-    if ($python) { $pythonArgs = '-3' }
+$root = Join-Path $env:ProgramData 'Shopnoltd'
+$pythonHome = Join-Path $root 'Python312'
+$pythonExe = Join-Path $pythonHome 'python.exe'
+$pythonVersion = $null
+
+# Prefer an existing real Python 3 installation; ignore the Microsoft Store
+# execution-alias stub, which reports "Python was not found".
+$pythonCommand = Get-Command python.exe -ErrorAction SilentlyContinue
+if ($pythonCommand -and $pythonCommand.Source -notmatch '\\WindowsApps\\') {
+    try {
+        $candidateVersion = & $pythonCommand.Source --version 2>&1
+        if ($LASTEXITCODE -eq 0 -and "$candidateVersion" -match '^Python 3\.') {
+            $pythonExe = $pythonCommand.Source
+            $pythonVersion = "$candidateVersion"
+        }
+    } catch { }
 }
-if (-not $python) {
-    throw 'Python 3 is required. Install Python 3.12, reopen PowerShell, and retry.'
+if (-not $pythonVersion) {
+    $launcher = Get-Command py.exe -ErrorAction SilentlyContinue
+    if ($launcher) {
+        try {
+            $candidateVersion = & $launcher.Source -3 --version 2>&1
+            if ($LASTEXITCODE -eq 0 -and "$candidateVersion" -match '^Python 3\.') {
+                $pythonExe = $launcher.Source
+                $pythonVersion = "$candidateVersion"
+                $pythonLauncherArgs = @('-3')
+            }
+        } catch { }
+    }
 }
-if ($pythonArgs) {
-    $versionOutput = & $python.Source $pythonArgs --version 2>&1
-} else {
-    $versionOutput = & $python.Source --version 2>&1
+
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+if (-not $pythonVersion -and -not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) {
+    if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+        throw 'Automatic Python bootstrap currently supports Windows x64 only. Install Python 3 x64 and retry.'
+    }
+    $pythonInstaller = Join-Path $env:TEMP 'shopnoltd-python-3.12.10-amd64.exe'
+    $pythonInstallerUrl = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe'
+    $pythonInstallerSha256 = '67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb'
+    Write-Host 'Python 3 was not found. Downloading the isolated, verified Python 3.12 runtime...' -ForegroundColor Cyan
+    Invoke-WebRequest -UseBasicParsing -Uri $pythonInstallerUrl -OutFile $pythonInstaller
+    $downloadHash = (Get-FileHash -Path $pythonInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($downloadHash -ne $pythonInstallerSha256) {
+        Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
+        throw 'Python installer failed its SHA-256 integrity check.'
+    }
+    $signature = Get-AuthenticodeSignature -FilePath $pythonInstaller
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Python Software Foundation') {
+        Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
+        throw 'Python installer Authenticode signature is not valid or is not from the Python Software Foundation.'
+    }
+    $installArgs = @('/quiet','InstallAllUsers=1','PrependPath=0','Include_launcher=0','Include_pip=0','Include_test=0','Include_doc=0',"TargetDir=$pythonHome")
+    $install = Start-Process -FilePath $pythonInstaller -ArgumentList $installArgs -Wait -PassThru
+    Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
+    if ($install.ExitCode -ne 0) { throw "Verified Python installation failed with exit code $($install.ExitCode)." }
+    if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { throw 'Verified Python installer completed but python.exe was not found in the isolated Shopnoltd runtime.' }
+    $pythonVersion = & $pythonExe --version 2>&1
+    if ($LASTEXITCODE -ne 0 -or "$pythonVersion" -ne 'Python 3.12.10') {
+        throw 'The isolated Shopnoltd Python runtime did not pass its version check.'
+    }
 }
-if ($LASTEXITCODE -ne 0) { throw 'Python 3 could not be started.' }
+if (-not $pythonVersion -and (Test-Path -LiteralPath $pythonExe -PathType Leaf)) {
+    $pythonVersion = & $pythonExe --version 2>&1
+    if ($LASTEXITCODE -ne 0 -or "$pythonVersion" -notmatch '^Python 3\.') {
+        throw 'The existing Shopnoltd Python runtime failed its version check.'
+    }
+}
 
 $root = Join-Path $env:ProgramData 'Shopnoltd'
 New-Item -ItemType Directory -Path $root -Force | Out-Null
