@@ -26,7 +26,7 @@ chmod 0700 "$BASE" "$CONFIG_DIR"
 
 AGENT_TMP="$BASE/agent.py.tmp"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$AGENT_URL" -o "$AGENT_TMP"
-EXPECTED_AGENT_SHA256="763e4978f79fa60d04e92fda67272d1b66a91581bd32ff7eefd5b6e5725e6bcf"
+EXPECTED_AGENT_SHA256="d6716448b7fe65d33b1658a24c6ba1dd18a262a2e5f75d53e9db48cea01ba32d"
 ACTUAL_AGENT_SHA256="$(shasum -a 256 "$AGENT_TMP" | awk '{print $1}')"
 if [[ "$ACTUAL_AGENT_SHA256" != "$EXPECTED_AGENT_SHA256" ]]; then
   rm -f "$AGENT_TMP"
@@ -72,14 +72,15 @@ finally:
 PY
 chmod 0600 "$CONFIG_FILE"
 
-cat > "$BASE/run-agent.sh" <<EOF
+cat > "$BASE/run-agent.sh" <<'EOF'
 #!/bin/sh
-export SHOPNOLTD_EXECUTOR_CONFIG="$CONFIG_FILE"
+BASE="$HOME/Library/Application Support/Shopnoltd/Executor"
+export SHOPNOLTD_EXECUTOR_CONFIG="$HOME/.config/shopnoltd/executor.json"
 python3 "$BASE/agent.py"
-status=\$?
+status=$?
 # A rejected/spent enrollment grant is terminal; don't let launchd loop forever.
-if [ "\$status" -eq 78 ]; then exit 0; fi
-exit "\$status"
+if [ "$status" -eq 78 ]; then exit 0; fi
+exit "$status"
 EOF
 chmod 0700 "$BASE/run-agent.sh"
 
