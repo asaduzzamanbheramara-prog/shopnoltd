@@ -18,6 +18,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 $root = Join-Path $env:ProgramData 'Shopnoltd'
 $pythonHome = Join-Path $root 'Python312'
+$pythonArgs = ''
 $pythonExe = Join-Path $pythonHome 'python.exe'
 $pythonVersion = $null
 
@@ -41,7 +42,7 @@ if (-not $pythonVersion) {
             if ($LASTEXITCODE -eq 0 -and "$candidateVersion" -match '^Python 3\.') {
                 $pythonExe = $launcher.Source
                 $pythonVersion = "$candidateVersion"
-                $pythonLauncherArgs = @('-3')
+                $pythonArgs = '-3'
             }
         } catch { }
     }
@@ -217,7 +218,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the Shopnoltd credential fi
 
 $account = $identity.Name
 $taskArgs = if ($pythonArgs) { $pythonArgs + ' "' + $agentPath + '"' } else { '"' + $agentPath + '"' }
-$action = New-ScheduledTaskAction -Execute $python.Source -Argument $taskArgs
+$action = New-ScheduledTaskAction -Execute $pythonExe -Argument $taskArgs
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
 $taskPrincipal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName 'Shopnoltd Device Agent' -Action $action -Trigger $trigger -Principal $taskPrincipal -Description 'Outbound-only Shopnoltd device heartbeat and approved diagnostics.' -Force | Out-Null
