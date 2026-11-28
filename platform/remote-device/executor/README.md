@@ -40,6 +40,7 @@ The executor loop continues to send heartbeats and retry transient network failu
 
 - Windows: run `install-windows.ps1` from an elevated PowerShell session. It downloads the agent, requests the one-time token through a hidden prompt, restricts the credential file with Windows ACLs, and registers a per-user logon task.
 - WSL: use `install-wsl.sh` when WSL systemd is enabled and the agent source is beside the installer.
+- macOS: use `install-macos.sh` on the target Mac. It installs a per-user LaunchAgent (no sudo), stores credentials with owner-only permissions, and uses a hidden one-time pairing prompt. A physical Mac test is required before production verification.
 - Android: `install-termux.sh` is an experimental lightweight Termux path. It installs Python, requests the one-time token through a hidden prompt, stores credentials with owner-only permissions, and starts a low-frequency heartbeat/job poll. Install Termux:Boot separately if restart-after-reboot is needed, and exempt Termux from Android battery optimization.
 - Android Termux support is inventory/heartbeat/approved diagnostics only. It does not provide screen capture, remote input, accessibility control, or a native Android foreground service.
 - Remote desktop screen sessions remain a separate MeshCentral capability and require the platform-specific MeshCentral agent and explicit user authorization.
