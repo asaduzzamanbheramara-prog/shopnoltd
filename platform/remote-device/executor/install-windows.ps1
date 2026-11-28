@@ -53,33 +53,35 @@ if (-not $pythonVersion -and -not (Test-Path -LiteralPath $pythonExe -PathType L
     if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
         throw 'Automatic Python bootstrap currently supports Windows x64 only. Install Python 3 x64 and retry.'
     }
-    $pythonInstaller = Join-Path $env:TEMP 'shopnoltd-python-3.12.10-amd64.exe'
-    $pythonInstallerUrl = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe'
-    $pythonInstallerSha256 = '67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb'
-    Write-Host 'Python 3 was not found. Downloading the isolated, verified Python 3.12 runtime...' -ForegroundColor Cyan
+    $pythonArchive = Join-Path $env:TEMP 'shopnoltd-python-3.15.2-embed-amd64.zip'
+    $pythonArchiveUrl = 'https://www.python.org/ftp/python/3.15.2/python-3.15.2-embed-amd64.zip'
+    $pythonArchiveSha256 = 'd012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62'
+    Write-Host 'Python 3 was not found. Downloading the verified, portable Python 3.15 runtime...' -ForegroundColor Cyan
     try {
-        Invoke-WebRequest -UseBasicParsing -Uri $pythonInstallerUrl -TimeoutSec 180 -OutFile $pythonInstaller
+        Invoke-WebRequest -UseBasicParsing -Uri $pythonArchiveUrl -TimeoutSec 180 -OutFile $pythonArchive
     } catch {
-        Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $pythonArchive -Force -ErrorAction SilentlyContinue
         throw 'Could not download the verified Python runtime from python.org within 180 seconds.'
     }
-    $downloadHash = (Get-FileHash -Path $pythonInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($downloadHash -ne $pythonInstallerSha256) {
-        Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
-        throw 'Python installer failed its SHA-256 integrity check.'
+    $downloadHash = (Get-FileHash -Path $pythonArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($downloadHash -ne $pythonArchiveSha256) {
+        Remove-Item -LiteralPath $pythonArchive -Force -ErrorAction SilentlyContinue
+        throw 'Python runtime archive failed its SHA-256 integrity check.'
     }
-    $signature = Get-AuthenticodeSignature -FilePath $pythonInstaller
+    try {
+        Expand-Archive -LiteralPath $pythonArchive -DestinationPath $pythonHome -Force
+    } finally {
+        Remove-Item -LiteralPath $pythonArchive -Force -ErrorAction SilentlyContinue
+    }
+    if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) {
+        throw 'Verified Python archive was extracted but python.exe was not found.'
+    }
+    $signature = Get-AuthenticodeSignature -FilePath $pythonExe
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Python Software Foundation') {
-        Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
-        throw 'Python installer Authenticode signature is not valid or is not from the Python Software Foundation.'
+        throw 'Embedded Python executable Authenticode signature is not valid or is not from the Python Software Foundation.'
     }
-    $installArgs = @('/quiet','InstallAllUsers=1','PrependPath=0','Include_launcher=0','Include_pip=0','Include_test=0','Include_doc=0',"TargetDir=$pythonHome")
-    $install = Start-Process -FilePath $pythonInstaller -ArgumentList $installArgs -Wait -PassThru
-    Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
-    if ($install.ExitCode -ne 0) { throw "Verified Python installation failed with exit code $($install.ExitCode)." }
-    if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { throw 'Verified Python installer completed but python.exe was not found in the isolated Shopnoltd runtime.' }
     $pythonVersion = & $pythonExe --version 2>&1
-    if ($LASTEXITCODE -ne 0 -or "$pythonVersion" -ne 'Python 3.12.10') {
+    if ($LASTEXITCODE -ne 0 -or "$pythonVersion" -ne 'Python 3.15.2') {
         throw 'The isolated Shopnoltd Python runtime did not pass its version check.'
     }
 }
