@@ -20,4 +20,4 @@ jobs:
         with:
           python-version: '3.x'
       - name: Validate compatibility manifest
-        run: python -m unittest platform/remote-device/test_platform_support.py -v
+        run: python -m unittest discover -s platform/remote-device -p 'test_*.py' -v
