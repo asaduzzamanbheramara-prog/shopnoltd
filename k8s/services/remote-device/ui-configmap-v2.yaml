@@ -76,7 +76,7 @@ data:
           "$pairingSecret='"+pairingSecret+"'",
           "$gateway='https://devices.shopnoltd.dpdns.org'",
           "$installerUrl='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/ca8d920f34cfa0cf50a4b387dc1f3a0c227acfe4/platform/remote-device/executor/install-windows.ps1'",
-          "$expectedHash='2f55fbb73ab40c66322c4259f9790a9b6f0086a6618d5bfef1811cacd681a4b0'",
+          "$expectedHash='e673ea04257a230d88cca7a9d5653c6303c8ce8490e71d39f1b3db611f546b56'",
           "if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {",
           "  $argsLine='-NoProfile -ExecutionPolicy Bypass -File \"'+$PSCommandPath+'\"'",
           "  Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -ArgumentList $argsLine",
@@ -93,7 +93,7 @@ data:
           "  Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue",
           "  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
           "}"
-        ].join('\\r\\n');
+        ].join('\r\n');
         pairingSecret='';
         const blob=new Blob([setupSource],{type:'text/plain;charset=utf-8'});
         const url=URL.createObjectURL(blob);
