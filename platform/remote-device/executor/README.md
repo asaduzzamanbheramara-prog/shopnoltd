@@ -52,24 +52,30 @@ extracts the portable runtime under
 installing pip, or running a system-wide installer. The archive is about 13 MB.
 This bootstrap path currently targets Windows x64.
 
-## Website-first Windows pairing handoff
+## Website-first Windows Auto Connect
 
-The Windows installer supports an opt-in `-BrowserHandoff` mode for the
-Shopnoltd Devices website. The first-time setup still requires the user to run
-the installer in an elevated PowerShell session and approve Windows security
-prompts. After that local bootstrapper is waiting, the signed-in website can
-send the short-lived pairing secret directly to a loopback-only listener; the
-secret is not rendered, copied to the clipboard, placed in a URL, or saved in
-browser storage. The listener binds only to `127.0.0.1:43821`, checks the exact
-Shopnoltd Devices origin, requires a fresh in-memory challenge, expires after 10 minutes, accepts one
-bounded JSON pairing handoff, and closes before the installer consumes the pairing grant
-over HTTPS.
+The signed-in Shopnoltd Devices website creates an owner-authorized, device-bound,
+single-use pairing session with a short expiry. The browser downloads a
+per-session Windows PowerShell setup file. That file contains only the
+short-lived pairing grant; it is never displayed in the page, placed in a URL,
+or passed as a process command-line argument. The setup file removes itself
+after execution where Windows permits. Users open the downloaded setup file
+and approve the normal Windows UAC prompt.
 
-This is currently a Windows-only handoff. Linux/macOS native bootstrapper
-handoffs, Android native screen-control support, iOS native control, and
-browser-extension/native-messaging integration are not implemented. The
-Termux path remains diagnostics-only. Do not describe those platforms as
-having universal one-click Auto Connect.
+The bootstrapper downloads the reviewed installer from an immutable Git
+revision, verifies its SHA-256 digest, and passes the one-time pairing grant
+in-process to the installer. The installer consumes the grant directly over
+HTTPS at the Shopnoltd gateway. No browser-to-loopback request, local HTTP
+listener, CORS exception, or browser Local Network Access permission is used.
+The registry stores only the hash of the pairing secret; the resulting
+enrollment token is short-lived and consumed by the executor over HTTPS.
+Long-lived executor credentials are persisted with restrictive Windows ACLs.
+
+This website-first bootstrap is currently Windows-only. Linux/macOS native
+bootstrapper handoffs, Android native screen-control support, iOS native
+control, and browser-extension/native-messaging integration are not
+implemented. Android Termux remains diagnostics-only. Do not describe those
+platforms as having universal one-click Auto Connect.
 
 ## Security
 
