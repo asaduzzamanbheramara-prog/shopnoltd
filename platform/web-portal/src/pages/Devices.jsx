@@ -131,6 +131,8 @@ export default function Devices({ admin = false }) {
 
   async function createPairing(device) {
     const platform = String(device.platform || '').toLowerCase()
+    const expectedClient = { windows: 'Windows', linux: 'Linux', macos: 'macOS', android: 'Android', termux: 'Android' }[platform]
+    if (expectedClient && clientProfile.os !== 'Unknown' && clientProfile.os !== expectedClient) { setError(`This browser is running on ${clientProfile.os}, but this device profile is ${platform}. Create a separate ${clientProfile.os} profile for this physical device. No pairing grant was generated.`); return }
     if (!['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)) {
       setError(platform === 'ios' ? 'iOS does not permit this background native-agent workflow.' : 'Browser and this device type do not support a native Shopnoltd executor.')
       return
