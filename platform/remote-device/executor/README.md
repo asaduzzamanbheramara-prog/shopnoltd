@@ -48,7 +48,7 @@ The Windows bootstrapper also checks for a usable Python 3 runtime. If none is
 available, it downloads the official Python 3.15.2 x64 embeddable ZIP, verifies
 its pinned SHA-256 and the extracted `python.exe` Authenticode signer, and
 extracts the portable runtime under
-`%ProgramData%\\Shopnoltd\\Python312` without changing the system PATH,
+`%ProgramData%\\Shopnoltd\\Python315` without changing the system PATH,
 installing pip, or running a system-wide installer. The archive is about 13 MB.
 This bootstrap path currently targets Windows x64.
 
