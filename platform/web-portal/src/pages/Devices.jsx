@@ -79,7 +79,7 @@ export default function Devices({ admin = false }) {
   const [devices, setDevices] = useState([])
   const [name, setName] = useState('')
   const [platform, setPlatform] = useState('windows')
-  const [clientProfile, setClientProfile] = useState({ os: 'Unknown', browser: 'Unknown', version: 'Not reported', architecture: 'Browser cannot reliably report this' })
+  const [clientProfile, setClientProfile] = useState({ os: 'Unknown', osVersion: 'Not reported', browser: 'Unknown', browserVersion: 'Not reported', architecture: 'Browser cannot reliably report this' })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -101,7 +101,7 @@ export default function Devices({ admin = false }) {
     const browserVersion = (ua.match(/(?:Edg|OPR|Firefox|Chrome|Version)\/([0-9.]+)/) || [])[1] || 'Unknown'
     const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS/iPadOS' : /Windows NT/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Unknown'
     const version = (ua.match(/Android ([0-9.]+)/) || ua.match(/Windows NT ([0-9.]+)/) || ua.match(/Mac OS X ([0-9_]+)/) || [])[1] || 'Not exposed by browser'
-    setClientProfile({ os, browser, version: version.replace(/_/g, '.'), architecture: 'Confirm with installed agent' })
+    setClientProfile({ os, osVersion: version.replace(/_/g, '.'), browser, browserVersion, architecture: 'Confirm with installed agent' })
     if (os === 'Android') setPlatform('android')
     else if (os === 'iOS/iPadOS') setPlatform('ios')
     else if (os === 'Windows') setPlatform('windows')
@@ -189,7 +189,7 @@ export default function Devices({ admin = false }) {
       <Link to="/account">Account settings</Link>
     </div>
 
-    <section style={{ ...card, background: '#f8fafc' }} aria-label="Detected client compatibility"><b>Detected this browser</b><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 8, fontSize: 13 }}><span>OS: {clientProfile.os}</span><span>Browser: {clientProfile.browser} {clientProfile.version}</span><span>OS version: {clientProfile.version}</span><span>Architecture: {clientProfile.architecture}</span></div><p style={{ margin: '8px 0 0', color: '#64748b', fontSize: 12 }}>Browser detection is advisory only. The installed agent reports the authoritative OS version and CPU architecture. TV, iOS, browser and Render profiles do not get native host installers until their dedicated integrations exist.</p></section>
+    <section style={{ ...card, background: '#f8fafc' }} aria-label="Detected client compatibility"><b>Detected this browser</b><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 8, fontSize: 13 }}><span>OS: {clientProfile.os}</span><span>Browser: {clientProfile.browser} {clientProfile.browserVersion}</span><span>OS version: {clientProfile.osVersion}</span><span>Architecture: {clientProfile.architecture}</span></div><p style={{ margin: '8px 0 0', color: '#64748b', fontSize: 12 }}>Browser detection is advisory only. The installed agent reports the authoritative OS version and CPU architecture. TV, iOS, browser and Render profiles do not get native host installers until their dedicated integrations exist.</p></section>
     {error && <div role="alert" style={{ ...card, borderColor: '#fecaca', color: '#991b1b' }}>{error}</div>}
     {notice && <div role="status" style={{ ...card, borderColor: '#bbf7d0', color: '#166534' }}>{notice}</div>}
     {tokenResult && <div style={{ ...card, borderColor: '#93c5fd' }}>
