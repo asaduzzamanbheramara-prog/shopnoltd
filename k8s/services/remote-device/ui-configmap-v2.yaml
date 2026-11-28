@@ -84,7 +84,7 @@ data:
           const encoded=btoa(String.fromCharCode(...bytes));
           const cmd="@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"Start-Process -FilePath powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile -ExecutionPolicy Bypass -EncodedCommand "+encoded+"'\r\n";
           const url=URL.createObjectURL(new Blob([cmd],{type:"application/octet-stream"}));
-          const link=document.createElement("a");link.href=url;link.download="Shopnoltd-Device-Setup.cmd";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+          const link=document.createElement("a");link.href=url;link.download="Shopnoltd-Device-Setup.cmd";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
         };
         return;
       }
