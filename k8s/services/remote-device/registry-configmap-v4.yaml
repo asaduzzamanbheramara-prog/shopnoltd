@@ -62,7 +62,7 @@ data:
 
     class PairingCreate(BaseModel):
         platform: str = Field(min_length=2, max_length=32)
-        created_by: str = Field(min_length=1, max_length=200)
+        created_by: str = Field(default="shopnoltd-devices-ui", min_length=1, max_length=200)
 
     class PairingConsume(BaseModel):
         device_id: str = Field(min_length=10, max_length=100)
@@ -344,6 +344,8 @@ data:
                     continue
                 if device.get("executor_enabled") is True:
                     raise HTTPException(status_code=409, detail="device is already enrolled")
+                if str(device.get("platform", "")).lower() != req.platform.lower():
+                    raise HTTPException(status_code=400, detail="pairing platform does not match the device profile")
                 secret = secrets.token_urlsafe(32)
                 now = datetime.now(timezone.utc)
                 pairing = {

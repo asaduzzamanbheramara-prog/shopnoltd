@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import tempfile
@@ -103,6 +104,22 @@ class ExecutorEnrollmentTests(unittest.TestCase):
         unit = Path(__file__).with_name("install-wsl.sh").read_text(encoding="utf-8")
         self.assertIn("RestartPreventExitStatus=%d" % agent.EXIT_ENROLLMENT_REJECTED, unit)
 
+
+
+    def test_macos_installer_pins_the_checked_in_agent_digest(self):
+        installer = Path(__file__).with_name("install-macos.sh").read_text(encoding="utf-8")
+        expected = hashlib.sha256(Path(__file__).with_name("agent.py").read_bytes()).hexdigest()
+        self.assertIn('EXPECTED_AGENT_SHA256="' + expected + '"', installer)
+    def test_macos_installer_uses_per_user_launch_agent_and_hidden_pairing(self):
+        installer = Path(__file__).with_name("install-macos.sh").read_text(encoding="utf-8")
+        self.assertIn("getpass.getpass", installer)
+        self.assertIn("Library/LaunchAgents/com.shopnoltd.executor.plist", installer)
+        self.assertIn("launchctl bootstrap", installer)
+        self.assertIn("chmod 0600", installer)
+        self.assertIn("https://", installer)
+        self.assertNotIn("sudo ", installer)
+        self.assertIn("EXPECTED_AGENT_SHA256", installer)
+        self.assertIn('if [ "$status" -eq 78 ]; then exit 0; fi', installer)
 
 
 if __name__ == "__main__":

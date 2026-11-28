@@ -20,6 +20,9 @@ function linuxAutoConnectCommand(deviceId) {
 function androidAutoConnectCommand(deviceId) {
   return "curl -fsSL '" + AGENT_RAW + "/install-termux.sh' -o \"$HOME/shopnoltd-device-install.sh\" && bash \"$HOME/shopnoltd-device-install.sh\" '" + deviceId + "' 'https://devices.shopnoltd.dpdns.org'"
 }
+function macosAutoConnectCommand(deviceId) {
+  return "d=\\\"$HOME/shopnoltd-device-installer\\\"; mkdir -p \\\"$d\\\" && curl -fsSL '" + AGENT_RAW + "/install-macos.sh' -o \\\"$d/install-macos.sh\\\" && chmod 700 \\\"$d/install-macos.sh\\\" && bash \\\"$d/install-macos.sh\\\" '" + deviceId + "' 'https://devices.shopnoltd.dpdns.org'"
+}
 
 async function request(path, options = {}) {
   let token = localStorage.getItem('shopno_token')
@@ -42,7 +45,9 @@ async function request(path, options = {}) {
 
 function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect }) {
   const [busy, setBusy] = useState(false)
-  const mobile = ['android', 'ios', 'termux'].includes(String(device.platform || '').toLowerCase())
+  const platform = String(device.platform || '').toLowerCase()
+  const mobile = ['android', 'ios', 'termux'].includes(platform)
+  const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
   return <article style={card}>
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <Monitor size={22} color="#0369a1" />
@@ -59,7 +64,8 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
       <div><dt style={{ color: '#64748b' }}>MeshCentral</dt><dd style={{ margin: '3px 0' }}>{mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'Linked' : 'Not linked'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {!admin && !device.shared_access && !device.executor_enabled && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
+      {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
+      {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles do not run a native agent' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
       {device.meshcentral_node_id && !mobile && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Connect</button>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
@@ -112,6 +118,12 @@ export default function Devices({ admin = false }) {
   }
 
   async function createPairing(device) {
+    const platform = String(device.platform || '').toLowerCase()
+    if (!['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)) {
+      setError(platform === 'ios' ? 'iOS does not permit this background native-agent workflow.' : 'Browser and this device type do not support a native Shopnoltd executor.')
+      return
+    }
+    if (!/^[A-Za-z0-9_-]{10,100}$/.test(String(device.id || ''))) { setError('Device ID format is invalid; refresh the device list.'); return }
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/pairing', {
         method: 'POST',
@@ -185,8 +197,11 @@ export default function Devices({ admin = false }) {
         <button type="button" style={button} onClick={() => copy(linuxAutoConnectCommand(enrollmentDevice.id))}><Copy size={15}/> Copy Linux / WSL setup command</button>
         <p style={{ color: '#64748b', fontSize: 12 }}>This is for systemd-based Linux/WSL only; it does not install a remote-screen agent. Do not run it on macOS or non-systemd Linux distributions.</p>
       </div>}
-      {String(enrollmentDevice?.platform || '').toLowerCase() === 'macos' && <div role="status" style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14, color: '#92400e' }}>
-        macOS native installer is not yet available. The device record can be prepared, but do not expect the executor to become Online until a reviewed macOS installer is released.
+      {String(enrollmentDevice?.platform || '').toLowerCase() === 'macos' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
+        <h3 style={{ margin: '0 0 6px' }}>Auto Connect · macOS</h3>
+        <p style={{ color: '#64748b', fontSize: 13 }}>On the target Mac, open Terminal and run the setup command. It downloads the SHA-256-pinned agent, requests the one-time pairing code with hidden input, and installs a per-user LaunchAgent. No sudo or inbound listener is used.</p>
+        <button type="button" style={button} onClick={() => copy(macosAutoConnectCommand(enrollmentDevice.id))}><Copy size={15}/> Copy macOS setup command</button>
+        <p style={{ color: '#64748b', fontSize: 12 }}>The agent reports heartbeat, network profile and approved diagnostics. It does not provide screen control. Physical Mac verification is still required before calling this production-verified.</p>
       </div>}
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'android' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Auto Connect · Android / Termux</h3>
