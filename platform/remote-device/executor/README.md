@@ -44,9 +44,42 @@ The executor loop continues to send heartbeats and retry transient network failu
 - Android Termux support is inventory/heartbeat/approved diagnostics only. It does not provide screen capture, remote input, accessibility control, or a native Android foreground service.
 - Remote desktop screen sessions remain a separate MeshCentral capability and require the platform-specific MeshCentral agent and explicit user authorization.
 
+The Windows bootstrapper also checks for a usable Python 3 runtime. If none is
+available, it downloads the official Python 3.15.2 x64 embeddable ZIP, verifies
+its pinned SHA-256 and the extracted `python.exe` Authenticode signer, and
+extracts the portable runtime under
+`%ProgramData%\\Shopnoltd\\Python315` without changing the system PATH,
+installing pip, or running a system-wide installer. The archive is about 13 MB.
+This bootstrap path currently targets Windows x64.
+
+## Website-first Windows Auto Connect
+
+The signed-in Shopnoltd Devices website creates an owner-authorized, device-bound,
+single-use pairing session with a short expiry. The browser downloads a
+per-session Windows command setup file. That file contains only the
+short-lived pairing grant; it is never displayed in the page, placed in a URL,
+or passed as a process command-line argument. The setup file removes itself
+after execution where Windows permits. Users open the downloaded setup file
+and approve the normal Windows UAC prompt.
+
+The bootstrapper downloads the reviewed installer from an immutable Git
+revision, verifies its SHA-256 digest, and passes the one-time pairing grant
+in-process to the installer. The installer consumes the grant directly over
+HTTPS at the Shopnoltd gateway. No browser-to-loopback request, local HTTP
+listener, CORS exception, or browser Local Network Access permission is used.
+The registry stores only the hash of the pairing secret; the resulting
+enrollment token is short-lived and consumed by the executor over HTTPS.
+Long-lived executor credentials are persisted with restrictive Windows ACLs.
+
+This website-first bootstrap is currently Windows-only. Linux/macOS native
+bootstrapper handoffs, Android native screen-control support, iOS native
+control, and browser-extension/native-messaging integration are not
+implemented. Android Termux remains diagnostics-only. Do not describe those
+platforms as having universal one-click Auto Connect.
+
 ## Security
 
-- no inbound listener
+- no network-accessible inbound listener; the Windows first-run bridge is temporary and loopback-only on 127.0.0.1
 - no arbitrary shell command execution
 - fixed read-only operation allowlist
 - one job at a time
