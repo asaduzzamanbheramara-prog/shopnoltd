@@ -45,10 +45,12 @@ The executor loop continues to send heartbeats and retry transient network failu
 - Remote desktop screen sessions remain a separate MeshCentral capability and require the platform-specific MeshCentral agent and explicit user authorization.
 
 The Windows bootstrapper also checks for a usable Python 3 runtime. If none is
-available, it downloads the official Python 3.12.10 x64 installer, verifies its
-pinned SHA-256 and Authenticode signer, and installs it under
-`%ProgramData%\\Shopnoltd\\Python312` without changing the system PATH or
-installing pip. This bootstrap path currently targets Windows x64.
+available, it downloads the official Python 3.15.2 x64 embeddable ZIP, verifies
+its pinned SHA-256 and the extracted `python.exe` Authenticode signer, and
+extracts the portable runtime under
+`%ProgramData%\\Shopnoltd\\Python312` without changing the system PATH,
+installing pip, or running a system-wide installer. The archive is about 13 MB.
+This bootstrap path currently targets Windows x64.
 
 ## Website-first Windows pairing handoff
 
