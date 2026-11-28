@@ -114,7 +114,7 @@ class ExecutorEnrollmentTests(unittest.TestCase):
         self.assertIn("https://", installer)
         self.assertNotIn("sudo ", installer)
         self.assertIn("EXPECTED_AGENT_SHA256", installer)
-        self.assertIn('if [ "\\$status" -eq 78 ]; then exit 0; fi', installer)
+        self.assertIn('if [ "$status" -eq 78 ]; then exit 0; fi', installer)
 
 
 if __name__ == "__main__":
