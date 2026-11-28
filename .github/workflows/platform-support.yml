@@ -1,0 +1,23 @@
+name: Platform support manifest
+on:
+  pull_request:
+    paths:
+      - 'platform/remote-device/platform-support.json'
+      - 'platform/remote-device/test_platform_support.py'
+      - 'platform/remote-device/PLATFORM-COMPATIBILITY.md'
+  push:
+    branches: [main]
+    paths:
+      - 'platform/remote-device/platform-support.json'
+      - 'platform/remote-device/test_platform_support.py'
+      - 'platform/remote-device/PLATFORM-COMPATIBILITY.md'
+jobs:
+  validate-platform-matrix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Validate compatibility manifest
+        run: python -m unittest platform/remote-device/test_platform_support.py -v
