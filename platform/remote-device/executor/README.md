@@ -53,31 +53,28 @@ extracts the portable runtime under
 installing pip, or running a system-wide installer. The archive is about 13 MB.
 This bootstrap path currently targets Windows x64.
 
-## Website-first Windows Auto Connect
+## Website-first and guided Auto Connect
 
 The signed-in Shopnoltd Devices website creates an owner-authorized, device-bound,
-single-use pairing session with a short expiry. The browser downloads a
-per-session Windows command setup file. That file contains only the
-short-lived pairing grant; it is never displayed in the page, placed in a URL,
-or passed as a process command-line argument. The setup file removes itself
-after execution where Windows permits. Users open the downloaded setup file
-and approve the normal Windows UAC prompt.
+single-use pairing session with a short expiry. Windows receives a per-session
+downloaded setup file; its pairing grant is not displayed in the page, placed in
+a URL, or passed as a process command-line argument. The user approves the
+normal Windows UAC prompt. The bootstrapper downloads the reviewed installer
+from an immutable Git revision, verifies its SHA-256 digest, and consumes the
+grant directly over HTTPS. No browser-to-loopback request, local HTTP listener,
+CORS exception, or browser Local Network Access permission is used.
 
-The bootstrapper downloads the reviewed installer from an immutable Git
-revision, verifies its SHA-256 digest, and passes the one-time pairing grant
-in-process to the installer. The installer consumes the grant directly over
-HTTPS at the Shopnoltd gateway. No browser-to-loopback request, local HTTP
-listener, CORS exception, or browser Local Network Access permission is used.
-The registry stores only the hash of the pairing secret; the resulting
-enrollment token is short-lived and consumed by the executor over HTTPS.
-Long-lived executor credentials are persisted with restrictive Windows ACLs.
+Linux/WSL, macOS and Android/Termux use guided terminal installers with a hidden
+one-time pairing prompt; these are not zero-command native one-click flows.
+Linux/WSL requires systemd. macOS uses a per-user LaunchAgent and does not need
+sudo. Android Termux is diagnostics/heartbeat only. iOS background agents and
+browser-native agents are unsupported and must not create pairing sessions.
+Do not describe these platform flows as universal one-click Auto Connect.
 
-This website-first bootstrap is currently Windows-only. Linux/macOS native
-bootstrapper handoffs, Android native screen-control support, iOS native
-control, and browser-extension/native-messaging integration are not
-implemented. Android Termux remains diagnostics-only. Do not describe those
-platforms as having universal one-click Auto Connect.
-
+Pairing secrets are stored by hash in the registry and expire after 10 minutes.
+Long-lived executor credentials are persisted with restrictive platform-specific
+permissions. Device screen access remains a separate, explicitly authorized
+MeshCentral capability.
 ## Security
 
 - no network-accessible inbound listener; the Windows first-run bridge is temporary and loopback-only on 127.0.0.1
