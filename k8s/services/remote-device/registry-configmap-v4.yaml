@@ -34,12 +34,17 @@ data:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     PLATFORM_PROFILES = {
-        "windows": {"label": "Windows", "family": "desktop", "remote_control": True, "agent": True},
-        "linux": {"label": "Linux", "family": "desktop", "remote_control": True, "agent": True},
-        "macos": {"label": "macOS", "family": "desktop", "remote_control": True, "agent": True},
+        "windows": {"label": "Windows", "family": "desktop", "remote_control": "meshcentral-separate-agent", "agent": True},
+        "linux": {"label": "Linux", "family": "desktop", "remote_control": "meshcentral-separate-agent", "agent": True},
+        "macos": {"label": "macOS", "family": "desktop", "remote_control": "meshcentral-separate-agent", "agent": True},
         "android": {"label": "Android phone/tablet", "family": "mobile", "remote_control": False, "agent": "termux-executor-limited"},
-        "ios": {"label": "iPhone/iPad", "family": "mobile", "remote_control": "capability-dependent", "agent": "native-mobile-capability-required"},
+        "android_tv": {"label": "Android TV / Google TV", "family": "tv", "remote_control": False, "agent": False},
+        "tizen_tv": {"label": "Samsung Tizen TV", "family": "tv", "remote_control": False, "agent": False},
+        "webos_tv": {"label": "LG webOS TV", "family": "tv", "remote_control": False, "agent": False},
+        "roku_tv": {"label": "Roku TV", "family": "tv", "remote_control": False, "agent": False},
+        "ios": {"label": "iPhone/iPad", "family": "mobile", "remote_control": False, "agent": False},
         "browser": {"label": "Browser", "family": "web", "remote_control": "browser-session", "agent": False},
+        "render_service": {"label": "Render cloud service", "family": "cloud_service", "remote_control": False, "agent": False},
         "other": {"label": "Other", "family": "other", "remote_control": False, "agent": False},
     }
 
