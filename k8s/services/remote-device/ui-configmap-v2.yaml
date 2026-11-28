@@ -68,7 +68,7 @@ data:
       const panel=document.getElementById('enrollment-result');
       let pairingSecret='';
       try{
-        const response=await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform:'windows'})});
+        const response=await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform})});
         const pairing=await response.json();
         pairingSecret=pairing.pairing_secret||'';
         if(!/^[A-Za-z0-9_-]{20,128}$/.test(pairingSecret))throw Error('Pairing service did not return a valid one-time credential.');
