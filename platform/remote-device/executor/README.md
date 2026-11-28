@@ -71,7 +71,7 @@ having universal one-click Auto Connect.
 
 ## Security
 
-- no inbound listener
+- no network-accessible inbound listener; the Windows first-run bridge is temporary and loopback-only on 127.0.0.1
 - no arbitrary shell command execution
 - fixed read-only operation allowlist
 - one job at a time
