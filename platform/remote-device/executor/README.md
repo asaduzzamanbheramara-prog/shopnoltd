@@ -44,6 +44,12 @@ The executor loop continues to send heartbeats and retry transient network failu
 - Android Termux support is inventory/heartbeat/approved diagnostics only. It does not provide screen capture, remote input, accessibility control, or a native Android foreground service.
 - Remote desktop screen sessions remain a separate MeshCentral capability and require the platform-specific MeshCentral agent and explicit user authorization.
 
+The Windows bootstrapper also checks for a usable Python 3 runtime. If none is
+available, it downloads the official Python 3.12.10 x64 installer, verifies its
+pinned SHA-256 and Authenticode signer, and installs it under
+`%ProgramData%\\Shopnoltd\\Python312` without changing the system PATH or
+installing pip. This bootstrap path currently targets Windows x64.
+
 ## Website-first Windows pairing handoff
 
 The Windows installer supports an opt-in `-BrowserHandoff` mode for the
