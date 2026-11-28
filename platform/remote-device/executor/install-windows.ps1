@@ -17,7 +17,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 
 $root = Join-Path $env:ProgramData 'Shopnoltd'
-$pythonHome = Join-Path $root 'Python312'
+$pythonHome = Join-Path $root 'Python315'
 $pythonArgs = ''
 $pythonExe = Join-Path $pythonHome 'python.exe'
 $pythonVersion = $null
