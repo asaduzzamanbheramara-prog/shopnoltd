@@ -102,7 +102,7 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl kickstart -k "gui/$(id -u)/com.shopnoltd.executor"
 
 echo "Shopnoltd macOS executor installed for this user and started."
-echo "No sudo access or inbound network listener is used."
+echo "No administrator privileges or inbound network listener are required."
 echo "Status: launchctl print gui/$(id -u)/com.shopnoltd.executor"
 echo "Logs:   $BASE/agent.log"
 echo "This agent provides heartbeat and approved diagnostics, not screen control."
