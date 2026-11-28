@@ -57,7 +57,12 @@ if (-not $pythonVersion -and -not (Test-Path -LiteralPath $pythonExe -PathType L
     $pythonInstallerUrl = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe'
     $pythonInstallerSha256 = '67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb'
     Write-Host 'Python 3 was not found. Downloading the isolated, verified Python 3.12 runtime...' -ForegroundColor Cyan
-    Invoke-WebRequest -UseBasicParsing -Uri $pythonInstallerUrl -OutFile $pythonInstaller
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $pythonInstallerUrl -TimeoutSec 180 -OutFile $pythonInstaller
+    } catch {
+        Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
+        throw 'Could not download the verified Python runtime from python.org within 180 seconds.'
+    }
     $downloadHash = (Get-FileHash -Path $pythonInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($downloadHash -ne $pythonInstallerSha256) {
         Remove-Item -LiteralPath $pythonInstaller -Force -ErrorAction SilentlyContinue
