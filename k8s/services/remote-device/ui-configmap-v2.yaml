@@ -61,48 +61,48 @@ data:
     async function prepareAutoConnect(id){
       const deviceId=decodeURIComponent(id);
       const device=devices.find(d=>d.id===deviceId);
-      if(!device){alert("Device not found. Refresh and try again.");return}
-      const platformName=String(device.platform||"").toLowerCase();
-      if(platformName!=="windows"){
-        alert("No-copy Auto Connect is currently supported for Windows only. Android Termux remains diagnostics-only; Linux/macOS installers and iOS/browser native bridges are not yet available.");
-        return;
-      }
-      const bridge="http://127.0.0.1:43821";
-      const panel=document.getElementById("enrollment-result");
-      let ready;
+      if(!device){alert('Device not found. Refresh and try again.');return}
+      if(String(device.platform||'').toLowerCase()!=='windows'){alert('Website-first one-click setup is currently available for Windows only.');return}
+      const panel=document.getElementById('enrollment-result');
+      let pairingSecret='';
       try{
-        const r=await fetch(bridge+"/ready",{method:"GET",mode:"cors",credentials:"omit",cache:"no-store"});
-        if(!r.ok)throw Error("Local installer is not ready.");
-        ready=await r.json();
-        if(!ready.challenge)throw Error("Local installer did not provide a handoff challenge.");
-      }catch(_){
-        panel.innerHTML="<div class='card'><b>Windows Auto Connect setup</b><p>First time: download and open Windows setup once, then approve the normal Windows administrator prompt. Keep its window open. Already running the installer? Choose Retry Auto Connect; approve the browser's Local Network Access prompt for devices.shopnoltd.dpdns.org. If you previously blocked it, enable Local Network Access in this site's browser permissions, then retry. No terminal command or pairing code needs to be copied.</p><div class='actions'><button id='retry-local-bridge'>Retry Auto Connect</button><button id='download-installer'>Download Windows setup</button></div><small>The setup file is pinned to this reviewed source revision and listens only on this PC's loopback interface.</small></div>";
-        document.getElementById("retry-local-bridge").onclick=()=>prepareAutoConnect(encodeURIComponent(deviceId));
-        document.getElementById("download-installer").onclick=()=>{
-          const source="$ErrorActionPreference='Stop';$u='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/384d2bdc1115900daed01b2e4f0d3537bd08bc25/platform/remote-device/executor/install-windows.ps1';$p=Join-Path $env:TEMP 'shopnoltd-device-install.ps1';Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 30 -OutFile $p;if((Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne '496d1b3b4f490b731bf93924003b099320308bc6947995fd5d194eaf4e66c58c'){Remove-Item $p -Force;throw 'Shopnoltd installer integrity check failed'};try{& $p -DeviceId '"+deviceId+"' -GatewayUrl 'https://devices.shopnoltd.dpdns.org' -BrowserHandoff}finally{Remove-Item $p -Force -ErrorAction SilentlyContinue}";
-          const bytes=new Uint8Array(source.length*2);
-          for(let i=0;i<source.length;i++){const c=source.charCodeAt(i);bytes[i*2]=c&255;bytes[i*2+1]=c>>8}
-          const encoded=btoa(String.fromCharCode(...bytes));
-          const cmd="@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"Start-Process -FilePath powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile -ExecutionPolicy Bypass -EncodedCommand "+encoded+"'\r\n";
-          const url=URL.createObjectURL(new Blob([cmd],{type:"application/octet-stream"}));
-          const link=document.createElement("a");link.href=url;link.download="Shopnoltd-Device-Setup.cmd";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-        };
-        return;
-      }
-      let pairingSecret="";
-      try{
-        const pairing=await(await api("/api/devices/"+encodeURIComponent(deviceId)+"/pairing",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({platform:"windows"})})).json();
-        pairingSecret=pairing.pairing_secret||"";
-        if(!pairingSecret)throw Error("Pairing service did not return a one-time credential.");
-        const response=await fetch(bridge+"/pair",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({challenge:ready.challenge,device_id:deviceId,pairing_secret:pairingSecret,hostname:navigator.userAgent,platform:"windows",agent_version:"2.1"})});
-        const result=await response.json().catch(()=>({}));
-        if(!response.ok||!result.ok)throw Error(result.detail||"Local installer handoff failed.");
-        panel.innerHTML="<div class='card'><b>Auto Connect handoff sent</b><p>The local installer is consuming the one-time pairing credential. Keep the Administrator PowerShell window open until it confirms installation, then refresh this device list.</p></div>";
-        pairingSecret="";
+        const response=await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform:'windows'})});
+        const pairing=await response.json();
+        pairingSecret=pairing.pairing_secret||'';
+        if(!/^[A-Za-z0-9_-]{20,128}$/.test(pairingSecret))throw Error('Pairing service did not return a valid one-time credential.');
+        const setupSource=[
+          "$ErrorActionPreference='Stop'",
+          "$deviceId='"+deviceId+"'",
+          "$pairingSecret='"+pairingSecret+"'",
+          "$gateway='https://devices.shopnoltd.dpdns.org'",
+          "$installerUrl='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/ca8d920f34cfa0cf50a4b387dc1f3a0c227acfe4/platform/remote-device/executor/install-windows.ps1'",
+          "$expectedHash='2f55fbb73ab40c66322c4259f9790a9b6f0086a6618d5bfef1811cacd681a4b0'",
+          "if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {",
+          "  $argsLine='-NoProfile -ExecutionPolicy Bypass -File \"'+$PSCommandPath+'\"'",
+          "  Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -ArgumentList $argsLine",
+          "  exit",
+          "}",
+          "$installerPath=Join-Path $env:TEMP ('shopnoltd-installer-'+[guid]::NewGuid().ToString('N')+'.ps1')",
+          "try {",
+          "  Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -TimeoutSec 30 -OutFile $installerPath",
+          "  $actualHash=(Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()",
+          "  if ($actualHash -ne $expectedHash) { throw 'Shopnoltd installer integrity check failed.' }",
+          "  & $installerPath -DeviceId $deviceId -GatewayUrl $gateway -PairingSecret $pairingSecret",
+          "} finally {",
+          "  $pairingSecret=$null",
+          "  Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue",
+          "  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+          "}"
+        ].join('\\r\\n');
+        pairingSecret='';
+        const blob=new Blob([setupSource],{type:'text/plain;charset=utf-8'});
+        const url=URL.createObjectURL(blob);
+        const link=document.createElement('a');link.href=url;link.download='Shopnoltd-Device-Setup.ps1';document.body.appendChild(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+        panel.innerHTML="<div class='card'><b>Windows setup is ready</b><p>Open the downloaded <b>Shopnoltd-Device-Setup.ps1</b> file and approve the normal Windows administrator prompt. Setup connects securely to Shopnoltd over HTTPS. No pairing code, terminal command, or browser Local Network Access permission is needed.</p><small>The setup credential is single-use and expires automatically. If it expires, press Auto Connect again.</small></div>";
       }catch(e){
-        pairingSecret="";
-        panel.innerHTML="<div class='card'><b>Auto Connect could not finish</b><p>"+esc(e.message)+"</p><small>If a pairing session was created, cancel it and retry after checking the local installer window.</small></div>";
-        try{await api("/api/devices/"+encodeURIComponent(deviceId)+"/pairing",{method:"DELETE"})}catch(_){}
+        pairingSecret='';panel.innerHTML="<div class='card'><b>Auto Connect could not prepare setup</b><p>"+esc(e.message)+"</p></div>";
+        try{await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'DELETE'})}catch(_){}
       }
     }
     async function loadDevices(){try{devices=await(await api("/api/devices")).json();render()}catch(e){if(!["Authentication required","Authentication expired"].includes(e.message))document.getElementById("devices").innerHTML=`<div class='card'><h2>Device service unavailable</h2><p>${esc(e.message)}</p></div>`}}
