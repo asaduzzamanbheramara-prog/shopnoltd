@@ -75,11 +75,16 @@ test('login reuses Keycloak SSO by default and only forces login for explicit ac
   expect(automaticLogin.searchParams.get('client_id')).toBe('shopnoltd-web')
   expect(automaticLogin.searchParams.get('code_challenge_method')).toBe('S256')
 
-  await page.goto(`${baseURL}/login?forceLogin=1`, { waitUntil: 'domcontentloaded' })
+  // Use a fresh page for the account-switch flow. The first login page may
+  // still be completing its client-side redirect after the auth request is
+  // intercepted; reusing it can race a pending navigation in Chromium.
+  const accountSwitchPage = await page.context().newPage()
+  await accountSwitchPage.goto(`${baseURL}/login?forceLogin=1`, { waitUntil: 'domcontentloaded' })
   await expect.poll(() => authorizationRequests.length).toBe(2)
   const accountSwitch = new URL(authorizationRequests[1])
   expect(accountSwitch.searchParams.get('prompt')).toBe('login')
   expect(accountSwitch.searchParams.get('code_challenge_method')).toBe('S256')
+  await accountSwitchPage.close()
 })
 test('public frontend routes render in a real browser without uncaught JavaScript errors', async ({ page }) => {
   const pageErrors = []
