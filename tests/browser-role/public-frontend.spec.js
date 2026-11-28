@@ -59,7 +59,7 @@ test('privacy choices gate optional tags and can be reopened', async ({ page }) 
 
 test('login reuses Keycloak SSO by default and only forces login for explicit account switching', async ({ page }) => {
   const authorizationRequests = []
-  await page.route('https://auth.shopnoltd.dpdns.org/realms/shopnoltd/protocol/openid-connect/auth**', async route => {
+  await page.context().route('https://auth.shopnoltd.dpdns.org/realms/shopnoltd/protocol/openid-connect/auth**', async route => {
     authorizationRequests.push(route.request().url())
     await route.fulfill({
       status: 200,
