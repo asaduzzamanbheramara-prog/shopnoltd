@@ -44,6 +44,25 @@ The executor loop continues to send heartbeats and retry transient network failu
 - Android Termux support is inventory/heartbeat/approved diagnostics only. It does not provide screen capture, remote input, accessibility control, or a native Android foreground service.
 - Remote desktop screen sessions remain a separate MeshCentral capability and require the platform-specific MeshCentral agent and explicit user authorization.
 
+## Website-first Windows pairing handoff
+
+The Windows installer supports an opt-in `-BrowserHandoff` mode for the
+Shopnoltd Devices website. The first-time setup still requires the user to run
+the installer in an elevated PowerShell session and approve Windows security
+prompts. After that local bootstrapper is waiting, the signed-in website can
+send the short-lived pairing secret directly to a loopback-only listener; the
+secret is not rendered, copied to the clipboard, placed in a URL, or saved in
+browser storage. The listener binds only to `127.0.0.1:43821`, checks the exact
+Shopnoltd Devices origin, requires a fresh in-memory challenge, accepts one
+pairing handoff, and closes before the installer consumes the pairing grant
+over HTTPS.
+
+This is currently a Windows-only handoff. Linux/macOS native bootstrapper
+handoffs, Android native screen-control support, iOS native control, and
+browser-extension/native-messaging integration are not implemented. The
+Termux path remains diagnostics-only. Do not describe those platforms as
+having universal one-click Auto Connect.
+
 ## Security
 
 - no inbound listener
