@@ -79,6 +79,7 @@ export default function Devices({ admin = false }) {
   const [devices, setDevices] = useState([])
   const [name, setName] = useState('')
   const [platform, setPlatform] = useState('windows')
+  const [clientProfile, setClientProfile] = useState({ os: 'Unknown', osVersion: 'Not reported', browser: 'Unknown', browserVersion: 'Not reported', architecture: 'Browser cannot reliably report this' })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -95,6 +96,17 @@ export default function Devices({ admin = false }) {
   }, [])
 
   useEffect(() => {
+    const ua = navigator.userAgent || ''
+    const browser = /Edg\//.test(ua) ? 'Microsoft Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Unknown browser'
+    const browserVersion = (ua.match(/(?:Edg|OPR|Firefox|Chrome|Version)\/([0-9.]+)/) || [])[1] || 'Unknown'
+    const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS/iPadOS' : /Windows NT/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Unknown'
+    const version = (ua.match(/Android ([0-9.]+)/) || ua.match(/Windows NT ([0-9.]+)/) || ua.match(/Mac OS X ([0-9_]+)/) || [])[1] || 'Not exposed by browser'
+    setClientProfile({ os, osVersion: version.replace(/_/g, '.'), browser, browserVersion, architecture: 'Confirm with installed agent' })
+    if (os === 'Android') setPlatform('android')
+    else if (os === 'iOS/iPadOS') setPlatform('ios')
+    else if (os === 'Windows') setPlatform('windows')
+    else if (os === 'macOS') setPlatform('macos')
+    else if (os === 'Linux') setPlatform('linux')
     load()
     const refresh = window.setInterval(() => { load({ quiet: true }) }, 15000)
     return () => window.clearInterval(refresh)
@@ -119,6 +131,8 @@ export default function Devices({ admin = false }) {
 
   async function createPairing(device) {
     const platform = String(device.platform || '').toLowerCase()
+    const expectedClient = { windows: 'Windows', linux: 'Linux', macos: 'macOS', android: 'Android', termux: 'Android' }[platform]
+    if (expectedClient && clientProfile.os !== 'Unknown' && clientProfile.os !== expectedClient) { setError(`This browser is running on ${clientProfile.os}, but this device profile is ${platform}. Create a separate ${clientProfile.os} profile for this physical device. No pairing grant was generated.`); return }
     if (!['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)) {
       setError(platform === 'ios' ? 'iOS does not permit this background native-agent workflow.' : 'Browser and this device type do not support a native Shopnoltd executor.')
       return
@@ -177,6 +191,7 @@ export default function Devices({ admin = false }) {
       <Link to="/account">Account settings</Link>
     </div>
 
+    <section style={{ ...card, background: '#f8fafc' }} aria-label="Detected client compatibility"><b>Detected this browser</b><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 8, fontSize: 13 }}><span>OS: {clientProfile.os}</span><span>Browser: {clientProfile.browser} {clientProfile.browserVersion}</span><span>OS version: {clientProfile.osVersion}</span><span>Architecture: {clientProfile.architecture}</span></div><p style={{ margin: '8px 0 0', color: '#64748b', fontSize: 12 }}>Browser detection is advisory only. The installed agent reports the authoritative OS version and CPU architecture. TV, iOS, browser and Render profiles do not get native host installers until their dedicated integrations exist.</p></section>
     {error && <div role="alert" style={{ ...card, borderColor: '#fecaca', color: '#991b1b' }}>{error}</div>}
     {notice && <div role="status" style={{ ...card, borderColor: '#bbf7d0', color: '#166534' }}>{notice}</div>}
     {tokenResult && <div style={{ ...card, borderColor: '#93c5fd' }}>
@@ -213,7 +228,7 @@ export default function Devices({ admin = false }) {
 
     {!adminView && <form onSubmit={addDevice} style={{ ...card, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10, alignItems: 'end' }}>
       <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Device name<input style={input} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. My Windows PC" maxLength={80}/></label>
-      <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Platform<select style={input} value={platform} onChange={e => setPlatform(e.target.value)}><option value="windows">Windows</option><option value="linux">Linux / WSL (systemd)</option><option value="macos">macOS</option><option value="android">Android</option><option value="ios">iPhone / iPad</option><option value="browser">Browser</option><option value="other">Other</option></select></label>
+      <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Platform<select style={input} value={platform} onChange={e => setPlatform(e.target.value)}><option value="windows">Windows</option><option value="linux">Linux / WSL (systemd)</option><option value="macos">macOS</option><option value="android">Android phone / tablet</option><option value="android_tv">Android TV / Google TV (profile only)</option><option value="tizen_tv">Samsung Tizen TV (profile only)</option><option value="webos_tv">LG webOS TV (profile only)</option><option value="roku_tv">Roku TV (profile only)</option><option value="ios">iPhone / iPad (profile only)</option><option value="browser">Browser profile</option><option value="render_service">Render cloud service</option><option value="other">Other</option></select></label>
       <button type="submit" style={button}><Plus size={16}/> Connect Device</button>
     </form>}
 
