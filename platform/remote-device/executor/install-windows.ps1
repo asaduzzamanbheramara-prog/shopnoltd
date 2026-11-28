@@ -121,7 +121,11 @@ if ($BrowserHandoff) {
         Write-Host 'Waiting for the signed-in Shopnoltd website to complete the local pairing handoff...' -ForegroundColor Cyan
         Write-Host 'Keep this Administrator PowerShell window open. The listener is restricted to 127.0.0.1.' -ForegroundColor Yellow
         while ($true) {
-            $context = $listener.GetContext()
+            $contextTask = $listener.GetContextAsync()
+            if (-not $contextTask.Wait([TimeSpan]::FromMinutes(10))) {
+                throw 'Website pairing handoff timed out after 10 minutes. Close this window and start Auto Connect again.'
+            }
+            $context = $contextTask.Result
             $request = $context.Request
             $response = $context.Response
             $origin = $request.Headers['Origin']
@@ -151,7 +155,12 @@ if ($BrowserHandoff) {
                 continue
             }
             if ($request.HttpMethod -eq 'POST' -and $request.Url.AbsolutePath -eq '/pair') {
-                if ($request.ContentLength64 -gt 4096) {
+                if ($request.ContentType -notmatch '^application/json(?:;|$)') {
+                    $response.StatusCode = 415
+                    $response.Close()
+                    continue
+                }
+                if ($request.ContentLength64 -gt 4096 -or $request.ContentLength64 -lt 1) {
                     $response.StatusCode = 413
                     $response.Close()
                     throw 'Local pairing handoff payload is too large.'
