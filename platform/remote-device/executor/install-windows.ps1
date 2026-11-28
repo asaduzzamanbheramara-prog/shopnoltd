@@ -53,7 +53,8 @@ if ($BrowserHandoff) {
     $listener = [System.Net.HttpListener]::new()
     $listener.Prefixes.Add('http://127.0.0.1:43821/')
     $challengeBytes = New-Object byte[] 32
-    [Security.Cryptography.RandomNumberGenerator]::Fill($challengeBytes)
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($challengeBytes)
     $challenge = [Convert]::ToBase64String($challengeBytes).TrimEnd('=').Replace('+','-').Replace('/','_')
     try {
         $listener.Start()
@@ -124,6 +125,7 @@ if ($BrowserHandoff) {
         if ($listener.IsListening) { $listener.Stop() }
         $listener.Close()
         [Array]::Clear($challengeBytes, 0, $challengeBytes.Length)
+        $rng.Dispose()
     }
 } else {
     $pairingSecret = Read-Host 'Paste the one-time Shopnoltd pairing code (input hidden)' -AsSecureString
