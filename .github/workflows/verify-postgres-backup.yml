@@ -22,7 +22,21 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     name: Verify encrypted database and Kubernetes Secrets
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgis/postgis:16-3.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated-restore-only-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - name: Checkout encrypted backup branch
         uses: actions/checkout@v4
@@ -121,7 +135,44 @@ jobs:
 
           [[ "$database_count" -gt 0 ]] || { echo "::error::No database archives were verified."; exit 1; }
           echo "PASS: all $database_count database archives and global roles are readable."
-          echo "NOTE: This validates archive readability, not a full isolated database restore."
+          echo "PASS: archive inventory is ready for isolated restore testing."
+
+      - name: Restore all databases into disposable PostgreSQL (isolated)
+        shell: bash
+        env:
+          PGHOST: postgres
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: isolated-restore-only-password
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/shopnoltd-all-databases"
+          globals="$root/globals.sql"
+          database_list="$root/database-list.txt"
+          dumps_dir="$root/all-databases"
+          test -s "$globals"
+          test -s "$database_list"
+          pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER"
+
+          # This PostgreSQL service is a disposable GitHub-hosted job container.
+          # No production cluster, database, or Kubernetes Secret is contacted here.
+          psql -v ON_ERROR_STOP=1 -d postgres -f "$globals"
+
+          restored=0
+          while IFS= read -r database; do
+            [[ -n "$database" ]] || continue
+            [[ "$database" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::Unsafe database name in archive."; exit 1; }
+            dump="$dumps_dir/$database.dump"
+            test -s "$dump" || { echo "::error::Missing database archive: $database"; exit 1; }
+            createdb --template=template0 "$database"
+            pg_restore --exit-on-error --no-owner --no-privileges --dbname="$database" "$dump"
+            psql -v ON_ERROR_STOP=1 -d "$database" -Atqc 'SELECT current_database(), count(*) FROM pg_class WHERE relkind IN (\'r\',\'p\',\'v\',\'m\')' >/dev/null
+            restored=$((restored + 1))
+            echo "PASS: isolated restore completed for $database"
+          done < "$database_list"
+
+          [[ "$restored" -gt 0 ]] || { echo "::error::No databases were restored."; exit 1; }
+          echo "PASS: full isolated restore completed for $restored PostgreSQL databases."
 
       - name: Remove decrypted artifacts
         if: always()
