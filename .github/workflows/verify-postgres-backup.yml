@@ -207,3 +207,90 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/shopnoltd.dump" "$RUNNER_TEMP/shopnoltd-all-databases.tar.gz" "$RUNNER_TEMP/shopnoltd-secrets.json" "$RUNNER_TEMP/shopnoltd-pg-restore-list.txt" "$RUNNER_TEMP/shopnoltd-globals-restore.sql"
           rm -rf "$RUNNER_TEMP/shopnoltd-all-databases"
+
+  compare-live-secret-inventory:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    name: Compare encrypted Secret snapshot with live K3s (metadata only)
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source for backup integrity verifier
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout latest encrypted backup
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.BACKUP_REPOSITORY }}
+          token: ${{ secrets.BACKUP_REPOSITORY_TOKEN }}
+          ref: database-backups
+          path: backup-source
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Compare snapshot to live Secret inventory without exposing values
+        shell: bash
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "${BACKUP_ENCRYPTION_KEY:-}" || { echo "::error::BACKUP_ENCRYPTION_KEY is missing."; exit 1; }
+          command -v /usr/local/bin/k3s >/dev/null
+          cd backup-source/backup
+          sha256sum -c latest.kubernetes-secrets.json.enc.sha256
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+            -in latest.kubernetes-secrets.json.enc \
+            -out "$RUNNER_TEMP/shopnoltd-backup-secrets-metadata-source.json" \
+            -pass env:BACKUP_ENCRYPTION_KEY
+          /usr/local/bin/k3s kubectl get secrets --all-namespaces -o json \
+            > "$RUNNER_TEMP/shopnoltd-live-secrets-metadata-source.json"
+          python3 - \
+            "$RUNNER_TEMP/shopnoltd-backup-secrets-metadata-source.json" \
+            "$RUNNER_TEMP/shopnoltd-live-secrets-metadata-source.json" <<'PY'
+          import collections, json, pathlib, sys
+
+          def inventory(path):
+              data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+              if data.get("kind") != "List" or not isinstance(data.get("items"), list):
+                  raise SystemExit("Secret inventory is malformed.")
+              result = set()
+              for item in data["items"]:
+                  meta = item.get("metadata") or {}
+                  namespace, name = meta.get("namespace"), meta.get("name")
+                  if not namespace or not name:
+                      raise SystemExit("Secret inventory contains an object without namespace/name.")
+                  result.add((namespace, name, item.get("type", "")))
+              if not result:
+                  raise SystemExit("Secret inventory is empty.")
+              return result
+
+          backup = inventory(sys.argv[1])
+          live = inventory(sys.argv[2])
+          def report(label, items):
+              counts = collections.Counter(ns for ns, _, _ in items)
+              print(f"{label}: {len(items)} Secret objects across {len(counts)} namespaces.")
+              for ns in sorted(counts):
+                  print(f"{label}_NAMESPACE {ns}: {counts[ns]}")
+
+          report("BACKUP", backup)
+          report("LIVE", live)
+          backup_only = sorted(backup - live)
+          live_only = sorted(live - backup)
+          if backup_only or live_only:
+              for ns, name, _ in backup_only:
+                  print(f"BACKUP_ONLY {ns}/{name}")
+              for ns, name, _ in live_only:
+                  print(f"LIVE_ONLY {ns}/{name}")
+              raise SystemExit("FAIL: live and encrypted backup Secret inventories differ (metadata only).")
+          print("PASS: live K3s and encrypted backup Secret inventories match exactly (namespace/name/type only).")
+          PY
+
+      - name: Remove temporary Secret inventory files
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/shopnoltd-backup-secrets-metadata-source.json" "$RUNNER_TEMP/shopnoltd-live-secrets-metadata-source.json"
+
