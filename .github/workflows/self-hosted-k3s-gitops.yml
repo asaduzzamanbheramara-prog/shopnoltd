@@ -8,6 +8,7 @@ on:
       - 'k8s/**'
       - 'platform/**'
       - 'services/**'
+      - '.github/workflows/self-hosted-k3s-gitops.yml'
   workflow_dispatch:
     inputs:
       perform_gitops_sync:
@@ -83,6 +84,31 @@ jobs:
           # Recent-commit diff below must see the workflow-import merge even when
           # the trigger-restart guard is introduced in a follow-up commit.
           fetch-depth: 0
+
+      - name: Ensure kubectl is available on the self-hosted K3s runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl already available: $(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+            echo "Installed job-local kubectl wrapper backed by /usr/local/bin/k3s kubectl."
+          else
+            echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on this self-hosted runner."
+            exit 1
+          fi
 
       - name: Pin reconciliation to the checked-out main revision
         shell: bash
@@ -1380,6 +1406,31 @@ jobs:
       GHCR_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
       GHCR_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
     steps:
+      - name: Ensure kubectl is available on the self-hosted K3s runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl already available: $(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+            echo "Installed job-local kubectl wrapper backed by /usr/local/bin/k3s kubectl."
+          else
+            echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on this self-hosted runner."
+            exit 1
+          fi
+
       - name: Verify runner and dedicated registry credential
         shell: bash
         run: |
@@ -1417,6 +1468,31 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+
+      - name: Ensure kubectl is available on the self-hosted K3s runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl already available: $(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+            echo "Installed job-local kubectl wrapper backed by /usr/local/bin/k3s kubectl."
+          else
+            echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on this self-hosted runner."
+            exit 1
+          fi
 
       - name: Wait for Argo CD to reconcile this commit or a newer descendant
         shell: bash
