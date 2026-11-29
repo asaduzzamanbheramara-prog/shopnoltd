@@ -166,11 +166,15 @@ jobs:
             [[ "$database" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::Unsafe database name in archive."; exit 1; }
             dump="$dumps_dir/$database.dump"
             test -s "$dump" || { echo "::error::Missing database archive: $database"; exit 1; }
-            createdb --template=template0 "$database"
-            pg_restore --exit-on-error --no-owner --no-privileges --no-tablespaces --dbname="$database" "$dump"
-            psql -v ON_ERROR_STOP=1 -d "$database" -Atqc "SELECT current_database(), count(*) FROM pg_class WHERE relkind IN ('r','p','v','m')" >/dev/null
+            # Use a deterministic disposable target name so archives named "postgres",
+            # "template_postgis", or "restore_admin" cannot collide with service databases.
+            suffix="$(printf '%s' "$database" | sha256sum | cut -c1-16)"
+            target_database="dr_$suffix"
+            createdb --template=template0 "$target_database"
+            pg_restore --exit-on-error --no-owner --no-privileges --no-tablespaces --dbname="$target_database" "$dump"
+            psql -v ON_ERROR_STOP=1 -d "$target_database" -Atqc "SELECT current_database(), count(*) FROM pg_class WHERE relkind IN ('r','p','v','m')" >/dev/null
             restored=$((restored + 1))
-            echo "PASS: isolated restore completed for $database"
+            echo "PASS: isolated restore completed for $database -> $target_database"
           done < "$database_list"
 
           [[ "$restored" -gt 0 ]] || { echo "::error::No databases were restored."; exit 1; }
