@@ -159,6 +159,12 @@ jobs:
           test -s "$database_list"
           pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d restore_admin
 
+          # Install the pgvector extension required by Shopnoltd databases into this
+          # disposable PostgreSQL 17 service only. PostGIS is already in the base image.
+          service_container="$(docker ps --filter "ancestor=postgis/postgis:17-3.6" --format '{{.ID}}' | head -n1)"
+          test -n "$service_container" || { echo "::error::Disposable PostgreSQL service container was not found."; exit 1; }
+          docker exec "$service_container" bash -lc 'apt-get update -qq && apt-get install -y -qq postgresql-17-pgvector'
+
           # This PostgreSQL service is a disposable GitHub-hosted job container.
           # No production cluster, database, or Kubernetes Secret is contacted here.
           # Global exports may include production tablespace paths. Restore roles only.
