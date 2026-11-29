@@ -121,9 +121,9 @@ def main() -> int:
                 raise
             branch_exists = False
         if branch_exists:
-            run(["git", "clone", "--quiet", "--single-branch", "--branch", branch, remote, str(clone)], env=env)
+            run(["git", "clone", "--quiet", "--depth=1", "--single-branch", "--branch", branch, remote, str(clone)], env=env)
         else:
-            run(["git", "clone", "--quiet", "--single-branch", "--branch", default_branch, remote, str(clone)], env=env)
+            run(["git", "clone", "--quiet", "--depth=1", "--single-branch", "--branch", default_branch, remote, str(clone)], env=env)
             run(["git", "checkout", "-b", branch], env=env, cwd=clone)
 
         run(["git", "config", "user.name", "Shopnoltd Backup Automation"], env=env, cwd=clone)
