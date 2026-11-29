@@ -166,7 +166,7 @@ jobs:
             test -s "$dump" || { echo "::error::Missing database archive: $database"; exit 1; }
             createdb --template=template0 "$database"
             pg_restore --exit-on-error --no-owner --no-privileges --dbname="$database" "$dump"
-            psql -v ON_ERROR_STOP=1 -d "$database" -Atqc 'SELECT current_database(), count(*) FROM pg_class WHERE relkind IN (\'r\',\'p\',\'v\',\'m\')' >/dev/null
+            psql -v ON_ERROR_STOP=1 -d "$database" -Atqc "SELECT current_database(), count(*) FROM pg_class WHERE relkind IN ('r','p','v','m')" >/dev/null
             restored=$((restored + 1))
             echo "PASS: isolated restore completed for $database"
           done < "$database_list"
