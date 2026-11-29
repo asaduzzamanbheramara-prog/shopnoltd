@@ -29,7 +29,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: isolated-restore-only-password
-          POSTGRES_DB: postgres
+          POSTGRES_DB: restore_admin
         ports:
           - 5432:5432
         options: >-
@@ -103,7 +103,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client
-          pg_restore --list "$RUNNER_TEMP/shopnoltd.dump" > "$RUNNER_TEMP/shopnoltd-pg-restore-list.txt"
+          pg_restore --list "$RUNNER_TEMP/shopnoltd.dump" > "$RUNNER_TEMP/shopnoltd-pg-restore-list.txt" "$RUNNER_TEMP/shopnoltd-globals-restore.sql"
           entries="$(grep -cE '^[0-9]+; ' "$RUNNER_TEMP/shopnoltd-pg-restore-list.txt" || true)"
           [[ "$entries" =~ ^[0-9]+$ ]] && (( entries > 0 )) || { echo "::error::PostgreSQL archive has no recognizable entries."; exit 1; }
           echo "PASS: primary PostgreSQL custom-format archive is readable ($entries entries)."
@@ -152,11 +152,13 @@ jobs:
           dumps_dir="$root/all-databases"
           test -s "$globals"
           test -s "$database_list"
-          pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER"
+          pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d restore_admin
 
           # This PostgreSQL service is a disposable GitHub-hosted job container.
           # No production cluster, database, or Kubernetes Secret is contacted here.
-          psql -v ON_ERROR_STOP=1 -d postgres -f "$globals"
+          # Global exports may include production tablespace paths. Restore roles only.
+          sed '/^CREATE TABLESPACE /d; /^ALTER TABLESPACE /d' "$globals" > "$RUNNER_TEMP/shopnoltd-globals-restore.sql"
+          psql -v ON_ERROR_STOP=1 -d restore_admin -f "$RUNNER_TEMP/shopnoltd-globals-restore.sql"
 
           restored=0
           while IFS= read -r database; do
