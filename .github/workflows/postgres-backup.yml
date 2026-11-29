@@ -39,6 +39,21 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Provide k3s kubectl compatibility wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          wrapper_dir="$RUNNER_TEMP/shopnoltd-kubectl-bin"
+          mkdir -p "$wrapper_dir"
+          cat > "$wrapper_dir/kubectl" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          SH
+          chmod 0755 "$wrapper_dir/kubectl"
+          echo "$wrapper_dir" >> "$GITHUB_PATH"
+          echo "Installed job-scoped kubectl wrapper backed by /usr/local/bin/k3s."
+
       - name: Check runner and cluster access
         shell: bash
         env:
