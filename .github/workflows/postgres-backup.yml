@@ -1,4 +1,5 @@
 name: Shopnoltd encrypted database and Kubernetes Secrets backup
+# A successful backup completion also triggers the isolated restore verification workflow.
 
 on:
   push:
