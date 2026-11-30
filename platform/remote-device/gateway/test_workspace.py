@@ -131,6 +131,30 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
                 await gateway.get_device_workspace_job(self.windows["id"], "job-1", None)
         self.assertEqual(raised.exception.status_code, 404)
 
+    async def test_admin_can_provision_device_for_selected_user(self):
+        registry = AsyncMock(return_value={"id": "new-device", "owner_id": "target-user", "enrollment_token": "must-not-leak"})
+        request = WorkspaceRequest({"name": "User laptop", "platform": "windows", "owner_id": "target-user"})
+        request.body = AsyncMock(return_value=b'{"name":"User laptop","platform":"windows","owner_id":"target-user"}')
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "admin-1", "is_platform_admin": True,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            result = await gateway.create_device(request)
+        self.assertEqual(result["owner_id"], "target-user")
+        self.assertNotIn("enrollment_token", result)
+        payload = __import__("json").loads(registry.await_args.args[2])
+        self.assertEqual(payload["owner_id"], "target-user")
+
+    async def test_regular_user_cannot_assign_device_to_another_user(self):
+        registry = AsyncMock(return_value={"id": "new-device", "owner_id": "owner-1"})
+        request = WorkspaceRequest({"name": "Laptop", "platform": "windows", "owner_id": "victim"})
+        request.body = AsyncMock(return_value=b'{"name":"Laptop","platform":"windows","owner_id":"victim"}')
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "owner-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            result = await gateway.create_device(request)
+        payload = __import__("json").loads(registry.await_args.args[2])
+        self.assertEqual(payload["owner_id"], "owner-1")
+
 
 if __name__ == "__main__":
     unittest.main()
