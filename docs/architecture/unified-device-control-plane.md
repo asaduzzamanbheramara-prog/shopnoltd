@@ -126,6 +126,8 @@ The first vertical slice is now present on the feature branch:
 - Platform administrators can provision device profiles for a selected Keycloak subject; ordinary users can only register devices under their own verified identity.
 - The gateway provides owner/share-checked capability discovery and job submission/result routes.
 - The workspace can run the executor's existing named diagnostic allowlist and poll the result.
+- An experimental Manifest V3 extension now provides user-opt-in active-tab capture, tab inventory, selector-based click/typing and HTTP(S)-only navigation for Chrome/Edge when installed locally and configured with `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID`.
+- This extension is a local browser adapter only; cross-device/admin remote browser sessions still require the authenticated server-side session broker, durable session tickets, audit and revoke flow. Firefox and Safari adapters are not implemented.
 - Diagnostic operations are filtered by platform; Windows-specific WSL/Kubernetes operations are not offered to Linux, macOS or Android.
 - Gateway source and the mounted Kubernetes ConfigMap source are synchronized in the branch.
 - Gateway unit tests cover owner access, unauthorized access, Android capability limits, allowlisted job submission and cross-device job-result isolation.
