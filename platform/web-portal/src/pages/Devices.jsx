@@ -21,7 +21,7 @@ const button = { display: 'inline-flex', alignItems: 'center', gap: 7, border: 0
 const input = { padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 8, minWidth: 0, font: 'inherit' }
 
 const AGENT_RAW = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor'
-const ADB_BRIDGE_RAW = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/feat/unified-device-control-plane/platform/remote-device/executor'
+const ADB_BRIDGE_RAW = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/bfd916f2d833547e46b192d50c5b97ee3d3f6f58/platform/remote-device/executor'
 function androidAdbBridgeCommand(deviceId) {
   return 'd="$HOME/shopnoltd-adb-bridge"; mkdir -p "$d" && curl -fsSL "' + ADB_BRIDGE_RAW + '/agent.py" -o "$d/agent.py" && curl -fsSL "' + ADB_BRIDGE_RAW + '/adb_bridge.py" -o "$d/adb_bridge.py" && curl -fsSL "' + ADB_BRIDGE_RAW + '/install-adb-bridge.sh" -o "$d/install-adb-bridge.sh" && chmod 700 "$d/install-adb-bridge.sh" && SHOPNOLTD_ADB_PATH="/mnt/d/Shopnoltd-Tools/platform-tools/adb.exe" SHOPNOLTD_ADB_SERIAL="192.168.0.101:33461" bash "$d/install-adb-bridge.sh"'
 }
