@@ -142,3 +142,13 @@ This is not yet the requested complete remote-control product. The live desktop 
 - Device agent credentials are random, time-limited and hash-stored. Viewer tickets are single-use with a 60-second TTL. Credentials are carried in WebSocket subprotocols rather than URL query parameters.
 - Relay messages are limited to explicit browser command/event types and a 5 MiB message cap. A 30-day audit stream stores actor, direction, command/event type, request ID and timestamp only—not screenshots, typed text or page contents. The extension still requires visible opt-in and per-origin host permission before it will act.
 - Redis broker failure returns a service-unavailable response; no in-memory fallback is used. A Kubernetes Secret named remote-device-session-broker-secret must be provisioned out of band before deployment. Production broker connectivity, extension installation, real remote session, revoke behavior and hardware/browser E2E remain release gates.
+
+
+### Android ADB bridge implementation update (2026-11-30)
+
+- Added an experimental Windows/Linux-hosted ADB bridge that reuses the existing outbound executor HMAC enrollment, heartbeat and named-job protocol.
+- The bridge requires an explicit owner-authorized ADB serial and confirms the transport is in the authorized device state before consuming a one-time enrollment token.
+- Android capability allowlist now includes read-only device details, battery, network-interface and data-partition diagnostics. The Devices workspace labels these operations.
+- Automated bridge tests cover fixed command allowlists, parsing, missing/unauthorized transport and explicit serial selection.
+- This does not implement Android screen streaming, touch input, interactive shell or file transfer. Those remain disabled until a separate visible consent/session adapter is built and hardware-tested.
+- The bridge is not enrolled against a production device yet; the owner must first create an Android device profile and generate its one-time enrollment token in the Devices page.
