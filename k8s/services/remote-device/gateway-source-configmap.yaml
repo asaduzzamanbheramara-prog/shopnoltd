@@ -106,6 +106,14 @@ data:
         return _browser_broker
     
     
+    @app.on_event("shutdown")
+    async def close_browser_broker():
+        global _browser_broker
+        if _browser_broker is not None:
+            await _browser_broker.aclose()
+            _browser_broker = None
+    
+    
     async def load_browser_session(session_id: str) -> dict:
         broker = await browser_broker()
         raw = await broker.get(f"shopnoltd:browser-session:{session_id}")
@@ -126,11 +134,14 @@ data:
         incoming_channel: str,
         outgoing_channel: str,
         allowed_types: set[str],
+        subprotocol: str | None = None,
+        actor_id: str = "unknown",
+        direction: str = "unknown",
     ):
         broker = await browser_broker()
         pubsub = broker.pubsub()
         await pubsub.subscribe(outgoing_channel)
-        await websocket.accept()
+        await websocket.accept(subprotocol=subprotocol)
     
         async def send_events():
             while True:
@@ -156,6 +167,20 @@ data:
                     await websocket.close(code=1008, reason="message type is not allowed")
                     break
                 await broker.publish(incoming_channel, json.dumps(payload, separators=(",", ":")))
+                audit_key = f"shopnoltd:browser-audit:{session_id}"
+                await broker.xadd(
+                    audit_key,
+                    {
+                        "actor": actor_id[:255],
+                        "direction": direction,
+                        "type": str(payload.get("type") or "")[:80],
+                        "request_id": str(payload.get("request_id") or "")[:100],
+                        "at": str(int(__import__("time").time())),
+                    },
+                    maxlen=1000,
+                    approximate=True,
+                )
+                await broker.expire(audit_key, 30 * 24 * 60 * 60)
         except WebSocketDisconnect:
             pass
         finally:
@@ -913,9 +938,11 @@ data:
     async def create_browser_session(device_id: str, request: Request):
         device = await owned_device(device_id, request)
         platform = str(device.get("platform") or "").lower()
-        if platform not in {"chrome", "edge"}:
+        if platform not in {"chrome", "edge", "brave", "opera"}:
             raise HTTPException(status_code=409, detail="remote browser sessions currently require the Shopnoltd Chrome/Edge extension")
         identity = await verify_user(request)
+        if identity["subject"] != device.get("owner_id"):
+            raise HTTPException(status_code=403, detail="only the device owner can pair this local browser as its agent; admins and shared users can view owner-consented sessions")
         session_id = secrets.token_urlsafe(24)
         agent_token = secrets.token_urlsafe(32)
         record = {
@@ -928,14 +955,24 @@ data:
             "revoked": False,
         }
         broker = await browser_broker()
-        await broker.set(
-            f"shopnoltd:browser-session:{session_id}",
-            json.dumps(record, separators=(",", ":")),
-            ex=BROWSER_SESSION_TTL_SECONDS,
+        try:
+            await broker.set(
+                f"shopnoltd:browser-session:{session_id}",
+                json.dumps(record, separators=(",", ":")),
+                ex=BROWSER_SESSION_TTL_SECONDS,
+            )
+            device_sessions_key = f"shopnoltd:browser-sessions:{device_id}"
+            await broker.sadd(device_sessions_key, session_id)
+            await broker.expire(device_sessions_key, BROWSER_SESSION_TTL_SECONDS)
+        except RedisError as exc:
+            raise HTTPException(status_code=503, detail="could not persist browser session") from exc
+        await broker.xadd(
+            f"shopnoltd:browser-audit:{session_id}",
+            {"actor": identity["subject"], "direction": "control_plane", "type": "session.created", "request_id": "", "at": str(record["created_at"])},
+            maxlen=1000,
+            approximate=True,
         )
-        device_sessions_key = f"shopnoltd:browser-sessions:{device_id}"
-        await broker.sadd(device_sessions_key, session_id)
-        await broker.expire(device_sessions_key, BROWSER_SESSION_TTL_SECONDS)
+        await broker.expire(f"shopnoltd:browser-audit:{session_id}", 30 * 24 * 60 * 60)
         return {
             "session_id": session_id,
             "agent_token": agent_token,
@@ -949,7 +986,10 @@ data:
     async def list_browser_sessions(device_id: str, request: Request):
         await owned_device(device_id, request)
         broker = await browser_broker()
-        session_ids = await broker.smembers(f"shopnoltd:browser-sessions:{device_id}")
+        try:
+            session_ids = await broker.smembers(f"shopnoltd:browser-sessions:{device_id}")
+        except RedisError as exc:
+            raise HTTPException(status_code=503, detail="browser session index is unavailable") from exc
         sessions = []
         for session_id in sorted(session_ids):
             try:
@@ -979,11 +1019,14 @@ data:
         ticket = secrets.token_urlsafe(32)
         ticket_key = "shopnoltd:browser-viewer-ticket:" + hashlib.sha256(ticket.encode()).hexdigest()
         broker = await browser_broker()
-        await broker.set(
-            ticket_key,
-            json.dumps({"session_id": session_id, "subject": identity["subject"]}, separators=(",", ":")),
-            ex=BROWSER_VIEWER_TICKET_TTL_SECONDS,
-        )
+        try:
+            await broker.set(
+                ticket_key,
+                json.dumps({"session_id": session_id, "subject": identity["subject"]}, separators=(",", ":")),
+                ex=BROWSER_VIEWER_TICKET_TTL_SECONDS,
+            )
+        except RedisError as exc:
+            raise HTTPException(status_code=503, detail="could not issue browser viewer ticket") from exc
         return {
             "ticket": ticket,
             "viewer_ws_path": f"/api/browser-viewer/ws/{session_id}",
@@ -1004,14 +1047,36 @@ data:
             json.dumps(record, separators=(",", ":")),
             ex=30,
         )
+        await broker.xadd(
+            f"shopnoltd:browser-audit:{session_id}",
+            {"actor": (await verify_user(request))["subject"], "direction": "control_plane", "type": "session.revoked", "request_id": "", "at": str(int(__import__("time").time()))},
+            maxlen=1000,
+            approximate=True,
+        )
+        await broker.expire(f"shopnoltd:browser-audit:{session_id}", 30 * 24 * 60 * 60)
         await broker.publish(f"shopnoltd:browser:{session_id}:agent", json.dumps({"type": "session.closed"}))
         await broker.publish(f"shopnoltd:browser:{session_id}:viewer", json.dumps({"type": "session.closed"}))
         return {"revoked": True, "session_id": session_id}
     
     
+    @app.get("/api/devices/{device_id}/browser-sessions/{session_id}/audit")
+    async def list_browser_session_audit(device_id: str, session_id: str, request: Request):
+        await owned_device(device_id, request)
+        record = await load_browser_session(session_id)
+        if record.get("device_id") != device_id:
+            raise HTTPException(status_code=404, detail="browser session not found")
+        broker = await browser_broker()
+        try:
+            rows = await broker.xrevrange(f"shopnoltd:browser-audit:{session_id}", count=100)
+        except RedisError as exc:
+            raise HTTPException(status_code=503, detail="browser session audit is unavailable") from exc
+        return [{"id": row_id, **fields} for row_id, fields in rows]
+    
+    
     @app.websocket("/api/browser-agent/ws/{session_id}")
     async def browser_agent_socket(websocket: WebSocket, session_id: str):
-        token = websocket.query_params.get("token", "")
+        protocols = [value.strip() for value in websocket.headers.get("sec-websocket-protocol", "").split(",") if value.strip()]
+        token = protocols[1] if len(protocols) == 2 and protocols[0] == "shopnoltd-device" else ""
         if not token:
             await websocket.close(code=4401, reason="device token required")
             return
@@ -1033,6 +1098,9 @@ data:
                     f"shopnoltd:browser:{session_id}:viewer",
                     f"shopnoltd:browser:{session_id}:agent",
                     BROWSER_AGENT_EVENTS,
+                    "shopnoltd-device",
+                    "device:" + str(record.get("device_id") or session_id),
+                    "agent_to_viewer",
                 )
             finally:
                 raw_current = await broker.get(session_key)
@@ -1050,14 +1118,19 @@ data:
     
     @app.websocket("/api/browser-viewer/ws/{session_id}")
     async def browser_viewer_socket(websocket: WebSocket, session_id: str):
-        ticket = websocket.query_params.get("ticket", "")
+        origin = websocket.headers.get("origin", "")
+        if origin not in {"https://shopnoltd.dpdns.org", "https://devices.shopnoltd.dpdns.org"}:
+            await websocket.close(code=4403, reason="untrusted viewer origin")
+            return
+        protocols = [value.strip() for value in websocket.headers.get("sec-websocket-protocol", "").split(",") if value.strip()]
+        ticket = protocols[1] if len(protocols) == 2 and protocols[0] == "shopnoltd-viewer" else ""
         if not ticket:
             await websocket.close(code=4401, reason="viewer ticket required")
             return
         try:
             broker = await browser_broker()
             ticket_key = "shopnoltd:browser-viewer-ticket:" + hashlib.sha256(ticket.encode()).hexdigest()
-            raw = await broker.get(ticket_key)
+            raw = await broker.getdel(ticket_key)
             if not raw:
                 await websocket.close(code=4403, reason="viewer ticket expired or already used")
                 return
@@ -1075,6 +1148,9 @@ data:
                 f"shopnoltd:browser:{session_id}:agent",
                 f"shopnoltd:browser:{session_id}:viewer",
                 BROWSER_VIEWER_COMMANDS,
+                "shopnoltd-viewer",
+                str(ticket_data.get("subject") or "unknown"),
+                "viewer_to_agent",
             )
         except (HTTPException, RedisError, ValueError):
             await websocket.close(code=1013, reason="session broker unavailable")
@@ -1115,8 +1191,8 @@ data:
         elif tv:
             capabilities["reason"] = "This TV profile has no vendor-specific control adapter enrolled."
         elif platform in {"browser", "chrome", "edge", "brave", "opera", "firefox", "safari"}:
-            if platform in {"chrome", "edge"}:
-                capabilities["reason"] = "Install the Shopnoltd Chrome/Edge extension in this browser and explicitly enable it locally. Cross-device admin sessions are not enabled yet."
+            if platform in {"chrome", "edge", "brave", "opera"}:
+                capabilities["reason"] = "Install the Shopnoltd Manifest V3 extension in this Chromium-based browser and explicitly enable it locally. Browser control remains limited to granted origins."
             else:
                 capabilities["reason"] = "Browser profile is registered for inventory. A supported remote-control adapter is not available for this browser yet."
         elif platform == "render_service":
