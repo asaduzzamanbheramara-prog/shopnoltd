@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RefreshCw, Monitor, Plus, Trash2, Copy, ShieldCheck, ExternalLink } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
-import { isPlatformAdmin } from '../lib/jwt'
+import { decodeToken, isPlatformAdmin } from '../lib/jwt'
 import DeviceControlWorkspace from '../components/DeviceControlWorkspace'
 
 const API = 'https://devices.shopnoltd.dpdns.org'
@@ -44,7 +44,7 @@ async function request(path, options = {}) {
   return data
 }
 
-function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect, request }) {
+function DeviceCard({ device, admin, currentSubject, onDelete, onShare, onAutoConnect, onConnect, request }) {
   const [busy, setBusy] = useState(false)
   const [controlOpen, setControlOpen] = useState(false)
   const platform = String(device.platform || '').toLowerCase()
@@ -76,12 +76,14 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
       {device.meshcentral_node_id && !mobile && <button type="button" style={{ ...button, background: '#475569' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> MeshCentral</button>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
     </div>
-    {controlOpen && <DeviceControlWorkspace device={device} request={request} canStartBrowserSession={!admin && !device.shared_access} onClose={() => setControlOpen(false)} onConnect={onConnect}/>}
+    {controlOpen && <DeviceControlWorkspace device={device} request={request} canStartBrowserSession={!device.shared_access && !!currentSubject && device.owner_id === currentSubject} onClose={() => setControlOpen(false)} onConnect={onConnect}/>}
   </article>
 }
 
 export default function Devices({ admin = false }) {
   const platformAdmin = isPlatformAdmin()
+  const tokenPayload = decodeToken(localStorage.getItem('shopno_token') || '')
+  const currentSubject = typeof tokenPayload?.sub === 'string' ? tokenPayload.sub : ''
   const adminView = admin && platformAdmin
   const [devices, setDevices] = useState([])
   const [name, setName] = useState('')
@@ -243,7 +245,7 @@ export default function Devices({ admin = false }) {
     </form>
 
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 12px', color: '#475569' }}><ShieldCheck size={17}/><b>{devices.length} {adminView ? 'registered devices across Shopnoltd' : 'devices available to your account'}</b></div>
-    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onConnect={connectDevice} request={request}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
+    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} currentSubject={currentSubject} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onConnect={connectDevice} request={request}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
     <p style={{ color: '#64748b', fontSize: 12, lineHeight: 1.6 }}>Security: ownership is assigned by the authenticated gateway, not by browser-supplied user IDs. Remote control is available only after a device agent is enrolled and linked. Android Termux enrollment is experimental and limited to heartbeat, network inventory and approved diagnostics; it does not provide screen control. iOS native-agent support is not yet available. Desktop remote screen access requires a separately authorized MeshCentral agent.</p>
   </main>
 }
