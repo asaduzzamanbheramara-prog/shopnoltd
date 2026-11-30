@@ -36,6 +36,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
   const [remoteBrowserStatus, setRemoteBrowserStatus] = useState('')
   const [remoteBrowserSocket, setRemoteBrowserSocket] = useState(null)
   const [remoteBrowserSessionId, setRemoteBrowserSessionId] = useState('')
+  const [remoteBrowserSessions, setRemoteBrowserSessions] = useState([])
 
   async function load() {
     setLoading(true)
@@ -85,6 +86,32 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
     if (!remoteBrowserSocket || remoteBrowserSocket.readyState !== WebSocket.OPEN) throw new Error('Remote browser session is not connected.')
     remoteBrowserSocket.send(JSON.stringify({ type, request_id: String(Date.now()) + '-' + Math.random().toString(16).slice(2), ...payload }))
   }
+  const openBrowserViewer = async sessionId => {
+    const ticket = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(sessionId) + '/viewer-ticket', { method: 'POST' })
+    const viewer = new WebSocket('wss://devices.shopnoltd.dpdns.org' + ticket.viewer_ws_path + '?ticket=' + encodeURIComponent(ticket.ticket))
+    setRemoteBrowserSessionId(sessionId)
+    setRemoteBrowserSocket(viewer)
+    viewer.onopen = () => {
+      setRemoteBrowserStatus('Remote browser connected. Local user consent is active.')
+      viewer.send(JSON.stringify({ type: 'status', request_id: 'status-' + Date.now() }))
+      viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() }))
+    }
+    viewer.onmessage = event => {
+      try {
+        const message = JSON.parse(event.data)
+        if (message.type === 'error') { setBrowserError(message.error || 'Remote browser command failed.'); return }
+        if (message.type === 'command.result') {
+          if (message.command_type === 'tabs.list') setBrowserTabs(message.result?.tabs || [])
+          if (message.command_type === 'status') setBrowserEnabled(message.result?.enabled === true)
+          if (message.command_type === 'screen.capture') setBrowserScreen(message.result?.dataUrl || '')
+          if (['tab.activate', 'tab.click', 'tab.type', 'tab.navigate'].includes(message.command_type)) viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() }))
+        }
+        if (message.type === 'session.closed') { setRemoteBrowserStatus('Remote browser session was revoked.'); setRemoteBrowserSocket(null); setRemoteBrowserSessionId('') }
+      } catch { setBrowserError('Invalid response from remote browser.') }
+    }
+    viewer.onerror = () => setBrowserError('Remote browser viewer connection failed.')
+    viewer.onclose = () => { setRemoteBrowserSocket(null); setRemoteBrowserStatus('Remote browser disconnected.') }
+  }
   const startRemoteBrowserSession = async () => {
     setBrowserError('')
     setRemoteBrowserStatus('Requesting a consent-based browser session…')
@@ -93,34 +120,29 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
       const runtime = window.chrome?.runtime
       if (!runtime?.sendMessage) throw new Error('Install the Shopnoltd Browser Control extension in Chrome or Edge first.')
       const created = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions', { method: 'POST' })
-      setRemoteBrowserSessionId(created.session_id)
       const gatewayWs = 'wss://devices.shopnoltd.dpdns.org/api/browser-agent/ws/' + encodeURIComponent(created.session_id)
       const paired = await runtime.sendMessage(browserExtensionId, { type: 'broker.connect', sessionId: created.session_id, agentToken: created.agent_token, gatewayUrl: gatewayWs })
-      if (paired?.error || paired?.connected !== true) throw new Error(paired?.error || 'Browser extension did not connect to the session broker.')
-      const ticket = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(created.session_id) + '/viewer-ticket', { method: 'POST' })
-      const viewer = new WebSocket('wss://devices.shopnoltd.dpdns.org' + ticket.viewer_ws_path + '?ticket=' + encodeURIComponent(ticket.ticket))
-      setRemoteBrowserSocket(viewer)
-      viewer.onopen = () => { setRemoteBrowserStatus('Remote browser connected. Local user consent is active.'); viewer.send(JSON.stringify({ type: 'status', request_id: 'status-' + Date.now() })); viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() })) }
-      viewer.onmessage = event => {
-        try {
-          const message = JSON.parse(event.data)
-          if (message.type === 'error') { setBrowserError(message.error || 'Remote browser command failed.'); return }
-          if (message.type === 'command.result') {
-            if (message.command_type === 'tabs.list') setBrowserTabs(message.result?.tabs || [])
-            if (message.command_type === 'status') setBrowserEnabled(message.result?.enabled === true)
-            if (message.command_type === 'screen.capture') setBrowserScreen(message.result?.dataUrl || '')
-            if (message.command_type === 'tab.activate' || message.command_type === 'tab.click' || message.command_type === 'tab.type' || message.command_type === 'tab.navigate') viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() }))
-          }
-          if (message.type === 'session.closed') { setRemoteBrowserStatus('Remote browser session was revoked.'); setRemoteBrowserSocket(null) }
-        } catch { setBrowserError('Invalid response from remote browser.') }
+      if (paired?.error || paired?.connected !== true) {
+        await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(created.session_id), { method: 'DELETE' }).catch(() => {})
+        throw new Error(paired?.error || 'Browser extension did not connect to the session broker.')
       }
-      viewer.onerror = () => setBrowserError('Remote browser viewer connection failed.')
-      viewer.onclose = () => { setRemoteBrowserSocket(null); setRemoteBrowserStatus('Remote browser disconnected.') }
-      setBrowserEnabled(true)
+      await openBrowserViewer(created.session_id)
+      await listRemoteBrowserSessions()
     } catch (e) {
       setBrowserError(e.message)
       setRemoteBrowserStatus('')
     }
+  }
+  const listRemoteBrowserSessions = async () => {
+    try {
+      const sessions = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions')
+      setRemoteBrowserSessions(Array.isArray(sessions) ? sessions : [])
+    } catch (e) { setBrowserError(e.message) }
+  }
+  const viewRemoteBrowserSession = async sessionId => {
+    setBrowserError('')
+    try { await openBrowserViewer(sessionId) }
+    catch (e) { setBrowserError(e.message) }
   }
   const stopRemoteBrowserSession = async () => {
     try {
@@ -188,10 +210,18 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" style={action} onClick={refreshBrowser}>Connect local extension</button>
           <button type="button" style={{ ...action, background: '#0369a1' }} onClick={captureBrowser}>Capture active tab</button>
-          <button type="button" style={{ ...action, background: '#0f766e' }} onClick={startRemoteBrowserSession} disabled={!!remoteBrowserSocket}>Start remote user/admin session</button>
-          {remoteBrowserSocket && <button type="button" style={{ ...action, background: '#b91c1c' }} onClick={stopRemoteBrowserSession}>Disconnect remote session</button>}
+          <button type="button" style={{ ...action, background: '#0f766e' }} onClick={startRemoteBrowserSession} disabled={!!remoteBrowserSocket}>Start this browser as a remote device</button>
+          <button type="button" style={{ ...action, background: '#475569' }} onClick={listRemoteBrowserSessions}>Find active user sessions</button>
+          {remoteBrowserSocket && <button type="button" style={{ ...action, background: '#b91c1c' }} onClick={stopRemoteBrowserSession}>Revoke remote session</button>}
         </div>
         {remoteBrowserStatus && <p role="status" style={muted}>{remoteBrowserStatus}</p>}
+        {!!remoteBrowserSessions.length && <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+          <b style={{ fontSize: 13 }}>Authorized browser sessions</b>
+          {remoteBrowserSessions.map(session => <div key={session.session_id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 8, border: '1px solid #e2e8f0', borderRadius: 7, fontSize: 12 }}>
+            <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{session.session_id} · {session.agent_connected ? 'Browser online' : 'Waiting for browser'}</span>
+            <button type="button" style={{ ...action, padding: '5px 8px' }} disabled={!session.agent_connected || !!remoteBrowserSocket} onClick={() => viewRemoteBrowserSession(session.session_id)}>View user browser</button>
+          </div>)}
+        </div>}
         {browserEnabled && <p role="status" style={{ color: '#166534', fontSize: 13 }}>Extension connected with local user consent.</p>}
         {browserError && <p role="alert" style={{ color: '#991b1b', fontSize: 13 }}>{browserError}</p>}
         {browserScreen && <img src={browserScreen} alt="User-consented active browser tab" style={{ display: 'block', width: '100%', maxHeight: 420, objectFit: 'contain', marginTop: 10, background: '#0f172a', borderRadius: 8 }}/>}
