@@ -234,6 +234,16 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stored, {"session_id": "session-123", "subject": "shared-user-1"})
 
 
+    async def test_revoked_browser_session_remains_listed_for_audit(self):
+        chrome = dict(self.windows, platform="chrome")
+        broker = SimpleNamespace(smembers=AsyncMock(return_value={"session-1"}), srem=AsyncMock())
+        record = {"session_id": "session-1", "device_id": chrome["id"], "revoked": True, "agent_connected": False}
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
+             patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)), \
+             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)):
+            result = await gateway.list_browser_sessions(chrome["id"], None)
+        self.assertTrue(result[0]["revoked"])
+
     async def test_owner_can_read_metadata_audit_after_session_revoke(self):
         chrome = dict(self.windows, platform="chrome")
         broker = SimpleNamespace(xrevrange=AsyncMock(return_value=[("1-0", {"type": "session.revoked", "actor": "owner-1"})]))
