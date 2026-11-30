@@ -109,7 +109,7 @@ async def close_browser_broker():
         _browser_broker = None
 
 
-async def load_browser_session(session_id: str) -> dict:
+async def load_browser_session(session_id: str, allow_revoked: bool = False) -> dict:
     broker = await browser_broker()
     try:
         raw = await broker.get(f"shopnoltd:browser-session:{session_id}")
@@ -121,7 +121,7 @@ async def load_browser_session(session_id: str) -> dict:
         value = json.loads(raw)
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=503, detail="browser session record is invalid") from exc
-    if not isinstance(value, dict) or value.get("revoked") is True:
+    if not isinstance(value, dict) or (value.get("revoked") is True and not allow_revoked):
         raise HTTPException(status_code=404, detail="browser session not found or expired")
     return value
 
@@ -937,7 +937,7 @@ async def create_browser_session(device_id: str, request: Request):
     device = await owned_device(device_id, request)
     platform = str(device.get("platform") or "").lower()
     if platform not in {"chrome", "edge", "brave", "opera"}:
-        raise HTTPException(status_code=409, detail="remote browser sessions currently require the Shopnoltd Chrome/Edge extension")
+        raise HTTPException(status_code=409, detail="remote browser sessions currently require the Shopnoltd Chromium-based browser extension")
     identity = await verify_user(request)
     if identity["subject"] != device.get("owner_id"):
         raise HTTPException(status_code=403, detail="only the device owner can pair this local browser as its agent; admins and shared users can view owner-consented sessions")
@@ -1069,7 +1069,7 @@ async def revoke_browser_session(device_id: str, session_id: str, request: Reque
 @app.get("/api/devices/{device_id}/browser-sessions/{session_id}/audit")
 async def list_browser_session_audit(device_id: str, session_id: str, request: Request):
     await owned_device(device_id, request)
-    record = await load_browser_session(session_id)
+    record = await load_browser_session(session_id, allow_revoked=True)
     if record.get("device_id") != device_id:
         raise HTTPException(status_code=404, detail="browser session not found")
     broker = await browser_broker()
