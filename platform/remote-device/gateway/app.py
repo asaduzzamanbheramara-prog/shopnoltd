@@ -922,14 +922,17 @@ async def create_browser_session(device_id: str, request: Request):
         "revoked": False,
     }
     broker = await browser_broker()
-    await broker.set(
-        f"shopnoltd:browser-session:{session_id}",
-        json.dumps(record, separators=(",", ":")),
-        ex=BROWSER_SESSION_TTL_SECONDS,
-    )
-    device_sessions_key = f"shopnoltd:browser-sessions:{device_id}"
-    await broker.sadd(device_sessions_key, session_id)
-    await broker.expire(device_sessions_key, BROWSER_SESSION_TTL_SECONDS)
+    try:
+        await broker.set(
+            f"shopnoltd:browser-session:{session_id}",
+            json.dumps(record, separators=(",", ":")),
+            ex=BROWSER_SESSION_TTL_SECONDS,
+        )
+        device_sessions_key = f"shopnoltd:browser-sessions:{device_id}"
+        await broker.sadd(device_sessions_key, session_id)
+        await broker.expire(device_sessions_key, BROWSER_SESSION_TTL_SECONDS)
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="could not persist browser session") from exc
     return {
         "session_id": session_id,
         "agent_token": agent_token,
@@ -943,7 +946,10 @@ async def create_browser_session(device_id: str, request: Request):
 async def list_browser_sessions(device_id: str, request: Request):
     await owned_device(device_id, request)
     broker = await browser_broker()
-    session_ids = await broker.smembers(f"shopnoltd:browser-sessions:{device_id}")
+    try:
+        session_ids = await broker.smembers(f"shopnoltd:browser-sessions:{device_id}")
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="browser session index is unavailable") from exc
     sessions = []
     for session_id in sorted(session_ids):
         try:
@@ -973,11 +979,14 @@ async def create_browser_viewer_ticket(device_id: str, session_id: str, request:
     ticket = secrets.token_urlsafe(32)
     ticket_key = "shopnoltd:browser-viewer-ticket:" + hashlib.sha256(ticket.encode()).hexdigest()
     broker = await browser_broker()
-    await broker.set(
-        ticket_key,
-        json.dumps({"session_id": session_id, "subject": identity["subject"]}, separators=(",", ":")),
-        ex=BROWSER_VIEWER_TICKET_TTL_SECONDS,
-    )
+    try:
+        await broker.set(
+            ticket_key,
+            json.dumps({"session_id": session_id, "subject": identity["subject"]}, separators=(",", ":")),
+            ex=BROWSER_VIEWER_TICKET_TTL_SECONDS,
+        )
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="could not issue browser viewer ticket") from exc
     return {
         "ticket": ticket,
         "viewer_ws_path": f"/api/browser-viewer/ws/{session_id}",
@@ -1058,7 +1067,7 @@ async def browser_viewer_socket(websocket: WebSocket, session_id: str):
     try:
         broker = await browser_broker()
         ticket_key = "shopnoltd:browser-viewer-ticket:" + hashlib.sha256(ticket.encode()).hexdigest()
-        raw = await broker.get(ticket_key)
+        raw = await broker.getdel(ticket_key)
         if not raw:
             await websocket.close(code=4403, reason="viewer ticket expired or already used")
             return
