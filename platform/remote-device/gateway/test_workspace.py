@@ -301,5 +301,62 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.status_code, 404)
 
 
+    async def test_platform_admin_can_create_share_for_any_users_device(self):
+        user_device = dict(self.windows, owner_id="ordinary-user-42")
+        registry = AsyncMock(side_effect=[
+            [user_device],
+            {"token": "one-time-share-token", "expires_at": "2030-01-01T00:00:00Z"},
+        ])
+        request = WorkspaceRequest({"expires_in_hours": 12})
+        request.body = AsyncMock(return_value=b'{"expires_in_hours":12}')
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "admin-1", "is_platform_admin": True,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            result = await gateway.create_device_share(user_device["id"], request)
+        self.assertEqual(result["device_id"], user_device["id"])
+        self.assertTrue(result["single_use"])
+        self.assertIn("/?share=one-time-share-token", result["share_url"])
+        payload = __import__("json").loads(registry.await_args_list[1].args[2])
+        self.assertEqual(payload["created_by"], "admin-1")
+        self.assertEqual(payload["expires_in_hours"], 12)
+
+    async def test_unrelated_user_cannot_create_share_for_users_device(self):
+        user_device = dict(self.windows, owner_id="ordinary-user-42")
+        registry = AsyncMock(return_value=[user_device])
+        request = WorkspaceRequest({"expires_in_hours": 12})
+        request.body = AsyncMock(return_value=b'{"expires_in_hours":12}')
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "unrelated-user", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.create_device_share(user_device["id"], request)
+        self.assertEqual(raised.exception.status_code, 404)
+        registry.assert_awaited_once_with("GET", "/api/devices", parse_json=True)
+
+    async def test_platform_admin_can_revoke_share_from_any_users_device(self):
+        user_device = dict(self.windows, owner_id="ordinary-user-42")
+        registry = AsyncMock(side_effect=[
+            [user_device],
+            {"ok": True, "revoked": True},
+        ])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "admin-1", "is_platform_admin": True,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            result = await gateway.revoke_device_share(user_device["id"], "shared-user-1", None)
+        self.assertEqual(result, {"ok": True, "revoked": True})
+        registry.assert_awaited_with("DELETE", f"/api/devices/{user_device['id']}/shares/shared-user-1")
+
+    async def test_unrelated_user_cannot_revoke_share_from_users_device(self):
+        user_device = dict(self.windows, owner_id="ordinary-user-42")
+        registry = AsyncMock(return_value=[user_device])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "unrelated-user", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.revoke_device_share(user_device["id"], "shared-user-1", None)
+        self.assertEqual(raised.exception.status_code, 404)
+        registry.assert_awaited_once_with("GET", "/api/devices", parse_json=True)
+
+
 if __name__ == "__main__":
     unittest.main()
