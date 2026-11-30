@@ -1,4 +1,4 @@
-﻿const ALLOWED_ORIGINS = new Set([
+const ALLOWED_ORIGINS = new Set([
   'https://shopnoltd.dpdns.org',
   'https://devices.shopnoltd.dpdns.org',
 ]);
@@ -187,6 +187,7 @@ async function connectBroker(message) {
   });
   return { connected: true, sessionId: String(message.sessionId) };
 }
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'browser.disable') {
     if (brokerSocket) brokerSocket.close(1000, 'local user disabled browser control');
