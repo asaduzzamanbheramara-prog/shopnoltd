@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Shopnoltd Browser Control",
+  "version": "0.1.0",
+  "description": "User-consented browser tab workspace for Shopnoltd.",
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://shopnoltd.dpdns.org/*",
+    "https://devices.shopnoltd.dpdns.org/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://shopnoltd.dpdns.org/*",
+      "https://devices.shopnoltd.dpdns.org/*"
+    ]
+  },
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Shopnoltd Browser Control"
+  }
+}
