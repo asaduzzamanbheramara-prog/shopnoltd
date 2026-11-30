@@ -79,7 +79,7 @@ All routes must use the existing authenticated user identity and server-side own
 ### Phase 1 — desktop and web vertical slice
 - Windows/Linux/macOS screen adapter through the existing approved MeshCentral integration.
 - Same-origin control workspace with screen panel, diagnostics, approved jobs, file capability placeholder until backend is ready.
-- Browser adapter based on an opt-in extension/user-started session, initially limited to tabs and browser-scoped actions.
+- Browser adapter based on an opt-in extension/user-started session, initially limited to tabs and browser-scoped actions. Chromium baseline: Chrome and Edge; Brave and Opera are experimental. Firefox and Safari remain inventory-only.
 - Do not expose arbitrary PTY or filesystem access in this phase.
 
 ### Phase 2 — safe terminal and file operations
@@ -126,7 +126,7 @@ The first vertical slice is now present on the feature branch:
 - Platform administrators can provision device profiles for a selected Keycloak subject; ordinary users can only register devices under their own verified identity.
 - The gateway provides owner/share-checked capability discovery and job submission/result routes.
 - The workspace can run the executor's existing named diagnostic allowlist and poll the result.
-- An experimental Manifest V3 extension now provides user-opt-in active-tab capture, tab inventory, selector-based click/typing and HTTP(S)-only navigation for Chrome/Edge when installed locally and configured with `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID`.
+- An experimental Manifest V3 extension now provides user-opt-in active-tab capture, tab inventory, selector-based click/typing and HTTP(S)-only navigation for Chrome/Edge and experimentally Brave/Opera when installed locally and configured with `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID`.
 - The extension now supports an owner-paired outbound WebSocket agent and a Redis-backed cross-device browser session relay. Device tokens are hash-stored; viewer tickets are single-use and expire after 60 seconds; WSS subprotocols keep credentials out of request URLs. Admins and explicitly shared users can discover and view owner-consented sessions, and authorized users can revoke them. Commands are type-allowlisted and remain gated by local extension opt-in and per-origin permissions. Firefox and Safari adapters are not implemented.
 - Diagnostic operations are filtered by platform; Windows-specific WSL/Kubernetes operations are not offered to Linux, macOS or Android.
 - Gateway source and the mounted Kubernetes ConfigMap source are synchronized in the branch.
