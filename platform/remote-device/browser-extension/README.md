@@ -14,6 +14,18 @@ This is a Manifest V3 extension for Chromium-based browsers (Google Chrome, Micr
 
 The portal may also preconfigure `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID` at build time. The workspace field overrides that default for local testing; do not guess or hard-code a developer's local extension ID.
 
+## Broker prerequisite
+
+The gateway uses a dedicated password-protected Redis instance, not the shared application Redis. Before syncing the remote-device Kustomization in a cluster, create the broker password Secret out of band:
+
+```bash
+kubectl -n shopno-tools create secret generic remote-device-session-broker-secret \
+  --from-literal=password="$(openssl rand -hex 32)" \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Do not commit the generated password or a rendered Secret manifest. The broker is internal-only, has persistent AOF storage, accepts ingress only from the remote-device gateway, and has no network egress. The gateway fails closed if the Secret or broker is unavailable. This prerequisite has not been applied to the production cluster.
+
 ## Security model
 
 - The extension accepts external messages only from the two Shopnoltd HTTPS portal origins declared in the manifest.
@@ -23,7 +35,7 @@ The portal may also preconfigure `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID` at build 
 - It exposes tab metadata and a visible-tab JPEG capture only after opt-in and per-origin permission.
 - Click and typing requests use a CSS selector and bounded text value; arbitrary JavaScript is never accepted from the website.
 - Navigation is limited to HTTP and HTTPS.
-- The owner creates an eight-hour Redis-backed browser session. The gateway stores only a SHA-256 hash of the device token; authorized viewers receive a single-use 60-second ticket.
+- The owner creates an eight-hour Redis-backed browser session. Session command metadata (not screenshot pixels, typed text or page contents) is retained in an audit stream for up to 30 days. The gateway stores only a SHA-256 hash of the device token and a SHA-256-keyed single-use 60-second viewer ticket. The dedicated broker is password-protected and network-isolated.
 - Agent and viewer traffic is relayed over WSS through the shared Redis Pub/Sub broker. Viewer commands and agent events are type-allowlisted; arbitrary JavaScript is never relayed.
 - Only the device owner can pair a local browser as the agent. Platform admins and explicitly shared users can discover and view an active owner-consented session; they cannot silently bind their own browser to someone else's device record.
 - Session revoke closes both broker channels. The owner can also disable the extension at any time.
