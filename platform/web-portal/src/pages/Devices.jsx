@@ -21,6 +21,10 @@ const button = { display: 'inline-flex', alignItems: 'center', gap: 7, border: 0
 const input = { padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 8, minWidth: 0, font: 'inherit' }
 
 const AGENT_RAW = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor'
+const ADB_BRIDGE_RAW = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/feat/unified-device-control-plane/platform/remote-device/executor'
+function androidAdbBridgeCommand(deviceId) {
+  return 'd="$HOME/shopnoltd-adb-bridge"; mkdir -p "$d" && curl -fsSL "' + ADB_BRIDGE_RAW + '/agent.py" -o "$d/agent.py" && curl -fsSL "' + ADB_BRIDGE_RAW + '/adb_bridge.py" -o "$d/adb_bridge.py" && curl -fsSL "' + ADB_BRIDGE_RAW + '/install-adb-bridge.sh" -o "$d/install-adb-bridge.sh" && chmod 700 "$d/install-adb-bridge.sh" && SHOPNOLTD_ADB_PATH="/mnt/d/Shopnoltd-Tools/platform-tools/adb.exe" SHOPNOLTD_ADB_SERIAL="192.168.0.101:33461" bash "$d/install-adb-bridge.sh"'
+}
 function windowsAutoConnectCommand(deviceId) {
   return "$u='" + AGENT_RAW + "/install-windows.ps1';$p=Join-Path $env:TEMP 'shopnoltd-device-install.ps1';Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p;& $p -DeviceId '" + deviceId + "' -GatewayUrl 'https://devices.shopnoltd.dpdns.org'"
 }
@@ -53,7 +57,7 @@ async function request(path, options = {}) {
   return data
 }
 
-function DeviceCard({ device, admin, currentSubject, onDelete, onShare, onAutoConnect, onConnect, request }) {
+function DeviceCard({ device, admin, currentSubject, onDelete, onShare, onAutoConnect, onAdbBridge, onConnect, request, clientOs }) {
   const [busy, setBusy] = useState(false)
   const [controlOpen, setControlOpen] = useState(false)
   const platform = String(device.platform || '').toLowerCase()
@@ -79,7 +83,8 @@ function DeviceCard({ device, admin, currentSubject, onDelete, onShare, onAutoCo
       <div><dt style={{ color: '#64748b' }}>MeshCentral</dt><dd style={{ margin: '3px 0' }}>{mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'Linked' : 'Not linked'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {(!device.shared_access || admin) && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>{admin ? 'Provision device agent' : 'Auto Connect'}</button>}
+      {(!device.shared_access || admin) && !device.executor_enabled && supported && (platform !== 'android' || clientOs === 'Android') && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>{admin ? 'Provision device agent' : 'Auto Connect'}</button>}
+      {!admin && !device.shared_access && !device.executor_enabled && platform === 'android' && <button type="button" style={{ ...button, background: '#0369a1' }} disabled={busy} onClick={async () => { setBusy(true); try { await onAdbBridge(device) } finally { setBusy(false) } }}>Pair via trusted PC (ADB)</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{browserExtensionSupported ? 'Install the Shopnoltd extension, enable it locally and pair this browser' : browserExtensionExperimental ? 'Experimental Chromium extension: install, enable and owner-pair; validate on this browser before relying on it' : browserInventoryOnly ? 'This browser is inventory-only; Firefox and Safari adapters are not available yet' : profileOnly ? 'This profile is registered, but a platform-specific control adapter is not available yet' : 'No compatible device agent is available for this platform'}</span>}
       {(!device.shared_access || admin) && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>{admin ? 'Invite user to device' : 'Share device'}</button>}
       <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => setControlOpen(value => !value)}><Monitor size={15}/> {controlOpen ? 'Close Control' : 'Open Control'}</button>
@@ -177,6 +182,20 @@ export default function Devices({ admin = false }) {
     } catch (e) { setError(e.message) }
   }
 
+  async function createAndroidAdbPairing(device) {
+    if (!adminView && device.owner_id !== currentSubject) { setError('Only the registered device owner can authorize this Android ADB bridge.'); return }
+    if (String(device.platform || '').toLowerCase() !== 'android' || device.executor_enabled) { setError('Select an unenrolled Android device profile.'); return }
+    if (!/^[A-Za-z0-9_-]{10,100}$/.test(String(device.id || ''))) { setError('Device ID format is invalid; refresh the device list.'); return }
+    try {
+      const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/pairing', {
+        method: 'POST',
+        body: JSON.stringify({ platform: 'android' }),
+      })
+      setTokenResult(result.pairing_secret || '')
+      setEnrollmentDevice({ id: device.id, name: device.name, platform: 'android', connection: 'adb-bridge' })
+      setNotice('Owner-authorized PC-to-Android pairing created. The one-time code expires in 10 minutes and is exchanged directly by the trusted PC installer.')
+    } catch (e) { setError(e.message) }
+  }
   async function shareDevice(device) {
     const raw = window.prompt('Invitation expiry in hours (1–168):', '24')
     if (raw === null) return
@@ -246,7 +265,13 @@ export default function Devices({ admin = false }) {
         <button type="button" style={button} onClick={() => copy(macosAutoConnectCommand(enrollmentDevice.id))}><Copy size={15}/> Copy macOS setup command</button>
         <p style={{ color: '#64748b', fontSize: 12 }}>The agent reports heartbeat, network profile and approved diagnostics. It does not provide screen control. Physical Mac verification is still required before calling this production-verified.</p>
       </div>}
-      {String(enrollmentDevice?.platform || '').toLowerCase() === 'android' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
+      {String(enrollmentDevice?.platform || '').toLowerCase() === 'android' && enrollmentDevice?.connection === 'adb-bridge' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
+        <h3 style={{ margin: '0 0 6px' }}>Android ADB Bridge - Trusted PC-2</h3>
+        <p style={{ color: '#64748b', fontSize: 13 }}>On PC-2, open WSL Ubuntu and run the copied setup command. It downloads the bridge from this PR branch, asks for the Android device ID, exact ADB serial and one-time pairing code using hidden input, exchanges the code with Shopnoltd over HTTPS, and stores the resulting executor credential with owner-only permissions.</p>
+        <button type="button" style={button} onClick={() => copy(androidAdbBridgeCommand(enrollmentDevice.id))}><Copy size={15}/> Copy PC-2 ADB bridge setup command</button>
+        <p style={{ color: '#64748b', fontSize: 12 }}>Uses the already verified official Platform Tools path and current Realme 35 ADB serial. Diagnostics only: screen streaming, touch input, shell and file transfer remain disabled.</p>
+      </div>}
+      {String(enrollmentDevice?.platform || '').toLowerCase() === 'android' && enrollmentDevice?.connection !== 'adb-bridge' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Auto Connect · Android / Termux</h3>
         <p style={{ color: '#64748b', fontSize: 13 }}>Install and open <a href="https://f-droid.org/packages/com.termux/" target="_blank" rel="noopener noreferrer">Termux from F-Droid</a> on the Realme phone, then run the copied command there. The lightweight agent installs Python, asks for this pairing code through a hidden prompt and starts outbound heartbeat/network diagnostics.</p>
         <button type="button" style={button} onClick={() => copy(androidAutoConnectCommand(enrollmentDevice.id))}><Copy size={15}/> Copy Android / Termux setup command</button>
@@ -262,7 +287,7 @@ export default function Devices({ admin = false }) {
     </form>
 
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 12px', color: '#475569' }}><ShieldCheck size={17}/><b>{devices.length} {adminView ? 'registered devices across Shopnoltd' : 'devices available to your account'}</b></div>
-    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} currentSubject={currentSubject} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onConnect={connectDevice} request={request}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
+    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} currentSubject={currentSubject} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onAdbBridge={createAndroidAdbPairing} onConnect={connectDevice} request={request} clientOs={clientProfile.os}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
     <p style={{ color: '#64748b', fontSize: 12, lineHeight: 1.6 }}>Security: ownership is assigned by the authenticated gateway, not by browser-supplied user IDs. Remote control is available only after a device agent is enrolled and linked. Android Termux enrollment is experimental and limited to heartbeat, network inventory and approved diagnostics; it does not provide screen control. iOS native-agent support is not yet available. Desktop remote screen access requires a separately authorized MeshCentral agent.</p>
   </main>
 }
