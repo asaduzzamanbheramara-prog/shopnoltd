@@ -119,11 +119,12 @@ async def relay_browser_socket(
     incoming_channel: str,
     outgoing_channel: str,
     allowed_types: set[str],
+    subprotocol: str | None = None,
 ):
     broker = await browser_broker()
     pubsub = broker.pubsub()
     await pubsub.subscribe(outgoing_channel)
-    await websocket.accept()
+    await websocket.accept(subprotocol=subprotocol)
 
     async def send_events():
         while True:
@@ -1004,7 +1005,8 @@ async def revoke_browser_session(device_id: str, session_id: str, request: Reque
 
 @app.websocket("/api/browser-agent/ws/{session_id}")
 async def browser_agent_socket(websocket: WebSocket, session_id: str):
-    token = websocket.query_params.get("token", "")
+    protocols = [value.strip() for value in websocket.headers.get("sec-websocket-protocol", "").split(",") if value.strip()]
+    token = protocols[1] if len(protocols) == 2 and protocols[0] == "shopnoltd-device" else ""
     if not token:
         await websocket.close(code=4401, reason="device token required")
         return
@@ -1026,6 +1028,7 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
                 f"shopnoltd:browser:{session_id}:viewer",
                 f"shopnoltd:browser:{session_id}:agent",
                 BROWSER_AGENT_EVENTS,
+                "shopnoltd-device",
             )
         finally:
             raw_current = await broker.get(session_key)
@@ -1043,7 +1046,12 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
 
 @app.websocket("/api/browser-viewer/ws/{session_id}")
 async def browser_viewer_socket(websocket: WebSocket, session_id: str):
-    ticket = websocket.query_params.get("ticket", "")
+    origin = websocket.headers.get("origin", "")
+    if origin not in {"https://shopnoltd.dpdns.org", "https://devices.shopnoltd.dpdns.org"}:
+        await websocket.close(code=4403, reason="untrusted viewer origin")
+        return
+    protocols = [value.strip() for value in websocket.headers.get("sec-websocket-protocol", "").split(",") if value.strip()]
+    ticket = protocols[1] if len(protocols) == 2 and protocols[0] == "shopnoltd-viewer" else ""
     if not ticket:
         await websocket.close(code=4401, reason="viewer ticket required")
         return
@@ -1068,6 +1076,7 @@ async def browser_viewer_socket(websocket: WebSocket, session_id: str):
             f"shopnoltd:browser:{session_id}:agent",
             f"shopnoltd:browser:{session_id}:viewer",
             BROWSER_VIEWER_COMMANDS,
+            "shopnoltd-viewer",
         )
     except (HTTPException, RedisError, ValueError):
         await websocket.close(code=1013, reason="session broker unavailable")
