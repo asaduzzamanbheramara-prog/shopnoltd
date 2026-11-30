@@ -241,9 +241,9 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {canControlLocalBrowser && <>
             <button type="button" style={action} onClick={refreshBrowser}>Connect local extension</button>
-            <button type="button" style={{ ...action, background: '#0369a1' }} onClick={captureBrowser}>Capture active tab</button>
             {canStartBrowserSession && <button type="button" style={{ ...action, background: '#0f766e' }} onClick={startRemoteBrowserSession} disabled={!!remoteBrowserSocket}>Pair this browser as the device agent</button>}
           </>}
+          {(canControlLocalBrowser || remoteBrowserSocket) && <button type="button" style={{ ...action, background: '#0369a1' }} disabled={!canControlLocalBrowser && remoteBrowserSocket?.readyState !== WebSocket.OPEN} onClick={captureBrowser}>Capture active tab</button>}
           <button type="button" style={{ ...action, background: '#475569' }} onClick={listRemoteBrowserSessions}>Find active user sessions</button>
           {remoteBrowserSocket && <button type="button" style={{ ...action, background: '#b91c1c' }} onClick={stopRemoteBrowserSession}>Revoke remote session</button>}
         </div>
@@ -270,6 +270,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
           <b style={{ fontSize: 13 }}>Open tabs visible to this browser profile</b>
           {browserTabs.map(tab => <div key={tab.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, padding: 7, border: '1px solid #e2e8f0', borderRadius: 6, overflowWrap: 'anywhere' }}><div style={{ flex: 1, minWidth: 0 }}><b>{tab.active ? 'Active · ' : ''}{tab.title}</b><div style={muted}>{tab.url}</div></div>{!tab.active && <button type="button" style={{ ...action, padding: '5px 8px' }} onClick={() => sendBrowserAction('tab.activate', { tabId: tab.id })}>Activate</button>}</div>)}
         </div>}
+        {(canControlLocalBrowser || remoteBrowserSocket?.readyState === WebSocket.OPEN) && <>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8, marginTop: 12 }}>
           <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Active-tab CSS selector<input value={browserSelector} onChange={e => setBrowserSelector(e.target.value)} placeholder="#search, input[name=q]" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/></label>
           <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Text to enter<input value={browserValue} onChange={e => setBrowserValue(e.target.value)} maxLength={4000} style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/></label>
@@ -280,6 +281,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
         </div>
         <label style={{ display: 'grid', gap: 5, fontSize: 12, marginTop: 10 }}>Navigate active tab (HTTP / HTTPS only)<input value={browserUrl} onChange={e => setBrowserUrl(e.target.value)} placeholder="https://example.com" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/></label>
         <button type="button" style={{ ...action, marginTop: 8 }} disabled={!browserUrl.trim()} onClick={() => sendBrowserAction('tab.navigate', { url: browserUrl })}>Navigate active tab</button>
+        </>}
       </div>}
 
       {capabilities.screen_view && <button type="button" style={{ ...action, marginTop: 8, background: '#0369a1' }} onClick={() => onConnect(device)}><Monitor size={15}/> Open live screen</button>}
