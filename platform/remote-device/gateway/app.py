@@ -1102,15 +1102,15 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
         session_key = f"shopnoltd:browser-session:{session_id}"
         ttl = await broker.ttl(session_key)
         await broker.set(session_key, json.dumps(record, separators=(",", ":")), ex=max(ttl, 1))
-        audit_key = f"shopnoltd:browser-audit:{session_id}"
-        await broker.xadd(
-            audit_key,
-            {"actor": "device:" + str(record.get("device_id") or session_id), "direction": "control_plane", "type": "agent.connected", "request_id": "", "at": str(record["agent_connected_at"])},
-            maxlen=1000,
-            approximate=True,
-        )
-        await broker.expire(audit_key, 30 * 24 * 60 * 60)
         try:
+            audit_key = f"shopnoltd:browser-audit:{session_id}"
+            await broker.xadd(
+                audit_key,
+                {"actor": "device:" + str(record.get("device_id") or session_id), "direction": "control_plane", "type": "agent.connected", "request_id": "", "at": str(record["agent_connected_at"])},
+                maxlen=1000,
+                approximate=True,
+            )
+            await broker.expire(audit_key, 30 * 24 * 60 * 60)
             await relay_browser_socket(
                 websocket, session_id,
                 f"shopnoltd:browser:{session_id}:viewer",
