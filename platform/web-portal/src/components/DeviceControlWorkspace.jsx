@@ -27,6 +27,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
   const [result, setResult] = useState(null)
   const [jobStatus, setJobStatus] = useState('')
   const [browserEnabled, setBrowserEnabled] = useState(false)
+  const [browserRuntime, setBrowserRuntime] = useState('')
   const [browserTabs, setBrowserTabs] = useState([])
   const [browserScreen, setBrowserScreen] = useState('')
   const [browserSelector, setBrowserSelector] = useState('')
@@ -104,7 +105,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
         if (message.type === 'error') { setBrowserError(message.error || 'Remote browser command failed.'); return }
         if (message.type === 'command.result') {
           if (message.command_type === 'tabs.list') setBrowserTabs(message.result?.tabs || [])
-          if (message.command_type === 'status') setBrowserEnabled(message.result?.enabled === true)
+          if (message.command_type === 'status') { setBrowserEnabled(message.result?.enabled === true); setBrowserRuntime(message.result?.browser || '') }
           if (message.command_type === 'screen.capture') setBrowserScreen(message.result?.dataUrl || '')
           if (['tab.activate', 'tab.click', 'tab.type', 'tab.navigate'].includes(message.command_type)) viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() }))
         }
@@ -182,6 +183,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
     try {
       const status = await browserRequest('status')
       setBrowserEnabled(status.enabled === true)
+      setBrowserRuntime(status.browser || '')
       const listed = await browserRequest('tabs.list')
       setBrowserTabs(listed.tabs || [])
     } catch (e) { setBrowserEnabled(false); setBrowserError(e.message) }
@@ -254,6 +256,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
           {remoteBrowserAudit.map(event => <div key={event.id} style={{ fontSize: 11, padding: '5px 0', borderTop: '1px solid #f1f5f9' }}>{event.at} · {event.actor} · {event.direction} · {event.type}</div>)}
         </div>}
         {browserEnabled && <p role="status" style={{ color: '#166534', fontSize: 13 }}>Extension connected with local user consent.</p>}
+        {browserRuntime && <p style={muted}>Browser runtime: {browserRuntime}</p>}
         {browserError && <p role="alert" style={{ color: '#991b1b', fontSize: 13 }}>{browserError}</p>}
         {browserScreen && <img src={browserScreen} alt="User-consented active browser tab" style={{ display: 'block', width: '100%', maxHeight: 420, objectFit: 'contain', marginTop: 10, background: '#0f172a', borderRadius: 8 }}/>}
         {!!browserTabs.length && <div style={{ marginTop: 10, display: 'grid', gap: 5 }}>
