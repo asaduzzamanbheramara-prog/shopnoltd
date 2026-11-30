@@ -19,7 +19,7 @@ const OPERATION_LABELS = {
   'git.status': 'Git working tree',
 }
 
-export default function DeviceControlWorkspace({ device, request, canStartBrowserSession = false, onClose, onConnect }) {
+export default function DeviceControlWorkspace({ device, request, canStartBrowserSession = false, canControlLocalBrowser = false, onClose, onConnect }) {
   const [workspace, setWorkspace] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
@@ -78,6 +78,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
 
   const browserExtensionId = browserExtensionIdInput.trim()
   const browserRequest = async (type, payload = {}) => {
+    if (!canControlLocalBrowser) throw new Error('Only the device owner can control this browser locally. Use an owner-consented remote session instead.')
     if (!browserExtensionId) throw new Error('The Shopnoltd browser extension ID is not configured in this portal build.')
     const runtime = window.chrome?.runtime
     if (!runtime?.sendMessage) throw new Error('Install the Shopnoltd Browser Control extension in a supported Chromium browser (Chrome, Edge, Brave or Opera) first.')
@@ -179,6 +180,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
     setRemoteBrowserStatus('Remote browser session revoked.')
   }
   const refreshBrowser = async () => {
+    if (!canControlLocalBrowser) { setBrowserEnabled(false); setBrowserError('Local extension access is available only to the device owner.'); return }
     setBrowserError('')
     try {
       const status = await browserRequest('status')
@@ -190,16 +192,16 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
   }
   const captureBrowser = async () => {
     setBrowserError('')
-    try { if (remoteBrowserSocket?.readyState === WebSocket.OPEN) { sendRemoteBrowserCommand('screen.capture'); return } const shot = await browserRequest('screen.capture'); setBrowserScreen(shot.dataUrl || ''); setBrowserTabs(old => old.map(t => t.id === shot.tab?.id ? { ...t, active: true, title: shot.tab.title, url: shot.tab.url } : { ...t, active: false })) }
+    try { if (remoteBrowserSocket?.readyState === WebSocket.OPEN) { sendRemoteBrowserCommand('screen.capture'); return } if (!canControlLocalBrowser) throw new Error('Connect to an owner-consented remote session before viewing this browser.'); const shot = await browserRequest('screen.capture'); setBrowserScreen(shot.dataUrl || ''); setBrowserTabs(old => old.map(t => t.id === shot.tab?.id ? { ...t, active: true, title: shot.tab.title, url: shot.tab.url } : { ...t, active: false })) }
     catch (e) { setBrowserError(e.message) }
   }
   const sendBrowserAction = async (type, payload) => {
     setBrowserError('')
-    try { if (remoteBrowserSocket?.readyState === WebSocket.OPEN) { sendRemoteBrowserCommand(type, payload); return } await browserRequest(type, payload); await refreshBrowser() }
+    try { if (remoteBrowserSocket?.readyState === WebSocket.OPEN) { sendRemoteBrowserCommand(type, payload); return } if (!canControlLocalBrowser) throw new Error('Connect to an owner-consented remote session before controlling this browser.'); await browserRequest(type, payload); await refreshBrowser() }
     catch (e) { setBrowserError(e.message) }
   }
 
-  useEffect(() => { if (['chrome', 'edge', 'brave', 'opera'].includes(device.platform)) refreshBrowser() }, [device.id, device.platform])
+  useEffect(() => { if (canControlLocalBrowser && ['chrome', 'edge', 'brave', 'opera'].includes(device.platform)) refreshBrowser() }, [device.id, device.platform, canControlLocalBrowser])
 
   const capabilities = workspace?.capabilities || {}
   return <section style={panel} aria-label="Device control workspace">
@@ -231,16 +233,21 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
       {['chrome', 'edge', 'brave', 'opera'].includes(device.platform) && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
         <h4 style={{ margin: '0 0 8px' }}>Browser tab workspace (Chromium-based browsers)</h4>
         <p style={muted}>The device owner pairs the local extension from Chrome or Edge; Brave and Opera are experimental Chromium-compatible targets. Admins and invited users can then discover and view owner-consented sessions. The browser user must opt in and grant each site permission; access can be revoked at any time.</p>
-        <label style={{ display: 'grid', gap: 5, fontSize: 12, marginBottom: 8 }}>Browser extension ID (from the browser's extensions page)
-          <input value={browserExtensionIdInput} onChange={e => setBrowserExtensionIdInput(e.target.value.trim())} placeholder="Paste the Shopnoltd extension ID" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/>
-        </label>
+        {canControlLocalBrowser && <>
+          <label style={{ display: 'grid', gap: 5, fontSize: 12, marginBottom: 8 }}>Browser extension ID (from the browser's extensions page)
+            <input value={browserExtensionIdInput} onChange={e => setBrowserExtensionIdInput(e.target.value.trim())} placeholder="Paste the Shopnoltd extension ID" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/>
+          </label>
+        </>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" style={action} onClick={refreshBrowser}>Connect local extension</button>
-          <button type="button" style={{ ...action, background: '#0369a1' }} onClick={captureBrowser}>Capture active tab</button>
-          {canStartBrowserSession && ['chrome', 'edge', 'brave', 'opera'].includes(device.platform) && <button type="button" style={{ ...action, background: '#0f766e' }} onClick={startRemoteBrowserSession} disabled={!!remoteBrowserSocket}>Pair this browser as the device agent</button>}
+          {canControlLocalBrowser && <>
+            <button type="button" style={action} onClick={refreshBrowser}>Connect local extension</button>
+            <button type="button" style={{ ...action, background: '#0369a1' }} onClick={captureBrowser}>Capture active tab</button>
+            {canStartBrowserSession && <button type="button" style={{ ...action, background: '#0f766e' }} onClick={startRemoteBrowserSession} disabled={!!remoteBrowserSocket}>Pair this browser as the device agent</button>}
+          </>}
           <button type="button" style={{ ...action, background: '#475569' }} onClick={listRemoteBrowserSessions}>Find active user sessions</button>
           {remoteBrowserSocket && <button type="button" style={{ ...action, background: '#b91c1c' }} onClick={stopRemoteBrowserSession}>Revoke remote session</button>}
         </div>
+        {!canControlLocalBrowser && <p style={muted}>Local extension controls are hidden. This account can only view or revoke sessions created by the device owner after explicit local consent.</p>}
         {remoteBrowserStatus && <p role="status" style={muted}>{remoteBrowserStatus}</p>}
         {!!remoteBrowserSessions.length && <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
           <b style={{ fontSize: 13 }}>Authorized browser sessions</b>
