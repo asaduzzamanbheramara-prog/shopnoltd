@@ -52,6 +52,22 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("system.info", result["available_operations"])
         self.assertNotIn("wsl.info", result["available_operations"])
 
+    async def test_platform_admin_can_read_any_registered_device_workspace(self):
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "admin-1", "is_platform_admin": True,
+        })), patch.object(gateway, "registry_control_request", new=AsyncMock(return_value=[self.windows])):
+            result = await gateway.device_workspace(self.windows["id"], None)
+        self.assertEqual(result["device_id"], self.windows["id"])
+        self.assertTrue(result["capabilities"]["diagnostics"])
+
+    async def test_explicitly_shared_user_can_read_workspace(self):
+        shared = dict(self.windows, shared_user_ids=["shared-user-1"])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "shared-user-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=AsyncMock(return_value=[shared])):
+            result = await gateway.device_workspace(shared["id"], None)
+        self.assertEqual(result["device_id"], shared["id"])
+
     async def test_unrelated_user_cannot_read_workspace(self):
         with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
             "subject": "intruder", "is_platform_admin": False,
