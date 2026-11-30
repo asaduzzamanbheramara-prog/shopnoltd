@@ -180,7 +180,7 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_chrome_owner_can_create_short_lived_remote_browser_session(self):
         chrome = dict(self.windows, platform="chrome", meshcentral_node_id=None)
-        broker = SimpleNamespace(set=AsyncMock())
+        broker = SimpleNamespace(set=AsyncMock(), sadd=AsyncMock(), expire=AsyncMock(), xadd=AsyncMock())
         with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
              patch.object(gateway, "verify_user", new=AsyncMock(return_value={"subject": "owner-1", "is_platform_admin": False})), \
              patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)):
