@@ -1111,6 +1111,7 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
                 approximate=True,
             )
             await broker.expire(audit_key, 30 * 24 * 60 * 60)
+            await broker.publish(f"shopnoltd:browser:{session_id}:viewer", json.dumps({"type": "agent.connected"}))
             await relay_browser_socket(
                 websocket, session_id,
                 f"shopnoltd:browser:{session_id}:viewer",
@@ -1134,6 +1135,7 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
                         maxlen=1000,
                         approximate=True,
                     )
+                    await broker.publish(f"shopnoltd:browser:{session_id}:viewer", json.dumps({"type": "agent.disconnected"}))
     except HTTPException:
         await websocket.close(code=4404, reason="session unavailable")
     except RedisError:
