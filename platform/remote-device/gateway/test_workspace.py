@@ -1,0 +1,106 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from fastapi import HTTPException
+
+import app as gateway
+
+
+class WorkspaceRequest:
+    def __init__(self, payload=None):
+        self.payload = payload or {}
+
+    async def json(self):
+        return self.payload
+
+
+class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.windows = {
+            "id": "windows-device-123456",
+            "name": "Windows PC",
+            "platform": "windows",
+            "owner_id": "owner-1",
+            "shared_user_ids": [],
+            "executor_enabled": True,
+            "status": "online",
+            "meshcentral_node_id": "mesh-node-1",
+            "agent_version": "2.1",
+            "hostname": "WIN-PC",
+        }
+
+    async def test_owner_gets_desktop_capabilities_and_named_operations(self):
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "owner-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=AsyncMock(return_value=[self.windows])):
+            result = await gateway.device_workspace(self.windows["id"], None)
+        self.assertTrue(result["capabilities"]["screen_view"])
+        self.assertTrue(result["capabilities"]["remote_input"])
+        self.assertTrue(result["capabilities"]["diagnostics"])
+        self.assertIn("k8s.pods", result["available_operations"])
+        self.assertFalse(result["capabilities"]["interactive_terminal"])
+        self.assertFalse(result["capabilities"]["file_manager"])
+
+    async def test_android_only_exposes_limited_diagnostics(self):
+        android = dict(self.windows, id="android-device-123456", platform="android", meshcentral_node_id=None)
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "owner-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=AsyncMock(return_value=[android])):
+            result = await gateway.device_workspace(android["id"], None)
+        self.assertFalse(result["capabilities"]["screen_view"])
+        self.assertIn("system.info", result["available_operations"])
+        self.assertNotIn("wsl.info", result["available_operations"])
+
+    async def test_unrelated_user_cannot_read_workspace(self):
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "intruder", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=AsyncMock(return_value=[self.windows])):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.device_workspace(self.windows["id"], None)
+        self.assertEqual(raised.exception.status_code, 404)
+
+    async def test_owner_can_submit_only_allowlisted_job(self):
+        registry = AsyncMock(return_value=[self.windows])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "owner-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.create_device_workspace_job(
+                    self.windows["id"], WorkspaceRequest({"operation": "shell.exec", "command": "whoami"})
+                )
+            self.assertEqual(raised.exception.status_code, 400)
+            registry.assert_awaited_once_with("GET", "/api/devices", parse_json=True)
+
+    async def test_owner_job_is_bound_to_device(self):
+        registry = AsyncMock(side_effect=[
+            [self.windows],
+            {"ok": True, "job_id": "job-1", "device_id": self.windows["id"], "status": "queued"},
+        ])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "owner-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            result = await gateway.create_device_workspace_job(
+                self.windows["id"], WorkspaceRequest({"operation": "system.info"})
+            )
+        self.assertEqual(result["job_id"], "job-1")
+        call = registry.await_args_list[1]
+        self.assertEqual(call.args[:2], ("POST", "/api/control/jobs"))
+        self.assertIn(b'"device_id":"windows-device-123456"', call.args[2])
+
+    async def test_job_result_cannot_be_read_through_another_device(self):
+        other = dict(self.windows, id="other-device-123456")
+        registry = AsyncMock(side_effect=[
+            [self.windows],
+            {"job_id": "job-1", "device_id": other["id"], "status": "completed"},
+        ])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "owner-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.get_device_workspace_job(self.windows["id"], "job-1", None)
+        self.assertEqual(raised.exception.status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
