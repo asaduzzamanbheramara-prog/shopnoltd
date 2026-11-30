@@ -98,6 +98,8 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
     catch (e) { setBrowserError(e.message) }
   }
 
+  useEffect(() => { if (device.platform === 'browser') refreshBrowser() }, [device.id])
+
   const capabilities = workspace?.capabilities || {}
   return <section style={panel} aria-label="Device control workspace">
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -118,7 +120,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
           ['Diagnostics', capabilities.diagnostics],
           ['Interactive terminal', capabilities.interactive_terminal],
           ['File manager', capabilities.file_manager],
-          ['Browser tab control', capabilities.browser_tabs],
+          ['Browser tab control', capabilities.browser_tabs || browserEnabled],
         ].map(([label, enabled]) => <div key={label} style={{ padding: 10, borderRadius: 8, background: '#fff', border: '1px solid #e2e8f0', fontSize: 12 }}>
           <b style={{ color: enabled ? '#166534' : '#64748b' }}>{enabled ? 'Available' : 'Not available'}</b>
           <div>{label}</div>
