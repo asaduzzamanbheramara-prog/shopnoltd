@@ -396,11 +396,11 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             "owner_id": "ordinary-user-42",
             "revoked": False,
         }
-        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \\
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
              patch.object(gateway, "verify_user", new=AsyncMock(return_value={
                  "subject": "platform-admin", "is_platform_admin": True,
-             })), \\
-             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)), \\
+             })), \
+             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)), \
              patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)):
             result = await gateway.create_browser_viewer_ticket(
                 chrome["id"], "owner-session-1", None
@@ -424,11 +424,11 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         broker = SimpleNamespace(
             set=AsyncMock(), expire=AsyncMock(), xadd=AsyncMock(), publish=AsyncMock(),
         )
-        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \\
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
              patch.object(gateway, "verify_user", new=AsyncMock(return_value={
                  "subject": "platform-admin", "is_platform_admin": True,
-             })), \\
-             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)), \\
+             })), \
+             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)), \
              patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)):
             result = await gateway.revoke_browser_session(
                 chrome["id"], "owner-session-2", None
