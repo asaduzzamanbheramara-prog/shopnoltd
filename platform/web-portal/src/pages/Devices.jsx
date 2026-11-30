@@ -85,7 +85,7 @@ function DeviceCard({ device, admin, currentSubject, onDelete, onShare, onAutoCo
       {device.meshcentral_node_id && !mobile && <button type="button" style={{ ...button, background: '#475569' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> MeshCentral</button>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
     </div>
-    {controlOpen && <DeviceControlWorkspace device={device} request={request} canStartBrowserSession={!device.shared_access && !!currentSubject && device.owner_id === currentSubject} onClose={() => setControlOpen(false)} onConnect={onConnect}/>}
+    {controlOpen && <DeviceControlWorkspace device={device} request={request} canStartBrowserSession={!device.shared_access && !!currentSubject && device.owner_id === currentSubject} canControlLocalBrowser={!device.shared_access && !!currentSubject && device.owner_id === currentSubject} onClose={() => setControlOpen(false)} onConnect={onConnect}/>}
   </article>
 }
 
