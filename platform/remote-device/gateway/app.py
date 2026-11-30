@@ -766,6 +766,113 @@ async def delete_device(
 
 
 # ------------------------------------------------------------
+# Owner-scoped device workspace API
+# ------------------------------------------------------------
+
+DEVICE_WORKSPACE_OPERATIONS = {
+    "system.info", "windows.info", "wsl.info", "k3s.info", "k8s.pods",
+    "k8s.services", "git.status", "shopnoltd.health", "disk.status",
+    "memory.status", "remote-device.status",
+}
+
+
+async def owned_device(device_id: str, request: Request) -> dict:
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next(
+        (item for item in devices if isinstance(item, dict) and item.get("id") == device_id),
+        None,
+    )
+    if device is None:
+        raise HTTPException(status_code=404, detail="device not found")
+    is_owner = device.get("owner_id") == identity["subject"]
+    is_shared = identity["subject"] in (device.get("shared_user_ids") or [])
+    if not identity["is_platform_admin"] and not is_owner and not is_shared:
+        raise HTTPException(status_code=404, detail="device not found")
+    return device
+
+
+@app.get("/api/devices/{device_id}/workspace")
+async def device_workspace(device_id: str, request: Request):
+    device = await owned_device(device_id, request)
+    platform = str(device.get("platform") or "other").lower()
+    online = device.get("status") == "online" and device.get("executor_enabled") is True
+    desktop = platform in {"windows", "linux", "macos"}
+    mobile = platform in {"android", "ios", "termux"}
+    tv = platform in {"android_tv", "tizen_tv", "webos_tv", "roku_tv"}
+    capabilities = {
+        "inventory": True,
+        "diagnostics": online,
+        "named_jobs": online,
+        "screen_view": bool(desktop and device.get("meshcentral_node_id")),
+        "remote_input": bool(desktop and device.get("meshcentral_node_id")),
+        "interactive_terminal": False,
+        "file_manager": False,
+        "browser_tabs": False,
+        "reason": None,
+    }
+    if not online:
+        capabilities["reason"] = "Device executor is not enrolled and online."
+    elif platform == "android":
+        capabilities["reason"] = "Current Android Termux agent supports diagnostics only. Screen/input requires the separately paired ADB/scrcpy bridge."
+    elif platform == "ios":
+        capabilities["reason"] = "iOS does not expose general-purpose unattended screen, shell or filesystem control."
+    elif tv:
+        capabilities["reason"] = "This TV profile has no vendor-specific control adapter enrolled."
+    elif platform == "browser":
+        capabilities["reason"] = "Browser control requires the Shopnoltd browser extension or a user-started browser session; this profile is inventory-only today."
+    elif platform == "render_service":
+        capabilities["reason"] = "Cloud services are controlled through provider APIs, not a remote desktop agent."
+    elif platform == "other":
+        capabilities["reason"] = "No platform adapter is registered for this device type."
+    elif desktop and not device.get("meshcentral_node_id"):
+        capabilities["reason"] = "Link a MeshCentral agent to enable desktop screen control."
+    return {
+        "device_id": device_id,
+        "name": device.get("name"),
+        "platform": platform,
+        "status": device.get("status"),
+        "executor_enabled": bool(device.get("executor_enabled")),
+        "agent_version": device.get("agent_version"),
+        "hostname": device.get("hostname"),
+        "capabilities": capabilities,
+        "available_operations": sorted(DEVICE_WORKSPACE_OPERATIONS) if online else [],
+    }
+
+
+@app.post("/api/devices/{device_id}/jobs")
+async def create_device_workspace_job(device_id: str, request: Request):
+    device = await owned_device(device_id, request)
+    if device.get("executor_enabled") is not True or device.get("status") != "online":
+        raise HTTPException(status_code=409, detail="device executor is offline")
+    try:
+        payload = await request.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid JSON body") from exc
+    operation = payload.get("operation") if isinstance(payload, dict) else None
+    if operation not in DEVICE_WORKSPACE_OPERATIONS:
+        raise HTTPException(status_code=400, detail="operation is not in the device workspace allowlist")
+    if operation.startswith(("wsl.", "k3s.", "k8s.", "git.")) and str(device.get("platform") or "").lower() != "windows":
+        raise HTTPException(status_code=400, detail="operation is not supported by this device platform")
+    identity = await verify_user(request)
+    body = json.dumps({
+        "device_id": device_id,
+        "operation": operation,
+        "created_by": identity["subject"],
+    }, separators=(",", ":"), sort_keys=True).encode()
+    return await registry_control_request("POST", "/api/control/jobs", body, parse_json=True)
+
+
+@app.get("/api/devices/{device_id}/jobs/{job_id}")
+async def get_device_workspace_job(device_id: str, job_id: str, request: Request):
+    await owned_device(device_id, request)
+    job = await registry_control_request("GET", f"/api/control/jobs/{job_id}", parse_json=True)
+    if not isinstance(job, dict) or job.get("device_id") != device_id:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
+
+
+# ------------------------------------------------------------
 # Executor API
 # ------------------------------------------------------------
 
