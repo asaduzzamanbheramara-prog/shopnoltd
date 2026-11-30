@@ -17,6 +17,12 @@ resources:
   - registry-service.yaml
   - registry-networkpolicy.yaml
 
+  # Isolated Redis session broker for consent-based browser relay
+  - session-broker-pvc.yaml
+  - session-broker-deployment.yaml
+  - session-broker-service.yaml
+  - session-broker-networkpolicy.yaml
+
   # Shopnoltd remote gateway
   - gateway-source-configmap.yaml
   - deployment.yaml
