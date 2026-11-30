@@ -914,6 +914,13 @@ DEVICE_WORKSPACE_OPERATIONS = {
     "k8s.services", "git.status", "shopnoltd.health", "disk.status",
     "memory.status", "remote-device.status",
 }
+DEVICE_PLATFORM_OPERATIONS = {
+    "windows": DEVICE_WORKSPACE_OPERATIONS,
+    "linux": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
+    "macos": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
+    "android": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
+    "termux": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
+}
 
 
 async def owned_device(device_id: str, request: Request) -> dict:
@@ -1190,11 +1197,8 @@ async def device_workspace(device_id: str, request: Request):
     mobile = platform in {"android", "ios", "termux"}
     tv = platform in {"android_tv", "tizen_tv", "webos_tv", "roku_tv"}
     operation_sets = {
-        "windows": sorted(DEVICE_WORKSPACE_OPERATIONS),
-        "linux": ["system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"],
-        "macos": ["system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"],
-        "android": ["system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"],
-        "termux": ["system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"],
+        name: sorted(operations)
+        for name, operations in DEVICE_PLATFORM_OPERATIONS.items()
     }
     capabilities = {
         "inventory": True,
@@ -1249,9 +1253,8 @@ async def create_device_workspace_job(device_id: str, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="invalid JSON body") from exc
     operation = payload.get("operation") if isinstance(payload, dict) else None
-    if operation not in DEVICE_WORKSPACE_OPERATIONS:
-        raise HTTPException(status_code=400, detail="operation is not in the device workspace allowlist")
-    if operation.startswith(("wsl.", "k3s.", "k8s.", "git.")) and str(device.get("platform") or "").lower() != "windows":
+    platform = str(device.get("platform") or "").lower()
+    if operation not in DEVICE_PLATFORM_OPERATIONS.get(platform, set()):
         raise HTTPException(status_code=400, detail="operation is not supported by this device platform")
     identity = await verify_user(request)
     body = json.dumps({
