@@ -149,6 +149,18 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
       setRemoteBrowserAudit(Array.isArray(events) ? events : [])
     } catch (e) { setBrowserError(e.message) }
   }
+  const revokeListedBrowserSession = async sessionId => {
+    try {
+      await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(sessionId), { method: 'DELETE' })
+      if (remoteBrowserSessionId === sessionId) {
+        if (remoteBrowserSocket) remoteBrowserSocket.close(1000, 'session revoked')
+        setRemoteBrowserSocket(null)
+        setRemoteBrowserSessionId('')
+      }
+      setRemoteBrowserStatus('Browser session revoked.')
+      await listRemoteBrowserSessions()
+    } catch (e) { setBrowserError(e.message) }
+  }
   const viewRemoteBrowserSession = async sessionId => {
     setBrowserError('')
     try { await openBrowserViewer(sessionId) }
@@ -234,6 +246,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
             <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{session.session_id} · {session.revoked ? 'Revoked' : session.agent_connected ? 'Browser online' : 'Waiting for browser'}</span>
             <button type="button" style={{ ...action, padding: '5px 8px' }} disabled={session.revoked || !session.agent_connected || !!remoteBrowserSocket} onClick={() => viewRemoteBrowserSession(session.session_id)}>View user browser</button>
             <button type="button" style={{ ...action, padding: '5px 8px', background: '#475569' }} onClick={() => loadRemoteBrowserAudit(session.session_id)}>Activity</button>
+            {!session.revoked && <button type="button" style={{ ...action, padding: '5px 8px', background: '#b91c1c' }} onClick={() => revokeListedBrowserSession(session.session_id)}>Revoke</button>}
           </div>)}
         </div>}
         {!!remoteBrowserAudit.length && <div style={{ marginTop: 8, padding: 8, border: '1px solid #e2e8f0', borderRadius: 7, maxHeight: 180, overflow: 'auto' }}>
