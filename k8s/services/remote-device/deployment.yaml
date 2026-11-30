@@ -16,7 +16,7 @@ spec:
       labels:
         app.kubernetes.io/name: remote-device-gateway
       annotations:
-        checksum/gateway-source: 4824a02d0a0255461b26db2a4456427cbb8993ee
+        checksum/gateway-source: 2f1f65aa5282314364139d662fb1fdac0e666fd6
     spec:
       automountServiceAccountToken: false
       imagePullSecrets:
