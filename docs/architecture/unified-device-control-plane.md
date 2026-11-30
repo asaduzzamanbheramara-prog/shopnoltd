@@ -116,3 +116,17 @@ All routes must use the existing authenticated user identity and server-side own
 ## Acceptance criteria
 
 A release may be called complete only when each listed supported adapter has automated tests and a real hardware/browser validation record; Open Control opens the same-origin workspace; only server-advertised capabilities are exposed; session authorization, consent, audit and revoke work end-to-end; and unsupported platforms are clearly identified without false full-control claims.
+
+
+## Implementation snapshot (2026-11-30)
+
+The first vertical slice is now present on the feature branch:
+
+- Devices cards expose an **Open Control** workspace for all registered profiles.
+- The gateway provides owner/share-checked capability discovery and job submission/result routes.
+- The workspace can run the executor's existing named diagnostic allowlist and poll the result.
+- Diagnostic operations are filtered by platform; Windows-specific WSL/Kubernetes operations are not offered to Linux, macOS or Android.
+- Gateway source and the mounted Kubernetes ConfigMap source are synchronized in the branch.
+- Gateway unit tests cover owner access, unauthorized access, Android capability limits, allowlisted job submission and cross-device job-result isolation.
+
+This is not yet the requested complete remote-control product. The live screen action still launches the existing MeshCentral session separately; it is not embedded in the Shopnoltd page. Interactive terminal, file manager, process control, browser extension/tab control, Android ADB/scrcpy relay, TV vendor adapters and iOS control are not implemented. The feature branch has not been deployed to production, and hardware/browser end-to-end verification is pending.
