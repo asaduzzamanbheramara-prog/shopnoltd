@@ -42,12 +42,12 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["capabilities"]["interactive_terminal"])
         self.assertFalse(result["capabilities"]["file_manager"])
 
-    async def test_chrome_browser_profile_is_inventory_only_until_local_extension_is_enabled(self):
+    async def test_chrome_browser_profile_requires_owner_consented_extension_session(self):
         chrome = dict(self.windows, id="chrome-device-123456", platform="chrome", meshcentral_node_id=None, executor_enabled=False, status="pending")
         with patch.object(gateway, "verify_user", new=AsyncMock(return_value={"subject": "owner-1", "is_platform_admin": False})), patch.object(gateway, "registry_control_request", new=AsyncMock(return_value=[chrome])):
             result = await gateway.device_workspace(chrome["id"], None)
         self.assertFalse(result["capabilities"]["diagnostics"])
-        self.assertIn("Shopnoltd Chrome/Edge extension", result["capabilities"]["reason"])
+        self.assertIn("Manifest V3 extension", result["capabilities"]["reason"])
 
     async def test_android_only_exposes_limited_diagnostics(self):
         android = dict(self.windows, id="android-device-123456", platform="android", meshcentral_node_id=None)
