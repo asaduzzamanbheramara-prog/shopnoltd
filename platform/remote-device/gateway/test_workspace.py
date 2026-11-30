@@ -387,5 +387,58 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             registry.assert_awaited_once_with("GET", "/api/devices", parse_json=True)
 
 
+    async def test_platform_admin_can_view_owner_consented_browser_session(self):
+        chrome = dict(self.windows, platform="chrome", owner_id="ordinary-user-42")
+        broker = SimpleNamespace(set=AsyncMock())
+        record = {
+            "session_id": "owner-session-1",
+            "device_id": chrome["id"],
+            "owner_id": "ordinary-user-42",
+            "revoked": False,
+        }
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \\
+             patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+                 "subject": "platform-admin", "is_platform_admin": True,
+             })), \\
+             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)), \\
+             patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)):
+            result = await gateway.create_browser_viewer_ticket(
+                chrome["id"], "owner-session-1", None
+            )
+        self.assertTrue(result["ticket"])
+        stored = __import__("json").loads(broker.set.await_args.args[1])
+        self.assertEqual(stored, {
+            "session_id": "owner-session-1",
+            "subject": "platform-admin",
+        })
+
+    async def test_platform_admin_can_revoke_owner_consented_browser_session(self):
+        chrome = dict(self.windows, platform="edge", owner_id="ordinary-user-42")
+        record = {
+            "session_id": "owner-session-2",
+            "device_id": chrome["id"],
+            "owner_id": "ordinary-user-42",
+            "revoked": False,
+            "agent_token_hash": "sensitive-hash",
+        }
+        broker = SimpleNamespace(
+            set=AsyncMock(), expire=AsyncMock(), xadd=AsyncMock(), publish=AsyncMock(),
+        )
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \\
+             patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+                 "subject": "platform-admin", "is_platform_admin": True,
+             })), \\
+             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)), \\
+             patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)):
+            result = await gateway.revoke_browser_session(
+                chrome["id"], "owner-session-2", None
+            )
+        self.assertTrue(result["revoked"])
+        saved = __import__("json").loads(broker.set.await_args.args[1])
+        self.assertTrue(saved["revoked"])
+        self.assertNotIn("agent_token_hash", saved)
+        self.assertEqual(broker.publish.await_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
