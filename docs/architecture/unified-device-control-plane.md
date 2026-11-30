@@ -137,8 +137,8 @@ This is not yet the requested complete remote-control product. The live desktop 
 
 ### Browser broker implementation update (2026-11-30)
 
-- Gateway uses the existing in-cluster Redis service at redis.shopno-data.svc.cluster.local:6379/4 as a shared session broker; Redis access is restricted by the existing Redis NetworkPolicy to approved namespaces including shopno-tools.
+- Gateway uses a dedicated password-protected Redis broker in shopno-tools with a persistent AOF PVC, no egress and ingress limited to the remote-device gateway. The shared application Redis is not used for browser session payloads.
 - The device owner alone may pair the local Chrome/Edge extension as the device agent. Platform admins and users with an explicit device share may list sessions, request a single-use viewer ticket, and view the remote browser.
 - Device agent credentials are random, time-limited and hash-stored. Viewer tickets are single-use with a 60-second TTL. Credentials are carried in WebSocket subprotocols rather than URL query parameters.
-- Relay messages are limited to explicit browser command/event types and a 5 MiB message cap. The extension still requires visible opt-in and per-origin host permission before it will act.
-- Redis broker failure returns a service-unavailable response; no in-memory fallback is used. Production Redis connectivity, extension installation, real remote session, revoke behavior and hardware/browser E2E remain release gates.
+- Relay messages are limited to explicit browser command/event types and a 5 MiB message cap. A 30-day audit stream stores actor, direction, command/event type, request ID and timestamp only—not screenshots, typed text or page contents. The extension still requires visible opt-in and per-origin host permission before it will act.
+- Redis broker failure returns a service-unavailable response; no in-memory fallback is used. A Kubernetes Secret named remote-device-session-broker-secret must be provisioned out of band before deployment. Production broker connectivity, extension installation, real remote session, revoke behavior and hardware/browser E2E remain release gates.
