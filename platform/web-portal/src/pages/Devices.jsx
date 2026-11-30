@@ -50,6 +50,9 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
   const platform = String(device.platform || '').toLowerCase()
   const mobile = ['android', 'ios', 'termux'].includes(platform)
   const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
+  const browserExtensionSupported = ['chrome', 'edge', 'brave', 'opera'].includes(platform)
+  const browserInventoryOnly = ['firefox', 'safari', 'browser'].includes(platform)
+  const profileOnly = ['android_tv', 'tizen_tv', 'webos_tv', 'roku_tv', 'ios', 'render_service', 'other'].includes(platform)
   return <article style={card}>
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <Monitor size={22} color="#0369a1" />
@@ -57,7 +60,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
         <h2 style={{ margin: 0, fontSize: 18 }}>{device.name || 'Unnamed device'}</h2>
         <div style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>{device.platform || 'Unknown platform'} · Executor: {device.executor_enabled ? (device.status === 'online' ? 'online · heartbeat fresh' : 'offline · heartbeat stale') : 'not enrolled'}</div>
       </div>
-      <span style={{ borderRadius: 20, padding: '4px 9px', background: device.executor_enabled && device.status === 'online' ? '#dcfce7' : '#f1f5f9', color: '#334155', fontSize: 12 }}>{device.executor_enabled ? (device.status === 'online' ? 'Executor online' : 'Executor offline') : 'Pairing required'}</span>
+      <span style={{ borderRadius: 20, padding: '4px 9px', background: device.executor_enabled && device.status === 'online' ? '#dcfce7' : '#f1f5f9', color: '#334155', fontSize: 12 }}>{device.executor_enabled ? (device.status === 'online' ? 'Executor online' : 'Executor offline') : browserExtensionSupported ? 'Browser extension required' : browserInventoryOnly || profileOnly ? 'Inventory profile only' : supported ? 'Pairing required' : 'Adapter not available'}</span>
     </div>
     <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 9, margin: '16px 0', fontSize: 13 }}>
       <div><dt style={{ color: '#64748b' }}>Device ID</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.id}</dd></div>
@@ -67,7 +70,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {(!device.shared_access || admin) && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>{admin ? 'Provision device agent' : 'Auto Connect'}</button>}
-      {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : ['browser', 'chrome', 'edge', 'brave', 'opera'].includes(platform) ? 'Install and pair the Shopnoltd browser extension in this browser' : 'No native agent is available for this platform'}</span>}
+      {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{browserExtensionSupported ? 'Install the Shopnoltd extension, enable it locally and pair this browser' : browserInventoryOnly ? 'This browser is inventory-only; Firefox and Safari adapters are not available yet' : profileOnly ? 'This profile is registered, but a platform-specific control adapter is not available yet' : 'No compatible device agent is available for this platform'}</span>}
       {(!device.shared_access || admin) && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>{admin ? 'Invite user to device' : 'Share device'}</button>}
       <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => setControlOpen(value => !value)}><Monitor size={15}/> {controlOpen ? 'Close Control' : 'Open Control'}</button>
       {device.meshcentral_node_id && !mobile && <button type="button" style={{ ...button, background: '#475569' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> MeshCentral</button>}
