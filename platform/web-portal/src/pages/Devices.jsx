@@ -10,7 +10,7 @@ const PLATFORM_API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_P
 async function searchPlatformUsers(query) {
   const token = localStorage.getItem('shopno_token')
   if (!token) throw new Error('Please sign in.')
-  const response = await fetch(PLATFORM_API + '/api/v1/users?limit=50&offset=0&q=' + encodeURIComponent(query), { headers: { Authorization: 'Bearer ' + token } })
+  const response = await fetch(PLATFORM_API + '/api/users?limit=50&offset=0&q=' + encodeURIComponent(query), { headers: { Authorization: 'Bearer ' + token } })
   const data = await response.json()
   if (!response.ok || !Array.isArray(data)) throw new Error(data?.detail || 'User directory unavailable')
   return data
