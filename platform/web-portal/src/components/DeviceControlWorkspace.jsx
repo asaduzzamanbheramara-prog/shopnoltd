@@ -38,6 +38,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
   const [remoteBrowserSocket, setRemoteBrowserSocket] = useState(null)
   const [remoteBrowserSessionId, setRemoteBrowserSessionId] = useState('')
   const [remoteBrowserSessions, setRemoteBrowserSessions] = useState([])
+  const [remoteBrowserAudit, setRemoteBrowserAudit] = useState([])
 
   async function load() {
     setLoading(true)
@@ -140,6 +141,12 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
       setRemoteBrowserSessions(Array.isArray(sessions) ? sessions : [])
     } catch (e) { setBrowserError(e.message) }
   }
+  const loadRemoteBrowserAudit = async sessionId => {
+    try {
+      const events = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(sessionId) + '/audit')
+      setRemoteBrowserAudit(Array.isArray(events) ? events : [])
+    } catch (e) { setBrowserError(e.message) }
+  }
   const viewRemoteBrowserSession = async sessionId => {
     setBrowserError('')
     try { await openBrowserViewer(sessionId) }
@@ -224,7 +231,12 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
           {remoteBrowserSessions.map(session => <div key={session.session_id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 8, border: '1px solid #e2e8f0', borderRadius: 7, fontSize: 12 }}>
             <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{session.session_id} · {session.agent_connected ? 'Browser online' : 'Waiting for browser'}</span>
             <button type="button" style={{ ...action, padding: '5px 8px' }} disabled={!session.agent_connected || !!remoteBrowserSocket} onClick={() => viewRemoteBrowserSession(session.session_id)}>View user browser</button>
+            <button type="button" style={{ ...action, padding: '5px 8px', background: '#475569' }} onClick={() => loadRemoteBrowserAudit(session.session_id)}>Activity</button>
           </div>)}
+        </div>}
+        {!!remoteBrowserAudit.length && <div style={{ marginTop: 8, padding: 8, border: '1px solid #e2e8f0', borderRadius: 7, maxHeight: 180, overflow: 'auto' }}>
+          <b style={{ fontSize: 13 }}>Recent session activity (metadata only)</b>
+          {remoteBrowserAudit.map(event => <div key={event.id} style={{ fontSize: 11, padding: '5px 0', borderTop: '1px solid #f1f5f9' }}>{event.at} · {event.actor} · {event.direction} · {event.type}</div>)}
         </div>}
         {browserEnabled && <p role="status" style={{ color: '#166534', fontSize: 13 }}>Extension connected with local user consent.</p>}
         {browserError && <p role="alert" style={{ color: '#991b1b', fontSize: 13 }}>{browserError}</p>}
