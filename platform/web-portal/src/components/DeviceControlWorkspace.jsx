@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Activity, Monitor, ShieldCheck, RefreshCw, X, Play, AlertCircle } from 'lucide-react'
 
 const panel = { marginTop: 16, padding: 16, border: '1px solid #cbd5e1', borderRadius: 12, background: '#f8fafc' }
@@ -37,6 +37,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
   const [browserExtensionIdInput, setBrowserExtensionIdInput] = useState(import.meta.env.VITE_SHOPNOLTD_BROWSER_EXTENSION_ID || '')
   const [remoteBrowserStatus, setRemoteBrowserStatus] = useState('')
   const [remoteBrowserSocket, setRemoteBrowserSocket] = useState(null)
+  const remoteBrowserSocketRef = useRef(null)
   const [remoteBrowserSessionId, setRemoteBrowserSessionId] = useState('')
   const [remoteBrowserSessions, setRemoteBrowserSessions] = useState([])
   const [remoteBrowserAudit, setRemoteBrowserAudit] = useState([])
@@ -100,6 +101,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
     const ticket = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(sessionId) + '/viewer-ticket', { method: 'POST' })
     const viewer = new WebSocket('wss://devices.shopnoltd.dpdns.org' + ticket.viewer_ws_path, ['shopnoltd-viewer', ticket.ticket])
     setRemoteBrowserSessionId(sessionId)
+    remoteBrowserSocketRef.current = viewer
     setRemoteBrowserSocket(viewer)
     viewer.onopen = () => {
       setRemoteBrowserStatus('Remote browser connected. Local user consent is active.')
@@ -114,15 +116,24 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
           if (message.command_type === 'tabs.list') setBrowserTabs(message.result?.tabs || [])
           if (message.command_type === 'status') { setBrowserEnabled(message.result?.enabled === true); setBrowserRuntime(message.result?.browser || '') }
           if (message.command_type === 'screen.capture') setBrowserScreen(message.result?.dataUrl || '')
-          if (['tab.activate', 'tab.click', 'tab.type', 'tab.navigate'].includes(message.command_type)) viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() }))
+          if (['tab.activate', 'tab.click', 'tab.type', 'tab.navigate'].includes(message.command_type) && viewer.readyState === WebSocket.OPEN) viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() }))
         }
         if (message.type === 'agent.connected') setRemoteBrowserStatus('Remote browser agent is online.')
         if (message.type === 'agent.disconnected') { setRemoteBrowserStatus('The owner-paired browser agent disconnected.'); setBrowserEnabled(false) }
         if (message.type === 'session.closed') { setRemoteBrowserStatus('Remote browser session was revoked.'); setRemoteBrowserSocket(null); setRemoteBrowserSessionId('') }
       } catch { setBrowserError('Invalid response from remote browser.') }
     }
-    viewer.onerror = () => setBrowserError('Remote browser viewer connection failed.')
-    viewer.onclose = () => { setRemoteBrowserSocket(null); setRemoteBrowserStatus('Remote browser disconnected.') }
+    viewer.onerror = () => { if (remoteBrowserSocketRef.current === viewer) setBrowserError('Remote browser viewer connection failed.') }
+    viewer.onclose = () => {
+      if (remoteBrowserSocketRef.current !== viewer) return
+      remoteBrowserSocketRef.current = null
+      setRemoteBrowserSocket(null)
+      setRemoteBrowserSessionId('')
+      setBrowserEnabled(false)
+      setBrowserTabs([])
+      setBrowserScreen('')
+      setRemoteBrowserStatus('Remote browser disconnected.')
+    }
   }
   const startRemoteBrowserSession = async () => {
     setBrowserError('')
@@ -162,6 +173,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
       await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(sessionId), { method: 'DELETE' })
       if (remoteBrowserSessionId === sessionId) {
         if (remoteBrowserSocket) remoteBrowserSocket.close(1000, 'session revoked')
+        if (remoteBrowserSocketRef.current === remoteBrowserSocket) remoteBrowserSocketRef.current = null
         setRemoteBrowserSocket(null)
         setRemoteBrowserSessionId('')
       }
@@ -181,6 +193,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
       if (browserExtensionId && runtime?.sendMessage) await runtime.sendMessage(browserExtensionId, { type: 'broker.disconnect' })
       if (remoteBrowserSocket) remoteBrowserSocket.close(1000, 'user requested disconnect')
     } catch (e) { setBrowserError(e.message) }
+    remoteBrowserSocketRef.current = null
     setRemoteBrowserSocket(null)
     setRemoteBrowserSessionId('')
     setRemoteBrowserStatus('Remote browser session revoked.')
