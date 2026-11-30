@@ -229,8 +229,8 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
         {!!remoteBrowserSessions.length && <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
           <b style={{ fontSize: 13 }}>Authorized browser sessions</b>
           {remoteBrowserSessions.map(session => <div key={session.session_id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 8, border: '1px solid #e2e8f0', borderRadius: 7, fontSize: 12 }}>
-            <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{session.session_id} · {session.agent_connected ? 'Browser online' : 'Waiting for browser'}</span>
-            <button type="button" style={{ ...action, padding: '5px 8px' }} disabled={!session.agent_connected || !!remoteBrowserSocket} onClick={() => viewRemoteBrowserSession(session.session_id)}>View user browser</button>
+            <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{session.session_id} · {session.revoked ? 'Revoked' : session.agent_connected ? 'Browser online' : 'Waiting for browser'}</span>
+            <button type="button" style={{ ...action, padding: '5px 8px' }} disabled={session.revoked || !session.agent_connected || !!remoteBrowserSocket} onClick={() => viewRemoteBrowserSession(session.session_id)}>View user browser</button>
             <button type="button" style={{ ...action, padding: '5px 8px', background: '#475569' }} onClick={() => loadRemoteBrowserAudit(session.session_id)}>Activity</button>
           </div>)}
         </div>}
