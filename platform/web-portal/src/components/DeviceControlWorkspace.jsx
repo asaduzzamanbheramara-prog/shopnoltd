@@ -228,7 +228,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
         </div>)}
       </div>
       {capabilities.reason && <p style={{ ...muted, marginTop: 12 }}>{capabilities.reason}</p>}
-      {['browser', 'chrome', 'edge'].includes(device.platform) && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
+      {['browser', 'chrome', 'edge', 'brave', 'opera'].includes(device.platform) && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
         <h4 style={{ margin: '0 0 8px' }}>Browser tab workspace (Chromium-based browsers)</h4>
         <p style={muted}>The device owner pairs the local extension from Chrome or Edge; Brave and Opera are experimental Chromium-compatible targets. Admins and invited users can then discover and view owner-consented sessions. The browser user must opt in and grant each site permission; access can be revoked at any time.</p>
         <label style={{ display: 'grid', gap: 5, fontSize: 12, marginBottom: 8 }}>Browser extension ID (from the browser's extensions page)
