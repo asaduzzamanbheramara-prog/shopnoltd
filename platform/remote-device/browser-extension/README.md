@@ -20,11 +20,10 @@ The gateway uses a dedicated password-protected Redis instance, not the shared a
 
 ```bash
 kubectl -n shopno-tools create secret generic remote-device-session-broker-secret \
-  --from-literal=password="$(openssl rand -hex 32)" \
-  --dry-run=client -o yaml | kubectl apply -f -
+  --from-literal=password="$(openssl rand -hex 32)"
 ```
 
-Do not commit the generated password or a rendered Secret manifest. The broker is internal-only, has persistent AOF storage, accepts ingress only from the remote-device gateway, and has no network egress. The gateway fails closed if the Secret or broker is unavailable. This prerequisite has not been applied to the production cluster.
+Run this once only, then store the generated password in the approved secret vault. Do not rerun it casually because rotating the password requires a coordinated broker and gateway restart. Do not commit the generated password or a rendered Secret manifest. The broker is internal-only, has persistent AOF storage, accepts ingress only from the remote-device gateway, and has no network egress. The gateway fails closed if the Secret or broker is unavailable. This prerequisite has not been applied to the production cluster.
 
 ## Security model
 
