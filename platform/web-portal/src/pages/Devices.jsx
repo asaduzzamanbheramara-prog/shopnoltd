@@ -23,7 +23,7 @@ const input = { padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius:
 const AGENT_RAW = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor'
 const ADB_BRIDGE_RAW = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/bfd916f2d833547e46b192d50c5b97ee3d3f6f58/platform/remote-device/executor'
 function androidAdbBridgeCommand(deviceId) {
-  return 'd="$HOME/shopnoltd-adb-bridge"; mkdir -p "$d" && curl -fsSL "' + ADB_BRIDGE_RAW + '/agent.py" -o "$d/agent.py" && curl -fsSL "' + ADB_BRIDGE_RAW + '/adb_bridge.py" -o "$d/adb_bridge.py" && curl -fsSL "' + ADB_BRIDGE_RAW + '/install-adb-bridge.sh" -o "$d/install-adb-bridge.sh" && chmod 700 "$d/install-adb-bridge.sh" && SHOPNOLTD_ADB_PATH="/mnt/d/Shopnoltd-Tools/platform-tools/adb.exe" SHOPNOLTD_ADB_SERIAL="192.168.0.101:33461" bash "$d/install-adb-bridge.sh"'
+  return 'd="$HOME/shopnoltd-adb-bridge"; mkdir -p "$d" && curl -fsSL "' + ADB_BRIDGE_RAW + '/agent.py" -o "$d/agent.py" && curl -fsSL "' + ADB_BRIDGE_RAW + '/adb_bridge.py" -o "$d/adb_bridge.py" && curl -fsSL "' + ADB_BRIDGE_RAW + '/install-adb-bridge.sh" -o "$d/install-adb-bridge.sh" && chmod 700 "$d/install-adb-bridge.sh" && bash "$d/install-adb-bridge.sh"'
 }
 function windowsAutoConnectCommand(deviceId) {
   return "$u='" + AGENT_RAW + "/install-windows.ps1';$p=Join-Path $env:TEMP 'shopnoltd-device-install.ps1';Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p;& $p -DeviceId '" + deviceId + "' -GatewayUrl 'https://devices.shopnoltd.dpdns.org'"
@@ -269,7 +269,7 @@ export default function Devices({ admin = false }) {
         <h3 style={{ margin: '0 0 6px' }}>Android ADB Bridge - Trusted PC-2</h3>
         <p style={{ color: '#64748b', fontSize: 13 }}>On PC-2, open WSL Ubuntu and run the copied setup command. It downloads the bridge from this PR branch, asks for the Android device ID, exact ADB serial and one-time pairing code using hidden input, exchanges the code with Shopnoltd over HTTPS, and stores the resulting executor credential with owner-only permissions.</p>
         <button type="button" style={button} onClick={() => copy(androidAdbBridgeCommand(enrollmentDevice.id))}><Copy size={15}/> Copy PC-2 ADB bridge setup command</button>
-        <p style={{ color: '#64748b', fontSize: 12 }}>Uses the already verified official Platform Tools path and current Realme 35 ADB serial. Diagnostics only: screen streaming, touch input, shell and file transfer remain disabled.</p>
+        <p style={{ color: '#64748b', fontSize: 12 }}>Enter the exact ADB serial and local path to the official Android Platform Tools on the trusted PC. Keep ADB restricted to the trusted local network. Diagnostics only: screen streaming, touch input, shell and file transfer remain disabled.</p>
       </div>}
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'android' && enrollmentDevice?.connection !== 'adb-bridge' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Auto Connect · Android / Termux</h3>
