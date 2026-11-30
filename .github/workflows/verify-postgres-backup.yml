@@ -53,12 +53,20 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Checkout source repository integrity verifier
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          path: source-code
+          persist-credentials: false
+
       - name: Validate timestamp and required files
         shell: bash
         run: |
           set -euo pipefail
           cd backup-source/backup
-          for file in timestamp.txt latest.dump.enc latest.dump.enc.sha256 latest.all-databases.tar.gz.enc latest.all-databases.tar.gz.enc.sha256 latest.kubernetes-secrets.json.enc latest.kubernetes-secrets.json.enc.sha256; do
+          for file in timestamp.txt latest.dump.enc latest.dump.enc.sha256 latest.dump.enc.hmac latest.all-databases.tar.gz.enc latest.all-databases.tar.gz.enc.sha256 latest.all-databases.tar.gz.enc.hmac latest.kubernetes-secrets.json.enc latest.kubernetes-secrets.json.enc.sha256 latest.kubernetes-secrets.json.enc.hmac; do
             test -s "$file" || { echo "::error::Required backup file missing: $file"; exit 1; }
           done
           timestamp="$(tr -d '\r\n' < timestamp.txt)"
@@ -85,6 +93,8 @@ jobs:
             actual="$(sha256sum "$file" | awk '{print $1}')"
             [[ "$expected" =~ ^[[:xdigit:]]{64}$ && "$expected" == "$actual" ]] || { echo "::error::Checksum mismatch: $file"; exit 1; }
           done
+          python3 "$GITHUB_WORKSPACE/source-code/ops/backup/authenticated_backup.py" verify \
+            latest.dump.enc latest.all-databases.tar.gz.enc latest.kubernetes-secrets.json.enc
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.dump.enc -out "$RUNNER_TEMP/shopnoltd.dump" -pass env:BACKUP_ENCRYPTION_KEY
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.all-databases.tar.gz.enc -out "$RUNNER_TEMP/shopnoltd-all-databases.tar.gz" -pass env:BACKUP_ENCRYPTION_KEY
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.kubernetes-secrets.json.enc -out "$RUNNER_TEMP/shopnoltd-secrets.json" -pass env:BACKUP_ENCRYPTION_KEY
