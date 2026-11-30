@@ -910,6 +910,8 @@ async def create_browser_session(device_id: str, request: Request):
     if platform not in {"chrome", "edge"}:
         raise HTTPException(status_code=409, detail="remote browser sessions currently require the Shopnoltd Chrome/Edge extension")
     identity = await verify_user(request)
+    if identity["subject"] != device.get("owner_id"):
+        raise HTTPException(status_code=403, detail="only the device owner can pair this local browser as its agent; admins and shared users can view owner-consented sessions")
     session_id = secrets.token_urlsafe(24)
     agent_token = secrets.token_urlsafe(32)
     record = {
