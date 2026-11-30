@@ -19,7 +19,7 @@ const OPERATION_LABELS = {
   'git.status': 'Git working tree',
 }
 
-export default function DeviceControlWorkspace({ device, request, onClose, onConnect }) {
+export default function DeviceControlWorkspace({ device, request, canStartBrowserSession = false, onClose, onConnect }) {
   const [workspace, setWorkspace] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
@@ -207,14 +207,14 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
       {capabilities.reason && <p style={{ ...muted, marginTop: 12 }}>{capabilities.reason}</p>}
       {['browser', 'chrome', 'edge'].includes(device.platform) && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
         <h4 style={{ margin: '0 0 8px' }}>Browser tab workspace (Chrome / Edge)</h4>
-        <p style={muted}>Install the Shopnoltd Browser Control extension, then enable it from the extension popup on this browser. The local browser user must opt in; access can be revoked at any time.</p>
+        <p style={muted}>The device owner pairs the local Chrome/Edge extension from this browser. Admins and invited users can then discover and view owner-consented sessions. The browser user must opt in and grant each site permission; access can be revoked at any time.</p>
         <label style={{ display: 'grid', gap: 5, fontSize: 12, marginBottom: 8 }}>Browser extension ID (from chrome://extensions or edge://extensions)
           <input value={browserExtensionIdInput} onChange={e => setBrowserExtensionIdInput(e.target.value.trim())} placeholder="Paste the Shopnoltd extension ID" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/>
         </label>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" style={action} onClick={refreshBrowser}>Connect local extension</button>
           <button type="button" style={{ ...action, background: '#0369a1' }} onClick={captureBrowser}>Capture active tab</button>
-          <button type="button" style={{ ...action, background: '#0f766e' }} onClick={startRemoteBrowserSession} disabled={!!remoteBrowserSocket}>Start this browser as a remote device</button>
+          {canStartBrowserSession && <button type="button" style={{ ...action, background: '#0f766e' }} onClick={startRemoteBrowserSession} disabled={!!remoteBrowserSocket}>Pair this browser as the device agent</button>}
           <button type="button" style={{ ...action, background: '#475569' }} onClick={listRemoteBrowserSessions}>Find active user sessions</button>
           {remoteBrowserSocket && <button type="button" style={{ ...action, background: '#b91c1c' }} onClick={stopRemoteBrowserSession}>Revoke remote session</button>}
         </div>
