@@ -1,6 +1,6 @@
 # Shopnoltd Browser Control (experimental)
 
-This is a Manifest V3 extension for Chromium-based browsers (Google Chrome and Microsoft Edge). It is not a universal browser adapter and does not support Firefox or Safari yet.
+This is a Manifest V3 extension for Chromium-based browsers (Google Chrome, Microsoft Edge, Brave and Opera (Chromium-based; Brave/Opera compatibility is experimental)). It is not a universal browser adapter and does not support Firefox or Safari yet.
 
 ## Install for local testing
 
