@@ -148,7 +148,7 @@ async function connectBroker(message) {
     }
     try {
       const result = await executeCommand(message);
-      socket.send(JSON.stringify({ type: 'command.result', request_id: message.request_id || null, result }));
+      socket.send(JSON.stringify({ type: 'command.result', request_id: message.request_id || null, command_type: message.type, result }));
     } catch (error) {
       socket.send(JSON.stringify({ type: 'error', request_id: message.request_id || null, error: String(error.message || error) }));
     }
