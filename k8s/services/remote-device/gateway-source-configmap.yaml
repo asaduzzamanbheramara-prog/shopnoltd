@@ -116,7 +116,7 @@ data:
             _browser_broker = None
     
     
-    async def load_browser_session(session_id: str) -> dict:
+    async def load_browser_session(session_id: str, allow_revoked: bool = False) -> dict:
         broker = await browser_broker()
         try:
             raw = await broker.get(f"shopnoltd:browser-session:{session_id}")
@@ -128,7 +128,7 @@ data:
             value = json.loads(raw)
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=503, detail="browser session record is invalid") from exc
-        if not isinstance(value, dict) or value.get("revoked") is True:
+        if not isinstance(value, dict) or (value.get("revoked") is True and not allow_revoked):
             raise HTTPException(status_code=404, detail="browser session not found or expired")
         return value
     
@@ -944,7 +944,7 @@ data:
         device = await owned_device(device_id, request)
         platform = str(device.get("platform") or "").lower()
         if platform not in {"chrome", "edge", "brave", "opera"}:
-            raise HTTPException(status_code=409, detail="remote browser sessions currently require the Shopnoltd Chrome/Edge extension")
+            raise HTTPException(status_code=409, detail="remote browser sessions currently require the Shopnoltd Chromium-based browser extension")
         identity = await verify_user(request)
         if identity["subject"] != device.get("owner_id"):
             raise HTTPException(status_code=403, detail="only the device owner can pair this local browser as its agent; admins and shared users can view owner-consented sessions")
@@ -1003,7 +1003,7 @@ data:
         sessions = []
         for session_id in sorted(session_ids):
             try:
-                record = await load_browser_session(session_id)
+                record = await load_browser_session(session_id, allow_revoked=True)
             except HTTPException as exc:
                 if exc.status_code == 404:
                     await broker.srem(f"shopnoltd:browser-sessions:{device_id}", session_id)
@@ -1015,6 +1015,7 @@ data:
                     "created_by": record.get("created_by"),
                     "created_at": record.get("created_at"),
                     "agent_connected": bool(record.get("agent_connected", False)),
+                    "revoked": bool(record.get("revoked", False)),
                 })
         return sessions
     
@@ -1052,13 +1053,15 @@ data:
             raise HTTPException(status_code=404, detail="browser session not found")
         identity = await verify_user(request)
         record["revoked"] = True
+        record.pop("agent_token_hash", None)
         broker = await browser_broker()
         try:
             await broker.set(
                 f"shopnoltd:browser-session:{session_id}",
                 json.dumps(record, separators=(",", ":")),
-                ex=30,
+                ex=30 * 24 * 60 * 60,
             )
+            await broker.expire(f"shopnoltd:browser-sessions:{device_id}", 30 * 24 * 60 * 60)
             await broker.xadd(
                 f"shopnoltd:browser-audit:{session_id}",
                 {"actor": identity["subject"], "direction": "control_plane", "type": "session.revoked", "request_id": "", "at": str(int(__import__("time").time()))},
@@ -1076,7 +1079,7 @@ data:
     @app.get("/api/devices/{device_id}/browser-sessions/{session_id}/audit")
     async def list_browser_session_audit(device_id: str, session_id: str, request: Request):
         await owned_device(device_id, request)
-        record = await load_browser_session(session_id)
+        record = await load_browser_session(session_id, allow_revoked=True)
         if record.get("device_id") != device_id:
             raise HTTPException(status_code=404, detail="browser session not found")
         broker = await browser_broker()
@@ -1107,6 +1110,14 @@ data:
             ttl = await broker.ttl(session_key)
             await broker.set(session_key, json.dumps(record, separators=(",", ":")), ex=max(ttl, 1))
             try:
+                audit_key = f"shopnoltd:browser-audit:{session_id}"
+                await broker.xadd(
+                    audit_key,
+                    {"actor": "device:" + str(record.get("device_id") or session_id), "direction": "control_plane", "type": "agent.connected", "request_id": "", "at": str(record["agent_connected_at"])},
+                    maxlen=1000,
+                    approximate=True,
+                )
+                await broker.expire(audit_key, 30 * 24 * 60 * 60)
                 await relay_browser_socket(
                     websocket, session_id,
                     f"shopnoltd:browser:{session_id}:viewer",
@@ -1124,6 +1135,12 @@ data:
                     if not current.get("revoked"):
                         current["agent_connected"] = False
                         await broker.set(session_key, json.dumps(current, separators=(",", ":")), ex=remaining)
+                        await broker.xadd(
+                            f"shopnoltd:browser-audit:{session_id}",
+                            {"actor": "device:" + str(current.get("device_id") or session_id), "direction": "control_plane", "type": "agent.disconnected", "request_id": "", "at": str(int(__import__("time").time()))},
+                            maxlen=1000,
+                            approximate=True,
+                        )
         except HTTPException:
             await websocket.close(code=4404, reason="session unavailable")
         except RedisError:
