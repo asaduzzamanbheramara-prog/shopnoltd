@@ -1,12 +1,18 @@
+import asyncio
+import hashlib
+import hmac
 import json
 import os
+import secrets
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 from jose import JWTError, jwt
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 
 app = FastAPI(
@@ -56,6 +62,103 @@ KEYCLOAK_AUDIENCE = os.getenv(
 REGISTRY_CONTROL_TOKEN = os.getenv(
     "REGISTRY_CONTROL_TOKEN",
 )
+
+
+DEVICE_SESSION_REDIS_URL = os.getenv(
+    "DEVICE_SESSION_REDIS_URL",
+    "redis://redis.shopno-data.svc.cluster.local:6379/4",
+)
+
+_browser_broker: Redis | None = None
+BROWSER_SESSION_TTL_SECONDS = 8 * 60 * 60
+BROWSER_VIEWER_TICKET_TTL_SECONDS = 60
+BROWSER_VIEWER_COMMANDS = {
+    "status", "tabs.list", "screen.capture", "tab.activate",
+    "tab.click", "tab.type", "tab.navigate",
+}
+BROWSER_AGENT_EVENTS = {
+    "status.result", "tabs.result", "screen.result",
+    "command.result", "error", "session.closed",
+}
+
+
+async def browser_broker() -> Redis:
+    global _browser_broker
+    if _browser_broker is None:
+        _browser_broker = Redis.from_url(
+            DEVICE_SESSION_REDIS_URL,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=5,
+            health_check_interval=30,
+        )
+    try:
+        await _browser_broker.ping()
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="shared browser session broker is unavailable") from exc
+    return _browser_broker
+
+
+async def load_browser_session(session_id: str) -> dict:
+    broker = await browser_broker()
+    raw = await broker.get(f"shopnoltd:browser-session:{session_id}")
+    if not raw:
+        raise HTTPException(status_code=404, detail="browser session not found or expired")
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="browser session record is invalid") from exc
+    if not isinstance(value, dict) or value.get("revoked") is True:
+        raise HTTPException(status_code=404, detail="browser session not found or expired")
+    return value
+
+
+async def relay_browser_socket(
+    websocket: WebSocket,
+    session_id: str,
+    incoming_channel: str,
+    outgoing_channel: str,
+    allowed_types: set[str],
+):
+    broker = await browser_broker()
+    pubsub = broker.pubsub()
+    await pubsub.subscribe(outgoing_channel)
+    await websocket.accept()
+
+    async def send_events():
+        while True:
+            event = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+            if event and event.get("data"):
+                await websocket.send_text(event["data"])
+            else:
+                await asyncio.sleep(0.05)
+
+    sender = asyncio.create_task(send_events())
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            if len(raw.encode("utf-8")) > 5 * 1024 * 1024:
+                await websocket.close(code=1009, reason="message too large")
+                break
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                await websocket.close(code=1003, reason="JSON messages required")
+                break
+            if not isinstance(payload, dict) or payload.get("type") not in allowed_types:
+                await websocket.close(code=1008, reason="message type is not allowed")
+                break
+            await broker.publish(incoming_channel, json.dumps(payload, separators=(",", ":")))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        sender.cancel()
+        try:
+            await sender
+        except asyncio.CancelledError:
+            pass
+        await pubsub.unsubscribe(outgoing_channel)
+        await pubsub.aclose()
 
 
 _jwks_cache = None
@@ -797,6 +900,135 @@ async def owned_device(device_id: str, request: Request) -> dict:
     if not identity["is_platform_admin"] and not is_owner and not is_shared:
         raise HTTPException(status_code=404, detail="device not found")
     return device
+
+
+@app.post("/api/devices/{device_id}/browser-sessions")
+async def create_browser_session(device_id: str, request: Request):
+    device = await owned_device(device_id, request)
+    platform = str(device.get("platform") or "").lower()
+    if platform not in {"chrome", "edge"}:
+        raise HTTPException(status_code=409, detail="remote browser sessions currently require the Shopnoltd Chrome/Edge extension")
+    identity = await verify_user(request)
+    session_id = secrets.token_urlsafe(24)
+    agent_token = secrets.token_urlsafe(32)
+    record = {
+        "session_id": session_id,
+        "device_id": device_id,
+        "owner_id": device.get("owner_id"),
+        "created_by": identity["subject"],
+        "agent_token_hash": hashlib.sha256(agent_token.encode()).hexdigest(),
+        "created_at": int(__import__("time").time()),
+        "revoked": False,
+    }
+    broker = await browser_broker()
+    await broker.set(
+        f"shopnoltd:browser-session:{session_id}",
+        json.dumps(record, separators=(",", ":")),
+        ex=BROWSER_SESSION_TTL_SECONDS,
+    )
+    return {
+        "session_id": session_id,
+        "agent_token": agent_token,
+        "agent_ws_path": f"/api/browser-agent/ws/{session_id}",
+        "expires_in": BROWSER_SESSION_TTL_SECONDS,
+        "consent_required": True,
+    }
+
+
+@app.post("/api/devices/{device_id}/browser-sessions/{session_id}/viewer-ticket")
+async def create_browser_viewer_ticket(device_id: str, session_id: str, request: Request):
+    await owned_device(device_id, request)
+    identity = await verify_user(request)
+    record = await load_browser_session(session_id)
+    if record.get("device_id") != device_id:
+        raise HTTPException(status_code=404, detail="browser session not found")
+    ticket = secrets.token_urlsafe(32)
+    ticket_key = "shopnoltd:browser-viewer-ticket:" + hashlib.sha256(ticket.encode()).hexdigest()
+    broker = await browser_broker()
+    await broker.set(
+        ticket_key,
+        json.dumps({"session_id": session_id, "subject": identity["subject"]}, separators=(",", ":")),
+        ex=BROWSER_VIEWER_TICKET_TTL_SECONDS,
+    )
+    return {
+        "ticket": ticket,
+        "viewer_ws_path": f"/api/browser-viewer/ws/{session_id}",
+        "expires_in": BROWSER_VIEWER_TICKET_TTL_SECONDS,
+    }
+
+
+@app.delete("/api/devices/{device_id}/browser-sessions/{session_id}")
+async def revoke_browser_session(device_id: str, session_id: str, request: Request):
+    await owned_device(device_id, request)
+    record = await load_browser_session(session_id)
+    if record.get("device_id") != device_id:
+        raise HTTPException(status_code=404, detail="browser session not found")
+    record["revoked"] = True
+    broker = await browser_broker()
+    await broker.set(
+        f"shopnoltd:browser-session:{session_id}",
+        json.dumps(record, separators=(",", ":")),
+        ex=30,
+    )
+    await broker.publish(f"shopnoltd:browser:{session_id}:agent", json.dumps({"type": "session.closed"}))
+    await broker.publish(f"shopnoltd:browser:{session_id}:viewer", json.dumps({"type": "session.closed"}))
+    return {"revoked": True, "session_id": session_id}
+
+
+@app.websocket("/api/browser-agent/ws/{session_id}")
+async def browser_agent_socket(websocket: WebSocket, session_id: str):
+    token = websocket.query_params.get("token", "")
+    if not token:
+        await websocket.close(code=4401, reason="device token required")
+        return
+    try:
+        record = await load_browser_session(session_id)
+        supplied_hash = hashlib.sha256(token.encode()).hexdigest()
+        if not hmac.compare_digest(supplied_hash, str(record.get("agent_token_hash") or "")):
+            await websocket.close(code=4403, reason="invalid device token")
+            return
+        await relay_browser_socket(
+            websocket, session_id,
+            f"shopnoltd:browser:{session_id}:viewer",
+            f"shopnoltd:browser:{session_id}:agent",
+            BROWSER_AGENT_EVENTS,
+        )
+    except HTTPException:
+        await websocket.close(code=4404, reason="session unavailable")
+    except RedisError:
+        await websocket.close(code=1013, reason="session broker unavailable")
+
+
+@app.websocket("/api/browser-viewer/ws/{session_id}")
+async def browser_viewer_socket(websocket: WebSocket, session_id: str):
+    ticket = websocket.query_params.get("ticket", "")
+    if not ticket:
+        await websocket.close(code=4401, reason="viewer ticket required")
+        return
+    try:
+        broker = await browser_broker()
+        ticket_key = "shopnoltd:browser-viewer-ticket:" + hashlib.sha256(ticket.encode()).hexdigest()
+        raw = await broker.get(ticket_key)
+        if not raw:
+            await websocket.close(code=4403, reason="viewer ticket expired or already used")
+            return
+        await broker.delete(ticket_key)
+        ticket_data = json.loads(raw)
+        if ticket_data.get("session_id") != session_id:
+            await websocket.close(code=4403, reason="viewer ticket does not match session")
+            return
+        record = await load_browser_session(session_id)
+        if record.get("revoked") is True:
+            await websocket.close(code=4404, reason="session revoked")
+            return
+        await relay_browser_socket(
+            websocket, session_id,
+            f"shopnoltd:browser:{session_id}:agent",
+            f"shopnoltd:browser:{session_id}:viewer",
+            BROWSER_VIEWER_COMMANDS,
+        )
+    except (HTTPException, RedisError, ValueError):
+        await websocket.close(code=1013, reason="session broker unavailable")
 
 
 @app.get("/api/devices/{device_id}/workspace")
