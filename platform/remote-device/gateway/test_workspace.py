@@ -358,5 +358,34 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         registry.assert_awaited_once_with("GET", "/api/devices", parse_json=True)
 
 
+    async def test_linux_cannot_submit_windows_only_diagnostics(self):
+        linux = dict(self.windows, platform="linux", meshcentral_node_id=None)
+        registry = AsyncMock(return_value=[linux])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "owner-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.create_device_workspace_job(
+                    linux["id"], WorkspaceRequest({"operation": "windows.info"})
+                )
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertIn("not supported by this device platform", raised.exception.detail)
+        registry.assert_awaited_once_with("GET", "/api/devices", parse_json=True)
+
+    async def test_android_cannot_submit_windows_or_kubernetes_diagnostics(self):
+        android = dict(self.windows, platform="android", meshcentral_node_id=None)
+        for operation in ("windows.info", "k8s.pods", "wsl.info"):
+            registry = AsyncMock(return_value=[android])
+            with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+                "subject": "owner-1", "is_platform_admin": False,
+            })), patch.object(gateway, "registry_control_request", new=registry):
+                with self.assertRaises(HTTPException) as raised:
+                    await gateway.create_device_workspace_job(
+                        android["id"], WorkspaceRequest({"operation": operation})
+                    )
+            self.assertEqual(raised.exception.status_code, 400)
+            registry.assert_awaited_once_with("GET", "/api/devices", parse_json=True)
+
+
 if __name__ == "__main__":
     unittest.main()
