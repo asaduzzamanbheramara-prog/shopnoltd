@@ -26,6 +26,13 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
   const [jobStatus, setJobStatus] = useState('')
+  const [browserEnabled, setBrowserEnabled] = useState(false)
+  const [browserTabs, setBrowserTabs] = useState([])
+  const [browserScreen, setBrowserScreen] = useState('')
+  const [browserSelector, setBrowserSelector] = useState('')
+  const [browserValue, setBrowserValue] = useState('')
+  const [browserUrl, setBrowserUrl] = useState('')
+  const [browserError, setBrowserError] = useState('')
 
   async function load() {
     setLoading(true)
@@ -62,6 +69,35 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
     finally { setBusy(''); setJobStatus('') }
   }
 
+  const browserExtensionId = import.meta.env.VITE_SHOPNOLTD_BROWSER_EXTENSION_ID || ''
+  const browserRequest = async (type, payload = {}) => {
+    if (!browserExtensionId) throw new Error('The Shopnoltd browser extension ID is not configured in this portal build.')
+    const runtime = window.chrome?.runtime
+    if (!runtime?.sendMessage) throw new Error('Install the Shopnoltd Browser Control extension in Chrome or Edge first.')
+    const response = await runtime.sendMessage(browserExtensionId, { type, ...payload })
+    if (response?.error) throw new Error(response.error)
+    return response
+  }
+  const refreshBrowser = async () => {
+    setBrowserError('')
+    try {
+      const status = await browserRequest('status')
+      setBrowserEnabled(status.enabled === true)
+      const listed = await browserRequest('tabs.list')
+      setBrowserTabs(listed.tabs || [])
+    } catch (e) { setBrowserEnabled(false); setBrowserError(e.message) }
+  }
+  const captureBrowser = async () => {
+    setBrowserError('')
+    try { const shot = await browserRequest('screen.capture'); setBrowserScreen(shot.dataUrl || ''); setBrowserTabs(old => old.map(t => t.id === shot.tab?.id ? { ...t, active: true, title: shot.tab.title, url: shot.tab.url } : { ...t, active: false })) }
+    catch (e) { setBrowserError(e.message) }
+  }
+  const sendBrowserAction = async (type, payload) => {
+    setBrowserError('')
+    try { await browserRequest(type, payload); await refreshBrowser() }
+    catch (e) { setBrowserError(e.message) }
+  }
+
   const capabilities = workspace?.capabilities || {}
   return <section style={panel} aria-label="Device control workspace">
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -89,6 +125,32 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
         </div>)}
       </div>
       {capabilities.reason && <p style={{ ...muted, marginTop: 12 }}>{capabilities.reason}</p>}
+      {device.platform === 'browser' && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
+        <h4 style={{ margin: '0 0 8px' }}>Browser tab workspace (Chrome / Edge)</h4>
+        <p style={muted}>Install the Shopnoltd Browser Control extension, then enable it from the extension popup on this browser. The local browser user must opt in; access can be revoked at any time.</p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" style={action} onClick={refreshBrowser}>Connect extension</button>
+          <button type="button" style={{ ...action, background: '#0369a1' }} onClick={captureBrowser}>Capture active tab</button>
+        </div>
+        {browserEnabled && <p role="status" style={{ color: '#166534', fontSize: 13 }}>Extension connected with local user consent.</p>}
+        {browserError && <p role="alert" style={{ color: '#991b1b', fontSize: 13 }}>{browserError}</p>}
+        {browserScreen && <img src={browserScreen} alt="User-consented active browser tab" style={{ display: 'block', width: '100%', maxHeight: 420, objectFit: 'contain', marginTop: 10, background: '#0f172a', borderRadius: 8 }}/>}
+        {!!browserTabs.length && <div style={{ marginTop: 10, display: 'grid', gap: 5 }}>
+          <b style={{ fontSize: 13 }}>Open tabs visible to this browser profile</b>
+          {browserTabs.map(tab => <div key={tab.id} style={{ fontSize: 12, padding: 7, border: '1px solid #e2e8f0', borderRadius: 6, overflowWrap: 'anywhere' }}><b>{tab.active ? 'Active · ' : ''}{tab.title}</b><div style={muted}>{tab.url}</div></div>)}
+        </div>}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8, marginTop: 12 }}>
+          <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Active-tab CSS selector<input value={browserSelector} onChange={e => setBrowserSelector(e.target.value)} placeholder="#search, input[name=q]" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/></label>
+          <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Text to enter<input value={browserValue} onChange={e => setBrowserValue(e.target.value)} maxLength={4000} style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/></label>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+          <button type="button" style={action} disabled={!browserSelector.trim()} onClick={() => sendBrowserAction('tab.click', { selector: browserSelector })}>Click element</button>
+          <button type="button" style={action} disabled={!browserSelector.trim()} onClick={() => sendBrowserAction('tab.type', { selector: browserSelector, value: browserValue })}>Type text</button>
+        </div>
+        <label style={{ display: 'grid', gap: 5, fontSize: 12, marginTop: 10 }}>Navigate active tab (HTTP / HTTPS only)<input value={browserUrl} onChange={e => setBrowserUrl(e.target.value)} placeholder="https://example.com" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/></label>
+        <button type="button" style={{ ...action, marginTop: 8 }} disabled={!browserUrl.trim()} onClick={() => sendBrowserAction('tab.navigate', { url: browserUrl })}>Navigate active tab</button>
+      </div>}
+
       {capabilities.screen_view && <button type="button" style={{ ...action, marginTop: 8, background: '#0369a1' }} onClick={() => onConnect(device)}><Monitor size={15}/> Open live screen</button>}
       <div style={{ marginTop: 16 }}>
         <h4 style={{ margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 7 }}><Activity size={16}/> Approved device operations</h4>
