@@ -178,5 +178,43 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["owner_id"], "owner-1")
 
 
+    async def test_chrome_owner_can_create_short_lived_remote_browser_session(self):
+        chrome = dict(self.windows, platform="chrome", meshcentral_node_id=None)
+        broker = SimpleNamespace(set=AsyncMock())
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
+             patch.object(gateway, "verify_user", new=AsyncMock(return_value={"subject": "owner-1", "is_platform_admin": False})), \
+             patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)):
+            result = await gateway.create_browser_session(chrome["id"], None)
+        self.assertTrue(result["consent_required"])
+        self.assertEqual(result["expires_in"], gateway.BROWSER_SESSION_TTL_SECONDS)
+        key, raw = broker.set.await_args.args[:2]
+        record = __import__("json").loads(raw)
+        self.assertEqual(key, "shopnoltd:browser-session:" + result["session_id"])
+        self.assertEqual(record["device_id"], chrome["id"])
+        self.assertEqual(record["created_by"], "owner-1")
+        self.assertEqual(record["agent_token_hash"], __import__("hashlib").sha256(result["agent_token"].encode()).hexdigest())
+
+    async def test_non_chromium_browser_cannot_start_extension_session(self):
+        firefox = dict(self.windows, platform="firefox")
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=firefox)):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.create_browser_session(firefox["id"], None)
+        self.assertEqual(raised.exception.status_code, 409)
+
+    async def test_shared_user_can_mint_one_minute_viewer_ticket(self):
+        chrome = dict(self.windows, platform="edge")
+        broker = SimpleNamespace(set=AsyncMock())
+        record = {"session_id": "session-123", "device_id": chrome["id"], "revoked": False}
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
+             patch.object(gateway, "verify_user", new=AsyncMock(return_value={"subject": "shared-user-1", "is_platform_admin": False})), \
+             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)), \
+             patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)):
+            result = await gateway.create_browser_viewer_ticket(chrome["id"], "session-123", None)
+        self.assertEqual(result["expires_in"], gateway.BROWSER_VIEWER_TICKET_TTL_SECONDS)
+        self.assertTrue(result["ticket"])
+        stored = __import__("json").loads(broker.set.await_args.args[1])
+        self.assertEqual(stored, {"session_id": "session-123", "subject": "shared-user-1"})
+
+
 if __name__ == "__main__":
     unittest.main()
