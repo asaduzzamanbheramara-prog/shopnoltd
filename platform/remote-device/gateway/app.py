@@ -800,12 +800,19 @@ async def device_workspace(device_id: str, request: Request):
     desktop = platform in {"windows", "linux", "macos"}
     mobile = platform in {"android", "ios", "termux"}
     tv = platform in {"android_tv", "tizen_tv", "webos_tv", "roku_tv"}
+    operation_sets = {
+        "windows": sorted(DEVICE_WORKSPACE_OPERATIONS),
+        "linux": ["system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"],
+        "macos": ["system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"],
+        "android": ["system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"],
+        "termux": ["system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"],
+    }
     capabilities = {
         "inventory": True,
-        "diagnostics": online,
-        "named_jobs": online,
-        "screen_view": bool(online and desktop and device.get("meshcentral_node_id")),
-        "remote_input": bool(online and desktop and device.get("meshcentral_node_id")),
+        "diagnostics": online and platform in operation_sets,
+        "named_jobs": online and platform in operation_sets,
+        "screen_view": bool(desktop and device.get("meshcentral_node_id")),
+        "remote_input": bool(desktop and device.get("meshcentral_node_id")),
         "interactive_terminal": False,
         "file_manager": False,
         "browser_tabs": False,
@@ -836,7 +843,7 @@ async def device_workspace(device_id: str, request: Request):
         "agent_version": device.get("agent_version"),
         "hostname": device.get("hostname"),
         "capabilities": capabilities,
-        "available_operations": sorted(DEVICE_WORKSPACE_OPERATIONS) if online else [],
+        "available_operations": operation_sets.get(platform, []) if online else [],
     }
 
 
