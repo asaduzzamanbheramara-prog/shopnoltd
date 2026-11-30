@@ -82,6 +82,7 @@ export default function Devices({ admin = false }) {
   const adminView = admin && platformAdmin
   const [devices, setDevices] = useState([])
   const [name, setName] = useState('')
+  const [ownerSubject, setOwnerSubject] = useState('')
   const [platform, setPlatform] = useState('windows')
   const [clientProfile, setClientProfile] = useState({ os: 'Unknown', osVersion: 'Not reported', browser: 'Unknown', browserVersion: 'Not reported', architecture: 'Browser cannot reliably report this' })
   const [loading, setLoading] = useState(true)
@@ -120,9 +121,10 @@ export default function Devices({ admin = false }) {
     event.preventDefault(); setError(''); setNotice(''); setTokenResult(''); setEnrollmentDevice(null)
     if (!name.trim()) return setError('Enter a name for this device.')
     try {
-      await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: name.trim(), platform }) })
+      await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: name.trim(), platform, ...(adminView && ownerSubject.trim() ? { owner_id: ownerSubject.trim() } : {}) }) })
       setNotice('Device registered. Select Auto Connect on its card to create a one-time pairing code for the target device.')
       setName('')
+      setOwnerSubject('')
       await load()
     } catch (e) { setError(e.message) }
   }
@@ -232,6 +234,7 @@ export default function Devices({ admin = false }) {
 
     <form onSubmit={addDevice} style={{ ...card, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10, alignItems: 'end' }}>
       <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Device name<input style={input} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. My Windows PC" maxLength={80}/></label>
+      {adminView && <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Assign to user (Keycloak subject, optional)<input style={input} value={ownerSubject} onChange={e => setOwnerSubject(e.target.value)} placeholder="Leave blank to assign to admin" maxLength={255}/></label>}
       <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Platform<select style={input} value={platform} onChange={e => setPlatform(e.target.value)}><option value="windows">Windows</option><option value="linux">Linux / WSL (systemd)</option><option value="macos">macOS</option><option value="android">Android phone / tablet</option><option value="android_tv">Android TV / Google TV (profile only)</option><option value="tizen_tv">Samsung Tizen TV (profile only)</option><option value="webos_tv">LG webOS TV (profile only)</option><option value="roku_tv">Roku TV (profile only)</option><option value="ios">iPhone / iPad (profile only)</option><option value="browser">Browser profile</option><option value="render_service">Render cloud service</option><option value="other">Other</option></select></label>
       <button type="submit" style={button}><Plus size={16}/> Connect Device</button>
     </form>
