@@ -16,8 +16,9 @@ The website must be built with `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID` set to the 
 
 - The extension accepts external messages only from the two Shopnoltd HTTPS portal origins declared in the manifest.
 - The extension is disabled by default; the local browser user must enable it from the extension popup.
+- Each website origin must be explicitly granted from the popup while that website is the active tab; the extension does not request blanket access to every site.
 - It does not receive or store Keycloak tokens, device enrollment secrets, or server credentials.
-- It exposes tab metadata and a visible-tab JPEG capture only after opt-in.
+- It exposes tab metadata and a visible-tab JPEG capture only after opt-in and per-origin permission.
 - Click and typing requests use a CSS selector and bounded text value; arbitrary JavaScript is never accepted from the website.
 - Navigation is limited to HTTP and HTTPS.
 - Browser access can be revoked immediately from the extension popup.
