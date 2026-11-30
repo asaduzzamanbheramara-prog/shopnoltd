@@ -99,6 +99,14 @@ async def browser_broker() -> Redis:
     return _browser_broker
 
 
+@app.on_event("shutdown")
+async def close_browser_broker():
+    global _browser_broker
+    if _browser_broker is not None:
+        await _browser_broker.aclose()
+        _browser_broker = None
+
+
 async def load_browser_session(session_id: str) -> dict:
     broker = await browser_broker()
     raw = await broker.get(f"shopnoltd:browser-session:{session_id}")
