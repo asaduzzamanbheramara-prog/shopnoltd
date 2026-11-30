@@ -128,6 +128,8 @@ async def relay_browser_socket(
     outgoing_channel: str,
     allowed_types: set[str],
     subprotocol: str | None = None,
+    actor_id: str = "unknown",
+    direction: str = "unknown",
 ):
     broker = await browser_broker()
     pubsub = broker.pubsub()
@@ -158,6 +160,20 @@ async def relay_browser_socket(
                 await websocket.close(code=1008, reason="message type is not allowed")
                 break
             await broker.publish(incoming_channel, json.dumps(payload, separators=(",", ":")))
+            audit_key = f"shopnoltd:browser-audit:{session_id}"
+            await broker.xadd(
+                audit_key,
+                {
+                    "actor": actor_id[:255],
+                    "direction": direction,
+                    "type": str(payload.get("type") or "")[:80],
+                    "request_id": str(payload.get("request_id") or "")[:100],
+                    "at": str(int(__import__("time").time())),
+                },
+                maxlen=1000,
+                approximate=True,
+            )
+            await broker.expire(audit_key, 30 * 24 * 60 * 60)
     except WebSocketDisconnect:
         pass
     finally:
@@ -943,6 +959,13 @@ async def create_browser_session(device_id: str, request: Request):
         await broker.expire(device_sessions_key, BROWSER_SESSION_TTL_SECONDS)
     except RedisError as exc:
         raise HTTPException(status_code=503, detail="could not persist browser session") from exc
+    await broker.xadd(
+        f"shopnoltd:browser-audit:{session_id}",
+        {"actor": identity["subject"], "direction": "control_plane", "type": "session.created", "request_id": "", "at": str(record["created_at"])},
+        maxlen=1000,
+        approximate=True,
+    )
+    await broker.expire(f"shopnoltd:browser-audit:{session_id}", 30 * 24 * 60 * 60)
     return {
         "session_id": session_id,
         "agent_token": agent_token,
@@ -1017,9 +1040,30 @@ async def revoke_browser_session(device_id: str, session_id: str, request: Reque
         json.dumps(record, separators=(",", ":")),
         ex=30,
     )
+    await broker.xadd(
+        f"shopnoltd:browser-audit:{session_id}",
+        {"actor": (await verify_user(request))["subject"], "direction": "control_plane", "type": "session.revoked", "request_id": "", "at": str(int(__import__("time").time()))},
+        maxlen=1000,
+        approximate=True,
+    )
+    await broker.expire(f"shopnoltd:browser-audit:{session_id}", 30 * 24 * 60 * 60)
     await broker.publish(f"shopnoltd:browser:{session_id}:agent", json.dumps({"type": "session.closed"}))
     await broker.publish(f"shopnoltd:browser:{session_id}:viewer", json.dumps({"type": "session.closed"}))
     return {"revoked": True, "session_id": session_id}
+
+
+@app.get("/api/devices/{device_id}/browser-sessions/{session_id}/audit")
+async def list_browser_session_audit(device_id: str, session_id: str, request: Request):
+    await owned_device(device_id, request)
+    record = await load_browser_session(session_id)
+    if record.get("device_id") != device_id:
+        raise HTTPException(status_code=404, detail="browser session not found")
+    broker = await browser_broker()
+    try:
+        rows = await broker.xrevrange(f"shopnoltd:browser-audit:{session_id}", count=100)
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="browser session audit is unavailable") from exc
+    return [{"id": row_id, **fields} for row_id, fields in rows]
 
 
 @app.websocket("/api/browser-agent/ws/{session_id}")
@@ -1048,6 +1092,8 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
                 f"shopnoltd:browser:{session_id}:agent",
                 BROWSER_AGENT_EVENTS,
                 "shopnoltd-device",
+                "device:" + str(record.get("device_id") or session_id),
+                "agent_to_viewer",
             )
         finally:
             raw_current = await broker.get(session_key)
@@ -1096,6 +1142,8 @@ async def browser_viewer_socket(websocket: WebSocket, session_id: str):
             f"shopnoltd:browser:{session_id}:viewer",
             BROWSER_VIEWER_COMMANDS,
             "shopnoltd-viewer",
+            str(ticket_data.get("subject") or "unknown"),
+            "viewer_to_agent",
         )
     except (HTTPException, RedisError, ValueError):
         await websocket.close(code=1013, reason="session broker unavailable")
