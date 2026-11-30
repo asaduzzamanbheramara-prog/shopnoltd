@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { RefreshCw, Monitor, Plus, Trash2, Copy, ShieldCheck, ExternalLink } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
 import { isPlatformAdmin } from '../lib/jwt'
+import DeviceControlWorkspace from '../components/DeviceControlWorkspace'
 
 const API = 'https://devices.shopnoltd.dpdns.org'
 const shell = { maxWidth: 1180, margin: '0 auto', padding: '28px 16px 80px', fontFamily: 'system-ui, sans-serif', color: '#172033' }
@@ -43,8 +44,9 @@ async function request(path, options = {}) {
   return data
 }
 
-function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect }) {
+function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect, request }) {
   const [busy, setBusy] = useState(false)
+  const [controlOpen, setControlOpen] = useState(false)
   const platform = String(device.platform || '').toLowerCase()
   const mobile = ['android', 'ios', 'termux'].includes(platform)
   const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
@@ -67,9 +69,11 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
       {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles do not run a native agent' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
-      {device.meshcentral_node_id && !mobile && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Connect</button>}
+      <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => setControlOpen(value => !value)}><Monitor size={15}/> {controlOpen ? 'Close Control' : 'Open Control'}</button>
+      {device.meshcentral_node_id && !mobile && <button type="button" style={{ ...button, background: '#475569' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> MeshCentral</button>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
     </div>
+    {controlOpen && <DeviceControlWorkspace device={device} request={request} onClose={() => setControlOpen(false)} onConnect={onConnect}/>}
   </article>
 }
 
@@ -233,7 +237,7 @@ export default function Devices({ admin = false }) {
     </form>}
 
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 12px', color: '#475569' }}><ShieldCheck size={17}/><b>{devices.length} {adminView ? 'registered devices across Shopnoltd' : 'devices available to your account'}</b></div>
-    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onConnect={connectDevice}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
+    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onConnect={connectDevice} request={request}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
     <p style={{ color: '#64748b', fontSize: 12, lineHeight: 1.6 }}>Security: ownership is assigned by the authenticated gateway, not by browser-supplied user IDs. Remote control is available only after a device agent is enrolled and linked. Android Termux enrollment is experimental and limited to heartbeat, network inventory and approved diagnostics; it does not provide screen control. iOS native-agent support is not yet available. Desktop remote screen access requires a separately authorized MeshCentral agent.</p>
   </main>
 }
