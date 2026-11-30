@@ -68,7 +68,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles do not run a native agent' : 'No native agent is available for this platform'}</span>}
-      {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
+      {(!device.shared_access || admin) && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>{admin ? 'Invite user to device' : 'Share device'}</button>}
       <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => setControlOpen(value => !value)}><Monitor size={15}/> {controlOpen ? 'Close Control' : 'Open Control'}</button>
       {device.meshcentral_node_id && !mobile && <button type="button" style={{ ...button, background: '#475569' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> MeshCentral</button>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
