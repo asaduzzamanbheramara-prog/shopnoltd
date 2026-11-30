@@ -33,6 +33,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
   const [browserValue, setBrowserValue] = useState('')
   const [browserUrl, setBrowserUrl] = useState('')
   const [browserError, setBrowserError] = useState('')
+  const [browserExtensionIdInput, setBrowserExtensionIdInput] = useState(import.meta.env.VITE_SHOPNOLTD_BROWSER_EXTENSION_ID || '')
   const [remoteBrowserStatus, setRemoteBrowserStatus] = useState('')
   const [remoteBrowserSocket, setRemoteBrowserSocket] = useState(null)
   const [remoteBrowserSessionId, setRemoteBrowserSessionId] = useState('')
@@ -73,7 +74,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
     finally { setBusy(''); setJobStatus('') }
   }
 
-  const browserExtensionId = import.meta.env.VITE_SHOPNOLTD_BROWSER_EXTENSION_ID || ''
+  const browserExtensionId = browserExtensionIdInput.trim()
   const browserRequest = async (type, payload = {}) => {
     if (!browserExtensionId) throw new Error('The Shopnoltd browser extension ID is not configured in this portal build.')
     const runtime = window.chrome?.runtime
@@ -207,6 +208,9 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
       {['browser', 'chrome', 'edge'].includes(device.platform) && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
         <h4 style={{ margin: '0 0 8px' }}>Browser tab workspace (Chrome / Edge)</h4>
         <p style={muted}>Install the Shopnoltd Browser Control extension, then enable it from the extension popup on this browser. The local browser user must opt in; access can be revoked at any time.</p>
+        <label style={{ display: 'grid', gap: 5, fontSize: 12, marginBottom: 8 }}>Browser extension ID (from chrome://extensions or edge://extensions)
+          <input value={browserExtensionIdInput} onChange={e => setBrowserExtensionIdInput(e.target.value.trim())} placeholder="Paste the Shopnoltd extension ID" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/>
+        </label>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" style={action} onClick={refreshBrowser}>Connect local extension</button>
           <button type="button" style={{ ...action, background: '#0369a1' }} onClick={captureBrowser}>Capture active tab</button>
