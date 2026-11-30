@@ -156,6 +156,21 @@ async function connectBroker(message) {
   return { connected: true, sessionId: brokerSessionId };
 }
 
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === 'browser.disable') {
+    if (brokerSocket) brokerSocket.close(1000, 'local user disabled browser control');
+    brokerSocket = null;
+    brokerSessionId = null;
+    sendResponse({ disconnected: true });
+    return false;
+  }
+  if (message?.type === 'browser.status') {
+    sendResponse({ connected: !!brokerSocket && brokerSocket.readyState === WebSocket.OPEN, sessionId: brokerSessionId });
+    return false;
+  }
+  return false;
+});
+
 chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
   (async () => {
     try {
