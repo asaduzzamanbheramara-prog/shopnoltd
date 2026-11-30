@@ -17,6 +17,10 @@ permissions:
   contents: write
   packages: write
 
+concurrency:
+  group: build-remote-device-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/shopnoltd-remote-device-gateway
