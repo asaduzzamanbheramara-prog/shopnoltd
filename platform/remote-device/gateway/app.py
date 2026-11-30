@@ -996,7 +996,7 @@ async def list_browser_sessions(device_id: str, request: Request):
     sessions = []
     for session_id in sorted(session_ids):
         try:
-            record = await load_browser_session(session_id)
+            record = await load_browser_session(session_id, allow_revoked=True)
         except HTTPException as exc:
             if exc.status_code == 404:
                 await broker.srem(f"shopnoltd:browser-sessions:{device_id}", session_id)
@@ -1008,6 +1008,7 @@ async def list_browser_sessions(device_id: str, request: Request):
                 "created_by": record.get("created_by"),
                 "created_at": record.get("created_at"),
                 "agent_connected": bool(record.get("agent_connected", False)),
+                "revoked": bool(record.get("revoked", False)),
             })
     return sessions
 
@@ -1045,13 +1046,15 @@ async def revoke_browser_session(device_id: str, session_id: str, request: Reque
         raise HTTPException(status_code=404, detail="browser session not found")
     identity = await verify_user(request)
     record["revoked"] = True
+    record.pop("agent_token_hash", None)
     broker = await browser_broker()
     try:
         await broker.set(
             f"shopnoltd:browser-session:{session_id}",
             json.dumps(record, separators=(",", ":")),
-            ex=30,
+            ex=30 * 24 * 60 * 60,
         )
+        await broker.expire(f"shopnoltd:browser-sessions:{device_id}", 30 * 24 * 60 * 60)
         await broker.xadd(
             f"shopnoltd:browser-audit:{session_id}",
             {"actor": identity["subject"], "direction": "control_plane", "type": "session.revoked", "request_id": "", "at": str(int(__import__("time").time()))},
