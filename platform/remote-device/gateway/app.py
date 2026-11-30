@@ -1102,6 +1102,14 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
         session_key = f"shopnoltd:browser-session:{session_id}"
         ttl = await broker.ttl(session_key)
         await broker.set(session_key, json.dumps(record, separators=(",", ":")), ex=max(ttl, 1))
+        audit_key = f"shopnoltd:browser-audit:{session_id}"
+        await broker.xadd(
+            audit_key,
+            {"actor": "device:" + str(record.get("device_id") or session_id), "direction": "control_plane", "type": "agent.connected", "request_id": "", "at": str(record["agent_connected_at"])},
+            maxlen=1000,
+            approximate=True,
+        )
+        await broker.expire(audit_key, 30 * 24 * 60 * 60)
         try:
             await relay_browser_socket(
                 websocket, session_id,
@@ -1120,6 +1128,12 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
                 if not current.get("revoked"):
                     current["agent_connected"] = False
                     await broker.set(session_key, json.dumps(current, separators=(",", ":")), ex=remaining)
+                    await broker.xadd(
+                        f"shopnoltd:browser-audit:{session_id}",
+                        {"actor": "device:" + str(current.get("device_id") or session_id), "direction": "control_plane", "type": "agent.disconnected", "request_id": "", "at": str(int(__import__("time").time()))},
+                        maxlen=1000,
+                        approximate=True,
+                    )
     except HTTPException:
         await websocket.close(code=4404, reason="session unavailable")
     except RedisError:
