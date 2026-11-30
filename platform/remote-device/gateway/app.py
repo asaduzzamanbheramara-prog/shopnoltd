@@ -926,6 +926,9 @@ async def create_browser_session(device_id: str, request: Request):
         json.dumps(record, separators=(",", ":")),
         ex=BROWSER_SESSION_TTL_SECONDS,
     )
+    device_sessions_key = f"shopnoltd:browser-sessions:{device_id}"
+    await broker.sadd(device_sessions_key, session_id)
+    await broker.expire(device_sessions_key, BROWSER_SESSION_TTL_SECONDS)
     return {
         "session_id": session_id,
         "agent_token": agent_token,
@@ -933,6 +936,30 @@ async def create_browser_session(device_id: str, request: Request):
         "expires_in": BROWSER_SESSION_TTL_SECONDS,
         "consent_required": True,
     }
+
+
+@app.get("/api/devices/{device_id}/browser-sessions")
+async def list_browser_sessions(device_id: str, request: Request):
+    await owned_device(device_id, request)
+    broker = await browser_broker()
+    session_ids = await broker.smembers(f"shopnoltd:browser-sessions:{device_id}")
+    sessions = []
+    for session_id in sorted(session_ids):
+        try:
+            record = await load_browser_session(session_id)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                await broker.srem(f"shopnoltd:browser-sessions:{device_id}", session_id)
+                continue
+            raise
+        if record.get("device_id") == device_id:
+            sessions.append({
+                "session_id": session_id,
+                "created_by": record.get("created_by"),
+                "created_at": record.get("created_at"),
+                "agent_connected": bool(record.get("agent_connected", False)),
+            })
+    return sessions
 
 
 @app.post("/api/devices/{device_id}/browser-sessions/{session_id}/viewer-ticket")
