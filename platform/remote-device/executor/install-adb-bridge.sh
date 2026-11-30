@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_DIR="${HOME}/.config/shopnoltd"
 CONFIG_PATH="${CONFIG_DIR}/android-adb-bridge.json"
 GATEWAY_URL="${SHOPNOLTD_GATEWAY_URL:-https://devices.shopnoltd.dpdns.org}"
-ADB_DEFAULT="\${SHOPNOLTD_ADB_PATH:-$(command -v adb.exe || command -v adb || true)}"
+ADB_DEFAULT="${SHOPNOLTD_ADB_PATH:-$(command -v adb.exe || command -v adb || true)}"
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Python 3 is required in WSL. No package will be installed automatically." >&2
