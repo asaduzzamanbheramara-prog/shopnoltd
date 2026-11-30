@@ -127,9 +127,18 @@ The first vertical slice is now present on the feature branch:
 - The gateway provides owner/share-checked capability discovery and job submission/result routes.
 - The workspace can run the executor's existing named diagnostic allowlist and poll the result.
 - An experimental Manifest V3 extension now provides user-opt-in active-tab capture, tab inventory, selector-based click/typing and HTTP(S)-only navigation for Chrome/Edge when installed locally and configured with `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID`.
-- This extension is a local browser adapter only; cross-device/admin remote browser sessions still require the authenticated server-side session broker, durable session tickets, audit and revoke flow. Firefox and Safari adapters are not implemented.
+- The extension now supports an owner-paired outbound WebSocket agent and a Redis-backed cross-device browser session relay. Device tokens are hash-stored; viewer tickets are single-use and expire after 60 seconds; WSS subprotocols keep credentials out of request URLs. Admins and explicitly shared users can discover and view owner-consented sessions, and authorized users can revoke them. Commands are type-allowlisted and remain gated by local extension opt-in and per-origin permissions. Firefox and Safari adapters are not implemented.
 - Diagnostic operations are filtered by platform; Windows-specific WSL/Kubernetes operations are not offered to Linux, macOS or Android.
 - Gateway source and the mounted Kubernetes ConfigMap source are synchronized in the branch.
 - Gateway unit tests cover owner access, unauthorized access, Android capability limits, allowlisted job submission and cross-device job-result isolation.
 
-This is not yet the requested complete remote-control product. The live screen action still launches the existing MeshCentral session separately; it is not embedded in the Shopnoltd page. Interactive terminal, file manager, process control, browser extension/tab control, Android ADB/scrcpy relay, TV vendor adapters and iOS control are not implemented. The feature branch has not been deployed to production, and hardware/browser end-to-end verification is pending.
+This is not yet the requested complete remote-control product. The live desktop screen action still launches the existing MeshCentral session separately; it is not embedded in the Shopnoltd page. Interactive terminal, file manager, process control, Android ADB/scrcpy relay, TV vendor adapters, Firefox/Safari adapters and iOS control are not implemented. The Redis-backed browser relay is implemented in code but has not yet been verified against the live Redis service or a real second browser/device. The feature branch has not been deployed to production, and hardware/browser end-to-end verification is pending.
+
+
+### Browser broker implementation update (2026-11-30)
+
+- Gateway uses the existing in-cluster Redis service at redis.shopno-data.svc.cluster.local:6379/4 as a shared session broker; Redis access is restricted by the existing Redis NetworkPolicy to approved namespaces including shopno-tools.
+- The device owner alone may pair the local Chrome/Edge extension as the device agent. Platform admins and users with an explicit device share may list sessions, request a single-use viewer ticket, and view the remote browser.
+- Device agent credentials are random, time-limited and hash-stored. Viewer tickets are single-use with a 60-second TTL. Credentials are carried in WebSocket subprotocols rather than URL query parameters.
+- Relay messages are limited to explicit browser command/event types and a 5 MiB message cap. The extension still requires visible opt-in and per-origin host permission before it will act.
+- Redis broker failure returns a service-unavailable response; no in-memory fallback is used. Production Redis connectivity, extension installation, real remote session, revoke behavior and hardware/browser E2E remain release gates.
