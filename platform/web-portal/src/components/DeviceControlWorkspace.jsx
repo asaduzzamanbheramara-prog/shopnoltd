@@ -80,7 +80,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
   const browserRequest = async (type, payload = {}) => {
     if (!browserExtensionId) throw new Error('The Shopnoltd browser extension ID is not configured in this portal build.')
     const runtime = window.chrome?.runtime
-    if (!runtime?.sendMessage) throw new Error('Install the Shopnoltd Browser Control extension in Chrome or Edge first.')
+    if (!runtime?.sendMessage) throw new Error('Install the Shopnoltd Browser Control extension in a supported Chromium browser (Chrome, Edge, Brave or Opera) first.')
     const response = await runtime.sendMessage(browserExtensionId, { type, ...payload })
     if (response?.error) throw new Error(response.error)
     return response
@@ -230,8 +230,8 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
       {capabilities.reason && <p style={{ ...muted, marginTop: 12 }}>{capabilities.reason}</p>}
       {['browser', 'chrome', 'edge'].includes(device.platform) && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
         <h4 style={{ margin: '0 0 8px' }}>Browser tab workspace (Chromium-based browsers)</h4>
-        <p style={muted}>The device owner pairs the local Chrome/Edge extension from this browser. Admins and invited users can then discover and view owner-consented sessions. The browser user must opt in and grant each site permission; access can be revoked at any time.</p>
-        <label style={{ display: 'grid', gap: 5, fontSize: 12, marginBottom: 8 }}>Browser extension ID (from chrome://extensions or edge://extensions)
+        <p style={muted}>The device owner pairs the local extension from Chrome or Edge; Brave and Opera are experimental Chromium-compatible targets. Admins and invited users can then discover and view owner-consented sessions. The browser user must opt in and grant each site permission; access can be revoked at any time.</p>
+        <label style={{ display: 'grid', gap: 5, fontSize: 12, marginBottom: 8 }}>Browser extension ID (from the browser's extensions page)
           <input value={browserExtensionIdInput} onChange={e => setBrowserExtensionIdInput(e.target.value.trim())} placeholder="Paste the Shopnoltd extension ID" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/>
         </label>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
