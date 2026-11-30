@@ -125,8 +125,7 @@ async function connectBroker(message) {
   if (url.protocol !== 'wss:' || url.hostname !== BROKER_HOST) throw new Error('Only the Shopnoltd secure browser gateway is allowed.');
   if (!message.sessionId || !message.agentToken) throw new Error('A browser session and one-time device token are required.');
   if (brokerSocket && brokerSocket.readyState < WebSocket.CLOSING) brokerSocket.close(1000, 'replaced');
-  url.searchParams.set('token', String(message.agentToken));
-  const socket = new WebSocket(url.href);
+  const socket = new WebSocket(url.href, ['shopnoltd-device', String(message.agentToken)]);
   brokerSocket = socket;
   brokerSessionId = String(message.sessionId);
   await new Promise((resolve, reject) => {
