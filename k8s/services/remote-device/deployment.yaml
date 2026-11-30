@@ -36,6 +36,8 @@ spec:
               subPath: app.py
               readOnly: true
           env:
+            - name: DEVICE_SESSION_REDIS_URL
+              value: redis://redis.shopno-data.svc.cluster.local:6379/4
             - name: REGISTRY_URL
               value: http://remote-device-registry.shopno-tools.svc.cluster.local:8080
             - name: MESH_URL
