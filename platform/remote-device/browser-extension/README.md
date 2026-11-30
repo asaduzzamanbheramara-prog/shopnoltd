@@ -10,7 +10,7 @@ This is a Manifest V3 extension for Chromium-based browsers (Google Chrome and M
 4. Open the Shopnoltd Devices page and open a browser-profile workspace.
 5. Click the extension icon and explicitly enable browser access.
 
-The website must be built with `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID` set to the installed extension ID. Do not guess or hard-code a developer's local extension ID.
+The website must be built with `VITE_SHOPNOLTD_BROWSER_EXTENSION_ID` set to the installed extension ID. For a local test build, set it in the portal build environment before running `npm run build`; for deployment, configure it in the portal's existing build pipeline and rebuild the static bundle. Do not guess or hard-code a developer's local extension ID.
 
 ## Security model
 
