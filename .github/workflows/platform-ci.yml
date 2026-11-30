@@ -153,6 +153,11 @@ jobs:
           cache: npm
           cache-dependency-path: platform/web-portal/package-lock.json
       - run: npm ci
+      - name: Validate Shopnoltd Chromium extension sources
+        run: |
+          node --check ../remote-device/browser-extension/service-worker.js
+          node --check ../remote-device/browser-extension/popup.js
+          node -e "JSON.parse(require('node:fs').readFileSync('../remote-device/browser-extension/manifest.json', 'utf8'))"
       - run: npm run build
       - name: Verify crawlable SEO HTML and canonical URLs
         run: |
