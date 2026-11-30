@@ -1014,12 +1014,25 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
         if not hmac.compare_digest(supplied_hash, str(record.get("agent_token_hash") or "")):
             await websocket.close(code=4403, reason="invalid device token")
             return
-        await relay_browser_socket(
-            websocket, session_id,
-            f"shopnoltd:browser:{session_id}:viewer",
-            f"shopnoltd:browser:{session_id}:agent",
-            BROWSER_AGENT_EVENTS,
-        )
+        broker = await browser_broker()
+        record["agent_connected"] = True
+        record["agent_connected_at"] = int(__import__("time").time())
+        session_key = f"shopnoltd:browser-session:{session_id}"
+        ttl = await broker.ttl(session_key)
+        await broker.set(session_key, json.dumps(record, separators=(",", ":")), ex=max(ttl, 1))
+        try:
+            await relay_browser_socket(
+                websocket, session_id,
+                f"shopnoltd:browser:{session_id}:viewer",
+                f"shopnoltd:browser:{session_id}:agent",
+                BROWSER_AGENT_EVENTS,
+            )
+        finally:
+            current = await load_browser_session(session_id)
+            current["agent_connected"] = False
+            remaining = await broker.ttl(session_key)
+            if remaining > 0:
+                await broker.set(session_key, json.dumps(current, separators=(",", ":")), ex=remaining)
     except HTTPException:
         await websocket.close(code=4404, reason="session unavailable")
     except RedisError:
