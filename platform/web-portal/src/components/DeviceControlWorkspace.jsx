@@ -98,7 +98,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
     catch (e) { setBrowserError(e.message) }
   }
 
-  useEffect(() => { if (device.platform === 'browser') refreshBrowser() }, [device.id])
+  useEffect(() => { if (['browser', 'chrome', 'edge'].includes(device.platform)) refreshBrowser() }, [device.id, device.platform])
 
   const capabilities = workspace?.capabilities || {}
   return <section style={panel} aria-label="Device control workspace">
