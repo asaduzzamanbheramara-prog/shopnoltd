@@ -250,7 +250,9 @@ jobs:
           test -n "${BACKUP_ENCRYPTION_KEY:-}" || { echo "::error::BACKUP_ENCRYPTION_KEY is missing."; exit 1; }
           command -v /usr/local/bin/k3s >/dev/null
           cd backup-source/backup
+          test -s latest.kubernetes-secrets.json.enc.hmac || { echo "::error::Kubernetes Secret backup HMAC sidecar is missing."; exit 1; }
           sha256sum -c latest.kubernetes-secrets.json.enc.sha256
+          python3 "$GITHUB_WORKSPACE/ops/backup/authenticated_backup.py" verify latest.kubernetes-secrets.json.enc
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
             -in latest.kubernetes-secrets.json.enc \
             -out "$RUNNER_TEMP/shopnoltd-backup-secrets-metadata-source.json" \
