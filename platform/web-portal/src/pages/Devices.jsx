@@ -6,6 +6,15 @@ import { decodeToken, isPlatformAdmin } from '../lib/jwt'
 import DeviceControlWorkspace from '../components/DeviceControlWorkspace'
 
 const API = 'https://devices.shopnoltd.dpdns.org'
+const PLATFORM_API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_PLATFORM_API_URL || 'https://api.shopnoltd.dpdns.org'
+async function searchPlatformUsers(query) {
+  const token = localStorage.getItem('shopno_token')
+  if (!token) throw new Error('Please sign in.')
+  const response = await fetch(PLATFORM_API + '/api/v1/users?limit=50&offset=0&q=' + encodeURIComponent(query), { headers: { Authorization: 'Bearer ' + token } })
+  const data = await response.json()
+  if (!response.ok || !Array.isArray(data)) throw new Error(data?.detail || 'User directory unavailable')
+  return data
+}
 const shell = { maxWidth: 1180, margin: '0 auto', padding: '28px 16px 80px', fontFamily: 'system-ui, sans-serif', color: '#172033' }
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, marginBottom: 14 }
 const button = { display: 'inline-flex', alignItems: 'center', gap: 7, border: 0, borderRadius: 8, padding: '9px 12px', background: '#0f172a', color: '#fff', cursor: 'pointer', fontWeight: 650 }
@@ -88,6 +97,8 @@ export default function Devices({ admin = false }) {
   const [devices, setDevices] = useState([])
   const [name, setName] = useState('')
   const [ownerSubject, setOwnerSubject] = useState('')
+  const [ownerSearch, setOwnerSearch] = useState('')
+  const [ownerOptions, setOwnerOptions] = useState([])
   const [platform, setPlatform] = useState('windows')
   const [clientProfile, setClientProfile] = useState({ os: 'Unknown', osVersion: 'Not reported', browser: 'Unknown', browserVersion: 'Not reported', architecture: 'Browser cannot reliably report this' })
   const [loading, setLoading] = useState(true)
@@ -121,6 +132,11 @@ export default function Devices({ admin = false }) {
     const refresh = window.setInterval(() => { load({ quiet: true }) }, 15000)
     return () => window.clearInterval(refresh)
   }, [load])
+
+  async function findOwnerUsers() {
+    try { const users = await searchPlatformUsers(ownerSearch.trim()); setOwnerOptions(users.filter(user => user && user.sub).slice(0, 50)) }
+    catch (e) { setError('Unable to search users: ' + e.message); setOwnerOptions([]) }
+  }
 
   async function addDevice(event) {
     event.preventDefault(); setError(''); setNotice(''); setTokenResult(''); setEnrollmentDevice(null)
@@ -239,7 +255,7 @@ export default function Devices({ admin = false }) {
 
     <form onSubmit={addDevice} style={{ ...card, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10, alignItems: 'end' }}>
       <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Device name<input style={input} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. My Windows PC" maxLength={80}/></label>
-      {adminView && <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Assign to user (Keycloak subject, optional)<input style={input} value={ownerSubject} onChange={e => setOwnerSubject(e.target.value)} placeholder="Leave blank to assign to admin" maxLength={255}/></label>}
+      {adminView && <div style={{ display: 'grid', gap: 5, fontSize: 13 }}><label>Assign to user</label><input style={input} value={ownerSearch} onChange={e => setOwnerSearch(e.target.value)} placeholder="Search name or email"/><button type="button" style={button} onClick={findOwnerUsers}>Find user</button><select style={input} value={ownerSubject} onChange={e => setOwnerSubject(e.target.value)}><option value="">Assign to admin account</option>{ownerOptions.map(user => <option key={user.sub} value={user.sub}>{user.name || user.email || user.sub}</option>)}</select></div>}
       <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Platform<select style={input} value={platform} onChange={e => setPlatform(e.target.value)}><option value="windows">Windows</option><option value="linux">Linux / WSL (systemd)</option><option value="macos">macOS</option><option value="android">Android phone / tablet</option><option value="android_tv">Android TV / Google TV (profile only)</option><option value="tizen_tv">Samsung Tizen TV (profile only)</option><option value="webos_tv">LG webOS TV (profile only)</option><option value="roku_tv">Roku TV (profile only)</option><option value="ios">iPhone / iPad (profile only)</option><option value="chrome">Google Chrome (local extension)</option><option value="edge">Microsoft Edge (local extension)</option><option value="firefox">Mozilla Firefox (inventory only)</option><option value="safari">Apple Safari (inventory only)</option><option value="brave">Brave Browser (experimental local extension)</option><option value="opera">Opera Browser (experimental local extension)</option><option value="browser">Other browser profile (inventory only)</option><option value="render_service">Render cloud service</option><option value="other">Other</option></select></label>
       <button type="submit" style={button}><Plus size={16}/> Connect Device</button>
     </form>
