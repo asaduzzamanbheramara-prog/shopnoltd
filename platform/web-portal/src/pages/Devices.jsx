@@ -31,7 +31,7 @@ function androidAutoConnectCommand(deviceId) {
   return "curl -fsSL '" + AGENT_RAW + "/install-termux.sh' -o \"$HOME/shopnoltd-device-install.sh\" && bash \"$HOME/shopnoltd-device-install.sh\" '" + deviceId + "' 'https://devices.shopnoltd.dpdns.org'"
 }
 function macosAutoConnectCommand(deviceId) {
-  return "d=\\\"$HOME/shopnoltd-device-installer\\\"; mkdir -p \\\"$d\\\" && curl -fsSL '" + AGENT_RAW + "/install-macos.sh' -o \\\"$d/install-macos.sh\\\" && chmod 700 \\\"$d/install-macos.sh\\\" && bash \\\"$d/install-macos.sh\\\" '" + deviceId + "' 'https://devices.shopnoltd.dpdns.org'"
+  return 'd="$HOME/shopnoltd-device-installer"; mkdir -p "$d" && curl -fsSL "' + AGENT_RAW + '/install-macos.sh" -o "$d/install-macos.sh" && chmod 700 "$d/install-macos.sh" && bash "$d/install-macos.sh" "' + deviceId + '" "https://devices.shopnoltd.dpdns.org"'
 }
 
 async function request(path, options = {}) {
