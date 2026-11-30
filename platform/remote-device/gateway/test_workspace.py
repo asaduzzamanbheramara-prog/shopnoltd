@@ -274,5 +274,32 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("agent_token_hash", result[0])
 
 
+    async def test_platform_admin_can_submit_allowlisted_job_to_any_users_device(self):
+        user_device = dict(self.windows, owner_id="ordinary-user-42")
+        registry = AsyncMock(side_effect=[
+            [user_device],
+            {"ok": True, "job_id": "admin-job-1", "device_id": user_device["id"], "status": "queued"},
+        ])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "admin-1", "is_platform_admin": True,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            result = await gateway.create_device_workspace_job(
+                user_device["id"], WorkspaceRequest({"operation": "system.info"})
+            )
+        self.assertEqual(result["job_id"], "admin-job-1")
+        self.assertIn(b'"created_by":"admin-1"', registry.await_args_list[1].args[2])
+
+    async def test_unrelated_non_admin_cannot_submit_job_to_users_device(self):
+        user_device = dict(self.windows, owner_id="ordinary-user-42", shared_user_ids=[])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "unrelated-user", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=AsyncMock(return_value=[user_device])):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.create_device_workspace_job(
+                    user_device["id"], WorkspaceRequest({"operation": "system.info"})
+                )
+        self.assertEqual(raised.exception.status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
