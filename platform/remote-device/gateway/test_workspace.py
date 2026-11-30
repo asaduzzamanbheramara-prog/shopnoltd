@@ -88,6 +88,20 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(raised.exception.status_code, 400)
             registry.assert_awaited_once_with("GET", "/api/devices", parse_json=True)
 
+    async def test_platform_admin_can_submit_job_for_another_users_device(self):
+        registry = AsyncMock(side_effect=[
+            [self.windows],
+            {"ok": True, "job_id": "admin-job-1", "device_id": self.windows["id"], "status": "queued"},
+        ])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "platform-admin", "is_platform_admin": True,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            result = await gateway.create_device_workspace_job(
+                self.windows["id"], WorkspaceRequest({"operation": "system.info"})
+            )
+        self.assertEqual(result["job_id"], "admin-job-1")
+        self.assertIn(b'"created_by":"platform-admin"', registry.await_args_list[1].args[2])
+
     async def test_owner_job_is_bound_to_device(self):
         registry = AsyncMock(side_effect=[
             [self.windows],
