@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Activity, Monitor, Terminal, Folder, ShieldCheck, RefreshCw, X, Play, AlertCircle } from 'lucide-react'
+import { Activity, Monitor, ShieldCheck, RefreshCw, X, Play, AlertCircle } from 'lucide-react'
 
 const panel = { marginTop: 16, padding: 16, border: '1px solid #cbd5e1', borderRadius: 12, background: '#f8fafc' }
 const action = { display: 'inline-flex', alignItems: 'center', gap: 7, border: 0, borderRadius: 8, padding: '8px 11px', background: '#0f172a', color: '#fff', cursor: 'pointer', fontWeight: 600 }
