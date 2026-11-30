@@ -43,6 +43,22 @@ class PlatformSupportManifestTests(unittest.TestCase):
         self.assertEqual(android["capabilities"]["screen_view"], "not_implemented")
         self.assertEqual(android["capabilities"]["remote_input"], "not_implemented")
 
+
+    def test_browser_profiles_are_explicit_and_adapter_status_is_truthful(self):
+        by_id = {item["id"]: item for item in MANIFEST["platforms"]}
+        for key in ("chrome", "edge", "brave", "opera", "firefox", "safari"):
+            self.assertIn(key, by_id)
+            self.assertEqual(by_id[key]["family"], "browser")
+        for key in ("chrome", "edge"):
+            self.assertEqual(by_id[key]["installer"]["status"], "implemented_requires_real_browser_e2e")
+            self.assertEqual(by_id[key]["capabilities"]["browser_session"], "owner_consent_required")
+        for key in ("brave", "opera"):
+            self.assertEqual(by_id[key]["installer"]["status"], "experimental_requires_real_browser_e2e")
+        for key in ("firefox", "safari"):
+            self.assertEqual(by_id[key]["installer"]["status"], "not_implemented")
+            self.assertEqual(by_id[key]["capabilities"]["remote_input"], "not_implemented")
+
+
     def test_render_is_not_a_host_agent(self):
         render = next(item for item in MANIFEST["platforms"] if item["id"] == "render_service")
         self.assertEqual(render["installer"]["status"], "integration_not_implemented")
