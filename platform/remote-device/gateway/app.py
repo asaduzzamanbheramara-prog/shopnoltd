@@ -1028,11 +1028,13 @@ async def browser_agent_socket(websocket: WebSocket, session_id: str):
                 BROWSER_AGENT_EVENTS,
             )
         finally:
-            current = await load_browser_session(session_id)
-            current["agent_connected"] = False
+            raw_current = await broker.get(session_key)
             remaining = await broker.ttl(session_key)
-            if remaining > 0:
-                await broker.set(session_key, json.dumps(current, separators=(",", ":")), ex=remaining)
+            if raw_current and remaining > 0:
+                current = json.loads(raw_current)
+                if not current.get("revoked"):
+                    current["agent_connected"] = False
+                    await broker.set(session_key, json.dumps(current, separators=(",", ":")), ex=remaining)
     except HTTPException:
         await websocket.close(code=4404, reason="session unavailable")
     except RedisError:
