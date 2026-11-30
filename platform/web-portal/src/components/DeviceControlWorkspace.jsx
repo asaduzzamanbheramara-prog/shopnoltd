@@ -35,6 +35,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
   const [browserError, setBrowserError] = useState('')
   const [remoteBrowserStatus, setRemoteBrowserStatus] = useState('')
   const [remoteBrowserSocket, setRemoteBrowserSocket] = useState(null)
+  const [remoteBrowserSessionId, setRemoteBrowserSessionId] = useState('')
 
   async function load() {
     setLoading(true)
@@ -92,6 +93,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
       const runtime = window.chrome?.runtime
       if (!runtime?.sendMessage) throw new Error('Install the Shopnoltd Browser Control extension in Chrome or Edge first.')
       const created = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions', { method: 'POST' })
+      setRemoteBrowserSessionId(created.session_id)
       const gatewayWs = 'wss://devices.shopnoltd.dpdns.org/api/browser-agent/ws/' + encodeURIComponent(created.session_id)
       const paired = await runtime.sendMessage(browserExtensionId, { type: 'broker.connect', sessionId: created.session_id, agentToken: created.agent_token, gatewayUrl: gatewayWs })
       if (paired?.error || paired?.connected !== true) throw new Error(paired?.error || 'Browser extension did not connect to the session broker.')
@@ -121,10 +123,15 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
     }
   }
   const stopRemoteBrowserSession = async () => {
-    if (!remoteBrowserSocket) return
-    try { remoteBrowserSocket.close(1000, 'user requested disconnect') } catch {}
+    try {
+      if (remoteBrowserSessionId) await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(remoteBrowserSessionId), { method: 'DELETE' })
+      const runtime = window.chrome?.runtime
+      if (browserExtensionId && runtime?.sendMessage) await runtime.sendMessage(browserExtensionId, { type: 'broker.disconnect' })
+      if (remoteBrowserSocket) remoteBrowserSocket.close(1000, 'user requested disconnect')
+    } catch (e) { setBrowserError(e.message) }
     setRemoteBrowserSocket(null)
-    setRemoteBrowserStatus('Disconnecting remote browser…')
+    setRemoteBrowserSessionId('')
+    setRemoteBrowserStatus('Remote browser session revoked.')
   }
   const refreshBrowser = async () => {
     setBrowserError('')
