@@ -1,4 +1,4 @@
-const ALLOWED_ORIGINS = new Set([
+﻿const ALLOWED_ORIGINS = new Set([
   'https://shopnoltd.dpdns.org',
   'https://devices.shopnoltd.dpdns.org',
 ]);
@@ -124,38 +124,69 @@ async function connectBroker(message) {
   const url = new URL(String(message.gatewayUrl || ''));
   if (url.protocol !== 'wss:' || url.hostname !== BROKER_HOST) throw new Error('Only the Shopnoltd secure browser gateway is allowed.');
   if (!message.sessionId || !message.agentToken) throw new Error('A browser session and one-time device token are required.');
-  if (brokerSocket && brokerSocket.readyState < WebSocket.CLOSING) brokerSocket.close(1000, 'replaced');
+  const previous = brokerSocket;
   const socket = new WebSocket(url.href, ['shopnoltd-device', String(message.agentToken)]);
   brokerSocket = socket;
   brokerSessionId = String(message.sessionId);
+  if (previous && previous !== socket && previous.readyState < WebSocket.CLOSING) previous.close(1000, 'replaced');
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Browser gateway connection timed out.')), 10000);
-    socket.addEventListener('open', () => { clearTimeout(timeout); resolve(); }, { once: true });
-    socket.addEventListener('error', () => { clearTimeout(timeout); reject(new Error('Could not connect to the Shopnoltd browser gateway.')); }, { once: true });
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) reject(error); else resolve();
+    };
+    const timeout = setTimeout(() => {
+      if (brokerSocket === socket) { brokerSocket = null; brokerSessionId = null; }
+      socket.close(1000, 'connection timeout');
+      finish(new Error('Browser gateway connection timed out.'));
+    }, 10000);
+    socket.addEventListener('open', () => {
+      if (brokerSocket !== socket) {
+        socket.close(1000, 'superseded before connect');
+        finish(new Error('A newer browser session replaced this connection.'));
+        return;
+      }
+      finish();
+    }, { once: true });
+    socket.addEventListener('error', () => {
+      if (brokerSocket === socket) { brokerSocket = null; brokerSessionId = null; }
+      finish(new Error('Could not connect to the Shopnoltd browser gateway.'));
+    }, { once: true });
+    socket.addEventListener('close', () => {
+      if (brokerSocket === socket) { brokerSocket = null; brokerSessionId = null; }
+      finish(new Error('Browser gateway connection closed before it was ready.'));
+    }, { once: true });
   });
   socket.addEventListener('message', async (event) => {
-    let message;
-    try { message = JSON.parse(event.data); } catch { return; }
-    if (message.type === 'session.closed') {
-      socket.close(1000, 'session revoked');
-      brokerSessionId = null;
+    if (brokerSocket !== socket || brokerSessionId !== String(message.sessionId)) return;
+    let incoming;
+    try { incoming = JSON.parse(event.data); } catch { return; }
+    if (incoming.type === 'session.closed') {
+      if (brokerSocket === socket) {
+        brokerSocket = null;
+        brokerSessionId = null;
+        socket.close(1000, 'session revoked');
+      }
       return;
     }
-    if (!COMMANDS.has(message.type)) {
-      socket.send(JSON.stringify({ type: 'error', request_id: message.request_id || null, error: 'Unsupported browser command.' }));
+    if (!COMMANDS.has(incoming.type)) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'error', request_id: incoming.request_id || null, error: 'Unsupported browser command.' }));
       return;
     }
     try {
-      const result = await executeCommand(message);
-      socket.send(JSON.stringify({ type: 'command.result', request_id: message.request_id || null, command_type: message.type, result }));
+      const result = await executeCommand(incoming);
+      if (brokerSocket === socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'command.result', request_id: incoming.request_id || null, command_type: incoming.type, result }));
     } catch (error) {
-      socket.send(JSON.stringify({ type: 'error', request_id: message.request_id || null, error: String(error.message || error) }));
+      if (brokerSocket === socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'error', request_id: incoming.request_id || null, error: String(error.message || error) }));
     }
   });
-  socket.addEventListener('close', () => { if (brokerSocket === socket) { brokerSocket = null; brokerSessionId = null; } });
-  return { connected: true, sessionId: brokerSessionId };
+  socket.addEventListener('close', () => {
+    if (brokerSocket === socket) { brokerSocket = null; brokerSessionId = null; }
+  });
+  return { connected: true, sessionId: String(message.sessionId) };
 }
-
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'browser.disable') {
     if (brokerSocket) brokerSocket.close(1000, 'local user disabled browser control');
