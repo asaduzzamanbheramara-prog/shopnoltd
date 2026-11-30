@@ -127,7 +127,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
         </div>)}
       </div>
       {capabilities.reason && <p style={{ ...muted, marginTop: 12 }}>{capabilities.reason}</p>}
-      {device.platform === 'browser' && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
+      {['browser', 'chrome', 'edge'].includes(device.platform) && <div style={{ marginTop: 16, padding: 12, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10 }}>
         <h4 style={{ margin: '0 0 8px' }}>Browser tab workspace (Chrome / Edge)</h4>
         <p style={muted}>Install the Shopnoltd Browser Control extension, then enable it from the extension popup on this browser. The local browser user must opt in; access can be revoked at any time.</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
