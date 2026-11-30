@@ -933,6 +933,9 @@ data:
             json.dumps(record, separators=(",", ":")),
             ex=BROWSER_SESSION_TTL_SECONDS,
         )
+        device_sessions_key = f"shopnoltd:browser-sessions:{device_id}"
+        await broker.sadd(device_sessions_key, session_id)
+        await broker.expire(device_sessions_key, BROWSER_SESSION_TTL_SECONDS)
         return {
             "session_id": session_id,
             "agent_token": agent_token,
@@ -940,6 +943,30 @@ data:
             "expires_in": BROWSER_SESSION_TTL_SECONDS,
             "consent_required": True,
         }
+    
+    
+    @app.get("/api/devices/{device_id}/browser-sessions")
+    async def list_browser_sessions(device_id: str, request: Request):
+        await owned_device(device_id, request)
+        broker = await browser_broker()
+        session_ids = await broker.smembers(f"shopnoltd:browser-sessions:{device_id}")
+        sessions = []
+        for session_id in sorted(session_ids):
+            try:
+                record = await load_browser_session(session_id)
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    await broker.srem(f"shopnoltd:browser-sessions:{device_id}", session_id)
+                    continue
+                raise
+            if record.get("device_id") == device_id:
+                sessions.append({
+                    "session_id": session_id,
+                    "created_by": record.get("created_by"),
+                    "created_at": record.get("created_at"),
+                    "agent_connected": bool(record.get("agent_connected", False)),
+                })
+        return sessions
     
     
     @app.post("/api/devices/{device_id}/browser-sessions/{session_id}/viewer-ticket")
@@ -994,12 +1021,27 @@ data:
             if not hmac.compare_digest(supplied_hash, str(record.get("agent_token_hash") or "")):
                 await websocket.close(code=4403, reason="invalid device token")
                 return
-            await relay_browser_socket(
-                websocket, session_id,
-                f"shopnoltd:browser:{session_id}:viewer",
-                f"shopnoltd:browser:{session_id}:agent",
-                BROWSER_AGENT_EVENTS,
-            )
+            broker = await browser_broker()
+            record["agent_connected"] = True
+            record["agent_connected_at"] = int(__import__("time").time())
+            session_key = f"shopnoltd:browser-session:{session_id}"
+            ttl = await broker.ttl(session_key)
+            await broker.set(session_key, json.dumps(record, separators=(",", ":")), ex=max(ttl, 1))
+            try:
+                await relay_browser_socket(
+                    websocket, session_id,
+                    f"shopnoltd:browser:{session_id}:viewer",
+                    f"shopnoltd:browser:{session_id}:agent",
+                    BROWSER_AGENT_EVENTS,
+                )
+            finally:
+                raw_current = await broker.get(session_key)
+                remaining = await broker.ttl(session_key)
+                if raw_current and remaining > 0:
+                    current = json.loads(raw_current)
+                    if not current.get("revoked"):
+                        current["agent_connected"] = False
+                        await broker.set(session_key, json.dumps(current, separators=(",", ":")), ex=remaining)
         except HTTPException:
             await websocket.close(code=4404, reason="session unavailable")
         except RedisError:
