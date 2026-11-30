@@ -109,6 +109,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
       viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() }))
     }
     viewer.onmessage = event => {
+      if (remoteBrowserSocketRef.current !== viewer) return
       try {
         const message = JSON.parse(event.data)
         if (message.type === 'error') { setBrowserError(message.error || 'Remote browser command failed.'); return }
