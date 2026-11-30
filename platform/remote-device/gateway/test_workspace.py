@@ -194,6 +194,16 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(record["created_by"], "owner-1")
         self.assertEqual(record["agent_token_hash"], __import__("hashlib").sha256(result["agent_token"].encode()).hexdigest())
 
+    async def test_brave_owner_can_create_remote_browser_session(self):
+        brave = dict(self.windows, platform="brave")
+        broker = SimpleNamespace(set=AsyncMock(), sadd=AsyncMock(), expire=AsyncMock(), xadd=AsyncMock())
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=brave)), \
+             patch.object(gateway, "verify_user", new=AsyncMock(return_value={"subject": "owner-1", "is_platform_admin": False})), \
+             patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)):
+            result = await gateway.create_browser_session(brave["id"], None)
+        self.assertTrue(result["consent_required"])
+        self.assertEqual(broker.sadd.await_args.args[0], f"shopnoltd:browser-sessions:{brave['id']}")
+
     async def test_admin_cannot_pair_the_admins_local_browser_as_another_users_device(self):
         chrome = dict(self.windows, platform="chrome")
         with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
