@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/registry-source: b17608f680fe80e7a9387836ae89cfccc7b36b19
+        checksum/registry-source: 67708f77952a400a6ee02f71676ac1f264173987
       labels:
         app: remote-device-registry
     spec:
