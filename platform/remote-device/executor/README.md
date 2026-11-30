@@ -100,3 +100,17 @@ MeshCentral capability.
 - disk.status
 - memory.status
 - remote-device.status
+
+
+## Windows-hosted Android ADB bridge (experimental, diagnostics only)
+
+The ADB bridge runs on a trusted Windows/Linux host that already has an Android device paired and authorized with ADB. It reuses the executor HMAC enrollment and heartbeat protocol but reports the attached target as Android. It exposes only fixed, read-only operations: android.info, android.battery, android.network and android.storage. It does not accept shell commands from Shopnoltd.
+
+On the trusted host, install the existing executor Python requirements, then set:
+- SHOPNOLTD_EXECUTOR_CONFIG to a private config path for this bridge;
+- SHOPNOLTD_ADB_PATH to the official Android Platform Tools adb executable;
+- SHOPNOLTD_ADB_SERIAL to the exact paired ADB serial shown by adb devices -l.
+
+Confirm that adb -s SERIAL get-state returns device before starting the bridge. Create an Android device profile in the Shopnoltd Devices page, generate a one-time enrollment token for that profile, and start adb_bridge.py with that token in the private executor config. The bridge checks the authorized ADB transport before consuming the one-time token and stores the returned agent credential using the existing restricted-permission config writer.
+
+This adapter does not provide screen streaming, touch input, interactive shell, or file transfer. Those require a separate device-visible consent flow and additional review. Keep the bridge host trusted and do not expose its ADB port to the public internet.

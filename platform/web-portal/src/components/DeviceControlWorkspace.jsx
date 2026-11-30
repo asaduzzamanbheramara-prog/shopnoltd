@@ -7,6 +7,10 @@ const muted = { color: '#64748b', fontSize: 13 }
 
 const OPERATION_LABELS = {
   'system.info': 'System profile',
+  'android.info': 'Android device details',
+  'android.battery': 'Android battery',
+  'android.network': 'Android network interfaces',
+  'android.storage': 'Android data storage',
   'windows.info': 'Windows details',
   'disk.status': 'Disk usage',
   'memory.status': 'Memory usage',

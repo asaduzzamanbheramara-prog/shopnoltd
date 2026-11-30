@@ -57,6 +57,9 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             result = await gateway.device_workspace(android["id"], None)
         self.assertFalse(result["capabilities"]["screen_view"])
         self.assertIn("system.info", result["available_operations"])
+        self.assertIn("android.battery", result["available_operations"])
+        self.assertIn("android.network", result["available_operations"])
+        self.assertFalse(result["capabilities"]["remote_input"])
         self.assertNotIn("wsl.info", result["available_operations"])
 
     async def test_platform_admin_can_read_any_registered_device_workspace(self):

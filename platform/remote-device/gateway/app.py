@@ -918,7 +918,7 @@ DEVICE_PLATFORM_OPERATIONS = {
     "windows": DEVICE_WORKSPACE_OPERATIONS,
     "linux": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
     "macos": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
-    "android": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
+    "android": {"system.info", "android.info", "android.battery", "android.network", "android.storage", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
     "termux": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
 }
 
@@ -1219,7 +1219,7 @@ async def device_workspace(device_id: str, request: Request):
     elif not online:
         capabilities["reason"] = "Device executor is not enrolled and online."
     elif platform == "android":
-        capabilities["reason"] = "Current Android Termux agent supports diagnostics only. Screen/input requires the separately paired ADB/scrcpy bridge."
+        capabilities["reason"] = ("Android ADB bridge is enrolled and online. Read-only device diagnostics are available; screen streaming and remote input still require a separate consent-gated adapter." if online else "Android requires the Shopnoltd ADB bridge on a trusted paired host. Screen streaming and remote input are not enabled.")
     elif platform == "ios":
         capabilities["reason"] = "iOS does not expose general-purpose unattended screen, shell or filesystem control."
     elif tv:
