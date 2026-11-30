@@ -519,9 +519,16 @@ async def create_device(
             detail="JSON object required",
         )
 
-    # NEVER trust owner_id supplied by the browser.
-    # Ownership is always the verified Keycloak subject.
-    payload["owner_id"] = identity["subject"]
+    # Ordinary users can only create devices for themselves. A platform
+    # administrator may provision a device for a user by supplying that
+    # user's verified Keycloak subject in owner_id.
+    requested_owner = payload.get("owner_id")
+    if identity["is_platform_admin"] and isinstance(requested_owner, str) and requested_owner.strip():
+        if len(requested_owner.strip()) > 255:
+            raise HTTPException(status_code=400, detail="owner_id is too long")
+        payload["owner_id"] = requested_owner.strip()
+    else:
+        payload["owner_id"] = identity["subject"]
 
     body = json.dumps(
         payload,
