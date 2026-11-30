@@ -139,7 +139,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
         {browserScreen && <img src={browserScreen} alt="User-consented active browser tab" style={{ display: 'block', width: '100%', maxHeight: 420, objectFit: 'contain', marginTop: 10, background: '#0f172a', borderRadius: 8 }}/>}
         {!!browserTabs.length && <div style={{ marginTop: 10, display: 'grid', gap: 5 }}>
           <b style={{ fontSize: 13 }}>Open tabs visible to this browser profile</b>
-          {browserTabs.map(tab => <div key={tab.id} style={{ fontSize: 12, padding: 7, border: '1px solid #e2e8f0', borderRadius: 6, overflowWrap: 'anywhere' }}><b>{tab.active ? 'Active · ' : ''}{tab.title}</b><div style={muted}>{tab.url}</div></div>)}
+          {browserTabs.map(tab => <div key={tab.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, padding: 7, border: '1px solid #e2e8f0', borderRadius: 6, overflowWrap: 'anywhere' }}><div style={{ flex: 1, minWidth: 0 }}><b>{tab.active ? 'Active · ' : ''}{tab.title}</b><div style={muted}>{tab.url}</div></div>{!tab.active && <button type="button" style={{ ...action, padding: '5px 8px' }} onClick={() => sendBrowserAction('tab.activate', { tabId: tab.id })}>Activate</button>}</div>)}
         </div>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8, marginTop: 12 }}>
           <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Active-tab CSS selector<input value={browserSelector} onChange={e => setBrowserSelector(e.target.value)} placeholder="#search, input[name=q]" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}/></label>
