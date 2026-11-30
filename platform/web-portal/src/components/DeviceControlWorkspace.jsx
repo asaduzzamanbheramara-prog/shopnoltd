@@ -89,7 +89,7 @@ export default function DeviceControlWorkspace({ device, request, onClose, onCon
   }
   const openBrowserViewer = async sessionId => {
     const ticket = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-sessions/' + encodeURIComponent(sessionId) + '/viewer-ticket', { method: 'POST' })
-    const viewer = new WebSocket('wss://devices.shopnoltd.dpdns.org' + ticket.viewer_ws_path + '?ticket=' + encodeURIComponent(ticket.ticket))
+    const viewer = new WebSocket('wss://devices.shopnoltd.dpdns.org' + ticket.viewer_ws_path, ['shopnoltd-viewer', ticket.ticket])
     setRemoteBrowserSessionId(sessionId)
     setRemoteBrowserSocket(viewer)
     viewer.onopen = () => {
