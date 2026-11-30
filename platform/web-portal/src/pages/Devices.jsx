@@ -66,7 +66,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
       <div><dt style={{ color: '#64748b' }}>MeshCentral</dt><dd style={{ margin: '3px 0' }}>{mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'Linked' : 'Not linked'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
+      {(!device.shared_access || admin) && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>{admin ? 'Provision device agent' : 'Auto Connect'}</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles do not run a native agent' : 'No native agent is available for this platform'}</span>}
       {(!device.shared_access || admin) && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>{admin ? 'Invite user to device' : 'Share device'}</button>}
       <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => setControlOpen(value => !value)}><Monitor size={15}/> {controlOpen ? 'Close Control' : 'Open Control'}</button>
@@ -138,7 +138,7 @@ export default function Devices({ admin = false }) {
   async function createPairing(device) {
     const platform = String(device.platform || '').toLowerCase()
     const expectedClient = { windows: 'Windows', linux: 'Linux', macos: 'macOS', android: 'Android', termux: 'Android' }[platform]
-    if (expectedClient && clientProfile.os !== 'Unknown' && clientProfile.os !== expectedClient) { setError(`This browser is running on ${clientProfile.os}, but this device profile is ${platform}. Create a separate ${clientProfile.os} profile for this physical device. No pairing grant was generated.`); return }
+    if (!adminView && expectedClient && clientProfile.os !== 'Unknown' && clientProfile.os !== expectedClient) { setError(`This browser is running on ${clientProfile.os}, but this device profile is ${platform}. Create a separate ${clientProfile.os} profile for this physical device. No pairing grant was generated.`); return }
     if (!['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)) {
       setError(platform === 'ios' ? 'iOS does not permit this background native-agent workflow.' : 'Browser and this device type do not support a native Shopnoltd executor.')
       return
