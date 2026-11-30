@@ -61,6 +61,8 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("android.network", result["available_operations"])
         self.assertFalse(result["capabilities"]["remote_input"])
         self.assertNotIn("wsl.info", result["available_operations"])
+        self.assertNotIn("disk.status", result["available_operations"])
+        self.assertNotIn("memory.status", result["available_operations"])
 
     async def test_platform_admin_can_read_any_registered_device_workspace(self):
         with patch.object(gateway, "verify_user", new=AsyncMock(return_value={

@@ -918,7 +918,7 @@ DEVICE_PLATFORM_OPERATIONS = {
     "windows": DEVICE_WORKSPACE_OPERATIONS,
     "linux": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
     "macos": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
-    "android": {"system.info", "android.info", "android.battery", "android.network", "android.storage", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
+    "android": {"system.info", "android.info", "android.battery", "android.network", "android.storage"},
     "termux": {"system.info", "disk.status", "memory.status", "shopnoltd.health", "remote-device.status"},
 }
 
