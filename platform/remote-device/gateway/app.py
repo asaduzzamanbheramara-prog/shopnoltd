@@ -931,7 +931,7 @@ async def owned_device(device_id: str, request: Request) -> dict:
 async def create_browser_session(device_id: str, request: Request):
     device = await owned_device(device_id, request)
     platform = str(device.get("platform") or "").lower()
-    if platform not in {"chrome", "edge"}:
+    if platform not in {"chrome", "edge", "brave", "opera"}:
         raise HTTPException(status_code=409, detail="remote browser sessions currently require the Shopnoltd Chrome/Edge extension")
     identity = await verify_user(request)
     if identity["subject"] != device.get("owner_id"):
@@ -1184,8 +1184,8 @@ async def device_workspace(device_id: str, request: Request):
     elif tv:
         capabilities["reason"] = "This TV profile has no vendor-specific control adapter enrolled."
     elif platform in {"browser", "chrome", "edge", "brave", "opera", "firefox", "safari"}:
-        if platform in {"chrome", "edge"}:
-            capabilities["reason"] = "Install the Shopnoltd Chrome/Edge extension in this browser and explicitly enable it locally. Cross-device admin sessions are not enabled yet."
+        if platform in {"chrome", "edge", "brave", "opera"}:
+            capabilities["reason"] = "Install the Shopnoltd Manifest V3 extension in this Chromium-based browser and explicitly enable it locally. Browser control remains limited to granted origins."
         else:
             capabilities["reason"] = "Browser profile is registered for inventory. A supported remote-control adapter is not available for this browser yet."
     elif platform == "render_service":
