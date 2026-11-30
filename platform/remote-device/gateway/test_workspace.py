@@ -75,6 +75,21 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             result = await gateway.device_workspace(shared["id"], None)
         self.assertEqual(result["device_id"], shared["id"])
 
+    async def test_shared_user_can_submit_allowlisted_control_job(self):
+        shared = dict(self.windows, shared_user_ids=["shared-user-1"])
+        registry = AsyncMock(side_effect=[
+            [shared],
+            {"ok": True, "job_id": "shared-job-1", "device_id": self.windows["id"], "status": "queued"},
+        ])
+        with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
+            "subject": "shared-user-1", "is_platform_admin": False,
+        })), patch.object(gateway, "registry_control_request", new=registry):
+            result = await gateway.create_device_workspace_job(
+                self.windows["id"], WorkspaceRequest({"operation": "system.info"})
+            )
+        self.assertEqual(result["job_id"], "shared-job-1")
+        self.assertIn(b'"created_by":"shared-user-1"', registry.await_args_list[1].args[2])
+
     async def test_unrelated_user_cannot_read_workspace(self):
         with patch.object(gateway, "verify_user", new=AsyncMock(return_value={
             "subject": "intruder", "is_platform_admin": False,
