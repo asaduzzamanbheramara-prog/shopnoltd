@@ -115,6 +115,11 @@ jobs:
           python -m py_compile agent.py test_agent.py
       - name: Validate Termux and WSL installer shell syntax
         run: bash -n install-termux.sh install-wsl.sh
+      - name: Install gateway test dependencies and run workspace authorization tests
+        working-directory: ${{ github.workspace }}
+        run: |
+          python -m pip install -r platform/remote-device/gateway/requirements.txt
+          PYTHONPATH=platform/remote-device/gateway python -m unittest discover -s platform/remote-device/gateway -p 'test_*.py' -v
       - name: Compile gateway and mounted ConfigMap source
         working-directory: ${{ github.workspace }}
         run: |
