@@ -53,6 +53,12 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
 
   useEffect(() => { load() }, [device.id])
 
+  useEffect(() => () => {
+    if (remoteBrowserSocket && remoteBrowserSocket.readyState < WebSocket.CLOSING) {
+      remoteBrowserSocket.close(1000, 'workspace closed or device changed')
+    }
+  }, [device.id, remoteBrowserSocket])
+
   async function run(operation) {
     setBusy(operation)
     setError('')
@@ -223,7 +229,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
           ['Diagnostics', capabilities.diagnostics],
           ['Interactive terminal', capabilities.interactive_terminal],
           ['File manager', capabilities.file_manager],
-          ['Browser tab control', capabilities.browser_tabs || browserEnabled],
+          ['Browser tab control', capabilities.browser_tabs || browserEnabled || remoteBrowserSocket?.readyState === WebSocket.OPEN],
         ].map(([label, enabled]) => <div key={label} style={{ padding: 10, borderRadius: 8, background: '#fff', border: '1px solid #e2e8f0', fontSize: 12 }}>
           <b style={{ color: enabled ? '#166534' : '#64748b' }}>{enabled ? 'Available' : 'Not available'}</b>
           <div>{label}</div>
