@@ -216,5 +216,25 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stored, {"session_id": "session-123", "subject": "shared-user-1"})
 
 
+    async def test_shared_user_can_list_browser_sessions_without_agent_secrets(self):
+        chrome = dict(self.windows, platform="chrome")
+        broker = SimpleNamespace(
+            smembers=AsyncMock(return_value={"session-1"}),
+            srem=AsyncMock(),
+        )
+        record = {
+            "session_id": "session-1", "device_id": chrome["id"],
+            "created_by": "owner-1", "created_at": 123, "agent_connected": True,
+            "agent_token_hash": "must-not-leak",
+        }
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
+             patch.object(gateway, "browser_broker", new=AsyncMock(return_value=broker)), \
+             patch.object(gateway, "load_browser_session", new=AsyncMock(return_value=record)):
+            result = await gateway.list_browser_sessions(chrome["id"], None)
+        self.assertEqual(len(result), 1)
+        self.assertTrue(result[0]["agent_connected"])
+        self.assertNotIn("agent_token_hash", result[0])
+
+
 if __name__ == "__main__":
     unittest.main()
