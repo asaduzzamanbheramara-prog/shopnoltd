@@ -183,7 +183,7 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
     catch (e) { setBrowserError(e.message) }
   }
 
-  useEffect(() => { if (['browser', 'chrome', 'edge'].includes(device.platform)) refreshBrowser() }, [device.id, device.platform])
+  useEffect(() => { if (['browser', 'chrome', 'edge', 'brave', 'opera'].includes(device.platform)) refreshBrowser() }, [device.id, device.platform])
 
   const capabilities = workspace?.capabilities || {}
   return <section style={panel} aria-label="Device control workspace">
