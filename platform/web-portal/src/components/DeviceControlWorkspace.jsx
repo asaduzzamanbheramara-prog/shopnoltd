@@ -108,6 +108,8 @@ export default function DeviceControlWorkspace({ device, request, canStartBrowse
           if (message.command_type === 'screen.capture') setBrowserScreen(message.result?.dataUrl || '')
           if (['tab.activate', 'tab.click', 'tab.type', 'tab.navigate'].includes(message.command_type)) viewer.send(JSON.stringify({ type: 'tabs.list', request_id: 'tabs-' + Date.now() }))
         }
+        if (message.type === 'agent.connected') setRemoteBrowserStatus('Remote browser agent is online.')
+        if (message.type === 'agent.disconnected') { setRemoteBrowserStatus('The owner-paired browser agent disconnected.'); setBrowserEnabled(false) }
         if (message.type === 'session.closed') { setRemoteBrowserStatus('Remote browser session was revoked.'); setRemoteBrowserSocket(null); setRemoteBrowserSessionId('') }
       } catch { setBrowserError('Invalid response from remote browser.') }
     }
