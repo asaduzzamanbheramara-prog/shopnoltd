@@ -73,8 +73,9 @@ data:
     
     DEVICE_SESSION_REDIS_URL = os.getenv(
         "DEVICE_SESSION_REDIS_URL",
-        "redis://redis.shopno-data.svc.cluster.local:6379/4",
+        "redis://remote-device-session-broker.shopno-tools.svc.cluster.local:6379/0",
     )
+    DEVICE_SESSION_REDIS_PASSWORD = os.getenv("DEVICE_SESSION_REDIS_PASSWORD")
     
     _browser_broker: Redis | None = None
     BROWSER_SESSION_TTL_SECONDS = 8 * 60 * 60
@@ -95,6 +96,7 @@ data:
             _browser_broker = Redis.from_url(
                 DEVICE_SESSION_REDIS_URL,
                 decode_responses=True,
+                password=DEVICE_SESSION_REDIS_PASSWORD or None,
                 socket_connect_timeout=2,
                 socket_timeout=5,
                 health_check_interval=30,
