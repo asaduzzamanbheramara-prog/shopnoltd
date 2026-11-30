@@ -109,7 +109,10 @@ async def close_browser_broker():
 
 async def load_browser_session(session_id: str) -> dict:
     broker = await browser_broker()
-    raw = await broker.get(f"shopnoltd:browser-session:{session_id}")
+    try:
+        raw = await broker.get(f"shopnoltd:browser-session:{session_id}")
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="browser session store is unavailable") from exc
     if not raw:
         raise HTTPException(status_code=404, detail="browser session not found or expired")
     try:
@@ -959,13 +962,18 @@ async def create_browser_session(device_id: str, request: Request):
         await broker.expire(device_sessions_key, BROWSER_SESSION_TTL_SECONDS)
     except RedisError as exc:
         raise HTTPException(status_code=503, detail="could not persist browser session") from exc
-    await broker.xadd(
-        f"shopnoltd:browser-audit:{session_id}",
-        {"actor": identity["subject"], "direction": "control_plane", "type": "session.created", "request_id": "", "at": str(record["created_at"])},
-        maxlen=1000,
-        approximate=True,
-    )
-    await broker.expire(f"shopnoltd:browser-audit:{session_id}", 30 * 24 * 60 * 60)
+    try:
+        await broker.xadd(
+            f"shopnoltd:browser-audit:{session_id}",
+            {"actor": identity["subject"], "direction": "control_plane", "type": "session.created", "request_id": "", "at": str(record["created_at"])},
+            maxlen=1000,
+            approximate=True,
+        )
+        await broker.expire(f"shopnoltd:browser-audit:{session_id}", 30 * 24 * 60 * 60)
+    except RedisError as exc:
+        await broker.delete(f"shopnoltd:browser-session:{session_id}")
+        await broker.srem(f"shopnoltd:browser-sessions:{device_id}", session_id)
+        raise HTTPException(status_code=503, detail="could not initialize browser session audit") from exc
     return {
         "session_id": session_id,
         "agent_token": agent_token,
@@ -1033,22 +1041,26 @@ async def revoke_browser_session(device_id: str, session_id: str, request: Reque
     record = await load_browser_session(session_id)
     if record.get("device_id") != device_id:
         raise HTTPException(status_code=404, detail="browser session not found")
+    identity = await verify_user(request)
     record["revoked"] = True
     broker = await browser_broker()
-    await broker.set(
-        f"shopnoltd:browser-session:{session_id}",
-        json.dumps(record, separators=(",", ":")),
-        ex=30,
-    )
-    await broker.xadd(
-        f"shopnoltd:browser-audit:{session_id}",
-        {"actor": (await verify_user(request))["subject"], "direction": "control_plane", "type": "session.revoked", "request_id": "", "at": str(int(__import__("time").time()))},
-        maxlen=1000,
-        approximate=True,
-    )
-    await broker.expire(f"shopnoltd:browser-audit:{session_id}", 30 * 24 * 60 * 60)
-    await broker.publish(f"shopnoltd:browser:{session_id}:agent", json.dumps({"type": "session.closed"}))
-    await broker.publish(f"shopnoltd:browser:{session_id}:viewer", json.dumps({"type": "session.closed"}))
+    try:
+        await broker.set(
+            f"shopnoltd:browser-session:{session_id}",
+            json.dumps(record, separators=(",", ":")),
+            ex=30,
+        )
+        await broker.xadd(
+            f"shopnoltd:browser-audit:{session_id}",
+            {"actor": identity["subject"], "direction": "control_plane", "type": "session.revoked", "request_id": "", "at": str(int(__import__("time").time()))},
+            maxlen=1000,
+            approximate=True,
+        )
+        await broker.expire(f"shopnoltd:browser-audit:{session_id}", 30 * 24 * 60 * 60)
+        await broker.publish(f"shopnoltd:browser:{session_id}:agent", json.dumps({"type": "session.closed"}))
+        await broker.publish(f"shopnoltd:browser:{session_id}:viewer", json.dumps({"type": "session.closed"}))
+    except RedisError as exc:
+        raise HTTPException(status_code=503, detail="could not revoke browser session") from exc
     return {"revoked": True, "session_id": session_id}
 
 
@@ -1127,7 +1139,6 @@ async def browser_viewer_socket(websocket: WebSocket, session_id: str):
         if not raw:
             await websocket.close(code=4403, reason="viewer ticket expired or already used")
             return
-        await broker.delete(ticket_key)
         ticket_data = json.loads(raw)
         if ticket_data.get("session_id") != session_id:
             await websocket.close(code=4403, reason="viewer ticket does not match session")
