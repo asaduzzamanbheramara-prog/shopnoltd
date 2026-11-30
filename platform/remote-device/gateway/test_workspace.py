@@ -194,6 +194,14 @@ class DeviceWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(record["created_by"], "owner-1")
         self.assertEqual(record["agent_token_hash"], __import__("hashlib").sha256(result["agent_token"].encode()).hexdigest())
 
+    async def test_admin_cannot_pair_the_admins_local_browser_as_another_users_device(self):
+        chrome = dict(self.windows, platform="chrome")
+        with patch.object(gateway, "owned_device", new=AsyncMock(return_value=chrome)), \
+             patch.object(gateway, "verify_user", new=AsyncMock(return_value={"subject": "admin-1", "is_platform_admin": True})):
+            with self.assertRaises(HTTPException) as raised:
+                await gateway.create_browser_session(chrome["id"], None)
+        self.assertEqual(raised.exception.status_code, 403)
+
     async def test_non_chromium_browser_cannot_start_extension_session(self):
         firefox = dict(self.windows, platform="firefox")
         with patch.object(gateway, "owned_device", new=AsyncMock(return_value=firefox)):
