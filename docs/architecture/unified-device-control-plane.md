@@ -123,6 +123,7 @@ A release may be called complete only when each listed supported adapter has aut
 The first vertical slice is now present on the feature branch:
 
 - Devices cards expose an **Open Control** workspace for all registered profiles.
+- Platform administrators can provision device profiles for a selected Keycloak subject; ordinary users can only register devices under their own verified identity.
 - The gateway provides owner/share-checked capability discovery and job submission/result routes.
 - The workspace can run the executor's existing named diagnostic allowlist and poll the result.
 - Diagnostic operations are filtered by platform; Windows-specific WSL/Kubernetes operations are not offered to Linux, macOS or Android.
