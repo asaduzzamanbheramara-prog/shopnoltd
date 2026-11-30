@@ -833,8 +833,11 @@ async def device_workspace(device_id: str, request: Request):
         capabilities["reason"] = "iOS does not expose general-purpose unattended screen, shell or filesystem control."
     elif tv:
         capabilities["reason"] = "This TV profile has no vendor-specific control adapter enrolled."
-    elif platform == "browser":
-        capabilities["reason"] = "Browser control requires the Shopnoltd browser extension or a user-started browser session; this profile is inventory-only today."
+    elif platform in {"browser", "chrome", "edge", "brave", "opera", "firefox", "safari"}:
+        if platform in {"chrome", "edge"}:
+            capabilities["reason"] = "Install the Shopnoltd Chrome/Edge extension in this browser and explicitly enable it locally. Cross-device admin sessions are not enabled yet."
+        else:
+            capabilities["reason"] = "Browser profile is registered for inventory. A supported remote-control adapter is not available for this browser yet."
     elif platform == "render_service":
         capabilities["reason"] = "Cloud services are controlled through provider APIs, not a remote desktop agent."
     elif platform == "other":
