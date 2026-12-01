@@ -109,29 +109,49 @@ jobs:
           raw_all_databases="$BACKUP_WORKDIR/all-databases.tar.gz"
           raw_secrets="$BACKUP_WORKDIR/kubernetes-secrets.json"
 
-          kubectl -n "$POSTGRES_NAMESPACE" exec "deployment/$POSTGRES_DEPLOYMENT" -- \
-            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' \
-            > "$raw_db"
-          test -s "$raw_db"
+          # Retry individual remote exec streams and log the database being exported.
+          # This makes transient K3s exec-stream failures diagnosable without touching source data.
+          run_export_with_retry() {
+            local label="$1"
+            local output_file="$2"
+            shift 2
+            local attempt rc=1
+            for attempt in 1 2 3; do
+              rm -f "$output_file"
+              echo "Exporting $label (attempt $attempt/3)"
+              if "$@" > "$output_file" && test -s "$output_file"; then
+                echo "PASS: $label exported ($(wc -c < "$output_file") bytes)"
+                return 0
+              else
+                rc=$?
+                echo "::warning::$label export attempt $attempt failed (exit $rc)"
+                sleep $((attempt * 5))
+              fi
+            done
+            echo "::error::$label export failed after 3 attempts"
+            return "$rc"
+          }
+
+          run_export_with_retry "primary database $POSTGRES_DB" "$raw_db" \
+            kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
+            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"'
 
           # Back up every connectable, non-template database plus global roles.
           mkdir -p "$BACKUP_WORKDIR/all-databases"
-          kubectl -n "$POSTGRES_NAMESPACE" exec "deployment/$POSTGRES_DEPLOYMENT" -- \
-            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dumpall --globals-only --username="$POSTGRES_USER"' \
-            > "$BACKUP_WORKDIR/globals.sql"
-          kubectl -n "$POSTGRES_NAMESPACE" exec "deployment/$POSTGRES_DEPLOYMENT" -- \
-            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-align --tuples-only --command="SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname"' \
-            > "$BACKUP_WORKDIR/database-list.txt"
-          test -s "$BACKUP_WORKDIR/globals.sql"
-          test -s "$BACKUP_WORKDIR/database-list.txt"
+          run_export_with_retry "global roles" "$BACKUP_WORKDIR/globals.sql" \
+            kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
+            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dumpall --globals-only --username="$POSTGRES_USER"'
+          run_export_with_retry "database inventory" "$BACKUP_WORKDIR/database-list.txt" \
+            kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
+            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-align --tuples-only --command="SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname"'
 
           while IFS= read -r database; do
             [[ -n "$database" ]] || continue
             [[ "$database" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::Unsafe database name in inventory."; exit 1; }
-            kubectl -n "$POSTGRES_NAMESPACE" exec "deployment/$POSTGRES_DEPLOYMENT" -- \
+            run_export_with_retry "database $database" "$BACKUP_WORKDIR/all-databases/$database.dump" \
+              kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
               sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --username="$POSTGRES_USER" --dbname="$1"' \
-              sh "$database" > "$BACKUP_WORKDIR/all-databases/$database.dump"
-            test -s "$BACKUP_WORKDIR/all-databases/$database.dump"
+              sh "$database"
           done < "$BACKUP_WORKDIR/database-list.txt"
 
           database_count="$(find "$BACKUP_WORKDIR/all-databases" -type f -name '*.dump' | wc -l)"
