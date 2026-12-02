@@ -1,17 +1,21 @@
 name: Cloudflare Pages preview
 
 on:
+  pull_request:
+    paths:
+      - "platform/web-portal/**"
+      - ".github/workflows/cloudflare-pages-preview.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-pages-preview
+  group: cloudflare-pages-preview-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy-preview:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -47,6 +51,26 @@ jobs:
           test -s platform/web-portal/dist/pricing/index.html
           test -s platform/web-portal/dist/services/index.html
 
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shopnoltd-cloudflare-pages-dist
+          path: platform/web-portal/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy-preview:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: shopnoltd-cloudflare-pages-dist
+          path: dist
+
       - name: Check Cloudflare credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -60,4 +84,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy platform/web-portal/dist --project-name=shopnoltd-preview --branch=shopnoltd-cloudflare-preview
+          command: pages deploy dist --project-name=shopnoltd-preview --branch=shopnoltd-cloudflare-preview
