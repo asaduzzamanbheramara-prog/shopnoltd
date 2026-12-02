@@ -24,7 +24,7 @@ spec:
         prometheus.io/port: "8080"
         prometheus.io/path: "/metrics"
         # ConfigMap envFrom changes do not restart pods; bump this revision with API config changes.
-        shopnoltd.io/config-revision: "adgem-postback-v3-secret-v2"
+        shopnoltd.io/config-revision: "cloudflare-pages-preview-cors-v1"
     spec:
       serviceAccountName: api-service
       automountServiceAccountToken: true
