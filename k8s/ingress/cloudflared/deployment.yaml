@@ -23,11 +23,11 @@ spec:
       serviceAccountName: cloudflared
       # Use the WSL host resolver for Cloudflare egress. In this hostNetwork
       # pod, queries to the cluster DNS Service fail with EPERM; keep the
-      # ingress origin resolvable through its current ClusterIP below.
+      # Cloudflared uses hostNetwork; route the origin hostname to the WSL node IP and HTTPS NodePort.
       hostNetwork: true
       dnsPolicy: Default
       hostAliases:
-        - ip: 10.43.40.255
+        - ip: 172.23.143.248
           hostnames:
             - ingress-nginx-controller.ingress-nginx.svc.cluster.local
       securityContext:
