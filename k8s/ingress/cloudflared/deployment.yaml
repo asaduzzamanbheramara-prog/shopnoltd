@@ -28,7 +28,7 @@ spec:
           imagePullPolicy: IfNotPresent
           args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "0.0.0.0:2000", "run"]
           resources:
-            requests: { cpu: 50m, memory: 64Mi }
+            requests: { cpu: 50m, memory: 32Mi }
             limits:   { cpu: 200m, memory: 128Mi }
           livenessProbe:
             httpGet:
