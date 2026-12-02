@@ -4,7 +4,7 @@ metadata:
   name: meet-service
   namespace: shopno-platform
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: meet-service
