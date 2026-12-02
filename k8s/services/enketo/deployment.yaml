@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: enketo
 spec:
-  replicas: 1
+  replicas: 0 # Temporarily paused to reduce single-node RAM pressure; data services and PVCs remain untouched.
   selector:
     matchLabels:
       app.kubernetes.io/name: enketo
@@ -27,9 +27,6 @@ spec:
             - name: http
               containerPort: 8005
           env:
-            # Kubernetes service-link injection also creates ENKETO_PORT as a TCP URL.
-            # Enketo maps ENKETO_* variables into application config, so pin the
-            # application port explicitly to the numeric listener port.
             - name: ENKETO_PORT
               value: "8005"
             - name: ENKETO_URL
