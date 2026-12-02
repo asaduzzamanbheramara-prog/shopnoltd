@@ -6,9 +6,8 @@ metadata:
   labels:
     app.kubernetes.io/name: cloudflared
 spec:
-  # This single-node k3s deployment uses hostNetwork and binds metrics/readiness
-  # to port 2000. A second replica on the same node would contend for that port.
-  # Keep one replica until a separately validated multi-node/port design exists.
+  # Keep one replica: the tunnel uses one metrics/readiness endpoint and one
+  # connector instance is sufficient for this single-node k3s installation.
   replicas: 1
   strategy:
     type: Recreate
@@ -21,27 +20,18 @@ spec:
         app.kubernetes.io/name: cloudflared
     spec:
       serviceAccountName: cloudflared
-      # Use the WSL host resolver for Cloudflare egress. In this hostNetwork
-      # pod, queries to the cluster DNS Service fail with EPERM; keep the
-      # Cloudflared uses hostNetwork; route the origin hostname to the WSL node IP and HTTPS NodePort.
-      hostNetwork: true
-      dnsPolicy: Default
-      hostAliases:
-        - ip: 172.23.143.248
-          hostnames:
-            - ingress-nginx-controller.ingress-nginx.svc.cluster.local
+      # Run in the pod network so Kubernetes DNS and ClusterIP routing work.
+      # hostNetwork bypassed cluster DNS and made the origin depend on a
+      # transient WSL node IP, which changes when WSL restarts.
+      dnsPolicy: ClusterFirst
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
       containers:
         - name: cloudflared
-          # Security advisory remediation: use the patched Cloudflare release.
           image: cloudflare/cloudflared:2026.10.3
           imagePullPolicy: IfNotPresent
-          # Let cloudflared choose QUIC or HTTP/2 based on the node's actual
-          # outbound connectivity. Forcing HTTP/2 can break the tunnel when
-          # TCP/7844 is blocked even though UDP/7844 is available.
-          args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "0.0.0.0:2000", "run", "--dns-resolver-addrs", "172.23.128.1:53"]
+          args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "0.0.0.0:2000", "run"]
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits:   { cpu: 200m, memory: 128Mi }
