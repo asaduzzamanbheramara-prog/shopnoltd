@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: shopnoltd-web-portal
+    runtime: static
+    repo: https://github.com/asaduzzamanbheramara-prog/shopnoltd
+    branch: main
+    rootDir: platform/web-portal
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: commit
+    renderSubdomainPolicy: enabled
+    envVars:
+      - key: VITE_API_URL
+        value: https://api.shopnoltd.dpdns.org
+      - key: VITE_API_BASE_URL
+        value: https://api.shopnoltd.dpdns.org
+      - key: VITE_API_BASE
+        value: https://api.shopnoltd.dpdns.org
+      - key: VITE_KEYCLOAK_URL
+        value: https://auth.shopnoltd.dpdns.org
+      - key: VITE_KEYCLOAK_REALM
+        value: shopnoltd
+      - key: VITE_KEYCLOAK_CLIENT_ID
+        value: shopnoltd-web
+      - key: VITE_SOCIAL_LOGIN_GOOGLE
+        value: "false"
+      - key: VITE_SOCIAL_LOGIN_FACEBOOK
+        value: "false"
+      - key: VITE_SOCIAL_LOGIN_GITHUB
+        value: "false"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
