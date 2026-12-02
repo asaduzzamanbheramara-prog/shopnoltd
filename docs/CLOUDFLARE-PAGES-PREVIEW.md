@@ -1,23 +1,19 @@
 # Cloudflare Pages preview (safe, non-production)
 
-This preview moves the **static React web portal build** to Cloudflare Pages. It does not migrate the Shopnoltd API, PostgreSQL, Redis, Keycloak, object storage, payment ledger, Android emulator, or other stateful services.
+This change prepares a static React web portal preview on Cloudflare Pages. It does not migrate the Shopnoltd API, PostgreSQL, Redis, Keycloak, object storage, payment ledger, Android emulator, or other stateful services.
+
+## Preview paths
+
+- The repository already has a Cloudflare Pages Git integration for the existing `shopnoltd-web-portal` project. Pull-request preview builds are initiated by that integration; check the Cloudflare bot status on the PR for the preview deployment URL.
+- The added GitHub Actions workflow separately builds and prerenders the site on pull requests. A manual `workflow_dispatch` run can deploy the built artifact to an isolated Pages project named `shopnoltd-preview`.
+- The isolated manual deployment requires GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Use a scoped API token with Pages deployment permissions, never a Global API Key.
 
 ## Guardrails
 
-- The workflow is manual-only (`workflow_dispatch`); it does not deploy on every push.
-- It deploys to the isolated Pages project `shopnoltd-preview` and branch `shopnoltd-cloudflare-preview`.
-- It does not change DNS, Cloudflare routes, Kubernetes replicas, production secrets, database contents, or payment data.
+- No production DNS or Cloudflare routes are changed.
+- No Kubernetes replicas, PVCs, databases, production secrets, payment records, or user data are changed.
 - The frontend continues to call the existing unified API at `https://api.shopnoltd.dpdns.org`.
-- Do not scale down the Kubernetes `web-portal` deployment until the Pages preview, login, API CORS, uploads, checkout, and all required user journeys have passed end-to-end checks.
-
-## One-time Cloudflare setup
-
-1. In the Cloudflare dashboard, create a **Pages** project named `shopnoltd-preview`. Do not attach the production domain.
-2. Create a Cloudflare API token with only the account-level permissions required to deploy Pages projects (Cloudflare Pages: Edit; account read if the token UI requires it). Do not use a Global API Key.
-3. In the GitHub repository settings, add Actions secrets:
-   - `CLOUDFLARE_API_TOKEN`
-   - `CLOUDFLARE_ACCOUNT_ID`
-4. Run **Actions → Cloudflare Pages preview → Run workflow** on this branch.
+- Do not scale down the Kubernetes `web-portal` deployment until a preview URL is live and login, API CORS, uploads, checkout, and required user journeys pass end-to-end checks.
 
 ## Required integration checks before login can be called functional
 
@@ -27,7 +23,7 @@ After the preview URL is known, add its exact origin and `/callback` URI in a se
 
 ## RAM impact and cutover gate
 
-Cloudflare Pages static assets are served by Cloudflare rather than the PC-1 Nginx web-portal pod. This can remove the static frontend serving workload from PC-1 **only after** the production hostname is deliberately routed to the verified Pages deployment and the in-cluster web-portal replica is safely reduced. This PR intentionally does neither. It does not move the Android emulator or database-backed backend off PC-1.
+Cloudflare Pages static assets are served by Cloudflare rather than the PC-1 web-portal pod. This can remove the static frontend serving workload from PC-1 only after the production hostname is deliberately routed to the verified Pages deployment and the in-cluster web-portal replica is safely reduced. This PR intentionally does neither. It does not move the Android emulator or database-backed backend off PC-1.
 
 Cloudflare Workers Free currently has a 100,000 requests/day limit and 10 ms CPU time per request; static asset delivery is separately documented as free and unlimited. This workflow uses Pages static hosting, not a Worker API runtime.
 
