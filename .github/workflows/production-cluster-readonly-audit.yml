@@ -61,6 +61,15 @@ jobs:
           kubectl get deployments -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,DESIRED:.spec.replicas,READY:.status.readyReplicas,AVAILABLE:.status.availableReplicas'
           echo "=== STATEFULSETS ACROSS ALL NAMESPACES ==="
           kubectl get statefulsets -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,DESIRED:.spec.replicas,READY:.status.readyReplicas'
+          echo "=== AUTH/API DEPLOYMENT READINESS (METADATA ONLY) ==="
+          kubectl -n shopno-identity get deployment keycloak -o custom-columns='NAME:.metadata.name,DESIRED:.spec.replicas,READY:.status.readyReplicas,AVAILABLE:.status.availableReplicas,UPDATED:.status.updatedReplicas' || true
+          kubectl -n shopno-identity get pods -l app.kubernetes.io/name=keycloak -o custom-columns='NAME:.metadata.name,READY:.status.containerStatuses[0].ready,RESTARTS:.status.containerStatuses[0].restartCount,PHASE:.status.phase,NODE:.spec.nodeName,REASON:.status.containerStatuses[0].state.waiting.reason' || true
+          kubectl -n shopno-identity get service keycloak -o wide 2>&1 || true
+          kubectl -n shopno-identity get endpointslices -l kubernetes.io/service-name=keycloak -o wide 2>&1 || true
+          kubectl -n shopno-identity get events --sort-by=.lastTimestamp 2>&1 | tail -n 35 || true
+          kubectl -n shopno-platform get deployment api-service -o custom-columns='NAME:.metadata.name,DESIRED:.spec.replicas,READY:.status.readyReplicas,AVAILABLE:.status.availableReplicas,UPDATED:.status.updatedReplicas' || true
+          kubectl -n shopno-platform get pods -l app.kubernetes.io/name=api-service -o custom-columns='NAME:.metadata.name,READY:.status.containerStatuses[0].ready,RESTARTS:.status.containerStatuses[0].restartCount,PHASE:.status.phase,NODE:.spec.nodeName,REASON:.status.containerStatuses[0].state.waiting.reason' || true
+          kubectl -n shopno-platform get events --sort-by=.lastTimestamp 2>&1 | grep -Ei 'api-service|unhealthy|failed|backoff|oom' | tail -n 25 || true
           echo "=== PVC STATUS (NO DATA CONTENTS) ==="
           kubectl get pvc -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,STATUS:.status.phase,ACCESS:.spec.accessModes,CAPACITY:.status.capacity.storage,STORAGECLASS:.spec.storageClassName'
           echo "=== INGRESS HOSTS AND ADDRESS ==="
