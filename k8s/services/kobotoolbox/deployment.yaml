@@ -51,6 +51,9 @@ spec:
             - secretRef:
                 name: kobotoolbox-smtp
           env:
+            # MongoDB authentication is provided by the dedicated Kobo Mongo secret.
+            # This explicitly overrides the legacy unauthenticated MONGO_DB_URL
+            # inherited from kobotoolbox-secret.
             - name: MONGO_DB_URL
               valueFrom:
                 secretKeyRef:
