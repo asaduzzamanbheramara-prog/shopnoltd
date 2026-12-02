@@ -6,8 +6,6 @@ metadata:
   labels:
     app.kubernetes.io/name: cloudflared
 spec:
-  # Keep one replica: the tunnel uses one metrics/readiness endpoint and one
-  # connector instance is sufficient for this single-node k3s installation.
   replicas: 1
   strategy:
     type: Recreate
@@ -20,9 +18,6 @@ spec:
         app.kubernetes.io/name: cloudflared
     spec:
       serviceAccountName: cloudflared
-      # Run in the pod network so Kubernetes DNS and ClusterIP routing work.
-      # hostNetwork bypassed cluster DNS and made the origin depend on a
-      # transient WSL node IP, which changes when WSL restarts.
       dnsPolicy: ClusterFirst
       securityContext:
         runAsNonRoot: true
@@ -31,13 +26,12 @@ spec:
         - name: cloudflared
           image: cloudflare/cloudflared:2026.10.3
           imagePullPolicy: IfNotPresent
-          args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "127.0.0.1:2000", "run"]
+          args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "0.0.0.0:2000", "run"]
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits:   { cpu: 200m, memory: 128Mi }
           livenessProbe:
             httpGet:
-              host: 127.0.0.1
               path: /ready
               port: 2000
             initialDelaySeconds: 20
@@ -46,7 +40,6 @@ spec:
             failureThreshold: 6
           readinessProbe:
             httpGet:
-              host: 127.0.0.1
               path: /ready
               port: 2000
             initialDelaySeconds: 10
