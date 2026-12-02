@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: guacamole
 spec:
-  replicas: 1
+  replicas: 0 # Temporarily paused; MeshCentral remains the active remote-access service.
   strategy:
     type: Recreate
   selector:
