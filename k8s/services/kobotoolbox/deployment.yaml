@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/name: kobotoolbox
     app.kubernetes.io/component: web
 spec:
-  replicas: 1
+  replicas: 0 # Temporarily paused to reduce single-node RAM pressure; persistent PVC data is retained.
   strategy:
     type: Recreate
   selector:
@@ -51,9 +51,6 @@ spec:
             - secretRef:
                 name: kobotoolbox-smtp
           env:
-            # MongoDB authentication is provided by the dedicated Kobo Mongo secret.
-            # This explicitly overrides the legacy unauthenticated MONGO_DB_URL
-            # inherited from kobotoolbox-secret.
             - name: MONGO_DB_URL
               valueFrom:
                 secretKeyRef:
