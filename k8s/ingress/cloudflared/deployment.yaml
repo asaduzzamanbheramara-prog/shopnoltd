@@ -31,7 +31,7 @@ spec:
         - name: cloudflared
           image: cloudflare/cloudflared:2026.10.3
           imagePullPolicy: IfNotPresent
-          args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "0.0.0.0:2000", "run"]
+          args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "127.0.0.1:2000", "run"]
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits:   { cpu: 200m, memory: 128Mi }
