@@ -1,0 +1,63 @@
+name: Cloudflare Pages preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-pages-preview
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: platform/web-portal/package-lock.json
+
+      - name: Install web portal dependencies
+        working-directory: platform/web-portal
+        run: npm ci
+
+      - name: Build and prerender public routes
+        working-directory: platform/web-portal
+        env:
+          VITE_API_URL: https://api.shopnoltd.dpdns.org
+          VITE_API_BASE_URL: https://api.shopnoltd.dpdns.org
+          VITE_API_BASE: https://api.shopnoltd.dpdns.org
+          VITE_KEYCLOAK_URL: https://auth.shopnoltd.dpdns.org
+          VITE_KEYCLOAK_REALM: shopnoltd
+          VITE_KEYCLOAK_CLIENT_ID: shopnoltd-web
+        run: npm run build
+
+      - name: Verify generated site
+        run: |
+          test -s platform/web-portal/dist/index.html
+          test -s platform/web-portal/dist/about/index.html
+          test -s platform/web-portal/dist/pricing/index.html
+          test -s platform/web-portal/dist/services/index.html
+
+      - name: Check Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID repository secret"; exit 1; }
+
+      - name: Deploy isolated Cloudflare Pages preview
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy platform/web-portal/dist --project-name=shopnoltd-preview --branch=shopnoltd-cloudflare-preview
