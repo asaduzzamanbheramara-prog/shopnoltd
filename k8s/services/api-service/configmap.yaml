@@ -20,6 +20,6 @@ data:
   KEYCLOAK_JWKS_URL: "http://keycloak.shopno-identity.svc.cluster.local/realms/shopnoltd/protocol/openid-connect/certs"
   KEYCLOAK_CLIENT_ID: "api-service"
   # Exact, non-production Cloudflare Pages preview origins only; production origin remains unchanged.
-  CORS_ORIGINS: "https://42edaa09.shopnoltd-web-portal.pages.dev,https://cloudflare-pages-preview-202.shopnoltd-web-portal.pages.dev"
+  CORS_ORIGINS: "https://42edaa09.shopnoltd-web-portal.pages.dev,https://cloudflare-pages-preview-202.shopnoltd-web-portal.pages.dev,https://5327e148.shopnoltd-web-portal.pages.dev,https://fix-cloudflare-pages-preview.shopnoltd-web-portal.pages.dev"
   SHOPNOLTD_ADMIN_OFFICE_REFERRAL_USER_ID: "91b3f488-b1c7-4cda-85e3-fc874a01b45b"
   SHOPNOLTD_ADMIN_OFFICE_REFERRAL_TENANT_ID: "default"

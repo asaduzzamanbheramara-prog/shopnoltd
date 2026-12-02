@@ -20,6 +20,8 @@ REQUIRED_REDIRECT_URIS = [
     "https://mail-api.shopnoltd.dpdns.org/docs/oauth2-redirect",
     "http://localhost:5173/callback",
     "https://shopnoltd.dpdns.org/callback",
+    "https://5327e148.shopnoltd-web-portal.pages.dev/callback",
+    "https://fix-cloudflare-pages-preview.shopnoltd-web-portal.pages.dev/callback",
     "https://42edaa09.shopnoltd-web-portal.pages.dev/callback",
     "https://cloudflare-pages-preview-202.shopnoltd-web-portal.pages.dev/callback",
     "https://web-portal.shopnoltd.dpdns.org/callback",
@@ -39,6 +41,8 @@ REQUIRED_WEB_ORIGINS = [
     "https://mail-api.shopnoltd.dpdns.org",
     "http://localhost:5173",
     "https://shopnoltd.dpdns.org",
+    "https://5327e148.shopnoltd-web-portal.pages.dev",
+    "https://fix-cloudflare-pages-preview.shopnoltd-web-portal.pages.dev",
     "https://42edaa09.shopnoltd-web-portal.pages.dev",
     "https://cloudflare-pages-preview-202.shopnoltd-web-portal.pages.dev",
     "https://web-portal.shopnoltd.dpdns.org",
@@ -52,6 +56,8 @@ REQUIRED_WEB_ORIGINS = [
 WEB_PORTAL_REDIRECT_URIS = [
     "https://shopnoltd.dpdns.org/*",
     "https://shopnoltd.dpdns.org/callback",
+    "https://fix-cloudflare-pages-preview.shopnoltd-web-portal.pages.dev/callback",
+    "https://5327e148.shopnoltd-web-portal.pages.dev/callback",
     "https://web-portal.shopnoltd.dpdns.org/*",
     "https://web-portal.shopnoltd.dpdns.org/callback",
     "https://billing.shopnoltd.dpdns.org/*",
@@ -68,6 +74,8 @@ WEB_PORTAL_REDIRECT_URIS = [
 
 WEB_PORTAL_WEB_ORIGINS = [
     "https://shopnoltd.dpdns.org",
+    "https://fix-cloudflare-pages-preview.shopnoltd-web-portal.pages.dev",
+    "https://5327e148.shopnoltd-web-portal.pages.dev",
     "https://web-portal.shopnoltd.dpdns.org",
     "https://billing.shopnoltd.dpdns.org",
     "https://payment.shopnoltd.dpdns.org",

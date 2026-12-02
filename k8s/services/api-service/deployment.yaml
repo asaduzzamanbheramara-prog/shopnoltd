@@ -24,7 +24,7 @@ spec:
         prometheus.io/port: "8080"
         prometheus.io/path: "/metrics"
         # ConfigMap envFrom changes do not restart pods; bump this revision with API config changes.
-        shopnoltd.io/config-revision: "cloudflare-pages-preview-cors-v2"
+        shopnoltd.io/config-revision: "cloudflare-pages-preview-cors-v3"
     spec:
       serviceAccountName: api-service
       automountServiceAccountToken: true
@@ -92,7 +92,7 @@ spec:
                   name: work-escrow-bridge
                   key: WORK_ESCROW_INTERNAL_API_KEY
             - name: CORS_ORIGINS
-              value: "https://42edaa09.shopnoltd-web-portal.pages.dev,https://cloudflare-pages-preview-202.shopnoltd-web-portal.pages.dev"
+              value: "https://42edaa09.shopnoltd-web-portal.pages.dev,https://cloudflare-pages-preview-202.shopnoltd-web-portal.pages.dev,https://5327e148.shopnoltd-web-portal.pages.dev,https://fix-cloudflare-pages-preview.shopnoltd-web-portal.pages.dev"
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: POD_NAMESPACE
