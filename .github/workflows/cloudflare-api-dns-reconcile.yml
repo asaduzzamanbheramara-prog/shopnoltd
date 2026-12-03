@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: "Apply the verified CNAME changes (otherwise dry-run only)"
+        description: "Apply safe CNAME changes only (existing Tunnel records are preserved)"
         required: true
         type: boolean
         default: false
@@ -26,7 +26,7 @@ jobs:
       TUNNEL_TARGET: 5d6e037a-7c09-4788-8532-11dba5fc1a72.cfargotunnel.com
       APPLY_CHANGES: ${{ inputs.apply }}
     steps:
-      - name: Validate credentials and reconcile only API and Devices DNS
+      - name: Validate credentials and safely reconcile API and Devices DNS
         shell: bash
         run: |
           set -euo pipefail
@@ -43,22 +43,36 @@ jobs:
             exit 1
           }
 
+          preserved=0
+          changed=0
           reconcile_record() {
-            local host="$1" records count record_id record_type payload response
+            local host="$1" records count record_id record_type record_content payload response
             records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$host" --data-urlencode "per_page=100")"
             jq -e '.success == true' <<<"$records" >/dev/null
             count="$(jq '.result | length' <<<"$records")"
-            if jq -e '[.result[] | select(.type != "CNAME")] | length > 0' <<<"$records" >/dev/null; then
-              echo "::error::A non-CNAME DNS record exists for $host; refusing to overwrite or delete it."
-              exit 1
-            fi
             if [ "$count" -gt 1 ]; then
               echo "::error::Multiple DNS records exist for $host; refusing ambiguous reconciliation."
               exit 1
             fi
 
-            payload="$(jq -cn --arg name "$host" --arg content "$TUNNEL_TARGET" '{type:"CNAME",name:$name,content:$content,ttl:1,proxied:true,comment:"Shopnoltd Cloudflare Tunnel managed by GitHub Actions"}')"
             record_id="$(jq -r '.result[0].id // empty' <<<"$records")"
+            record_type="$(jq -r '.result[0].type // empty' <<<"$records")"
+            record_content="$(jq -r '.result[0].content // empty' <<<"$records")"
+
+            # Cloudflare Dashboard may represent an existing Tunnel route as a
+            # non-CNAME DNS object. Never replace/delete it with a generic CNAME.
+            if [ -n "$record_id" ] && [ "$record_type" != "CNAME" ]; then
+              echo "PRESERVED: $host has existing Cloudflare DNS type=$record_type content=$record_content; no change made. Verify its Tunnel route/ingress separately."
+              preserved=$((preserved + 1))
+              return
+            fi
+
+            if [ -n "$record_id" ] && [ "$record_content" = "$TUNNEL_TARGET" ]; then
+              echo "VERIFIED: $host already points to $TUNNEL_TARGET; no change needed."
+              return
+            fi
+
+            payload="$(jq -cn --arg name "$host" --arg content "$TUNNEL_TARGET" '{type:"CNAME",name:$name,content:$content,ttl:1,proxied:true,comment:"Shopnoltd Cloudflare Tunnel managed by GitHub Actions"}')"
             if [ "${APPLY_CHANGES}" != "true" ]; then
               if [ -z "$record_id" ]; then
                 echo "DRY RUN: would create proxied CNAME $host -> $TUNNEL_TARGET"
@@ -78,9 +92,13 @@ jobs:
               jq -c '.errors' <<<"$response" || true
               exit 1
             }
+            changed=$((changed + 1))
             echo "VERIFIED: $host -> $TUNNEL_TARGET (proxied)"
           }
 
           reconcile_record "api.shopnoltd.dpdns.org"
           reconcile_record "devices.shopnoltd.dpdns.org"
-          echo "Cloudflare DNS workflow completed. apply=${APPLY_CHANGES}"
+          echo "DNS reconciliation finished: apply=${APPLY_CHANGES}, changed=$changed, preserved_existing_tunnel_records=$preserved."
+          if [ "$preserved" -gt 0 ]; then
+            echo "::notice::Existing Tunnel records were deliberately preserved. This workflow does not validate Tunnel connector health or ingress routing."
+          fi
