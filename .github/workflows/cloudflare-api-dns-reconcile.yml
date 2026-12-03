@@ -99,7 +99,29 @@ jobs:
           }
 
           reconcile_record "api.shopnoltd.dpdns.org"
-          reconcile_record "devices.shopnoltd.dpdns.org"
+
+          # A matching proxied wildcard Tunnel record already routes ordinary
+          # subdomains. Do not create a redundant exact record for devices.
+          wildcard="*.shopnoltd.dpdns.org"
+          wildcard_records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$wildcard" --data-urlencode "per_page=100")"
+          jq -e '.success == true' <<<"$wildcard_records" >/dev/null
+          wildcard_routing_count="$(jq '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")] | length' <<<"$wildcard_records")"
+          if [ "$wildcard_routing_count" -gt 1 ]; then
+            echo "::error::Multiple wildcard routing records exist for $wildcard; refusing ambiguous reconciliation."
+            exit 1
+          fi
+          wildcard_type="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].type // empty' <<<"$wildcard_records")"
+          wildcard_content="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].content // empty' <<<"$wildcard_records")"
+          wildcard_proxied="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].proxied // false' <<<"$wildcard_records")"
+
+          if [ "$wildcard_type" = "CNAME" ] && [ "$wildcard_content" = "$TUNNEL_TARGET" ] && [ "$wildcard_proxied" = "true" ]; then
+            echo "VERIFIED: wildcard $wildcard already provides proxied Tunnel DNS for devices.shopnoltd.dpdns.org; no exact record needed."
+          elif [ -n "$wildcard_type" ]; then
+            echo "PRESERVED: wildcard $wildcard exists as type=$wildcard_type content=$wildcard_content proxied=$wildcard_proxied; not creating an exact devices record because wildcard routing must be reviewed first."
+            preserved=$((preserved + 1))
+          else
+            reconcile_record "devices.shopnoltd.dpdns.org"
+          fi
           echo "DNS reconciliation finished: apply=${APPLY_CHANGES}, changed=$changed, preserved_existing_tunnel_records=$preserved."
           if [ "$preserved" -gt 0 ]; then
             echo "::notice::Existing Tunnel records were deliberately preserved. This workflow does not validate Tunnel connector health or ingress routing."
