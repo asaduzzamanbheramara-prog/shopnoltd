@@ -49,20 +49,22 @@ jobs:
             local host="$1" records count record_id record_type record_content payload response
             records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$host" --data-urlencode "per_page=100")"
             jq -e '.success == true' <<<"$records" >/dev/null
-            count="$(jq '.result | length' <<<"$records")"
-            if [ "$count" -gt 1 ]; then
-              echo "::error::Multiple DNS records exist for $host; refusing ambiguous reconciliation."
+            # TXT records created by ExternalDNS are ownership metadata, not
+            # routing records. Ignore them when detecting routing conflicts.
+            routing_count="$(jq '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")] | length' <<<"$records")"
+            if [ "$routing_count" -gt 1 ]; then
+              echo "::error::Multiple routing DNS records (A/AAAA/CNAME) exist for $host; refusing ambiguous reconciliation. TXT ownership records are excluded."
               exit 1
             fi
 
-            record_id="$(jq -r '.result[0].id // empty' <<<"$records")"
-            record_type="$(jq -r '.result[0].type // empty' <<<"$records")"
-            record_content="$(jq -r '.result[0].content // empty' <<<"$records")"
+            record_id="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].id // empty' <<<"$records")"
+            record_type="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].type // empty' <<<"$records")"
+            record_content="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].content // empty' <<<"$records")"
 
-            # Cloudflare Dashboard may represent an existing Tunnel route as a
-            # non-CNAME DNS object. Never replace/delete it with a generic CNAME.
-            if [ -n "$record_id" ] && [ "$record_type" != "CNAME" ]; then
-              echo "PRESERVED: $host has existing Cloudflare DNS type=$record_type content=$record_content; no change made. Verify its Tunnel route/ingress separately."
+            # Preserve every existing non-CNAME route and every CNAME that
+            # does not exactly match the intended Tunnel target. Never guess.
+            if [ -n "$record_id" ] && { [ "$record_type" != "CNAME" ] || [ "$record_content" != "$TUNNEL_TARGET" ]; }; then
+              echo "PRESERVED: $host has existing routing record type=$record_type content=$record_content; no change made. Verify its route/ingress separately."
               preserved=$((preserved + 1))
               return
             fi
