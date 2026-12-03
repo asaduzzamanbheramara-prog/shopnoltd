@@ -1,0 +1,86 @@
+name: Cloudflare API DNS Reconciliation
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply the verified CNAME changes (otherwise dry-run only)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-shopnoltd-dns
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID || vars.CLOUDFLARE_ZONE_ID }}
+      TUNNEL_TARGET: 5d6e037a-7c09-4788-8532-11dba5fc1a72.cfargotunnel.com
+      APPLY_CHANGES: ${{ inputs.apply }}
+    steps:
+      - name: Validate credentials and reconcile only API and Devices DNS
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v curl >/dev/null
+          command -v jq >/dev/null
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "::error::Configure repository Actions secret CLOUDFLARE_API_TOKEN (Zone:Read and DNS:Edit)."; exit 1; }
+          test -n "${CLOUDFLARE_ZONE_ID:-}" || { echo "::error::Configure repository Actions secret or variable CLOUDFLARE_ZONE_ID."; exit 1; }
+
+          api="https://api.cloudflare.com/client/v4"
+          headers=(-H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json")
+          zone="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID")"
+          jq -e '.success == true and .result.status == "active" and .result.name == "shopnoltd.dpdns.org"' <<<"$zone" >/dev/null || {
+            echo "::error::Cloudflare zone ID did not resolve to the active shopnoltd.dpdns.org zone."
+            exit 1
+          }
+
+          reconcile_record() {
+            local host="$1" records count record_id record_type payload response
+            records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$host" --data-urlencode "per_page=100")"
+            jq -e '.success == true' <<<"$records" >/dev/null
+            count="$(jq '.result | length' <<<"$records")"
+            if jq -e '[.result[] | select(.type != "CNAME")] | length > 0' <<<"$records" >/dev/null; then
+              echo "::error::A non-CNAME DNS record exists for $host; refusing to overwrite or delete it."
+              exit 1
+            fi
+            if [ "$count" -gt 1 ]; then
+              echo "::error::Multiple DNS records exist for $host; refusing ambiguous reconciliation."
+              exit 1
+            fi
+
+            payload="$(jq -cn --arg name "$host" --arg content "$TUNNEL_TARGET" '{type:"CNAME",name:$name,content:$content,ttl:1,proxied:true,comment:"Shopnoltd Cloudflare Tunnel managed by GitHub Actions"}')"
+            record_id="$(jq -r '.result[0].id // empty' <<<"$records")"
+            if [ "${APPLY_CHANGES}" != "true" ]; then
+              if [ -z "$record_id" ]; then
+                echo "DRY RUN: would create proxied CNAME $host -> $TUNNEL_TARGET"
+              else
+                echo "DRY RUN: would update existing CNAME $host -> $TUNNEL_TARGET"
+              fi
+              return
+            fi
+
+            if [ -n "$record_id" ]; then
+              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PUT "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records/$record_id" --data "$payload")"
+            else
+              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data "$payload")"
+            fi
+            jq -e --arg host "$host" --arg target "$TUNNEL_TARGET" '.success == true and .result.name == $host and .result.type == "CNAME" and .result.content == $target and .result.proxied == true' <<<"$response" >/dev/null || {
+              echo "::error::Cloudflare did not confirm the expected DNS record for $host."
+              jq -c '.errors' <<<"$response" || true
+              exit 1
+            }
+            echo "VERIFIED: $host -> $TUNNEL_TARGET (proxied)"
+          }
+
+          reconcile_record "api.shopnoltd.dpdns.org"
+          reconcile_record "devices.shopnoltd.dpdns.org"
+          echo "Cloudflare DNS workflow completed. apply=${APPLY_CHANGES}"
