@@ -11,15 +11,15 @@ data:
       noTLSVerify: true
     ingress:
       - hostname: kf.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: kc.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: ee.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: domain.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       # Route the public API hostname to the verified Render API origin.
       # Keep the public hostname as the ingress match; Render receives its own Host/SNI.
       - hostname: api.shopnoltd.dpdns.org
@@ -29,44 +29,44 @@ data:
           originServerName: shopnoltd.onrender.com
           noTLSVerify: false
       - hostname: auth.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: billing.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: chat.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: social.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: social-service.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: freedomain.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: live.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: meet.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: event.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: interior.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: foundation.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: kobo.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: enketo.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: pgadmin.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: portainer.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: mail.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       # Android Cloud public endpoint; keep this explicit before the wildcard fallback.
       - hostname: android.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: shopnoltdandroid.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: shopnoltdpc.shopnoltd.dpdns.org
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - hostname: "*.shopnoltd.dpdns.org"
-        service: https://127.0.0.1:31098
+        service: http://127.0.0.1:30849
       - service: http_status:404
