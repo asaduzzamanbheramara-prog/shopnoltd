@@ -16,7 +16,7 @@ spec:
       labels:
         app.kubernetes.io/name: remote-device-gateway
       annotations:
-        checksum/gateway-source: 0089c53f942b3c82b15360f8e707f38e2bcdc019
+        checksum/gateway-source: 04967f8389ff4af33799c12dff8336fd9ff6eb61
     spec:
       automountServiceAccountToken: false
       imagePullSecrets:
@@ -28,7 +28,7 @@ spec:
 
       containers:
         - name: remote-device-gateway
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-remote-device-gateway@sha256:fc3833f1d215f1c0f5d18ed2508fe07a89b7fc3ba81fd4be2308d3cbfed0657d
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-remote-device-gateway@sha256:83cab640e119303b410faf9cdc42fbc67d72c9a5c6c70b57b397468c9c744c09
           imagePullPolicy: IfNotPresent
           volumeMounts:
             - name: gateway-source
@@ -36,6 +36,14 @@ spec:
               subPath: app.py
               readOnly: true
           env:
+            - name: DEVICE_SESSION_REDIS_URL
+              value: redis://remote-device-session-broker.shopno-tools.svc.cluster.local:6379/0
+            - name: DEVICE_SESSION_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: remote-device-session-broker-secret
+                  key: password
+                  optional: false
             - name: REGISTRY_URL
               value: http://remote-device-registry.shopno-tools.svc.cluster.local:8080
             - name: MESH_URL

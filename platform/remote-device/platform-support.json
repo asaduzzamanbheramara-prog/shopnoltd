@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "schema_version": 1,
   "product": "Shopnoltd Cloud Devices",
-  "manifest_version": "2026.11.29",
+  "manifest_version": "2026.11.30",
   "policy": {
     "never_claim_supported_without_install_test": true,
     "version_status_values": [
@@ -298,6 +298,180 @@
         "heartbeat": "not_implemented",
         "screen_view": "not_supported_by_current_design",
         "remote_input": "not_implemented"
+      }
+    },
+    {
+      "id": "chrome",
+      "label": "Google Chrome",
+      "family": "browser",
+      "version_detection": "Browser extension runtime version; user-agent data is advisory",
+      "versions": [
+        {
+          "range": "Current and previous major releases",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "browser_runtime"
+      ],
+      "installer": {
+        "formats": [
+          "Browser extension"
+        ],
+        "entrypoint": "platform/remote-device/browser-extension/manifest.json",
+        "status": "implemented_requires_real_browser_e2e"
+      },
+      "capabilities": {
+        "browser_session": "owner_consent_required",
+        "tab_inventory": "origin_permission_required",
+        "screen_capture": "origin_permission_required",
+        "remote_input": "origin_permission_required",
+        "adapter": "chromium_mv3_baseline"
+      }
+    },
+    {
+      "id": "edge",
+      "label": "Microsoft Edge",
+      "family": "browser",
+      "version_detection": "Browser extension runtime version; user-agent data is advisory",
+      "versions": [
+        {
+          "range": "Current and previous major releases",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "browser_runtime"
+      ],
+      "installer": {
+        "formats": [
+          "Browser extension"
+        ],
+        "entrypoint": "platform/remote-device/browser-extension/manifest.json",
+        "status": "implemented_requires_real_browser_e2e"
+      },
+      "capabilities": {
+        "browser_session": "owner_consent_required",
+        "tab_inventory": "origin_permission_required",
+        "screen_capture": "origin_permission_required",
+        "remote_input": "origin_permission_required",
+        "adapter": "chromium_mv3_baseline"
+      }
+    },
+    {
+      "id": "brave",
+      "label": "Brave Browser",
+      "family": "browser",
+      "version_detection": "Browser extension runtime version; user-agent data is advisory",
+      "versions": [
+        {
+          "range": "Current and previous major releases",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "browser_runtime"
+      ],
+      "installer": {
+        "formats": [
+          "Browser extension"
+        ],
+        "entrypoint": "platform/remote-device/browser-extension/manifest.json",
+        "status": "experimental_requires_real_browser_e2e"
+      },
+      "capabilities": {
+        "browser_session": "owner_consent_required",
+        "tab_inventory": "origin_permission_required",
+        "screen_capture": "origin_permission_required",
+        "remote_input": "origin_permission_required",
+        "adapter": "chromium_mv3_experimental"
+      }
+    },
+    {
+      "id": "opera",
+      "label": "Opera Browser",
+      "family": "browser",
+      "version_detection": "Browser extension runtime version; user-agent data is advisory",
+      "versions": [
+        {
+          "range": "Current and previous major releases",
+          "status": "candidate_requires_validation"
+        }
+      ],
+      "architectures": [
+        "browser_runtime"
+      ],
+      "installer": {
+        "formats": [
+          "Browser extension"
+        ],
+        "entrypoint": "platform/remote-device/browser-extension/manifest.json",
+        "status": "experimental_requires_real_browser_e2e"
+      },
+      "capabilities": {
+        "browser_session": "owner_consent_required",
+        "tab_inventory": "origin_permission_required",
+        "screen_capture": "origin_permission_required",
+        "remote_input": "origin_permission_required",
+        "adapter": "chromium_mv3_experimental"
+      }
+    },
+    {
+      "id": "firefox",
+      "label": "Mozilla Firefox",
+      "family": "browser",
+      "version_detection": "Browser extension runtime version; user-agent data is advisory",
+      "versions": [
+        {
+          "range": "Current and previous major releases",
+          "status": "unsupported"
+        }
+      ],
+      "architectures": [
+        "browser_runtime"
+      ],
+      "installer": {
+        "formats": [
+          "Browser extension"
+        ],
+        "entrypoint": null,
+        "status": "not_implemented"
+      },
+      "capabilities": {
+        "browser_session": "not_implemented",
+        "tab_inventory": "not_implemented",
+        "screen_capture": "not_implemented",
+        "remote_input": "not_implemented",
+        "adapter": "not_implemented"
+      }
+    },
+    {
+      "id": "safari",
+      "label": "Apple Safari",
+      "family": "browser",
+      "version_detection": "Browser extension runtime version; user-agent data is advisory",
+      "versions": [
+        {
+          "range": "Current and previous major releases",
+          "status": "unsupported"
+        }
+      ],
+      "architectures": [
+        "browser_runtime"
+      ],
+      "installer": {
+        "formats": [
+          "Browser extension"
+        ],
+        "entrypoint": null,
+        "status": "not_implemented"
+      },
+      "capabilities": {
+        "browser_session": "not_implemented",
+        "tab_inventory": "not_implemented",
+        "screen_capture": "not_implemented",
+        "remote_input": "not_implemented",
+        "adapter": "not_implemented"
       }
     },
     {
