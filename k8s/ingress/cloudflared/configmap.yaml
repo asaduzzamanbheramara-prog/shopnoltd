@@ -27,6 +27,7 @@ data:
         originRequest:
           httpHostHeader: shopnoltd.onrender.com
           originServerName: shopnoltd.onrender.com
+          noTLSVerify: false
       - hostname: auth.shopnoltd.dpdns.org
         service: https://ingress-nginx-controller.ingress-nginx.svc.cluster.local:443
       - hostname: billing.shopnoltd.dpdns.org
