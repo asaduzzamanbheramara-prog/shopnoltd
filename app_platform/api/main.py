@@ -120,6 +120,8 @@ async def persist_state_after_request(request: Request, call_next):
 async def require_admin_for_private_api(request: Request, call_next):
     """Protect all operational API routes; expose only non-sensitive read-only catalog data."""
     path = request.url.path
+    if request.method == "OPTIONS":
+        return await call_next(request)
     public_gets = {
         "/api/exchange/rates",
         "/api/exchange/popular",
