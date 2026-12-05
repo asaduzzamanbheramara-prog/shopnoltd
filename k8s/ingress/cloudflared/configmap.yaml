@@ -20,8 +20,14 @@ data:
         service: https://ingress-nginx-controller.ingress-nginx.svc.cluster.local:443
       - hostname: domain.shopnoltd.dpdns.org
         service: https://ingress-nginx-controller.ingress-nginx.svc.cluster.local:443
+      # Route the public API hostname to the verified Render API origin.
+      # Keep the public hostname as the ingress match; Render receives its own Host/SNI.
       - hostname: api.shopnoltd.dpdns.org
-        service: https://ingress-nginx-controller.ingress-nginx.svc.cluster.local:443
+        service: https://shopnoltd.onrender.com
+        originRequest:
+          httpHostHeader: shopnoltd.onrender.com
+          originServerName: shopnoltd.onrender.com
+          noTLSVerify: false
       - hostname: auth.shopnoltd.dpdns.org
         service: https://ingress-nginx-controller.ingress-nginx.svc.cluster.local:443
       - hostname: billing.shopnoltd.dpdns.org
