@@ -18,7 +18,8 @@ spec:
         app.kubernetes.io/name: cloudflared
     spec:
       serviceAccountName: cloudflared
-      dnsPolicy: ClusterFirst
+      hostNetwork: true
+      dnsPolicy: Default
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
