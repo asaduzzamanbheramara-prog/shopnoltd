@@ -20,9 +20,15 @@ OAUTH = "http://oauth-service.shopno-identity.svc.cluster.local:80"
 
 async def current_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
     try:
-        await verify_token(creds.credentials)
+        claims = await verify_token(creds.credentials)
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid authentication token") from exc
+    # Every route in this facade is an administrative operation. Require an
+    # authoritative realm role here as well as in downstream owning services;
+    # client-scoped roles must never elevate a caller to platform admin.
+    realm_roles = set(claims.get("realm_roles") or [])
+    if not realm_roles.intersection({"platform_admin", "admin"}):
+        raise HTTPException(status_code=403, detail="Administrator role required")
     return creds.credentials
 
 
