@@ -16,6 +16,23 @@ jobs:
     runs-on: [self-hosted, linux]
     timeout-minutes: 5
     steps:
+      - name: Provide k3s kubectl compatibility wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v /usr/local/bin/k3s >/dev/null
+          test -f "${KUBECONFIG:-$HOME/.kube/config}"
+          wrapper_dir="$RUNNER_TEMP/shopnoltd-kubectl-bin"
+          mkdir -p "$wrapper_dir"
+          cat > "$wrapper_dir/kubectl" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          SH
+          chmod 0755 "$wrapper_dir/kubectl"
+          echo "$wrapper_dir" >> "$GITHUB_PATH"
+          "$wrapper_dir/kubectl" cluster-info >/dev/null
+
       - name: Verify SMTP relay authentication without sending email
         shell: bash
         run: |
