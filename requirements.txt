@@ -16,3 +16,4 @@ python-dotenv>=1.0
 httpx>=0.27
 
 stripe>=6.0
+PyJWT[crypto]>=2.8
