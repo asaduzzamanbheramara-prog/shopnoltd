@@ -6,6 +6,9 @@ import stripe
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
+
+from app_platform.api.security import verify_admin_token
 
 from app_platform.api.state_store import PostgresStateStore, STATE_KEYS, serialize_state
 
@@ -111,6 +114,45 @@ async def persist_state_after_request(request: Request, call_next):
                     },
                 )
     return response
+
+
+@app.middleware("http")
+async def require_admin_for_private_api(request: Request, call_next):
+    """Protect all operational API routes; expose only non-sensitive read-only catalog data."""
+    path = request.url.path
+    if request.method == "OPTIONS":
+        return await call_next(request)
+    public_gets = {
+        "/api/exchange/rates",
+        "/api/exchange/popular",
+        "/api/exchange/convert",
+    }
+    is_public_exchange_rate = path.startswith("/api/exchange/rate/")
+    is_public_plan = path == "/api/billing/plans" or (
+        path.startswith("/api/billing/plans/") and request.method == "GET"
+    )
+    if request.method == "GET" and (path in public_gets or is_public_exchange_rate or is_public_plan):
+        return await call_next(request)
+
+    if path.startswith("/api/"):
+        authorization = request.headers.get("Authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Bearer token required"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        try:
+            await run_in_threadpool(verify_admin_token, token.strip())
+        except HTTPException as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": exc.detail},
+                headers=exc.headers or {},
+            )
+    return await call_next(request)
+
 
 # ==================== EXCHANGE RATES (Updated) ====================
 EXCHANGE_RATES = {
