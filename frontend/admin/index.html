@@ -157,21 +157,9 @@
             cursor: pointer;
             margin-bottom: 20px;
         }
-            #admin-auth-gate { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; background: #f5f7fa; padding: 24px; }
-        #admin-auth-gate .auth-card { width: min(440px, 100%); background: white; padding: 32px; border-radius: 14px; box-shadow: 0 8px 32px rgba(15,23,42,.12); text-align: center; }
-        #admin-auth-gate button { margin-top: 18px; padding: 12px 22px; border: 0; border-radius: 8px; background: #2563eb; color: white; font-size: 15px; cursor: pointer; }
-        #admin-auth-message { color: #64748b; line-height: 1.5; }
-        .signout-btn { background: #475569; color: white; padding: 10px 16px; border: 0; border-radius: 6px; cursor: pointer; margin-left: 8px; }
     </style>
 </head>
 <body>
-    <div id="admin-auth-gate">
-        <div class="auth-card">
-            <h1>Shopnoltd Admin</h1>
-            <p id="admin-auth-message">Administrator sign-in is required to access wallet, transaction, KYC and audit information.</p>
-            <button id="admin-login-button" type="button">Sign in with Shopnoltd</button>
-        </div>
-    </div>
     <div class="sidebar">
         <div class="logo">🚀 Shopnoltd</div>
         <div class="menu-item active" onclick="showSection('dashboard')">📊 Dashboard</div>
@@ -188,7 +176,7 @@
     <div class="main-content">
         <div class="header">
             <h1>Shopnoltd Admin Dashboard</h1>
-            <div><button class="refresh-btn" onclick="refreshAll()">🔄 Refresh All</button><button class="signout-btn" onclick="adminSignOut()">Sign out</button></div>
+            <button class="refresh-btn" onclick="refreshAll()">🔄 Refresh All</button>
         </div>
 
         <!-- Dashboard Section -->
@@ -368,67 +356,6 @@
 
     <script>
         const API = "https://api.shopnoltd.dpdns.org";
-        const KEYCLOAK = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd";
-        const OIDC_CLIENT_ID = "shopnoltd-web";
-        const OIDC_REDIRECT_URI = window.location.origin + window.location.pathname;
-        const ACCESS_TOKEN_KEY = "shopno_token";
-        const REFRESH_TOKEN_KEY = "shopno_refresh_token";
-
-        function randomVerifier(size = 64) {
-            const bytes = new Uint8Array(size); crypto.getRandomValues(bytes);
-            return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-        }
-        function base64Url(bytes) {
-            return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-        }
-        async function startAdminLogin() {
-            const verifier = randomVerifier(), state = randomVerifier(24);
-            const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-            sessionStorage.setItem("shopno_admin_pkce", verifier); sessionStorage.setItem("shopno_admin_state", state);
-            const params = new URLSearchParams({ client_id: OIDC_CLIENT_ID, redirect_uri: OIDC_REDIRECT_URI, response_type: "code", scope: "openid profile email", state, code_challenge: base64Url(digest), code_challenge_method: "S256" });
-            window.location.assign(KEYCLOAK + "/protocol/openid-connect/auth?" + params.toString());
-        }
-        function tokenClaims(token) {
-            try { return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch (_) { return null; }
-        }
-        function isPlatformAdminToken(token) {
-            const claims = tokenClaims(token), roles = new Set([...(claims?.roles || []), ...((claims?.realm_access?.roles) || [])]);
-            return !!claims && claims.exp * 1000 > Date.now() && (roles.has("platform_admin") || roles.has("admin"));
-        }
-        function showAdminGate(message, denied = false) {
-            document.getElementById("admin-auth-gate").style.display = "flex";
-            document.getElementById("admin-auth-message").textContent = message;
-            const button = document.getElementById("admin-login-button");
-            button.textContent = denied ? "Sign out and use another account" : "Sign in with Shopnoltd";
-            button.onclick = denied ? adminSignOut : startAdminLogin;
-        }
-        function adminSignOut() {
-            localStorage.removeItem(ACCESS_TOKEN_KEY); localStorage.removeItem(REFRESH_TOKEN_KEY);
-            showAdminGate("You have signed out. Sign in with an authorized platform administrator account.");
-        }
-        async function initializeAdminAuth() {
-            const params = new URLSearchParams(window.location.search), code = params.get("code");
-            if (code) {
-                const verifier = sessionStorage.getItem("shopno_admin_pkce"), expectedState = sessionStorage.getItem("shopno_admin_state");
-                if (!verifier || params.get("state") !== expectedState) { showAdminGate("Sign-in verification failed. Please start again."); return; }
-                try {
-                    const body = new URLSearchParams({ grant_type: "authorization_code", client_id: OIDC_CLIENT_ID, code, redirect_uri: OIDC_REDIRECT_URI, code_verifier: verifier });
-                    const response = await fetch(KEYCLOAK + "/protocol/openid-connect/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
-                    const data = await response.json();
-                    if (!response.ok || !data.access_token) throw new Error(data.error_description || "Sign-in failed.");
-                    localStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
-                    if (data.refresh_token) localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
-                    sessionStorage.removeItem("shopno_admin_pkce"); sessionStorage.removeItem("shopno_admin_state");
-                    history.replaceState({}, document.title, OIDC_REDIRECT_URI);
-                } catch (error) { showAdminGate(error.message || "Sign-in failed. Please try again."); return; }
-            }
-            const token = localStorage.getItem(ACCESS_TOKEN_KEY);
-            if (!token || !isPlatformAdminToken(token)) {
-                showAdminGate(token ? "This account does not have the platform_admin realm role." : "Administrator sign-in is required to access wallet, transaction, KYC and audit information.", !!token); return;
-            }
-            document.getElementById("admin-auth-gate").style.display = "none";
-            loadDashboard(); setInterval(loadDashboard, 30000);
-        }
 
         function showSection(id) {
             document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
@@ -448,13 +375,11 @@
 
         async function fetchAPI(url, options = {}) {
             try {
-                const token = localStorage.getItem(ACCESS_TOKEN_KEY), headers = { ...(options.headers || {}) };
-                if (token) headers.Authorization = "Bearer " + token;
-                const r = await fetch(url, { ...options, headers }), data = await r.json();
-                if (r.status === 401) { localStorage.removeItem(ACCESS_TOKEN_KEY); localStorage.removeItem(REFRESH_TOKEN_KEY); showAdminGate("Your administrator session expired. Please sign in again."); }
-                if (!r.ok) return { error: data.detail || ("Request failed (" + r.status + ")"), status: r.status };
-                return data;
-            } catch (e) { return { error: e.message }; }
+                const r = await fetch(url, options);
+                return await r.json();
+            } catch (e) {
+                return { error: e.message };
+            }
         }
 
         async function refreshAll() {
@@ -596,8 +521,9 @@
             `).join('');
         }
 
-        document.getElementById("admin-login-button").onclick = startAdminLogin;
-        initializeAdminAuth();
+        // Load dashboard on start
+        loadDashboard();
+        setInterval(loadDashboard, 30000); // Auto-refresh every 30s
     </script>
 </body>
 </html>
