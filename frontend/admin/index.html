@@ -393,7 +393,7 @@
         }
         function isPlatformAdminToken(token) {
             const claims = tokenClaims(token), roles = new Set([...(claims?.roles || []), ...((claims?.realm_access?.roles) || [])]);
-            return !!claims && claims.exp * 1000 > Date.now() && roles.has("platform_admin");
+            return !!claims && claims.exp * 1000 > Date.now() && (roles.has("platform_admin") || roles.has("admin"));
         }
         function showAdminGate(message, denied = false) {
             document.getElementById("admin-auth-gate").style.display = "flex";
@@ -596,7 +596,7 @@
             `).join('');
         }
 
-        document.getElementById("admin-login-button").addEventListener("click", startAdminLogin);
+        document.getElementById("admin-login-button").onclick = startAdminLogin;
         initializeAdminAuth();
     </script>
 </body>
