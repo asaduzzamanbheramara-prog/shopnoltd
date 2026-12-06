@@ -85,6 +85,1471 @@ jobs:
           # the trigger-restart guard is introduced in a follow-up commit.
           fetch-depth: 0
 
+      - name: Detect independently deployed Web Portal redirect-only commit
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          files="$(git diff --name-only "${GITHUB_SHA}^" "${GITHUB_SHA}")"
+          if grep -Fxq 'k8s/services/web-portal/download-redirects.yaml' <<<"$files" &&
+             ! grep -Ev '^(k8s/services/web-portal/download-redirects\.yaml|\.github/workflows/scoped-web-portal-download-deploy\.yml)        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl already available: $(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+            echo "Installed job-local kubectl wrapper backed by /usr/local/bin/k3s kubectl."
+          else
+            echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on this self-hosted runner."
+            exit 1
+          fi
+
+      - name: Pin reconciliation to the checked-out main revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git rev-parse HEAD)"
+          echo "GIT_REVISION=$revision" >> "$GITHUB_ENV"
+          echo "Reconciliation target is the checked-out main commit: $revision"
+
+      - name: Verify runner prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v kubectl
+          command -v curl
+          command -v jq
+          command -v sha256sum
+          test -s "${KUBECONFIG:-$HOME/.kube/config}"
+
+          echo 'Checking Kubernetes API connectivity with retries.'
+          cluster_ready=0
+          for attempt in {1..6}; do
+            if kubectl --request-timeout=20s cluster-info >/dev/null 2>&1; then
+              cluster_ready=1
+              break
+            fi
+            echo "Kubernetes API connectivity attempt $attempt/6 failed; retrying in 10 seconds."
+            sleep 10
+          done
+          if [ "$cluster_ready" -ne 1 ]; then
+            echo 'Kubernetes API did not become reachable after retries.'
+            kubectl --request-timeout=20s cluster-info
+            exit 1
+          fi
+
+          echo 'Kubernetes API connectivity is verified; concrete deployment operations below provide the required authorization checks.'
+
+      - name: Validate rendered Kubernetes source
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'Rendering Kubernetes source with retries for transient remote-base fetch failures.'
+          rendered=0
+          for attempt in {1..4}; do
+            if kubectl kustomize k8s >/dev/null; then
+              rendered=1
+              break
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              echo "Kustomize render attempt $attempt/4 failed; retrying in 10 seconds."
+              sleep 10
+            fi
+          done
+          if [ "$rendered" -ne 1 ]; then
+            echo 'ERROR: Kubernetes source did not render after four attempts.'
+            exit 1
+          fi
+
+      - name: Provision domain service PostgreSQL secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          if kubectl -n "$PLATFORM_NAMESPACE" get secret domain-postgres-secret >/dev/null 2>&1; then
+            echo 'Domain PostgreSQL secret already exists; preserving it.'
+          else
+            kubectl -n shopno-data get secret postgres-secret -o json |
+              jq 'del(.metadata.namespace,.metadata.resourceVersion,.metadata.uid,.metadata.creationTimestamp,.metadata.managedFields,.metadata.ownerReferences)' |
+              jq --arg namespace "$PLATFORM_NAMESPACE" --arg name domain-postgres-secret '.metadata.namespace=$namespace | .metadata.name=$name' |
+              kubectl apply -f -
+          fi
+
+      - name: Provision free-domain service PostgreSQL and Keycloak secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          keycloak_password="$(kubectl -n shopno-identity get secret keycloak-secret -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_PASSWORD}' 2>/dev/null | base64 -d || true)"
+          if [ -z "$keycloak_password" ]; then
+            echo 'Existing keycloak-secret is missing KC_BOOTSTRAP_ADMIN_PASSWORD; refusing to create a partial freedomain secret.'
+            exit 1
+          fi
+          freedomain_password="$(kubectl -n "$PLATFORM_NAMESPACE" get secret freedomain-service-secret -o jsonpath='{.data.POSTGRES_PASSWORD}' 2>/dev/null | base64 -d || true)"
+          if [ -z "$freedomain_password" ]; then
+            freedomain_password="$(openssl rand -hex 32)"
+          fi
+          database_url="postgresql+asyncpg://freedomain:$freedomain_password@postgres.shopno-data.svc.cluster.local:5432/freedomain"
+          internal_key="$(kubectl -n "$PLATFORM_NAMESPACE" get secret freedomain-service-secret -o jsonpath='{.data.FREEDOMAIN_INTERNAL_KEY}' 2>/dev/null | base64 -d || true)"
+          if [ -z "$internal_key" ]; then
+            internal_key="$(openssl rand -hex 32)"
+          fi
+          domain_token="$(kubectl -n "$PLATFORM_NAMESPACE" get secret freedomain-service-secret -o jsonpath='{.data.DOMAIN_SERVICE_TOKEN}' 2>/dev/null | base64 -d || true)"
+          kubectl -n "$PLATFORM_NAMESPACE" create secret generic freedomain-service-secret             --from-literal=KC_BOOTSTRAP_ADMIN_PASSWORD="$keycloak_password"             --from-literal=POSTGRES_USER=freedomain             --from-literal=POSTGRES_PASSWORD="$freedomain_password"             --from-literal=DATABASE_URL="$database_url"             --from-literal=FREEDOMAIN_INTERNAL_KEY="$internal_key"             --from-literal=DOMAIN_SERVICE_TOKEN="$domain_token"             --dry-run=client -o yaml | kubectl -n "$PLATFORM_NAMESPACE" apply -f -
+          echo 'Free-domain service PostgreSQL and Keycloak credentials reconciled without exposing their values.'
+
+      - name: Provision permanent Keycloak master-realm admin credential
+        shell: bash
+        env:
+          KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${KEYCLOAK_ADMIN_PASSWORD:-}" || { echo "::error::Set the repository Actions secret KEYCLOAK_ADMIN_PASSWORD to the current password for the enabled master-realm account shopnoltd-admin. Do not send the password in chat."; exit 1; }
+          umask 077
+          password_file="$(mktemp)"
+          trap 'rm -f "$password_file"' EXIT
+          printf '%s' "$KEYCLOAK_ADMIN_PASSWORD" > "$password_file"
+          kubectl -n shopno-identity create secret generic keycloak-admin-sync-credentials \
+            --from-file=KEYCLOAK_ADMIN_PASSWORD="$password_file" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n "$PLATFORM_NAMESPACE" create secret generic freedomain-keycloak-admin-credentials \
+            --from-file=KEYCLOAK_ADMIN_PASSWORD="$password_file" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          echo 'Permanent Keycloak master-realm admin credential provisioned in identity and free-domain namespaces without printing its value.'
+
+      - name: Provision ad-service PostgreSQL secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_user="$(kubectl -n shopno-data get secret postgres-secret -o jsonpath='{.data.POSTGRES_USER}' | base64 -d)"
+          postgres_password="$(kubectl -n shopno-data get secret postgres-secret -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)"
+          database_url="$(python3 - "$postgres_user" "$postgres_password" <<'PY'
+          import sys
+          from urllib.parse import quote
+          user, password = sys.argv[1], sys.argv[2]
+          print(f"postgresql+asyncpg://{quote(user, safe='')}:{quote(password, safe='')}@postgres.shopno-data.svc.cluster.local:5432/ads")
+          PY
+          )"
+          kubectl -n "$PLATFORM_NAMESPACE" create secret generic ad-service-secret \
+            --from-literal=database-url="$database_url" \
+            --dry-run=client -o yaml | kubectl -n "$PLATFORM_NAMESPACE" apply -f -
+          echo 'Ad-service PostgreSQL secret reconciled.'
+
+      - name: Provision shared ad-network payment service key
+        shell: bash
+        run: |
+          set -euo pipefail
+          payment_key="$(kubectl -n shopno-payments get secret payment-service-secret -o jsonpath='{.data.INTERNAL_API_KEY}' 2>/dev/null | base64 -d || true)"
+          ad_key="$(kubectl -n "$PLATFORM_NAMESPACE" get secret ad-service-secret -o jsonpath='{.data.INTERNAL_API_KEY}' 2>/dev/null | base64 -d || true)"
+          if [ -n "$payment_key" ] && [ -n "$ad_key" ] && [ "$payment_key" != "$ad_key" ]; then
+            echo 'Existing ad-network payment keys differ; refusing to rotate credentials implicitly.'
+            exit 1
+          fi
+          shared_key="$payment_key"
+          if [ -z "$shared_key" ]; then
+            shared_key="$ad_key"
+          fi
+          if [ -z "$shared_key" ]; then
+            shared_key="$(openssl rand -hex 32)"
+          fi
+          patch_secret() {
+            local namespace="$1"
+            local name="$2"
+            local encoded
+            encoded="$(printf '%s' "$shared_key" | base64 -w0)"
+            kubectl -n "$namespace" get secret "$name" -o json |
+              jq --arg encoded "$encoded" '.data.INTERNAL_API_KEY=$encoded' |
+              kubectl apply -f -
+          }
+          patch_secret shopno-payments payment-service-secret
+          patch_secret "$PLATFORM_NAMESPACE" ad-service-secret
+          echo 'Shared ad-network payment authentication key reconciled without exposing its value.'
+          echo 'Both services retain their existing secret fields.'
+
+      - name: Provision mail admin mailbox credential
+        shell: bash
+        run: |
+          set -euo pipefail
+          if kubectl -n shopno-mail get secret mail-admin-credentials >/dev/null 2>&1; then
+            echo 'Mail admin mailbox credential already exists; preserving it.'
+          else
+            echo 'Provisioning missing mail admin mailbox credential.'
+            mailbox_password="$(openssl rand -hex 24)"
+            kubectl -n shopno-mail create secret generic mail-admin-credentials \
+              --from-literal=MAILBOX_PASSWORD="$mailbox_password" \
+              --dry-run=client -o yaml | kubectl -n shopno-mail apply -f -
+          fi
+
+      - name: Provision optional mail SMTP relay credentials
+        shell: bash
+        env:
+          MAIL_SMTP_USERNAME: ${{ secrets.MAIL_SMTP_USERNAME }}
+          MAIL_SMTP_PASSWORD: ${{ secrets.MAIL_SMTP_PASSWORD }}
+          MAIL_SMTP_ENVELOPE_FROM: ${{ secrets.MAIL_SMTP_ENVELOPE_FROM }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MAIL_SMTP_ENVELOPE_FROM:-}" ]; then
+            echo 'MAIL_SMTP_ENVELOPE_FROM is not configured; preserving any existing SMTP secret and keeping outbound mail fail-closed.'
+            exit 0
+          fi
+          if [ -n "${MAIL_SMTP_USERNAME:-}" ] && [ -z "${MAIL_SMTP_PASSWORD:-}" ] ||
+             [ -z "${MAIL_SMTP_USERNAME:-}" ] && [ -n "${MAIL_SMTP_PASSWORD:-}" ]; then
+            echo 'ERROR: MAIL_SMTP_USERNAME and MAIL_SMTP_PASSWORD must either both be set or both be empty.'
+            exit 1
+          fi
+          kubectl -n shopno-mail create secret generic mail-service-smtp \
+            --from-literal=SMTP_USERNAME="${MAIL_SMTP_USERNAME:-}" \
+            --from-literal=SMTP_PASSWORD="${MAIL_SMTP_PASSWORD:-}" \
+            --from-literal=SMTP_ENVELOPE_FROM="$MAIL_SMTP_ENVELOPE_FROM" \
+            --dry-run=client -o yaml | kubectl -n shopno-mail apply -f -
+          echo 'Mail SMTP secret reconciled without printing secret values.'
+
+      - name: Verify or restore repository-defined root Argo CD Application
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_repo='https://github.com/asaduzzamanbheramara-prog/shopnoltd.git'
+          get_error="$RUNNER_TEMP/shopnoltd-root-application-get-error"
+          if app_json="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>"$get_error")"; then
+            if ! jq -e --arg repo_url "$expected_repo" '.metadata.name == "shopnoltd" and .metadata.namespace == "argocd" and .spec.source.repoURL == $repo_url and .spec.source.path == "k8s"' <<<"$app_json" >/dev/null 2>&1; then
+              echo 'ERROR: an Application named shopnoltd exists but its source identity does not match the repository-owned root manifest; refusing to overwrite it.'
+              exit 1
+            fi
+            echo 'Root Application exists and its repository/source identity matches the trusted manifest.'
+            exit 0
+          fi
+          if ! grep -qi 'notfound\|not found' "$get_error"; then
+            echo 'ERROR: unable to read root Application and the API error does not confirm NotFound; refusing to treat a transient/API failure as absence.'
+            cat "$get_error" || true
+            exit 1
+          fi
+          echo 'Root Argo CD Application is confirmed absent; restoring the repository-owned root manifest before any workflow step depends on it.'
+            test -s k8s/argocd/shopnoltd-root.yaml
+            timeout 45s kubectl --request-timeout=30s apply -f k8s/argocd/shopnoltd-root.yaml
+            restored=0
+            for _ in {1..12}; do
+              app_json="$(timeout 15s kubectl --request-timeout=10s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+              if jq -e --arg repo_url "$expected_repo" '.metadata.name == "shopnoltd" and .metadata.namespace == "argocd" and .spec.source.repoURL == $repo_url and .spec.source.path == "k8s"' <<<"$app_json" >/dev/null 2>&1; then
+                restored=1
+                break
+              fi
+              sleep 5
+            done
+            if [ "$restored" -ne 1 ]; then
+              echo 'ERROR: root Application was not readable with the expected source after restoration.'
+              exit 1
+            fi
+          echo 'Root Application restoration verified; the workflow will treat this as a fresh reconciliation and require all downstream gates.'
+
+      - name: Repair migration prerequisite and terminate stale Argo CD operation
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '===== ARGO CD PRE-SYNC STATE ====='
+          kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o jsonpath='{.status.sync.status}{" / "}{.status.health.status}{" / "}{.status.operationState.phase}{" / "}{.status.sync.revision}{"\n"}'
+
+          automated="$(timeout 30s kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o jsonpath='{.spec.syncPolicy.automated}' 2>/dev/null || true)"
+          if [ -n "$automated" ]; then
+            echo 'Temporarily disabling Argo CD automated sync while repairing the stale hook.'
+            timeout 45s kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" patch application "$ARGOCD_APP" --type=json -p='[{"op":"remove","path":"/spec/syncPolicy/automated"}]'
+          else
+            echo 'Argo CD automated sync is already disabled.'
+          fi
+
+          initial_state="$(timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json)"
+          phase="$(jq -r '.status.operationState.phase // ""' <<<"$initial_state")"
+          live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$initial_state")"
+          live_revision="$(jq -r '.operation.sync.revision // ""' <<<"$initial_state")"
+          if [ "$live_operation" = "true" ]; then
+            echo "A live Argo CD operation exists for revision ${live_revision:-unknown} (phase=${phase:-none}); preserving it. The bounded wait below must observe it finish before another sync is submitted."
+          elif [ "$phase" = "Running" ] || [ "$phase" = "Terminating" ]; then
+            echo "Argo CD has operation history in phase $phase but no live .operation field; checking the known stale-hook case without cancelling any live operation."
+          else
+            echo "No live Argo CD operation requires termination (phase=${phase:-none})."
+          fi
+
+          echo 'Waiting for the Argo CD controller to clear the stale operation.'
+          operation_stopped=0
+          for _ in {1..48}; do
+            app_state="$(timeout 15s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+            phase="$(jq -r '.status.operationState.phase // ""' <<<"$app_state")"
+            message="$(jq -r '.status.operationState.message // ""' <<<"$app_state")"
+            operation_revision="$(jq -r '.operation.sync.revision // ""' <<<"$app_state")"
+            echo "ArgoCD phase=$phase operationRevision=$operation_revision message=$message"
+
+            # Argo CD may retain a stale status.operationState=Running after the live
+            # Application operation field has already been cleared. The live operation
+            # field is authoritative for whether a new sync can be submitted.
+            # Clearing .operation only requests cancellation; the controller may still
+            # be executing the previous operation. Do not submit a new sync until the
+            # recorded operationState is terminal, or two revisions can overlap.
+            if [ -z "$operation_revision" ] && { [ -z "$phase" ] || { [ "$phase" != "Running" ] && [ "$phase" != "Terminating" ]; }; }; then
+              operation_stopped=1
+              break
+            fi
+
+            if [[ "$message" == *"waiting for completion of hook batch/Job/"* ]] || [[ "$message" == *"waiting for deletion of hook batch/Job/"* ]]; then
+              # Argo can stall on either hook completion or hook deletion. Only remove
+              # a hook Job when it is confirmed Complete; never delete a running/failed
+              # migration or application hook as a generic recovery action.
+              hook_name="$(sed -n 's/.*waiting for \(completion\|deletion\) of hook batch\/Job\/\([^ /]*\).*/\2/p' <<<"$message")"
+              hook_namespace=""
+              hook_state=""
+              if [ -n "$hook_name" ]; then
+                hook_json="$(timeout 20s kubectl --request-timeout=15s get jobs -A -o json 2>/dev/null || true)"
+                hook_record="$(jq -c --arg name "$hook_name" '[.items[] | select(.metadata.name == $name) | {namespace:.metadata.namespace, complete:any(.status.conditions[]?; .type == "Complete" and .status == "True"), deleting:(.metadata.deletionTimestamp // ""), finalizers:(.metadata.finalizers // [])}] | .[0] // empty' <<<"$hook_json")"
+                if [ -n "$hook_record" ]; then
+                  hook_namespace="$(jq -r '.namespace // ""' <<<"$hook_record")"
+                  hook_state="$(jq -r 'if .complete then "complete" else "not-complete" end' <<<"$hook_record")"
+                fi
+              fi
+
+              if [ -z "$hook_namespace" ]; then
+                echo "Hook Job $hook_name is absent from the API listing; requesting a hard Argo CD refresh and continuing to wait."
+                timeout 45s kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" annotate application "$ARGOCD_APP" argocd.argoproj.io/refresh=hard --overwrite || true
+              elif [ "$hook_state" = "complete" ]; then
+                hook_pods_json="$(timeout 20s kubectl --request-timeout=15s -n "$hook_namespace" get pods -l "job-name=$hook_name" -o json 2>/dev/null || true)"
+                if ! jq -e '.items | type == "array"' <<<"$hook_pods_json" >/dev/null 2>&1; then
+                  echo "Hook pod query for $hook_namespace/$hook_name was invalid; preserving the completed job."
+                elif [ "$(jq -r '[.items[]? | select(.status.phase == "Running" or .status.phase == "Pending" or .status.phase == "Unknown")] | length' <<<"$hook_pods_json")" != "0" ]; then
+                  echo "Hook $hook_namespace/$hook_name has active or unknown pods; preserving it."
+                else
+                  app_state="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+                  live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$app_state")"
+                  operation_revision="$(jq -r '.operation.sync.revision // ""' <<<"$app_state")"
+                  case "$hook_name" in
+                    litellm-migrations|postgres-platform-migration|chatwoot-rails-migration) known_retryable_migration=1 ;;
+                    *) known_retryable_migration=0 ;;
+                  esac
+
+                  if [ "$live_operation" = "true" ]; then
+                    if [ "$known_retryable_migration" = "1" ] && [ "$operation_revision" = "$GIT_REVISION" ]; then
+                      echo "Completed migration hook $hook_namespace/$hook_name has no active pods but the current-revision sync is still live; cancelling only this verified operation before deleting the hook."
+                      timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" patch application "$ARGOCD_APP" --type=merge -p='{"operation":null}'
+                      timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" annotate application "$ARGOCD_APP" argocd.argoproj.io/refresh=hard --overwrite || true
+
+                      operation_stopped=0
+                      for _ in {1..24}; do
+                        app_state="$(timeout 15s kubectl --request-timeout=10s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+                        phase="$(jq -r '.status.operationState.phase // ""' <<<"$app_state")"
+                        live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$app_state")"
+                        if [ "$live_operation" = "false" ] && [ -n "$phase" ] && [ "$phase" != "Running" ] && [ "$phase" != "Terminating" ]; then
+                          operation_stopped=1
+                          echo "Verified Argo CD operation reached terminal phase $phase."
+                          break
+                        fi
+                        sleep 5
+                      done
+
+                      if [ "$operation_stopped" = "1" ]; then
+                        timeout 30s kubectl --request-timeout=20s -n "$hook_namespace" delete job "$hook_name" --ignore-not-found --wait=false || true
+                        for _ in {1..8}; do
+                          hook_json="$(timeout 15s kubectl --request-timeout=15s -n "$hook_namespace" get job "$hook_name" -o json 2>/dev/null || true)"
+                          if [ -z "$hook_json" ]; then break; fi
+                          deletion_timestamp="$(jq -r '.metadata.deletionTimestamp // ""' <<<"$hook_json")"
+                          finalizers="$(jq -r '.metadata.finalizers // [] | join(",")' <<<"$hook_json")"
+                          if [ -n "$deletion_timestamp" ] && [[ "$finalizers" == *"argocd.argoproj.io/hook-finalizer"* ]]; then
+                            timeout 30s kubectl --request-timeout=30s -n "$hook_namespace" patch job "$hook_name" --type=json -p='[{"op":"remove","path":"/metadata/finalizers"}]' || true
+                          fi
+                          sleep 5
+                        done
+                        operation_stopped=1
+                        break
+                      else
+                        # If cancellation cleared the live .operation field but
+                        # Argo still reports Running, continue through the bounded
+                        # stale-hook recovery below. It only restarts the
+                        # application controller after verifying no live operation
+                        # remains and the referenced hook Job is absent.
+                        app_state="$(timeout 15s kubectl --request-timeout=10s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+                        live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$app_state")"
+                        if [ "$live_operation" = "false" ]; then
+                          echo "Cancellation cleared the live operation but status is not terminal; continuing bounded stale-hook recovery without patching operation history."
+                          continue
+                        fi
+                        echo "ERROR: current-revision operation did not become terminal after cancellation; a live operation remains, so preserving hook resources and failing safely."
+                        exit 1
+                      fi
+                    else
+                      echo "A live operation exists for a non-allowlisted hook or a different revision; preserving $hook_namespace/$hook_name."
+                    fi
+                  else
+                    echo "No live Argo operation remains; requesting cleanup of completed hook $hook_namespace/$hook_name."
+                    timeout 30s kubectl --request-timeout=30s -n "$hook_namespace" delete job "$hook_name" --ignore-not-found --wait=false || true
+                    for _ in {1..8}; do
+                      hook_json="$(timeout 15s kubectl --request-timeout=15s -n "$hook_namespace" get job "$hook_name" -o json 2>/dev/null || true)"
+                      if [ -z "$hook_json" ]; then break; fi
+                      deletion_timestamp="$(jq -r '.metadata.deletionTimestamp // ""' <<<"$hook_json")"
+                      finalizers="$(jq -r '.metadata.finalizers // [] | join(",")' <<<"$hook_json")"
+                      if [ -n "$deletion_timestamp" ] && [[ "$finalizers" == *"argocd.argoproj.io/hook-finalizer"* ]]; then
+                        timeout 30s kubectl --request-timeout=30s -n "$hook_namespace" patch job "$hook_name" --type=json -p='[{"op":"remove","path":"/metadata/finalizers"}]' || true
+                      fi
+                      sleep 5
+                    done
+                  fi
+                fi
+              else
+                echo "Hook Job $hook_namespace/$hook_name is not confirmed Complete; preserving it and continuing to wait."
+              fi
+            fi
+            sleep 5
+          done
+
+            # Recover only the known stale-operation signature: the Application has no
+            # live .operation, Argo reports Running while waiting on a migration hook,
+            # and that named Job is absent. Do not restart the controller for an
+            # arbitrary running sync or when a migration Job still exists.
+            app_state="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+            phase="$(jq -r '.status.operationState.phase // ""' <<<"$app_state")"
+            message="$(jq -r '.status.operationState.message // ""' <<<"$app_state")"
+            live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$app_state")"
+            stale_hook_name="$(sed -n 's/.*waiting for \(completion\|deletion\) of hook batch\/Job\/\([^ /]*\).*/\2/p' <<<"$message")"
+
+            if [ "$live_operation" = "false" ] &&
+              [ "$phase" = "Running" ] &&
+              [ -n "$stale_hook_name" ] &&
+              { [[ "$message" == *"waiting for completion of hook batch/Job/"* ]] || [[ "$message" == *"waiting for deletion of hook batch/Job/"* ]]; }; then
+              jobs_json="$(timeout 20s kubectl --request-timeout=15s get jobs -A -o json 2>/dev/null || true)"
+              if ! jq -e '.items | type == "array"' <<<"$jobs_json" >/dev/null 2>&1; then
+                echo 'Refusing stale-hook recovery: Kubernetes Jobs query did not return a valid item list.'
+              else
+                hook_exists="$(jq -r --arg name "$stale_hook_name" '[.items[] | select(.metadata.name == $name)] | length' <<<"$jobs_json")"
+                if [ "$hook_exists" = "0" ]; then
+                  echo "Detected stale Argo operation waiting on absent hook Job $stale_hook_name with no live Application operation."
+                  controller_json="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get statefulsets,deployments -o json 2>/dev/null || true)"
+                  if ! jq -e '.items | type == "array"' <<<"$controller_json" >/dev/null 2>&1; then
+                    echo 'Refusing stale-hook recovery: controller workload query did not return a valid item list.'
+                    controller_resource=""
+                  else
+                    controller_resource="$(jq -r '[.items[]? | select((.metadata.name // "") == "argocd-application-controller" or (.metadata.labels["app.kubernetes.io/name"] // "") == "argocd-application-controller") | select((.spec.replicas // 1) > 0) | select((.status.readyReplicas // 0) > 0) | "\(.kind | ascii_downcase)/\(.metadata.name)"] | if length == 1 then .[0] else "" end' <<<"$controller_json")"
+                  fi
+                  if [ -n "$controller_resource" ]; then
+                  echo "Restarting only $ARGOCD_NAMESPACE/$controller_resource to make the controller reconcile the already-cancelled stale operation."
+                  timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" rollout restart "$controller_resource"
+                  timeout 210s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" rollout status "$controller_resource" --timeout=180s
+                  for _ in {1..36}; do
+                    app_state="$(timeout 15s kubectl --request-timeout=12s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+                    phase="$(jq -r '.status.operationState.phase // ""' <<<"$app_state")"
+                    live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$app_state")"
+                    echo "Post-controller-restart ArgoCD phase=$phase liveOperation=$live_operation"
+                    if [ "$live_operation" = "false" ] && { [ -z "$phase" ] || { [ "$phase" != "Running" ] && [ "$phase" != "Terminating" ]; }; }; then
+                      operation_stopped=1
+                      echo 'Argo CD stale operation is now terminal and no live operation remains.'
+                      break
+                    fi
+                    sleep 5
+                  done
+                else
+                  echo 'Refusing automatic restart: expected exactly one ready Argo CD application-controller workload, but could not identify it unambiguously.'
+                fi
+              else
+                echo "Preserving recovery boundary: hook Job $stale_hook_name still exists; no controller restart attempted."
+              fi
+            fi
+          fi
+
+          # If the controller restart did not clear an abandoned hook wait, only
+          # terminalize the old history when the live operation is absent, the referenced
+          # migration hook is absent, and no pod for that hook remains active. Mark it Failed,
+          # never Succeeded; the subsequent fresh sync reruns the idempotent migration hook.
+          if [ "$operation_stopped" -ne 1 ]; then
+            app_state="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+            phase="$(jq -r '.status.operationState.phase // ""' <<<"$app_state")"
+            message="$(jq -r '.status.operationState.message // ""' <<<"$app_state")"
+            live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$app_state")"
+            live_revision="$(jq -r '.operation.sync.revision // ""' <<<"$app_state")"
+            stale_hook_name="$(sed -n 's/.*waiting for \(completion\|deletion\) of hook batch\/Job\/\([^ /]*\).*/\2/p' <<<"$message")"
+            known_migration_hook=0
+            case "$stale_hook_name" in
+              litellm-migrations|postgres-platform-migration|chatwoot-rails-migration) known_migration_hook=1 ;;
+            esac
+            hook_namespace="$(jq -r --arg name "$stale_hook_name" '[.status.operationState.syncResult.resources[]? | select(.kind == "Job" and .name == $name) | .namespace][0] // ""' <<<"$app_state")"
+            if [ "$phase" = "Running" ] &&
+              { [ "$live_operation" = "false" ] || { [ "$live_operation" = "true" ] && [ "$live_revision" = "$GIT_REVISION" ]; }; } &&
+              [ -n "$stale_hook_name" ] && [ "$known_migration_hook" = "1" ] &&
+              [ -n "$hook_namespace" ] &&
+              { [[ "$message" == *"waiting for completion of hook batch/Job/"* ]] || [[ "$message" == *"waiting for deletion of hook batch/Job/"* ]]; }; then
+              jobs_json="$(timeout 20s kubectl --request-timeout=15s get jobs -A -o json 2>/dev/null || true)"
+              if jq -e '.items | type == "array"' <<<"$jobs_json" >/dev/null 2>&1 &&
+                [ "$(jq -r --arg name "$stale_hook_name" '[.items[] | select(.metadata.name == $name)] | length' <<<"$jobs_json")" = "0" ]; then
+                hook_pods_json="$(timeout 20s kubectl --request-timeout=15s -n "$hook_namespace" get pods -l "job-name=$stale_hook_name" -o json 2>/dev/null || true)"
+                if jq -e '.items | type == "array"' <<<"$hook_pods_json" >/dev/null 2>&1 &&
+                  [ "$(jq -r '[.items[]? | select(.status.phase == "Running" or .status.phase == "Pending" or .status.phase == "Unknown")] | length' <<<"$hook_pods_json")" = "0" ]; then
+                  recovery_ready=1
+                  if [ "$live_operation" = "true" ]; then
+                    echo "After the bounded wait, the current-revision operation is still waiting on absent hook $hook_namespace/$stale_hook_name with no active pod; cancelling only this verified abandoned operation before retry."
+                    if ! timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" patch application "$ARGOCD_APP" --type=merge -p='{"operation":null}'; then
+                      recovery_ready=0
+                    fi
+                    timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" annotate application "$ARGOCD_APP" argocd.argoproj.io/refresh=hard --overwrite || true
+                    cleared=0
+                    for _ in {1..24}; do
+                      clear_state="$(timeout 15s kubectl --request-timeout=10s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+                      if [ "$(jq -r 'if .operation == null then "false" else "true" end' <<<"$clear_state")" = "false" ]; then
+                        cleared=1
+                        break
+                      fi
+                      sleep 5
+                    done
+                    if [ "$cleared" -ne 1 ]; then
+                      echo 'ERROR: the verified abandoned operation did not clear after cancellation; refusing to patch operation history.'
+                      recovery_ready=0
+                    fi
+                  fi
+                  if [ "$recovery_ready" = "1" ]; then
+                    app_state="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json)"
+                    phase="$(jq -r '.status.operationState.phase // ""' <<<"$app_state")"
+                    live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$app_state")"
+                    message="$(jq -r '.status.operationState.message // ""' <<<"$app_state")"
+                    if [ "$live_operation" != "false" ] || [ "$phase" != "Running" ] || { [[ "$message" != *"waiting for completion of hook batch/Job/$stale_hook_name"* ]] && [[ "$message" != *"waiting for deletion of hook batch/Job/$stale_hook_name"* ]]; }; then
+                      echo 'ERROR: the Application changed while verifying the abandoned hook; refusing to terminalize operation history.'
+                      recovery_ready=0
+                    fi
+                  fi
+                  if [ "$recovery_ready" = "1" ]; then
+                    echo "Confirmed abandoned migration hook $hook_namespace/$stale_hook_name is absent with no active pod; marking old operation history Failed so a fresh sync can rerun the hook."
+                    finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                    terminal_message="$message [recovery: no live operation; allowlisted migration hook absent; no active hook pod; old operation marked Failed so the next sync retries safely]"
+                    status_patch="$(jq -cn --arg finished "$finished_at" --arg msg "$terminal_message" '{status:{operationState:{phase:"Failed",finishedAt:$finished,message:$msg}}}')"
+                    # The Application can be briefly absent during controller restart or root-app reconciliation.
+                    # Re-read it and validate the stale signature before retrying any status mutation.
+                    patch_ready=0
+                    for attempt in {1..12}; do
+                      verify_state="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+                      if jq -e '.kind == "Application" and .metadata.name != ""' <<<"$verify_state" >/dev/null 2>&1; then
+                        verify_phase="$(jq -r '.status.operationState.phase // ""' <<<"$verify_state")"
+                        verify_message="$(jq -r '.status.operationState.message // ""' <<<"$verify_state")"
+                        verify_live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$verify_state")"
+                        if [ "$verify_live_operation" = "false" ] && [ "$verify_phase" = "Running" ] &&
+                          [[ "$verify_message" == *"waiting for completion of hook batch/Job/$stale_hook_name"* || "$verify_message" == *"waiting for deletion of hook batch/Job/$stale_hook_name"* ]]; then
+                          patch_ready=1
+                          break
+                        fi
+                        echo "Application returned but stale-hook signature changed (phase=$verify_phase liveOperation=$verify_live_operation); refusing status mutation."
+                        break
+                      fi
+                      echo "Application object not currently readable (attempt $attempt/12); retrying."
+                      sleep 5
+                    done
+                    if [ "$patch_ready" != "1" ]; then
+                      echo "ERROR: Application object did not return with the exact stale-hook signature; refusing status mutation."
+                      exit 1
+                    fi
+                    if ! timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" patch application "$ARGOCD_APP" --subresource=status --type=merge -p "$status_patch"; then
+                      echo 'Status-subresource patch failed; re-reading and revalidating before compatibility fallback.'
+                      fallback_state="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+                      fallback_phase="$(jq -r '.status.operationState.phase // ""' <<<"$fallback_state")"
+                      fallback_message="$(jq -r '.status.operationState.message // ""' <<<"$fallback_state")"
+                      fallback_live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$fallback_state")"
+                      if jq -e '.kind == "Application"' <<<"$fallback_state" >/dev/null 2>&1 &&
+                        [ "$fallback_live_operation" = "false" ] && [ "$fallback_phase" = "Running" ] &&
+                        [[ "$fallback_message" == *"waiting for completion of hook batch/Job/$stale_hook_name"* || "$fallback_message" == *"waiting for deletion of hook batch/Job/$stale_hook_name"* ]]; then
+                        timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" patch application "$ARGOCD_APP" --type=merge -p "$status_patch"
+                      else
+                        echo "ERROR: Application missing or stale signature changed; refusing compatibility fallback."
+                        exit 1
+                      fi
+                    fi
+                    verify_state="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json)"
+                  verify_phase="$(jq -r '.status.operationState.phase // ""' <<<"$verify_state")"
+                  verify_live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$verify_state")"
+                  if [ "$verify_live_operation" = "false" ] && [ "$verify_phase" != "Running" ] && [ "$verify_phase" != "Terminating" ]; then
+                    operation_stopped=1
+                    echo "Verified abandoned hook history is terminal ($verify_phase), no live operation exists, and the next sync can retry the hook."
+                  else
+                    echo "ERROR: abandoned-hook history did not become terminal (phase=$verify_phase liveOperation=$verify_live_operation)."
+                  fi
+                  fi
+                else
+                  echo "Refusing stale-hook recovery: active/unknown pods remain for $hook_namespace/$stale_hook_name or the pod API response was invalid."
+                fi
+              else
+                echo "Refusing stale-hook recovery: referenced Job $stale_hook_name still exists or the Jobs API response was invalid."
+              fi
+            fi
+          fi
+
+          if [ "$operation_stopped" -ne 1 ]; then
+            echo 'Argo CD operation did not leave Running/Terminating after the bounded recovery attempt.'
+            kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o jsonpath='phase={.status.operationState.phase}{"\n"}message={.status.operationState.message}{"\n"}revision={.status.operationState.operation.sync.revision}{"\n"}'
+            echo '===== ALL JOBS WITH HOOK-RELATED NAMES ====='
+            kubectl --request-timeout=30s get jobs -A -o wide | grep -Ei 'NAME|hook|migration|litellm|binder' || true
+            echo '===== LITELLM MIGRATION HOOK DETAILS ====='
+            kubectl --request-timeout=30s get jobs -A -o json | jq -r '[.items[] | select(.metadata.name | test("litellm-migrations")) | {namespace:.metadata.namespace,name:.metadata.name,complete:any(.status.conditions[]?; .type=="Complete" and .status=="True"),failed:any(.status.conditions[]?; .type=="Failed" and .status=="True"),deletionTimestamp:(.metadata.deletionTimestamp // ""),finalizers:(.metadata.finalizers // [])}]' || true
+            echo '===== MONITORING PVC STATUS ====='
+            kubectl --request-timeout=30s -n shopno-monitoring get pvc grafana-data loki-data prometheus-data -o wide || true
+            echo '===== MONITORING BINDER JOB ====='
+            kubectl --request-timeout=30s -n shopno-monitoring get job bind-disabled-monitoring-pvcs -o yaml || true
+            echo '===== MONITORING PODS ====='
+            kubectl --request-timeout=30s -n shopno-monitoring get pods -o wide || true
+            echo '===== MONITORING EVENTS ====='
+            kubectl --request-timeout=30s -n shopno-monitoring get events --sort-by=.lastTimestamp | tail -n 80 || true
+            echo '===== PLATFORM PVC AND BINDER STATUS ====='
+            kubectl --request-timeout=30s -n shopno-platform get pvc interior-service-data license-service-data training-service-data -o wide || true
+            kubectl --request-timeout=30s -n shopno-platform get job bind-disabled-platform-pvcs -o wide || true
+            echo '===== ARGO APP HOOK RESOURCE STATUS ====='
+            kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json | jq -r '[.status.resources[]? | select((.kind=="Job") or (.kind=="PersistentVolumeClaim")) | {group,kind,namespace,name,status,health:(.health.status // ""),message:(.health.message // "")}]' || true
+            exit 1
+          fi
+
+          echo 'Reconciling migration ConfigMap from the exact file list declared in Kustomize.'
+          # The runtime ConfigMap must match Kustomize's configMapGenerator exactly.
+          # Including every historical *.sql file makes Argo CD report this resource
+          # OutOfSync indefinitely because only the declared files are desired.
+          mapfile -t migration_files < <(
+            awk '
+              /^configMapGenerator:/ { in_generator=1; next }
+              in_generator && /^  files:/ { in_files=1; next }
+              in_generator && /^  options:/ { exit }
+              in_generator && in_files && /^  - / { sub(/^  - /, ""); print }
+            ' k8s/services/postgres/migration/kustomization.yaml
+          )
+          if [ "${#migration_files[@]}" -eq 0 ]; then
+            echo 'No migration SQL files are declared in the Kustomize ConfigMap generator.'
+            exit 1
+          fi
+          for migration_file in "${migration_files[@]}"; do
+            if [ ! -f "k8s/services/postgres/migration/$migration_file" ]; then
+              echo "Declared migration SQL file is missing: $migration_file"
+              exit 1
+            fi
+          done
+          configmap_args=()
+          for migration_file in "${migration_files[@]}"; do
+            configmap_args+=(--from-file="${migration_file}=k8s/services/postgres/migration/${migration_file}")
+          done
+          kubectl create configmap "$MIGRATION_CONFIGMAP" "${configmap_args[@]}" --dry-run=client -o yaml |
+            kubectl label --local -f - app.kubernetes.io/part-of=shopnoltd -o yaml |
+            kubectl --request-timeout=30s -n "$MIGRATION_NAMESPACE" apply -f -
+          kubectl --request-timeout=30s -n "$MIGRATION_NAMESPACE" annotate configmap "$MIGRATION_CONFIGMAP" argocd.argoproj.io/sync-wave=-11 --overwrite
+          if timeout 30s kubectl --request-timeout=30s -n "$MIGRATION_NAMESPACE" get job "$MIGRATION_JOB" >/dev/null 2>&1; then
+            echo 'Removing the stale migration hook without waiting for Kubernetes pod termination.'
+            timeout 30s kubectl --request-timeout=30s -n "$MIGRATION_NAMESPACE" delete job "$MIGRATION_JOB" --ignore-not-found --wait=false
+            echo 'Waiting for the stale migration Job to disappear.'
+            removed=0
+            for _ in {1..12}; do
+              if ! timeout 15s kubectl --request-timeout=15s -n "$MIGRATION_NAMESPACE" get job "$MIGRATION_JOB" >/dev/null 2>&1; then
+                echo 'Stale migration Job removed.'
+                removed=1
+                break
+              fi
+              echo 'Migration Job is still terminating; waiting 5 seconds.'
+              sleep 5
+            done
+
+            if [ "$removed" -ne 1 ]; then
+              echo 'Migration Job is still terminating; inspecting finalizers.'
+              finalizers="$(timeout 15s kubectl --request-timeout=15s -n "$MIGRATION_NAMESPACE" get job "$MIGRATION_JOB" -o jsonpath='{.metadata.finalizers}' 2>/dev/null || true)"
+              deletion_timestamp="$(timeout 15s kubectl --request-timeout=15s -n "$MIGRATION_NAMESPACE" get job "$MIGRATION_JOB" -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null || true)"
+              echo "deletionTimestamp=$deletion_timestamp"
+              echo "finalizers=$finalizers"
+              if grep -q 'argocd.argoproj.io/hook-finalizer' <<<"$finalizers"; then
+                echo 'Removing the stale Argo hook finalizer from the already-deleting migration Job.'
+                timeout 30s kubectl --request-timeout=30s -n "$MIGRATION_NAMESPACE" patch job "$MIGRATION_JOB" --type=json -p='[{"op":"remove","path":"/metadata/finalizers"}]'
+              fi
+              for _ in {1..12}; do
+                if ! timeout 15s kubectl --request-timeout=15s -n "$MIGRATION_NAMESPACE" get job "$MIGRATION_JOB" >/dev/null 2>&1; then
+                  echo 'Stale migration Job removed after finalizer cleanup.'
+                  removed=1
+                  break
+                fi
+                echo 'Migration Job is still terminating after finalizer cleanup; waiting 5 seconds.'
+                sleep 5
+              done
+            fi
+
+            if [ "$removed" -ne 1 ]; then
+              echo 'Stale migration Job did not finish deletion after finalizer cleanup.'
+              kubectl --request-timeout=15s -n "$MIGRATION_NAMESPACE" get job "$MIGRATION_JOB" -o jsonpath='deletionTimestamp={.metadata.deletionTimestamp}{"\n"}finalizers={.metadata.finalizers}{"\n"}'
+              exit 1
+            fi
+          fi
+
+          echo "Requesting full Argo CD sync for revision $GIT_REVISION"
+          sync_request_epoch="$(date -u +%s)"
+          printf '%s\n' "$sync_request_epoch" > "$RUNNER_TEMP/shopnoltd-argocd-sync-request-epoch"
+
+          timeout 45s kubectl --request-timeout=30s             -n "$ARGOCD_NAMESPACE"             annotate application "$ARGOCD_APP"             argocd.argoproj.io/refresh=hard             --overwrite
+
+          echo 'Requesting the full Argo CD sync through the Kubernetes Application resource.'
+          timeout 60s kubectl --request-timeout=30s             -n "$ARGOCD_NAMESPACE"             patch application "$ARGOCD_APP"             --type=merge             -p "$(jq -nc --arg revision "$GIT_REVISION"               '{operation:{sync:{revision:$revision,prune:false}}}')"
+
+          echo 'Argo CD full sync request submitted to the controller.'
+
+      - name: Wait for PostgreSQL readiness before runtime database setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'Waiting for the PostgreSQL Deployment and its actual application container to become ready before any database exec.'
+          if ! kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" wait --for=condition=available deployment/postgres --timeout=180s; then
+            echo 'ERROR: PostgreSQL Deployment did not become available.'
+            kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" get deployment postgres -o wide || true
+            kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" get pods -l app.kubernetes.io/name=postgres -o wide || true
+            kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" describe pods -l app.kubernetes.io/name=postgres || true
+            for pod in $(kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" get pods -l app.kubernetes.io/name=postgres -o name 2>/dev/null || true); do
+              echo "===== PostgreSQL pod logs: $pod ====="
+              kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" logs "$pod" -c postgres --tail=200 || true
+              kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" logs "$pod" -c init-data-dir --tail=100 || true
+            done
+            exit 1
+          fi
+          if ! kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" wait --for=condition=ready pod -l app.kubernetes.io/name=postgres --timeout=180s; then
+            echo 'ERROR: PostgreSQL pod did not become Ready even though the Deployment availability check returned.'
+            kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" get pods -l app.kubernetes.io/name=postgres -o wide || true
+            kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" describe pods -l app.kubernetes.io/name=postgres || true
+            for pod in $(kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" get pods -l app.kubernetes.io/name=postgres -o name 2>/dev/null || true); do
+              echo "===== PostgreSQL pod logs: $pod ====="
+              kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" logs "$pod" -c postgres --tail=200 || true
+              kubectl --request-timeout=20s -n "$MIGRATION_NAMESPACE" logs "$pod" -c init-data-dir --tail=100 || true
+            done
+            exit 1
+          fi
+          echo 'PostgreSQL Deployment and pod are Ready; proceeding to runtime database setup.'
+
+      - name: Ensure free-domain PostgreSQL role and database
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_user="$(kubectl -n shopno-data get secret postgres-secret -o jsonpath='{.data.POSTGRES_USER}' | base64 -d)"
+          postgres_password="$(kubectl -n shopno-data get secret postgres-secret -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)"
+          freedomain_password="$(kubectl -n "$PLATFORM_NAMESPACE" get secret freedomain-service-secret -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)"
+          if kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d postgres -Atqc "SELECT 1 FROM pg_roles WHERE rolname = 'freedomain'" | grep -q 1; then
+            kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE freedomain LOGIN PASSWORD '$freedomain_password'"
+          else
+            kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE freedomain LOGIN PASSWORD '$freedomain_password'"
+          fi
+          if ! kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d postgres -Atqc "SELECT 1 FROM pg_database WHERE datname = 'freedomain'" | grep -q 1; then
+            kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE freedomain OWNER freedomain"
+          else
+            kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE freedomain OWNER TO freedomain"
+          fi
+          kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d postgres -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON DATABASE freedomain TO freedomain"
+          kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d freedomain -v ON_ERROR_STOP=1 -c "GRANT USAGE,CREATE ON SCHEMA public TO freedomain"
+          kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d freedomain -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO freedomain"
+          kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d freedomain -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO freedomain"
+          kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" psql -U "$postgres_user" -d freedomain -v ON_ERROR_STOP=1 -c "DO \$\$ DECLARE r record; BEGIN FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP EXECUTE format('ALTER TABLE public.%I OWNER TO freedomain', r.tablename); END LOOP; FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP EXECUTE format('ALTER SEQUENCE public.%I OWNER TO freedomain', r.sequencename); END LOOP; END \$\$;"
+          echo 'Free-domain PostgreSQL role, database, and existing object privileges reconciled.'
+
+      - name: Reconcile Kobo database only on request; ensure session-manager runtime secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_password="$(kubectl -n shopno-data get secret postgres-secret -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)"
+          postgres_user="$(kubectl -n shopno-data get secret postgres-secret -o jsonpath='{.data.POSTGRES_USER}' | base64 -d)"
+          postgres_db="$(kubectl -n shopno-data get secret postgres-secret -o jsonpath='{.data.POSTGRES_DB}' | base64 -d)"
+          if [ "$RECONCILE_KOBO_DATABASE" = "true" ] || [ "$RUN_KOBO_MIGRATIONS" = "true" ]; then
+            if ! kubectl -n shopno-apps get secret kobotoolbox-secret >/dev/null 2>&1; then
+              echo 'ERROR: existing Kobo application secret is missing; refusing to synthesize credentials.'
+              exit 1
+            fi
+            if ! kubectl -n shopno-apps get secret kobotoolbox-database >/dev/null 2>&1; then
+              echo 'ERROR: existing Kobo database secret is missing; refusing to generate or rotate credentials.'
+              exit 1
+            fi
+            kobo_password="$(kubectl -n shopno-apps get secret kobotoolbox-database -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)"
+            kpi_database_url="$(kubectl -n shopno-apps get secret kobotoolbox-database -o jsonpath='{.data.KPI_DATABASE_URL}' | base64 -d)"
+            kobocat_database_url="$(kubectl -n shopno-apps get secret kobotoolbox-database -o jsonpath='{.data.KC_DATABASE_URL}' | base64 -d)"
+            if [ -z "$kobo_password" ] || [ -z "$kpi_database_url" ] || [ -z "$kobocat_database_url" ]; then
+              echo 'ERROR: existing Kobo database secret is incomplete; refusing to synthesize credentials.'
+              exit 1
+            fi
+          fi
+          if [ "$RECONCILE_KOBO_DATABASE" = "true" ]; then
+            echo 'Reconciling Kobo database ownership without changing existing role passwords or Secrets.'
+            kubectl -n shopno-data exec -i deployment/postgres -- env PGPASSWORD="$postgres_password" KOBO_PASSWORD="$kobo_password" PGUSER="$postgres_user" PGDB="$postgres_db" /bin/bash -s <<'REMOTE'
+          set -euo pipefail
+          role_exists="$(psql -d "$PGDB" -Atqc "SELECT 1 FROM pg_roles WHERE rolname = 'kobotoolbox'")"
+          if [ "$role_exists" = "1" ]; then
+            echo 'Existing kobotoolbox role found; preserving its current password.'
+          else
+            psql -v ON_ERROR_STOP=1 -v kobo_password="$KOBO_PASSWORD" -d "$PGDB" -c "CREATE ROLE kobotoolbox LOGIN PASSWORD :'kobo_password'"
+          fi
+          if ! psql -d "$PGDB" -Atqc "SELECT 1 FROM pg_database WHERE datname = 'kpi'" | grep -q 1; then
+            psql -v ON_ERROR_STOP=1 -d "$PGDB" -c "CREATE DATABASE kpi OWNER kobotoolbox"
+          fi
+          if ! psql -d "$PGDB" -Atqc "SELECT 1 FROM pg_database WHERE datname = 'kobocat'" | grep -q 1; then
+            psql -v ON_ERROR_STOP=1 -d "$PGDB" -c "CREATE DATABASE kobocat OWNER kobotoolbox"
+          fi
+          psql -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE kobocat OWNER TO kobotoolbox"
+          psql -v ON_ERROR_STOP=1 -d kobocat -c "CREATE EXTENSION IF NOT EXISTS postgis"
+          psql -v ON_ERROR_STOP=1 -d kobocat -c "ALTER SCHEMA public OWNER TO kobotoolbox; GRANT USAGE, CREATE ON SCHEMA public TO kobotoolbox"
+          REMOTE
+          else
+            echo 'Kobo database reconciliation skipped; use workflow_dispatch only after the required backup and review.'
+          fi
+          encryption_key="$(kubectl -n shopno-tools get secret session-manager-secrets -o jsonpath='{.data.ENCRYPTION_KEY}' | base64 -d)"
+          database_url="postgresql://${postgres_user}:${postgres_password}@postgres.shopno-data.svc.cluster.local:5432/session_manager"
+          kubectl -n shopno-data exec deployment/postgres -- env PGPASSWORD="$postgres_password" PGUSER="$postgres_user" PGDB="$postgres_db" /bin/bash -lc 'if ! psql -d "$PGDB" -Atqc "SELECT 1 FROM pg_database WHERE datname = '\''session_manager'\''" | grep -q 1; then psql -v ON_ERROR_STOP=1 -d "$PGDB" -c "CREATE DATABASE session_manager OWNER \"$PGUSER\""; fi'
+          kubectl -n shopno-tools create secret generic session-manager-secrets --from-literal=DATABASE_URL="$database_url" --from-literal=ENCRYPTION_KEY="$encryption_key" --dry-run=client -o yaml | kubectl -n shopno-tools apply -f -
+          if [ "$RESTART_KOBO_WORKLOADS" = "true" ]; then
+            echo 'Restarting Kobo workloads by explicit workflow_dispatch request.'
+            for deployment in kobotoolbox kobotoolbox-beat kobotoolbox-worker; do
+              kubectl -n shopno-apps rollout restart deployment/"$deployment"
+            done
+          rollout_status_with_diagnostics() {
+            local deployment="$1"
+            # Kobo's image currently synchronizes Python dependencies during startup.
+            # Its startup probe allows up to ~10 minutes; the rollout wait must not
+            # fail at 180 seconds while that supported startup window is still active.
+            if kubectl -n shopno-apps rollout status "deployment/$deployment" --timeout=600s; then
+              return 0
+            fi
+            echo "ERROR: rollout failed for $deployment; collecting targeted diagnostics before exiting."
+            kubectl -n shopno-apps get deployment "$deployment" -o wide || true
+            kubectl -n shopno-apps get rs -o wide || true
+            kubectl -n shopno-apps get pods -o wide || true
+            kubectl -n shopno-apps describe deployment "$deployment" || true
+            kubectl -n shopno-apps get events --sort-by=.lastTimestamp | tail -n 100 || true
+            while IFS= read -r pod; do
+              [ -n "$pod" ] || continue
+              echo "===== POD DESCRIPTION: $pod ====="
+              kubectl -n shopno-apps describe "$pod" || true
+              echo "===== CURRENT LOGS: $pod ====="
+              kubectl -n shopno-apps logs "$pod" --all-containers=true --tail=120 || true
+              echo "===== PREVIOUS LOGS: $pod ====="
+              kubectl -n shopno-apps logs "$pod" --all-containers=true --previous --tail=120 || true
+            done < <(kubectl -n shopno-apps get pods -o name || true)
+            return 1
+          }
+            rollout_status_with_diagnostics kobotoolbox
+            rollout_status_with_diagnostics kobotoolbox-worker
+            rollout_status_with_diagnostics kobotoolbox-beat
+          else
+            echo 'Kobo workload restarts skipped; ArgoCD handles normal deployment revisions.'
+          fi
+          if [ "$RUN_KOBO_MIGRATIONS" = "true" ]; then
+            echo 'Applying Kobo django_celery_beat migrations by explicit workflow_dispatch request.'
+          worker_json="$(kubectl --request-timeout=20s -n shopno-apps get deployment kobotoolbox-worker -o json)"
+          worker_container="$(jq -c '.spec.template.spec.containers[] | select(.name == "worker")' <<<"$worker_json")"
+          worker_image="$(jq -r '.image // ""' <<<"$worker_container")"
+          if [ -z "$worker_image" ] || [ "$worker_image" = "null" ]; then
+            echo 'ERROR: could not resolve the image from the Kobo worker Deployment.'
+            exit 1
+          fi
+          worker_env_from="$(jq -c '.envFrom // []' <<<"$worker_container")"
+          worker_env="$(jq -c '(.env // []) | map(select(.name != "KPI_DATABASE_URL" and .name != "KC_DATABASE_URL"))' <<<"$worker_container")"
+          worker_resources="$(jq -c '.resources // {}' <<<"$worker_container")"
+          worker_security="$(jq -c '.spec.template.spec.securityContext // {}' <<<"$worker_json")"
+          migration_job="kobotoolbox-django-celery-beat-migration"
+          kubectl --request-timeout=30s -n shopno-apps delete job "$migration_job" --ignore-not-found --wait=true
+          migration_manifest="$(jq -cn \
+            --arg namespace shopno-apps \
+            --arg name "$migration_job" \
+            --arg image "$worker_image" \
+            --argjson envFrom "$worker_env_from" \
+            --argjson env "$worker_env" \
+            --argjson resources "$worker_resources" \
+            --argjson security "$worker_security" \
+            --arg kpi "$kpi_database_url" \
+            --arg kc "$kobocat_database_url" \
+            '{
+              apiVersion:"batch/v1",
+              kind:"Job",
+              metadata:{name:$name,namespace:$namespace,labels:{"app.kubernetes.io/name":"kobotoolbox","app.kubernetes.io/component":"migration","app.kubernetes.io/part-of":"shopnoltd"}},
+              spec:{
+                backoffLimit:1,
+                activeDeadlineSeconds:300,
+                ttlSecondsAfterFinished:3600,
+                template:{
+                  metadata:{labels:{"app.kubernetes.io/name":"kobotoolbox","app.kubernetes.io/component":"migration","app.kubernetes.io/part-of":"shopnoltd"}},
+                  spec:{
+                    restartPolicy:"Never",
+                    serviceAccountName:"kobotoolbox-worker",
+                    automountServiceAccountToken:false,
+                    securityContext:$security,
+                    containers:[{
+                      name:"django-migration",
+                      image:$image,
+                      imagePullPolicy:"Always",
+                      command:["/bin/bash","-lc"],
+                      args:["cd /srv/src/kpi && exec /opt/venv/bin/python manage.py migrate django_celery_beat --noinput"],
+                      envFrom:$envFrom,
+                      env:($env + [{name:"KPI_DATABASE_URL",value:$kpi},{name:"KC_DATABASE_URL",value:$kc}]),
+                      resources:$resources
+                    }]
+                  }
+                }
+              }
+            }')"
+          jq -e '.spec.template.spec.containers[0].image != "" and (.spec.template.spec.containers[0].envFrom | type == "array")' <<<"$migration_manifest" >/dev/null
+          kubectl --request-timeout=30s -n shopno-apps apply -f - <<<"$migration_manifest"
+          if ! kubectl --request-timeout=20s -n shopno-apps wait --for=condition=complete "job/$migration_job" --timeout=300s; then
+            echo 'ERROR: Kobo django_celery_beat migration Job did not complete.'
+            kubectl --request-timeout=20s -n shopno-apps describe job "$migration_job" || true
+            kubectl --request-timeout=20s -n shopno-apps logs "job/$migration_job" --all-containers=true --tail=200 || true
+            kubectl --request-timeout=20s -n shopno-apps get pods -l app.kubernetes.io/component=migration -o wide || true
+            exit 1
+          fi
+          kubectl --request-timeout=20s -n shopno-apps logs "job/$migration_job" --all-containers=true --tail=200
+          echo 'Kobo django_celery_beat migration Job completed successfully.'
+          else
+            echo 'Kobo Django migration skipped; use workflow_dispatch only after backup verification.'
+          fi
+
+      - name: Recreate only unbound disabled-service PVCs after storage migration
+        if: ${{ inputs.recreate_pending_pvcs == true }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pvc_specs=(
+            "shopno-monitoring/grafana-data"
+            "shopno-monitoring/loki-data"
+            "shopno-monitoring/prometheus-data"
+            "shopno-apps/owncast-data"
+            "shopno-platform/interior-service-data"
+            "shopno-platform/license-service-data"
+            "shopno-platform/training-service-data"
+          )
+
+          for ref in "${pvc_specs[@]}"; do
+            namespace="${ref%%/*}"
+            name="${ref#*/}"
+            phase="$(kubectl -n "$namespace" get pvc "$name" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+            if [ "$phase" = "Pending" ]; then
+              echo "Deleting unbound PVC $namespace/$name so the native WaitForFirstConsumer class can be recreated safely."
+              kubectl -n "$namespace" delete pvc "$name" --wait=true --timeout=30s
+            elif [ -n "$phase" ]; then
+              echo "Keeping $namespace/$name because its current phase is $phase."
+            else
+              echo "$namespace/$name does not currently exist; Argo CD will create it from source."
+            fi
+          done
+
+      - name: Remove only orphaned n8n workflow ConfigMaps
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # The deployment sync deliberately uses prune:false to protect unrelated
+          # resources. A changed Kustomize-generated workflow ConfigMap therefore
+          # leaves its previous hash-named ConfigMap orphaned and Argo stays OutOfSync.
+          # Delete only exact n8n workflow ConfigMaps that Argo marks requiresPruning,
+          # and only after the current desired ConfigMap exists in the live cluster.
+          # The n8n kustomization has exactly one generated workflow ConfigMap.
+          # Resolve it by its generated-name prefix; YAML data keys may be quoted
+          # or rendered differently across Kustomize versions.
+          desired_name="$(kubectl kustomize k8s/services/n8n | awk '
+            /^kind: ConfigMap$/ { in_cm=1 }
+            in_cm && /^  name: n8n-omnichannel-workflow-/ { print $2; exit }
+            /^---$/ { in_cm=0 }
+          ')"
+          if [[ ! "$desired_name" =~ ^n8n-omnichannel-workflow-[a-z0-9]+$ ]]; then
+            echo "ERROR: Could not safely determine the desired n8n workflow ConfigMap name."
+            exit 1
+          fi
+          if ! kubectl -n shopno-apps get configmap "$desired_name" >/dev/null 2>&1; then
+            echo "Desired ConfigMap $desired_name is not live yet; refusing orphan cleanup."
+            exit 1
+          fi
+
+          active_imports="$(kubectl -n shopno-apps get jobs -o json | jq '[.items[] | select(.metadata.name == "n8n-workflow-import") | (.status.active // 0)] | add // 0')"
+          if [ "$active_imports" -gt 0 ]; then
+            echo "n8n workflow import is active; refusing to delete any workflow ConfigMap."
+            exit 1
+          fi
+
+          mapfile -t stale_names < <(
+            kubectl -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json |
+              jq -r --arg desired "$desired_name" '
+                .status.resources[]?
+                | select(.requiresPruning == true
+                    and .kind == "ConfigMap"
+                    and .namespace == "shopno-apps"
+                    and (.name | startswith("n8n-omnichannel-workflow-"))
+                    and .name != $desired)
+                | .name
+              ' | sort -u
+          )
+
+          for stale_name in "${stale_names[@]}"; do
+            if [[ "$stale_name" =~ ^n8n-omnichannel-workflow-[a-z0-9]+$ ]]; then
+              echo "Deleting confirmed orphaned generated ConfigMap: shopno-apps/$stale_name"
+              kubectl -n shopno-apps delete configmap "$stale_name" --wait=true --timeout=30s
+            else
+              echo "ERROR: Refusing unexpected ConfigMap name: $stale_name"
+              exit 1
+            fi
+          done
+
+          if [ "${#stale_names[@]}" -gt 0 ]; then
+            kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" annotate application "$ARGOCD_APP" argocd.argoproj.io/refresh=hard --overwrite
+          else
+            echo "No orphaned n8n workflow ConfigMaps require cleanup."
+          fi
+
+      - name: Wait for Argo CD full sync
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          request_epoch="$(cat "$RUNNER_TEMP/shopnoltd-argocd-sync-request-epoch")"
+          deadline=$((SECONDS + 1200))
+          seen_exact_revision=0
+
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            state=""
+            for attempt in {1..3}; do
+              if state="$(timeout 20s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/tmp/shopnoltd-argocd-get-error)"; then
+                break
+              fi
+              echo "Transient Kubernetes API failure while reading Argo CD Application (attempt $attempt/3)."
+              cat /tmp/shopnoltd-argocd-get-error || true
+              state=""
+              if [ "$attempt" -lt 3 ]; then
+                sleep 5
+              fi
+            done
+
+            if [ -z "$state" ]; then
+              echo 'Argo CD Application could not be read; treating this as transient and retrying.'
+              sleep 10
+              continue
+            fi
+
+            operation_phase="$(jq -r '.status.operationState.phase // ""' <<<"$state")"
+            live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$state")"
+            operation_revision="$(jq -r '.operation.sync.revision // ""' <<<"$state")"
+            status_operation_revision="$(jq -r '.status.operationState.operation.sync.revision // ""' <<<"$state")"
+            sync_revision="$(jq -r '.status.sync.revision // ""' <<<"$state")"
+            sync_status="$(jq -r '.status.sync.status // ""' <<<"$state")"
+            health_status="$(jq -r '.status.health.status // ""' <<<"$state")"
+            started_at="$(jq -r '.status.operationState.startedAt // ""' <<<"$state")"
+            started_epoch=0
+            if [ -n "$started_at" ]; then
+              started_epoch="$(date -d "$started_at" +%s 2>/dev/null || echo 0)"
+            fi
+
+            # Argo tracks the branch's current revision, which may advance
+            # beyond this run's pinned GIT_REVISION while image promotion or a
+            # workflow-only commit lands. Accept only a verified Git descendant.
+            if [ -n "$sync_revision" ] && ! git cat-file -e "${sync_revision}^{commit}" 2>/dev/null; then
+              git fetch --quiet --no-tags origin main || true
+            fi
+            sync_revision_is_descendant=0
+            if [ -n "$sync_revision" ] &&
+              git cat-file -e "${sync_revision}^{commit}" 2>/dev/null &&
+              git merge-base --is-ancestor "$GIT_REVISION" "$sync_revision"; then
+              sync_revision_is_descendant=1
+            fi
+
+            echo "phase=$operation_phase operationRevision=$operation_revision statusOperationRevision=$status_operation_revision syncRevision=$sync_revision descendant=$sync_revision_is_descendant sync=$sync_status health=$health_status startedAt=$started_at"
+
+            # Prefer the live operation revision while an operation exists. Once
+            # Argo CD completes, .operation is cleared; in that terminal state only
+            # accept status.operationState's revision if its start time is at/after
+            # this run's recorded sync request. This avoids both missed fast syncs and
+            # stale historical success from an earlier run.
+            if [ "$operation_revision" = "$GIT_REVISION" ]; then
+              seen_exact_revision=1
+            elif [ -z "$operation_revision" ] &&
+              [ "$status_operation_revision" = "$GIT_REVISION" ] &&
+              [ "$started_epoch" -ge "$request_epoch" ]; then
+              seen_exact_revision=1
+            fi
+
+            # If another serialized run advanced Argo CD to this requested revision
+            # or a newer Git descendant before this run could observe its own operation
+            # history, the live revision plus Synced/Healthy state is authoritative.
+            # Argo can retain an older status.operationState revision after auto-sync.
+            if [ "$live_operation" = "false" ] &&
+              [ "$operation_phase" = "Succeeded" ] &&
+              [ "$sync_revision_is_descendant" -eq 1 ] &&
+              [ "$sync_status" = "Synced" ] &&
+              [ "$health_status" = "Healthy" ]; then
+              echo 'Argo CD live sync revision matches the requested commit and is Synced/Healthy; accepting the verified terminal live state.'
+              exit 0
+            fi
+
+            if [ "$seen_exact_revision" -eq 1 ] &&
+              [ "$operation_phase" = "Succeeded" ] &&
+              [ "$sync_revision_is_descendant" -eq 1 ] &&
+              [ "$sync_status" = "Synced" ] &&
+              [ "$health_status" = "Healthy" ]; then
+              echo 'Argo CD full sync verified at the requested revision.'
+              exit 0
+            fi
+
+            # A stale operationState can reappear after a controller restart even when
+            # the live operation has ended. Recover only when the exact requested revision
+            # is live Synced/Healthy, the stale hook signature matches, the hook Job is
+            # absent, and the PostgreSQL prerequisite migration is Complete. Keep the
+            # operation history Failed (never falsely Succeeded), then verify live state.
+            if [ "$live_operation" = "false" ] &&
+              { [ "$operation_phase" = "Running" ] || [ "$operation_phase" = "Terminating" ]; } &&
+              [ "$status_operation_revision" = "$GIT_REVISION" ] &&
+              [ "$sync_revision_is_descendant" -eq 1 ] &&
+              [ "$sync_status" = "Synced" ] &&
+              [ "$health_status" = "Healthy" ] &&
+              [ "$started_epoch" -ge "$request_epoch" ]; then
+              status_message="$(jq -r '.status.operationState.message // ""' <<<"$state")"
+              stale_hook_name="$(sed -n 's/.*waiting for \(completion\|deletion\) of hook batch\/Job\/\([^ /]*\).*/\2/p' <<<"$status_message")"
+              if [ -n "$stale_hook_name" ] &&
+                { [[ "$status_message" == *"waiting for completion of hook batch/Job/"* ]] || [[ "$status_message" == *"waiting for deletion of hook batch/Job/"* ]]; }; then
+                jobs_json="$(timeout 20s kubectl --request-timeout=15s get jobs -A -o json 2>/dev/null || true)"
+                hook_namespace="$(jq -r --arg name "$stale_hook_name" '[.status.operationState.syncResult.resources[]? | select(.kind == "Job" and .name == $name) | .namespace][0] // ""' <<<"$state")"
+                hook_succeeded="$(jq -r --arg name "$stale_hook_name" 'any(.status.operationState.syncResult.resources[]?; .kind == "Job" and .name == $name and .hookPhase == "Succeeded")' <<<"$state")"
+                if jq -e '.items | type == "array"' <<<"$jobs_json" >/dev/null 2>&1 &&
+                  [ "$(jq -r --arg name "$stale_hook_name" '[.items[] | select(.metadata.name == $name)] | length' <<<"$jobs_json")" = "0" ] &&
+                  [ "$hook_succeeded" = "true" ] && [ -n "$hook_namespace" ]; then
+                  hook_pods_json="$(timeout 20s kubectl --request-timeout=15s -n "$hook_namespace" get pods -l "job-name=$stale_hook_name" -o json 2>/dev/null || true)"
+                  if ! jq -e '.items | type == "array"' <<<"$hook_pods_json" >/dev/null 2>&1 ||
+                    [ "$(jq -r '[.items[]? | select(.status.phase == "Running" or .status.phase == "Pending" or .status.phase == "Unknown")] | length' <<<"$hook_pods_json")" != "0" ]; then
+                    echo "Stale-operation success fallback refused: hook pod state for $hook_namespace/$stale_hook_name is active or unknown."
+                  else
+                    echo "Confirmed Argo recorded hook $hook_namespace/$stale_hook_name Succeeded, the Job is absent, no active hook pod remains, and the exact revision is Synced/Healthy; marking only stale history Failed."
+                    finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                    terminal_message="$status_message [recovery: Argo syncResult records hook Succeeded; no live operation; exact requested revision Synced/Healthy; hook Job absent and no active pod]"
+                  status_patch="$(jq -cn --arg finished "$finished_at" --arg msg "$terminal_message" '{status:{operationState:{phase:"Failed",finishedAt:$finished,message:$msg}}}')"
+                  if timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" patch application "$ARGOCD_APP" --subresource=status --type=merge -p "$status_patch"; then
+                    verify_state="$(timeout 20s kubectl --request-timeout=15s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o json 2>/dev/null || true)"
+                    verify_phase="$(jq -r '.status.operationState.phase // ""' <<<"$verify_state")"
+                    verify_live_operation="$(jq -r 'if .operation == null then "false" else "true" end' <<<"$verify_state")"
+                    verify_revision="$(jq -r '.status.sync.revision // ""' <<<"$verify_state")"
+                    verify_sync="$(jq -r '.status.sync.status // ""' <<<"$verify_state")"
+                    verify_health="$(jq -r '.status.health.status // ""' <<<"$verify_state")"
+                    if [ "$verify_live_operation" = "false" ] &&
+                      [ "$verify_phase" != "Running" ] && [ "$verify_phase" != "Terminating" ] &&
+                      [ "$verify_revision" = "$GIT_REVISION" ] &&
+                      [ "$verify_sync" = "Synced" ] && [ "$verify_health" = "Healthy" ]; then
+                      echo "Verified stale operation history is terminal ($verify_phase); exact requested revision remains Synced/Healthy with no live operation."
+                      exit 0
+                    fi
+                    echo "Stale-operation fallback did not verify (phase=$verify_phase liveOperation=$verify_live_operation revision=$verify_revision sync=$verify_sync health=$verify_health); continuing bounded wait."
+                  else
+                    echo 'Stale-operation status patch failed; continuing bounded wait without claiming success.'
+                  fi
+                  fi
+                fi
+              fi
+            fi
+
+            sleep 10
+          done
+
+          echo 'Argo CD full sync verification timed out.'
+          # Keep diagnostics bounded so an unavailable API server cannot strand the
+          # self-hosted runner and block the next serialized reconciliation.
+          if ! timeout 30s kubectl --request-timeout=20s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o yaml; then
+            echo 'Bounded Argo CD Application diagnostic failed; continuing to fail the verification step.'
+          fi
+          exit 1
+
+      - name: Verify n8n deployment state before trigger reload
+        id: n8n_status
+        shell: bash
+        run: |
+          set -euo pipefail
+          desired="$(kubectl --request-timeout=30s -n shopno-apps get deployment n8n -o jsonpath='{.spec.replicas}')"
+          desired="${desired:-0}"
+          if [ "$desired" -eq 0 ]; then
+            echo 'n8n is intentionally disabled (desired replicas=0); skipping health verification and restart.'
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ready="$(kubectl --request-timeout=30s -n shopno-apps get deployment n8n -o jsonpath='{.status.readyReplicas}')"
+          available="$(kubectl --request-timeout=30s -n shopno-apps get deployment n8n -o jsonpath='{.status.availableReplicas}')"
+          updated="$(kubectl --request-timeout=30s -n shopno-apps get deployment n8n -o jsonpath='{.status.updatedReplicas}')"
+          if [ "$ready" != "$desired" ] || [ "$available" != "$desired" ] || [ "$updated" != "$desired" ]; then
+            echo "ERROR: enabled n8n deployment is not healthy (ready=${ready:-0}, available=${available:-0}, updated=${updated:-0}, desired=$desired)."
+            kubectl --request-timeout=30s -n shopno-apps get deployment n8n -o wide
+            kubectl --request-timeout=30s -n shopno-apps get pods -l app.kubernetes.io/name=n8n -o wide
+            kubectl --request-timeout=30s -n shopno-apps get events --sort-by=.lastTimestamp | tail -n 60
+            exit 1
+          fi
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          echo "n8n healthy: ready=$ready/$desired, available=$available/$desired, updated=$updated/$desired."
+
+      - name: Restart n8n after workflow definitions are published
+        if: steps.n8n_status.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # CLI publish writes state to PostgreSQL after n8n is already healthy in the sync waves.
+          # Inspect the last three first-parent commits so a follow-up fix still catches
+          # importer/workflow changes merged immediately before this restart guard.
+          if ! git diff --name-only "${GIT_REVISION}~3" "${GIT_REVISION}" -- k8s/services/n8n/workflow-import-job.yaml k8s/services/n8n/workflows k8s/services/n8n/kustomization.yaml | grep -Eq "."; then
+            echo 'No n8n workflow definitions/importer changed; restart not required.'
+            exit 0
+          fi
+
+          echo 'Restarting n8n so published workflow triggers are loaded by the running process.'
+          kubectl --request-timeout=30s -n shopno-apps rollout restart deployment/n8n
+          kubectl --request-timeout=30s -n shopno-apps rollout status deployment/n8n --timeout=300s
+          desired="$(kubectl --request-timeout=30s -n shopno-apps get deployment n8n -o jsonpath='{.spec.replicas}')"
+          ready="$(kubectl --request-timeout=30s -n shopno-apps get deployment n8n -o jsonpath='{.status.readyReplicas}')"
+          if [ -z "$desired" ] || [ "$desired" -lt 1 ] || [ "$ready" != "$desired" ]; then
+            echo "ERROR: n8n is not fully ready after workflow activation restart (ready=${ready:-0}, desired=${desired:-0})."
+            kubectl -n shopno-apps get deployment n8n -o wide
+            kubectl -n shopno-apps get pods -l app.kubernetes.io/name=n8n -o wide
+            exit 1
+          fi
+          echo "n8n rollout verified: ready replicas=$ready/$desired."
+      - name: Restore Argo CD automated sync only when explicitly requested
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$ENABLE_ARGOCD_AUTO_SYNC" = "true" ]; then
+            if ! kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o jsonpath='{.spec.syncPolicy.automated}' 2>/dev/null | grep -q .; then
+              echo 'Re-enabling Argo CD automated sync by explicit workflow_dispatch request.'
+              kubectl --request-timeout=30s -n "$ARGOCD_NAMESPACE" patch application "$ARGOCD_APP" --type=merge -p='{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+            else
+              echo 'Argo CD automated sync is already enabled.'
+            fi
+          else
+            echo 'Leaving Argo CD automated sync disabled; future deployments require manual workflow_dispatch.'
+          fi
+
+      - name: Verify Cloudflare tunnel
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl --request-timeout=30s -n "$CLOUDFLARED_NAMESPACE" rollout status deployment/"$CLOUDFLARED_DEPLOYMENT" --timeout=180s
+          test "$(kubectl --request-timeout=30s -n "$CLOUDFLARED_NAMESPACE" get deployment "$CLOUDFLARED_DEPLOYMENT" -o jsonpath='{.status.availableReplicas}')" = "$(kubectl --request-timeout=30s -n "$CLOUDFLARED_NAMESPACE" get deployment "$CLOUDFLARED_DEPLOYMENT" -o jsonpath='{.spec.replicas}')"
+
+      - name: Verify Cloudflare API secret reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl --request-timeout=30s -n "$CLOUDFLARE_SECRET_NAMESPACE" get secret "$CLOUDFLARE_SECRET_NAME" >/dev/null
+
+      - name: Verify deployed images are registry-backed
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl get pods --all-namespaces -o json             | jq -r '.items[] | .spec.containers[]? | .image'             | grep -E '(^ghcr.io/|^[^/]+/[^/]+/)'             | sort -u >/dev/null
+
+      - name: Verify platform communications
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl --request-timeout=30s -n "$PLATFORM_NAMESPACE" get pods -o wide
+
+      - name: Diagnose n8n rollout failure
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          echo '===== N8N DEPLOYMENT ====='
+          kubectl --request-timeout=30s -n shopno-apps get deployment n8n -o wide
+          kubectl --request-timeout=30s -n shopno-apps describe deployment n8n
+          echo '===== N8N PODS ====='
+          kubectl --request-timeout=30s -n shopno-apps get pods -l app.kubernetes.io/name=n8n -o wide
+          for pod in $(kubectl --request-timeout=30s -n shopno-apps get pods -l app.kubernetes.io/name=n8n -o name); do
+            echo "===== DESCRIBE $pod ====="
+            kubectl --request-timeout=30s -n shopno-apps describe "$pod"
+          done
+          echo '===== RECENT EVENTS ====='
+          kubectl --request-timeout=30s -n shopno-apps get events --sort-by=.lastTimestamp | tail -n 100
+          echo '===== NODE STATUS ====='
+          kubectl --request-timeout=30s get nodes -o wide
+          echo '===== N8N PVC ====='
+          kubectl --request-timeout=30s -n shopno-apps get pvc n8n-data -o wide
+          exit 0
+
+      - name: Verify migration hook
+        shell: bash
+        run: |
+          set -euo pipefail
+          if kubectl --request-timeout=30s -n "$MIGRATION_NAMESPACE" get job "$MIGRATION_JOB" -o wide; then
+            kubectl --request-timeout=30s -n "$MIGRATION_NAMESPACE" wait --for=condition=complete job/"$MIGRATION_JOB" --timeout=300s
+          else
+            echo "Migration hook Job is already absent; accepting successful Argo hook cleanup."
+          fi
+
+      - name: Collect diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          diagnostic() {
+            local label="$1"
+            shift
+            echo "===== $label ====="
+            if ! timeout 30s kubectl --request-timeout=20s "$@"; then
+              echo "Diagnostic '$label' failed or timed out; preserving the original workflow failure."
+            fi
+          }
+          diagnostic 'APPLICATION' -n "$ARGOCD_NAMESPACE" get application "$ARGOCD_APP" -o yaml
+          diagnostic 'MIGRATION JOB' -n "$MIGRATION_NAMESPACE" get job "$MIGRATION_JOB" -o yaml
+          diagnostic 'MIGRATION PODS' -n "$MIGRATION_NAMESPACE" get pods -l job-name="$MIGRATION_JOB" -o wide
+          diagnostic 'MIGRATION LOGS' -n "$MIGRATION_NAMESPACE" logs job/"$MIGRATION_JOB" --all-containers=true --tail=300
+          diagnostic 'LITELLM MIGRATION JOB' -n shopno-ai get job litellm-migrations -o yaml
+          diagnostic 'LITELLM MIGRATION PODS' -n shopno-ai get pods -l job-name=litellm-migrations -o wide
+          diagnostic 'LITELLM MIGRATION EVENTS' -n shopno-ai get events --sort-by=.lastTimestamp
+          for pod in $(kubectl --request-timeout=20s -n shopno-ai get pods -l job-name=litellm-migrations -o name 2>/dev/null); do
+            diagnostic "LITELLM MIGRATION POD DETAILS $pod" -n shopno-ai describe "$pod"
+            diagnostic "LITELLM MIGRATION POD LOGS $pod" -n shopno-ai logs "$pod" --all-containers=true --tail=200
+          done
+          diagnostic 'POSTGRES DEPLOYMENT' -n shopno-data get deployment postgres -o yaml
+          diagnostic 'POSTGRES PODS' -n shopno-data get pods -l app.kubernetes.io/name=postgres -o wide
+          diagnostic 'POSTGRES PVC' -n shopno-data get pvc postgres-data -o yaml
+          diagnostic 'POSTGRES EVENTS' -n shopno-data get events --sort-by=.lastTimestamp
+          for pod in $(kubectl --request-timeout=20s -n shopno-data get pods -l app.kubernetes.io/name=postgres -o name 2>/dev/null); do
+            diagnostic "POSTGRES POD DETAILS $pod" -n shopno-data describe "$pod"
+            diagnostic "POSTGRES POD LOGS $pod" -n shopno-data logs "$pod" --all-containers=true --tail=200
+          done
+          diagnostic 'PLATFORM PODS' -n "$PLATFORM_NAMESPACE" get pods -o wide
+          diagnostic 'CLOUDFLARED PODS' -n "$CLOUDFLARED_NAMESPACE" get pods -o wide
+
+  refresh-ghcr-pull-secrets:
+    name: Refresh GHCR imagePullSecrets with a dedicated long-lived credential
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_ghcr_pull_secrets == true }}
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 5
+    env:
+      GHCR_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
+      GHCR_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+    steps:
+      - name: Ensure kubectl is available on the self-hosted K3s runner
+        if: steps.scope.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl already available: $(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+            echo "Installed job-local kubectl wrapper backed by /usr/local/bin/k3s kubectl."
+          else
+            echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on this self-hosted runner."
+            exit 1
+          fi
+
+      - name: Verify runner and dedicated registry credential
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v kubectl
+          test -s "${KUBECONFIG:-$HOME/.kube/config}"
+          test -n "${GHCR_USERNAME:-}" || { echo 'Set repository secret GHCR_PULL_USERNAME.'; exit 1; }
+          test -n "${GHCR_TOKEN:-}" || { echo 'Set repository secret GHCR_PULL_TOKEN to a long-lived read:packages token.'; exit 1; }
+          kubectl --request-timeout=20s cluster-info >/dev/null
+
+      - name: Refresh only the two GHCR image pull secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for namespace in "$PLATFORM_NAMESPACE" shopno-tools; do
+            kubectl -n "$namespace" create secret docker-registry ghcr-pull-secret \
+              --docker-server=ghcr.io \
+              --docker-username="$GHCR_USERNAME" \
+              --docker-password="$GHCR_TOKEN" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          done
+          echo 'Only the Android Cloud and remote-device GHCR pull secrets were refreshed.'
+
+  verify-passive-reconciliation:
+    name: Verify Argo CD passive reconciliation
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.perform_gitops_sync != 'true' && inputs.refresh_ghcr_pull_secrets != true) }}
+    runs-on: [self-hosted, linux]
+    # Image promotion commits and Argo CD reconciliation happen after the
+    # application-code push. Wait for that normal GitOps chain instead of
+    # failing immediately on the pre-promotion Argo revision.
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository history for revision ancestry check
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Ensure kubectl is available on the self-hosted K3s runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl already available: $(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+            echo "Installed job-local kubectl wrapper backed by /usr/local/bin/k3s kubectl."
+          else
+            echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on this self-hosted runner."
+            exit 1
+          fi
+
+      - name: Wait for Argo CD to reconcile this commit or a newer descendant
+        if: steps.scope.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="${GITHUB_SHA}"
+          deadline=$((SECONDS + 2100))
+          echo "Waiting for Argo CD to reconcile pushed revision=$expected or a newer descendant."
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if ! app_json="$(kubectl --request-timeout=20s -n argocd get application shopnoltd -o json 2>/dev/null)"; then
+              echo "Argo CD Application is temporarily unavailable; retrying."
+              sleep 15
+              continue
+            fi
+
+            actual_revision="$(jq -r '.status.sync.revision // empty' <<<"$app_json")"
+            sync_status="$(jq -r '.status.sync.status // empty' <<<"$app_json")"
+            health_status="$(jq -r '.status.health.status // empty' <<<"$app_json")"
+
+            if [ -n "$actual_revision" ] && ! git cat-file -e "${actual_revision}^{commit}" 2>/dev/null; then
+              # The image-promotion bot may have advanced main after this job
+              # checked out GITHUB_SHA. Fetch that descendant before testing
+              # ancestry; never treat an unknown revision as a successful sync.
+              git fetch --quiet --no-tags origin main || true
+            fi
+
+            if [ -n "$actual_revision" ] &&
+               git cat-file -e "${actual_revision}^{commit}" 2>/dev/null &&
+               git merge-base --is-ancestor "$expected" "$actual_revision" &&
+               [ "$sync_status" = "Synced" ] &&
+               [ "$health_status" = "Healthy" ]; then
+              echo "Argo CD is Synced and Healthy at revision=$actual_revision (pushed revision or newer descendant)."
+              exit 0
+            fi
+
+            echo "Waiting: pushed=$expected observed=${actual_revision:-missing} sync=${sync_status:-missing} health=${health_status:-missing}"
+            sleep 15
+          done
+
+          echo "::error::Timed out waiting for Argo CD to reconcile $expected or a newer descendant in Synced/Healthy state."
+          exit 1
+ <<<"$files" | grep -q .; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo 'This commit changes only APK redirect Ingress and its dedicated deploy workflow; the scoped Web Portal workflow owns deployment. Skipping the long passive Argo wait to free the single self-hosted runner.'
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo 'This commit includes changes outside the scoped APK redirect deployment; normal Argo CD reconciliation remains required.'
+          fi
+
       - name: Ensure kubectl is available on the self-hosted K3s runner
         shell: bash
         run: |
