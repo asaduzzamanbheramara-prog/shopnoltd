@@ -43,7 +43,7 @@ async function request(path, options = {}) {
   return data
 }
 
-function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect }) {
+function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowserPair, onBrowserRevoke, onConnect }) {
   const [busy, setBusy] = useState(false)
   const platform = String(device.platform || '').toLowerCase()
   const mobile = ['android', 'ios', 'termux'].includes(platform)
@@ -56,7 +56,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
         <h2 style={{ margin: 0, fontSize: 18 }}>{device.name || 'Unnamed device'}</h2>
         <div style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>{browserProfileOnly ? 'Browser profile · session integration not implemented' : <>{device.platform || 'Unknown platform'} · Executor: {device.executor_enabled ? (device.status === 'online' ? 'online · heartbeat fresh' : 'offline · heartbeat stale') : 'not enrolled'}</>}</div>
       </div>
-      <span style={{ borderRadius: 20, padding: '4px 9px', background: device.executor_enabled && device.status === 'online' ? '#dcfce7' : '#f1f5f9', color: '#334155', fontSize: 12 }}>{browserProfileOnly ? 'Profile only' : device.executor_enabled ? (device.status === 'online' ? 'Executor online' : 'Executor offline') : 'Pairing required'}</span>
+      <span style={{ borderRadius: 20, padding: '4px 9px', background: device.executor_enabled && device.status === 'online' ? '#dcfce7' : '#f1f5f9', color: '#334155', fontSize: 12 }}>{browserProfileOnly ? (device.browser_session_status === 'connected' ? 'Browser connected' : device.browser_session_status === 'offline' ? 'Browser offline' : device.browser_session_status === 'pairing' ? 'Pairing pending' : 'Profile only') : device.executor_enabled ? (device.status === 'online' ? 'Executor online' : 'Executor offline') : 'Pairing required'}</span>
     </div>
     <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 9, margin: '16px 0', fontSize: 13 }}>
       <div><dt style={{ color: '#64748b' }}>Device ID</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.id}</dd></div>
@@ -65,6 +65,8 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
       <div><dt style={{ color: '#64748b' }}>MeshCentral</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not available for browser profiles' : mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'Linked' : 'Not linked'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {!admin && !device.shared_access && browserProfileOnly && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device) } finally { setBusy(false) } }}>Pair Browser Extension</button>}
+      {!admin && !device.shared_access && browserProfileOnly && device.browser_session_status === 'connected' && <button type="button" style={{ ...button, background: '#b91c1c' }} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserRevoke(device) } finally { setBusy(false) } }}>Revoke Browser Session</button>}
       {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles do not run a native agent; extension and session control are not implemented yet.' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
@@ -150,6 +152,21 @@ export default function Devices({ admin = false }) {
     } catch (e) { setError(e.message) }
   }
 
+  async function createBrowserPairing(device) {
+    try {
+      const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({}) })
+      setTokenResult(result.pairing_secret || '')
+      setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser' })
+      setNotice('One-time Browser Extension pairing code created. It expires in 10 minutes and can be used once.')
+    } catch (e) { setError(e.message) }
+  }
+
+  async function revokeBrowserSession(device) {
+    if (!window.confirm('Disconnect and revoke this browser session?')) return
+    try { await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session', { method: 'DELETE' }); setNotice('Browser session revoked.'); await load() }
+    catch (e) { setError(e.message) }
+  }
+
   async function shareDevice(device) {
     const raw = window.prompt('Invitation expiry in hours (1–168):', '24')
     if (raw === null) return
@@ -196,11 +213,16 @@ export default function Devices({ admin = false }) {
     {error && <div role="alert" style={{ ...card, borderColor: '#fecaca', color: '#991b1b' }}>{error}</div>}
     {notice && <div role="status" style={{ ...card, borderColor: '#bbf7d0', color: '#166534' }}>{notice}</div>}
     {tokenResult && <div style={{ ...card, borderColor: '#93c5fd' }}>
-      <b>{tokenResult.startsWith('http') ? 'Single-use device invitation' : 'One-time device pairing code'}</b>
+      <b>{tokenResult.startsWith('http') ? 'Single-use device invitation' : enrollmentDevice?.platform === 'browser' ? 'One-time Browser Extension pairing code' : 'One-time device pairing code'}</b>
       <p style={{ color: '#64748b', fontSize: 13 }}>{tokenResult.startsWith('http') ? 'This single-use invitation expires at the time shown by the invitation service. Share it only with the intended Shopnoltd user.' : 'This pairing code expires in 10 minutes, is valid for this device and platform only, and can be used once. Keep it private; the local installer exchanges it directly over HTTPS.'}</p>
       <code style={{ display: 'block', overflowWrap: 'anywhere', padding: 10, background: '#f1f5f9', borderRadius: 8 }}>{tokenResult}</code>
       <button type="button" style={{ ...button, marginTop: 10 }} onClick={() => copy(tokenResult)}><Copy size={15}/> Copy</button>
       <button type="button" style={{ ...button, marginTop: 10, marginLeft: 8, background: '#475569' }} onClick={() => { setTokenResult(''); setEnrollmentDevice(null) }}>Hide</button>
+      {String(enrollmentDevice?.platform || '').toLowerCase() === 'browser' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
+        <h3 style={{ margin: '0 0 6px' }}>Browser Extension · Presence-only MVP</h3>
+        <p style={{ color: '#64748b', fontSize: 13 }}>Install the Shopnoltd Browser Session Connector extension from the repository's browser-extension folder using your browser's developer-mode Load unpacked option. Enter the Device ID and this one-time code in the extension popup. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
+        <p style={{ color: '#64748b', fontSize: 12 }}>The session expires after 12 hours. You can revoke it here at any time. This is a connection/presence test, not remote browser control.</p>
+      </div>}
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'windows' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Auto Connect · Windows</h3>
         <p style={{ color: '#64748b', fontSize: 13 }}>On the target Windows PC, open PowerShell as Administrator and run the copied command. The installer downloads the approved outbound-only agent, asks for this one-time pairing code through a hidden prompt, locks down its credential file and starts at user logon. Python 3 must already be installed.</p>
@@ -234,7 +256,7 @@ export default function Devices({ admin = false }) {
     </form>}
 
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 12px', color: '#475569' }}><ShieldCheck size={17}/><b>{devices.length} {adminView ? 'registered devices across Shopnoltd' : 'devices available to your account'}</b></div>
-    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onConnect={connectDevice}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
+    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onBrowserPair={createBrowserPairing} onBrowserRevoke={revokeBrowserSession} onConnect={connectDevice}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
     <p style={{ color: '#64748b', fontSize: 12, lineHeight: 1.6 }}>Security: ownership is assigned by the authenticated gateway, not by browser-supplied user IDs. Remote control is available only after a device agent is enrolled and linked. Android Termux enrollment is experimental and limited to heartbeat, network inventory and approved diagnostics; it does not provide screen control. iOS native-agent support is not yet available. Desktop remote screen access requires a separately authorized MeshCentral agent.</p>
   </main>
 }
