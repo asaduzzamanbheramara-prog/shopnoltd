@@ -68,6 +68,10 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("/api/browser-session/consume", GATEWAY)
         self.assertIn("/api/browser-session/heartbeat", GATEWAY)
         self.assertIn("include_authorization=True", GATEWAY)
+        self.assertIn("def consume_browser_session", REGISTRY_CONFIGMAP)
+        self.assertIn("def browser_session_heartbeat", REGISTRY_CONFIGMAP)
+        self.assertIn("browser_session_pairing", REGISTRY_CONFIGMAP)
+        self.assertIn("browser_session_status", REGISTRY_CONFIGMAP)
 
 
 if __name__ == "__main__":
