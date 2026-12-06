@@ -84,6 +84,7 @@ jobs:
             else
               response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$zone_id/rulesets/$ruleset_id/rules" --data "$payload")"
             fi
+            jq -c '{success,rule:{id:.result.id,action:.result.action,expression:.result.expression,action_parameters:.result.action_parameters},errors:[.errors[]? | {code,message}]}' <<<"$response"
             jq -e --arg expression "$expression" '.success == true and .result.expression == $expression and .result.action == "redirect" and .result.action_parameters.from_value.status_code == 302 and .result.action_parameters.from_value.preserve_query_string == false' <<<"$response" >/dev/null || {
               echo "::error::Cloudflare did not confirm the expected 302 rule for $path."
               jq -c '.errors' <<<"$response" || true
