@@ -312,7 +312,7 @@ export default function AgentWorkspace() {
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Timezone
               <select value={browserConfig.timezone} onChange={(e) => updateBrowserConfig('timezone', e.target.value)} style={smallBtn}>
-                {(browserCatalog.countries.find((item) => item.code === browserConfig.country)?.timezones || ['UTC']).map((item) => <option key={item} value={item}>{item}</option>)}
+                {(browserCatalog.timezones || ['UTC']).map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>IP route
