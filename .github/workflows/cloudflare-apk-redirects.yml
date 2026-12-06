@@ -1,0 +1,91 @@
+name: Cloudflare APK 302 Redirects
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cloudflare-apk-redirects.yml"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply the six reviewed Shopnoltd APK redirects"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-cloudflare-apk-redirects
+  cancel-in-progress: false
+
+jobs:
+  redirects:
+    if: ${{ github.event_name == 'push' || inputs.apply == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID || vars.CLOUDFLARE_ZONE_ID }}
+    steps:
+      - name: Create or update the six exact 302 redirect rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          command -v curl >/dev/null
+          command -v jq >/dev/null
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "::error::Missing repository Actions secret CLOUDFLARE_API_TOKEN; no Cloudflare changes made."; exit 1; }
+          test -n "${CLOUDFLARE_ZONE_ID:-}" || { echo "::error::Missing repository Actions secret/variable CLOUDFLARE_ZONE_ID; no Cloudflare changes made."; exit 1; }
+
+          api="https://api.cloudflare.com/client/v4"
+          headers=(-H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json")
+          zone="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID")"
+          jq -e '.success == true and .result.status == "active" and .result.name == "shopnoltd.dpdns.org"' <<<"$zone" >/dev/null || {
+            echo "::error::Configured zone is not the active shopnoltd.dpdns.org zone; no redirect changes made."
+            exit 1
+          }
+
+          entrypoint_status="$(curl --silent --show-error -o /tmp/cf-entrypoint.json -w '%{http_code}' "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID/rulesets/phases/http_request_dynamic_redirect/entrypoint")"
+          if [ "$entrypoint_status" = "200" ]; then
+            ruleset_id="$(jq -r '.result.id // empty' /tmp/cf-entrypoint.json)"
+          elif [ "$entrypoint_status" = "404" ]; then
+            create_payload='{"name":"Shopnoltd APK download redirects","kind":"zone","phase":"http_request_dynamic_redirect","rules":[]}'
+            created="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/rulesets" --data "$create_payload")"
+            jq -e '.success == true' <<<"$created" >/dev/null || { echo "::error::Could not create the Cloudflare redirect ruleset."; jq -c '.errors' <<<"$created"; exit 1; }
+            ruleset_id="$(jq -r '.result.id // empty' <<<"$created")"
+          else
+            echo "::error::Unable to inspect Cloudflare redirect entrypoint (HTTP $entrypoint_status); no redirect rules changed."
+            jq -c '.errors' /tmp/cf-entrypoint.json 2>/dev/null || true
+            exit 1
+          fi
+          test -n "$ruleset_id" || { echo "::error::Cloudflare did not return a redirect ruleset ID."; exit 1; }
+
+          apply_rule() {
+            local path="$1" target="$2" expression payload current rule_id response
+            expression="(http.host eq \"shopnoltd.dpdns.org\" and http.request.uri.path eq \"$path\")"
+            payload="$(jq -cn --arg description "Shopnoltd APK 302: $path" --arg expression "$expression" --arg target "$target" '{description:$description,expression:$expression,enabled:true,action:"redirect",action_parameters:{from_value:{status_code:302,preserve_query_string:false,target_url:{value:$target}}}}')"
+            current="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/rulesets/$ruleset_id")"
+            rule_id="$(jq -r --arg expression "$expression" '.result.rules[]? | select(.expression == $expression) | .id' <<<"$current" | head -n1)"
+            if [ -n "$rule_id" ]; then
+              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PUT "$api/rulesets/$ruleset_id/rules/$rule_id" --data "$payload")"
+            else
+              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/rulesets/$ruleset_id/rules" --data "$payload")"
+            fi
+            jq -e --arg expression "$expression" '.success == true and .result.expression == $expression and .result.action == "redirect" and .result.action_parameters.from_value.status_code == 302 and .result.action_parameters.from_value.preserve_query_string == false' <<<"$response" >/dev/null || {
+              echo "::error::Cloudflare did not confirm the expected 302 rule for $path."
+              jq -c '.errors' <<<"$response" || true
+              exit 1
+            }
+            echo "VERIFIED: $path -> 302 -> $target (query string not preserved)"
+          }
+
+          apply_rule "/download/Shopnoltd.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd.apk"
+          apply_rule "/downloads/Shopnoltd.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd.apk"
+          apply_rule "/download/Shopnoltd-Admin.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd-Admin.apk"
+          apply_rule "/downloads/Shopnoltd-Admin.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd-Admin.apk"
+          apply_rule "/download/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
+          apply_rule "/downloads/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
+
+          echo "All six Shopnoltd APK redirect rules are confirmed by the Cloudflare API."
