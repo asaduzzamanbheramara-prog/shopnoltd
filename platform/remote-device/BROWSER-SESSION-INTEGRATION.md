@@ -36,3 +36,31 @@ Do not advertise Browser Profile as connected until an implemented extension/ses
 - end-to-end tests on supported Chrome/Edge and Firefox versions.
 
 Until those gates pass, the UI must say **Profile only** and explain that browser extension/session control is not implemented. Do not offer Auto Connect or imply that the browser profile can be paired to a Windows executor.
+
+
+## Presence-only connector MVP (candidate)
+
+The repository now contains a Chrome Manifest V3 extension at `browser-extension/` and isolated browser-session API routes. This first phase establishes device-bound presence only; it does **not** read or control tabs, page content, downloads, files, or the host.
+
+### Pairing and lifecycle
+
+1. The signed-in owner creates a Browser Profile and chooses **Pair Browser Extension** in My Devices.
+2. The gateway creates a random one-time pairing code valid for 10 minutes. Only its SHA-256 hash is stored in the registry.
+3. The user loads the extension unpacked from `platform/remote-device/browser-extension`, then enters the Device ID and pairing code in the extension popup.
+4. The extension exchanges the code over HTTPS. The registry consumes it once and returns a random session token; only the token hash is stored server-side.
+5. The extension stores its session token in extension-local storage and sends a heartbeat once per minute. Sessions expire after 12 hours.
+6. The owner can revoke the server-side session from My Devices. Revocation invalidates the stored token hash.
+
+### API boundary
+
+- `POST /api/devices/{device_id}/browser-session/pairing`: owner-authenticated one-time code creation.
+- `POST /api/browser-session/consume`: one-time code exchange; no account bearer token accepted.
+- `POST /api/browser-session/heartbeat`: extension session bearer only; forwarded to the registry only on this route.
+- `GET /api/devices/{device_id}/browser-session`: owner-authenticated status.
+- `DELETE /api/devices/{device_id}/browser-session`: owner-authenticated server-side revocation.
+
+The extension requests only `storage` and `alarms`, with host access limited to `devices.shopnoltd.dpdns.org`. It does not request `tabs`, `activeTab`, scripting, downloads, or host permissions. This MVP is a connection/presence proof, not a remote browser-control agent. Do not describe it as remote control or grant additional permissions without a separate threat model, explicit consent design, and security review.
+
+### Local development install
+
+On Chromium-based browsers, open the Extensions page, enable Developer mode, choose **Load unpacked**, and select the `platform/remote-device/browser-extension` folder. This source-based development install is not a signed Web Store release. Validate pairing, heartbeat, expiry, and revocation against a non-production test account before enabling the feature in production.
