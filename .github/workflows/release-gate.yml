@@ -354,6 +354,8 @@ jobs:
           - { name: root, url: 'https://shopnoltd.dpdns.org' }
           - { name: api, url: 'https://api.shopnoltd.dpdns.org/health' }
           - { name: auth, url: 'https://auth.shopnoltd.dpdns.org' }
+          - { name: agent-health, url: 'https://agent.shopnoltd.dpdns.org/health' }
+          - { name: agent-mcp-resource-metadata, url: 'https://agent.shopnoltd.dpdns.org/.well-known/oauth-protected-resource/mcp' }
           # The Meet backend is deployed, but its current public ingress exposes
           # only authenticated application routes; there is no public unauthenticated
           # Meet health route or Jitsi frontend hostname. The API gateway health check
