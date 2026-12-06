@@ -66,7 +66,7 @@ jobs:
           echo "=== PVC STATUS (NO CONTENT READ) ==="
           kubectl --request-timeout=15s get pvc -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,STATUS:.status.phase,CAPACITY:.status.capacity.storage'
           echo "=== ARGO CD APP STATUS ==="
-          kubectl --request-timeout=15s -n argocd get application shopnoltd -o jsonpath='{.status.sync.status}{" "}{.status.health.status}{" "}{.status.sync.revision}{"\\n"}'
+          kubectl --request-timeout=15s -n argocd get application shopnoltd -o jsonpath='{.status.sync.status}{" "}{.status.health.status}{" "}{.status.sync.revision}'
           echo "=== REQUIRED OPTIONAL-SERVICE SECRET OBJECTS (NAMES ONLY) ==="
           for item in "shopno-platform:ai-platform-secret" "shopno-platform:ai-platform-provider-keys" "shopno-platform:ai-platform-encryption" "shopno-platform:media-service-secret" "shopno-mail:roundcube-secret" "shopno-apps:vpn-service-secret" "shopno-apps:kobotoolbox-secret" "shopno-apps:kobotoolbox-database" "shopno-apps:kobotoolbox-mongo-auth"; do
             ns="${item%%:*}"
