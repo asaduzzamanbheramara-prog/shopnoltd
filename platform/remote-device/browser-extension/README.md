@@ -27,16 +27,29 @@ A user can disconnect locally from the popup. To invalidate the server-side sess
 
 The pairing code expires after 10 minutes and can be consumed once. Session lifetime and renewal behavior are supplied by the server.
 
+## Store package contents
+
+Build the ZIP with only these runtime files at the ZIP root:
+
+- `manifest.json`
+- `background.js`
+- `popup.html`
+- `popup.js`
+- `icons/icon16.png`, `icons/icon32.png`, `icons/icon48.png`, and `icons/icon128.png`
+
+Do not include repository metadata, README files, listing drafts, test profiles, or unrelated development files in the store ZIP.
+
 ## Store submission status
 
 This repository folder is source code, not a signed or store-submitted package. Before submitting to Microsoft Edge Add-ons, the publisher must:
 
-- Verify the included PNG icon assets and capture genuine store screenshots from the final packaged extension in a clean Edge profile.
-- Prepare the ZIP package from this directory (do not include repository metadata or development files).
+- Capture genuine store screenshots from the final packaged extension in a clean Edge profile.
 - Publish and verify the extension privacy notice at `https://shopnoltd.dpdns.org/browser-session-connector-privacy.html`.
 - Complete the Edge Add-ons listing, including a clear description, category, support contact, and required data-use disclosures.
-- Test the packaged build in a clean Edge profile.
+- Test the packaged build in a clean Edge profile, including pairing, heartbeat, expiry, and revocation.
 - Complete publisher registration and the applicable developer agreement through an authorized publisher account owner.
+
+**Release verification (7 December 2026):** the privacy notice is available and verified on the PR Cloudflare Pages preview at `https://chore-edge-addons-store-read.shopnoltd-web-portal.pages.dev/browser-session-connector-privacy.html`. The production URL currently returns HTTP 404 because the PR has not been merged/deployed to production. Do not submit the listing until the production URL is live and independently verified. Automated repository checks are green; a real Edge popup/pairing/heartbeat test and store screenshots are still outstanding.
 
 No publisher registration, agreement acceptance, or store submission is performed by this source change.
 
