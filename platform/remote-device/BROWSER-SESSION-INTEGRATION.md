@@ -6,11 +6,11 @@ A device registered with platform `browser` is an authenticated browser-profile 
 
 The current platform manifest intentionally declares:
 
-- installer status: `profile_only_extension_not_implemented`
-- browser session capability: `profile_only`
+- installer status: `presence_connector_candidate_requires_validation`
+- browser session capability: `presence_only_candidate_requires_validation`
 - native agent: `not_applicable`
 
-There is no browser extension, authenticated browser-session transport, or browser-session control API in the current implementation. The `/api/connect/{device_id}` route is a MeshCentral desktop connection and must not be reused for browser profiles.
+A presence-only Chrome extension and authenticated browser-session transport now exist as an unverified candidate. No remote browser-control API exists. The `/api/connect/{device_id}` route is a MeshCentral desktop connection and must not be reused for browser profiles.
 
 ## Security boundary
 
@@ -35,7 +35,7 @@ Do not advertise Browser Profile as connected until an implemented extension/ses
 - negative tests proving browser profiles cannot call native executor or MeshCentral control routes;
 - end-to-end tests on supported Chrome/Edge and Firefox versions.
 
-Until those gates pass, the UI must say **Profile only** and explain that browser extension/session control is not implemented. Do not offer Auto Connect or imply that the browser profile can be paired to a Windows executor.
+Until those gates pass, the UI must label the extension connection as a candidate and must not imply that it can control tabs or pair to a Windows executor. Do not offer native Auto Connect for Browser profiles.
 
 
 ## Presence-only connector MVP (candidate)
