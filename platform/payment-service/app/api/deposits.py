@@ -64,7 +64,7 @@ def tx_out(tx: Transaction) -> TxOut:
         qr_code=meta.get("_qr_code"),
         address=meta.get("_address"),
         approval_url=meta.get("_approval_url"),
-        client_secret=meta.get("_client_secret"),
+        client_secret=meta.get("_client_secret") if tx.status == TxStatus.pending else None,
     )
 
 
