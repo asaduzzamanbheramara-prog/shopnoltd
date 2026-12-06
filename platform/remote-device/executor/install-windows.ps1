@@ -100,7 +100,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the Shopnoltd agent directo
 $agentPath = Join-Path $root 'agent.py'
 $configPath = Join-Path $root 'executor.json'
 $agentUrl = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor/agent.py'
-$expectedAgentHash = 'd6716448b7fe65d33b1658a24c6ba1dd18a262a2e5f75d53e9db48cea01ba32d'
+$expectedAgentHash = '20f7d7e0cc28e64d7d30743999c5a4e807f0623feeab360d1b406013841bcfd2'
 Invoke-WebRequest -UseBasicParsing -Uri $agentUrl -OutFile $agentPath
 $actualAgentHash = (Get-FileHash -Path $agentPath -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($actualAgentHash -ne $expectedAgentHash) {
