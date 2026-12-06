@@ -1,8 +1,8 @@
 # Shopno Agent MCP bridge
 
-Status: read-only MCP implementation added to the Agent source; not deployed. Runtime access remains disabled until Keycloak issues the dedicated audience (`shopno-agent-mcp`) and narrow `shopno-agent:read` scope.
+Status: the read-only MCP route is mounted by the Agent service and its protected-resource metadata is publicly reachable. The canonical Streamable HTTP endpoint is `https://agent.shopnoltd.dpdns.org/mcp/`. OAuth-protected tool access still requires a dedicated Keycloak client/token with audience `shopno-agent-mcp` and scope `shopno-agent:read`; a public metadata response is not proof that token issuance or authenticated tool calls work.
 
-This directory defines the safe integration boundary for connecting the existing Shopno Agent to ChatGPT through a remote MCP server. It deliberately does not expose the existing `/ws/ui` WebSocket as an unauthenticated proxy.
+This is the safe integration boundary for connecting the existing Shopno Agent to a remote MCP client. It deliberately does not expose the existing `/ws/ui` WebSocket as an unauthenticated proxy.
 
 ## Existing system facts
 
@@ -10,11 +10,11 @@ This directory defines the safe integration boundary for connecting the existing
 - The agent validates the token signature, issuer, audience (`api-service`), expiry, and subject.
 - The agent's task loop sends approval requests to the UI socket. Browser `open`, `click`, and `type` actions require a matching, one-time UI approval.
 - The browser is isolated in the existing agent-browser service. The agent closes its browser session after each task.
-- There is no existing MCP endpoint or supported REST API for starting/observing agent tasks.
+- The MCP bridge currently exposes only the authenticated caller's own session status and service health. It does not start tasks or control browser actions.
 
 ## Target architecture
 
-ChatGPT custom MCP app -> HTTPS Streamable HTTP MCP endpoint -> Keycloak OAuth 2.1 -> MCP resource server -> internal Shopno Agent adapter -> existing agent task/approval machinery.
+Remote MCP client -> HTTPS Streamable HTTP MCP endpoint -> Keycloak OAuth 2.1 -> MCP resource server -> internal Shopno Agent adapter -> existing agent task/approval machinery.
 
 The MCP adapter must be a separate, least-privilege boundary. It must not accept browser cookies, a pasted Keycloak token, LiteLLM credentials, or a shared administrator token.
 
@@ -27,23 +27,23 @@ The MCP adapter must be a separate, least-privilege boundary. It must not accept
 5. Browser mutations must use an approval record bound to the user, exact action and arguments, task ID, expiry, and a single-use nonce. A missing UI approver or expired approval fails closed.
 6. Never forward raw access tokens into logs, task history, tool results, or model prompts. Redact authorization headers and sensitive query parameters.
 7. Apply per-user rate limits, bounded task duration/output size, concurrency limits, audit events, and immediate token/session revocation.
-8. Keep deployment opt-in until OAuth client registration, Keycloak audience/scope mapping, ingress, NetworkPolicy, and end-to-end approval tests are complete.
+8. Keep browser-control deployment disabled until OAuth client registration, Keycloak audience/scope mapping, ingress, NetworkPolicy, and end-to-end approval tests are complete.
 
 ## Implementation gates
 
-- [ ] Confirm the Keycloak realm can register/authorize a dedicated public OAuth client using Authorization Code + PKCE and refresh tokens, without weakening existing clients.
-- [ ] Add a dedicated audience (`shopno-agent-mcp`) and the narrow `shopno-agent:read` scope for the MCP resource server; do not reuse generic OIDC `profile` or broaden the existing `api-service` audience.
-- [x] Implement MCP Streamable HTTP with authenticated resource-server middleware; CI protocol/auth tests are required before merge.
+- [ ] Register/authorize a dedicated public OAuth client using Authorization Code + PKCE and refresh tokens, without weakening existing clients.
+- [ ] Configure Keycloak audience mapping so tokens for the dedicated client contain `shopno-agent-mcp` and the narrow `shopno-agent:read` scope; do not reuse generic OIDC `profile` or broaden the existing `api-service` audience.
+- [x] Implement MCP Streamable HTTP with authenticated resource-server middleware.
 - [x] Implement a per-user read-only status adapter. The authenticated subject selects only its own in-memory Agent state.
 - [ ] Add approval hand-off that reuses the existing UI approval mechanism and fails closed when the UI is disconnected.
 - [ ] Add SSRF tests including DNS rebinding, IPv4/IPv6 private ranges, redirects, and mixed DNS answers.
 - [ ] Complete auth regression tests for wrong issuer/audience, expired/revoked tokens, missing scopes, subject mismatch, and cross-user access.
-- [ ] Add a dedicated deployment manifest, NetworkPolicy, health checks, and ingress only after the above tests pass.
-- [ ] Verify the MCP endpoint and tools from an eligible ChatGPT workspace before enabling any write capability.
+- [x] Mount the read-only MCP route on the existing Agent service and publish protected-resource metadata; retain existing single replica, resource limits, and NetworkPolicy.
+- [ ] Verify authenticated MCP tool discovery and calls from an eligible ChatGPT workspace before enabling any write capability.
 
 ## ChatGPT availability
 
-ChatGPT custom MCP server connections are currently documented for Business and Enterprise/Edu. Pro can connect custom MCP servers with read/fetch permissions; full write support is limited to eligible Business and Enterprise/Edu workspaces. Free does not currently have custom MCP server connection access. This is a ChatGPT product entitlement, not something the Shopnoltd server can override.
+Custom MCP server connections are available on ChatGPT Business and Enterprise/Edu. Pro can connect custom MCP servers with read/fetch permissions; full MCP write support is limited to eligible Business and Enterprise/Edu workspaces. Free accounts do not currently have custom MCP server connection access. This is a ChatGPT product entitlement, not something the Shopnoltd server can override. See the current [OpenAI Help Center guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
 ## Operational rule
 
