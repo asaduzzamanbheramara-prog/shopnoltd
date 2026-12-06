@@ -42,9 +42,15 @@ class BrowserConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "platform"):
             normalize_config({"platform": "mobile"})
 
-    def test_timezone_must_belong_to_selected_country(self):
-        with self.assertRaisesRegex(ValueError, "does not belong"):
-            normalize_config({"country": "BD", "timezone": "America/New_York"})
+    def test_timezone_is_independent_of_market_country(self):
+        config = normalize_config({"country": "US", "locale": "en_US", "timezone": "Asia/Dhaka"})
+        self.assertEqual(config["country"], "US")
+        self.assertEqual(config["timezone"], "Asia/Dhaka")
+
+    def test_catalog_exposes_complete_iana_timezone_set(self):
+        catalog = build_catalog()
+        self.assertIn("Asia/Dhaka", catalog["timezones"])
+        self.assertIn("America/New_York", catalog["timezones"])
 
 
 if __name__ == "__main__":
