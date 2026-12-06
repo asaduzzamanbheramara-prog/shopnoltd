@@ -48,14 +48,15 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
   const platform = String(device.platform || '').toLowerCase()
   const mobile = ['android', 'ios', 'termux'].includes(platform)
   const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
+  const browserProfileOnly = platform === 'browser'
   return <article style={card}>
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <Monitor size={22} color="#0369a1" />
       <div style={{ flex: 1, minWidth: 180 }}>
         <h2 style={{ margin: 0, fontSize: 18 }}>{device.name || 'Unnamed device'}</h2>
-        <div style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>{device.platform || 'Unknown platform'} · Executor: {device.executor_enabled ? (device.status === 'online' ? 'online · heartbeat fresh' : 'offline · heartbeat stale') : 'not enrolled'}</div>
+        <div style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>{browserProfileOnly ? 'Browser profile · session integration not implemented' : <>{device.platform || 'Unknown platform'} · Executor: {device.executor_enabled ? (device.status === 'online' ? 'online · heartbeat fresh' : 'offline · heartbeat stale') : 'not enrolled'}</>}</div>
       </div>
-      <span style={{ borderRadius: 20, padding: '4px 9px', background: device.executor_enabled && device.status === 'online' ? '#dcfce7' : '#f1f5f9', color: '#334155', fontSize: 12 }}>{device.executor_enabled ? (device.status === 'online' ? 'Executor online' : 'Executor offline') : 'Pairing required'}</span>
+      <span style={{ borderRadius: 20, padding: '4px 9px', background: device.executor_enabled && device.status === 'online' ? '#dcfce7' : '#f1f5f9', color: '#334155', fontSize: 12 }}>{browserProfileOnly ? 'Profile only' : device.executor_enabled ? (device.status === 'online' ? 'Executor online' : 'Executor offline') : 'Pairing required'}</span>
     </div>
     <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 9, margin: '16px 0', fontSize: 13 }}>
       <div><dt style={{ color: '#64748b' }}>Device ID</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.id}</dd></div>
@@ -65,7 +66,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onConnect
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
-      {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles do not run a native agent' : 'No native agent is available for this platform'}</span>}
+      {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles do not run a native agent; extension and session control are not implemented yet.' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
       {device.meshcentral_node_id && !mobile && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Connect</button>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
@@ -117,7 +118,7 @@ export default function Devices({ admin = false }) {
     if (!name.trim()) return setError('Enter a name for this device.')
     try {
       await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: name.trim(), platform }) })
-      setNotice('Device registered. Select Auto Connect on its card to create a one-time pairing code for the target device.')
+      setNotice(platform === 'browser' ? 'Browser profile registered as a profile-only record. Browser extension and authenticated session control are not implemented yet; no executor pairing is available.' : 'Device registered. Select Auto Connect on its card to create a one-time pairing code for the target device.')
       setName('')
       await load()
     } catch (e) { setError(e.message) }
@@ -228,8 +229,8 @@ export default function Devices({ admin = false }) {
 
     {!adminView && <form onSubmit={addDevice} style={{ ...card, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10, alignItems: 'end' }}>
       <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Device name<input style={input} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. My Windows PC" maxLength={80}/></label>
-      <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Platform<select style={input} value={platform} onChange={e => setPlatform(e.target.value)}><option value="windows">Windows</option><option value="linux">Linux / WSL (systemd)</option><option value="macos">macOS</option><option value="android">Android phone / tablet</option><option value="android_tv">Android TV / Google TV (profile only)</option><option value="tizen_tv">Samsung Tizen TV (profile only)</option><option value="webos_tv">LG webOS TV (profile only)</option><option value="roku_tv">Roku TV (profile only)</option><option value="ios">iPhone / iPad (profile only)</option><option value="browser">Browser profile</option><option value="render_service">Render cloud service</option><option value="other">Other</option></select></label>
-      <button type="submit" style={button}><Plus size={16}/> Connect Device</button>
+      <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Platform<select style={input} value={platform} onChange={e => setPlatform(e.target.value)}><option value="windows">Windows</option><option value="linux">Linux / WSL (systemd)</option><option value="macos">macOS</option><option value="android">Android phone / tablet</option><option value="android_tv">Android TV / Google TV (profile only)</option><option value="tizen_tv">Samsung Tizen TV (profile only)</option><option value="webos_tv">LG webOS TV (profile only)</option><option value="roku_tv">Roku TV (profile only)</option><option value="ios">iPhone / iPad (profile only)</option><option value="browser">Browser profile (session integration not yet available)</option><option value="render_service">Render cloud service</option><option value="other">Other</option></select></label>
+      <button type="submit" style={button}><Plus size={16}/> {platform === 'browser' ? 'Register Profile' : 'Connect Device'}</button>
     </form>}
 
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 12px', color: '#475569' }}><ShieldCheck size={17}/><b>{devices.length} {adminView ? 'registered devices across Shopnoltd' : 'devices available to your account'}</b></div>
