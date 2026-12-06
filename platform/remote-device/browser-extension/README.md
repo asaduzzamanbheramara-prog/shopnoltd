@@ -31,7 +31,7 @@ The pairing code expires after 10 minutes and can be consumed once. Session life
 
 This repository folder is source code, not a signed or store-submitted package. Before submitting to Microsoft Edge Add-ons, the publisher must:
 
-- Create and verify the required PNG icon assets and store screenshots.
+- Verify the included PNG icon assets and capture genuine store screenshots from the final packaged extension in a clean Edge profile.
 - Prepare the ZIP package from this directory (do not include repository metadata or development files).
 - Publish and verify the extension privacy notice at `https://shopnoltd.dpdns.org/browser-session-connector-privacy.html`.
 - Complete the Edge Add-ons listing, including a clear description, category, support contact, and required data-use disclosures.
