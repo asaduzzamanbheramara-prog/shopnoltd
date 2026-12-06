@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "feat/**"
+      - "fix/mcp-readonly-scope-hardening"
   pull_request:
     branches:
       - main
@@ -133,6 +134,31 @@ jobs:
                   raise SystemExit(f'{name} is missing the mobile remote-control guard')
           print('Gateway source and mounted ConfigMap compile; mobile screen-control guard is present.')
           PY
+
+
+  agent-mcp-bridge-tests:
+    name: Shopno Agent MCP read-only authentication tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent-service
+    env:
+      LITELLM_MASTER_KEY: ci-only-not-a-real-key
+      MCP_AUDIENCE: shopno-agent-mcp
+      MCP_REQUIRED_SCOPE: shopno-agent:read
+      WORKSPACE: /tmp/shopno-agent-workspace
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Agent service dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test MCP token validation and per-user read-only isolation
+        run: pytest -q tests/test_mcp_bridge.py
+
 
   web-portal:
     name: Web portal build
