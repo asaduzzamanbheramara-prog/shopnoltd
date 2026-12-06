@@ -202,6 +202,7 @@ async def registry_request(
 
         if value:
             headers[name] = value
+
         if include_authorization and request.headers.get("Authorization"):
             headers["Authorization"] = request.headers["Authorization"]
 
