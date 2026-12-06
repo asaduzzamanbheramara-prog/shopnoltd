@@ -120,7 +120,7 @@ export default function Devices({ admin = false }) {
     if (!name.trim()) return setError('Enter a name for this device.')
     try {
       await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: name.trim(), platform }) })
-      setNotice(platform === 'browser' ? 'Browser profile registered as a profile-only record. Browser extension and authenticated session control are not implemented yet; no executor pairing is available.' : 'Device registered. Select Auto Connect on its card to create a one-time pairing code for the target device.')
+      setNotice(platform === 'browser' ? 'Browser profile registered. Use Pair Browser Extension to establish a presence-only session; no host or tab control is granted.' : 'Device registered. Select Auto Connect on its card to create a one-time pairing code for the target device.')
       setName('')
       await load()
     } catch (e) { setError(e.message) }
