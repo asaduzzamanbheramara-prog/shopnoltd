@@ -24,4 +24,8 @@ The extension is designed for presence reporting only. It does not read website 
 
 ## Privacy and data-use notes
 
-The extension processes the device identifier, one-time pairing code during pairing, and a session token returned by the Shopnoltd service. The token is stored locally and sent to the Shopnoltd Devices API for heartbeat authentication. Privacy notice draft: `https://shopnoltd.dpdns.org/browser-session-connector-privacy.html`. Verify that the production URL is live and review the store's data-use declarations before submission.
+The extension processes the device identifier, one-time pairing code during pairing, and a session token returned by the Shopnoltd service. The token is stored locally and sent to the Shopnoltd Devices API for heartbeat authentication.
+
+Privacy notice preview (verified on the PR branch): `https://chore-edge-addons-store-read.shopnoltd-web-portal.pages.dev/browser-session-connector-privacy.html`.
+
+**Production status (7 December 2026):** `https://shopnoltd.dpdns.org/browser-session-connector-privacy.html` currently returns HTTP 404 because the PR is not yet merged/deployed. Do not submit this listing until the production URL is live and verified. Complete the store's data-use declarations against the final package.
