@@ -19,25 +19,27 @@ LEGACY_UI = (REPO / "k8s/services/remote-device/ui-configmap-v2.yaml").read_text
 class BrowserProfileContractTests(unittest.TestCase):
     def test_browser_profile_is_not_a_native_executor(self):
         browser = next(item for item in MANIFEST["platforms"] if item["id"] == "browser")
-        self.assertEqual(browser["installer"]["status"], "profile_only_extension_not_implemented")
-        self.assertEqual(browser["capabilities"]["browser_session"], "profile_only")
+        self.assertEqual(browser["installer"]["status"], "presence_connector_candidate_requires_validation")
+        self.assertEqual(browser["capabilities"]["browser_session"], "presence_only_candidate_requires_validation")
         self.assertEqual(browser["capabilities"]["native_agent"], "not_applicable")
 
     def test_compatibility_matrix_discloses_missing_extension(self):
-        self.assertIn("| Browser | Authenticated browser profile only | Profile record only; extension and authenticated browser-session control not implemented |", COMPATIBILITY)
+        self.assertIn("| Browser | Authenticated browser profile + optional presence-only extension | 12-hour authenticated heartbeat session; no tab, page, host, or remote-control access; candidate pending CI and browser E2E validation |", COMPATIBILITY)
 
     def test_ui_does_not_offer_browser_auto_connect(self):
         self.assertIn("const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)", DEVICES_UI)
-        self.assertIn("Browser profiles do not run a native agent; extension and session control are not implemented yet.", DEVICES_UI)
-        self.assertIn("browserProfileOnly ? 'Profile only'", DEVICES_UI)
+        self.assertIn("Browser profiles use a separate extension presence session; no host or tab control is granted.", DEVICES_UI)
+        self.assertIn("onBrowserPair={createBrowserPairing}", DEVICES_UI)
+        self.assertIn("browser_session_status", DEVICES_UI)
+        self.assertIn("browserProfileOnly ? (device.browser_session_status", DEVICES_UI)
         self.assertIn("platform === 'browser' ? 'Register Profile' : 'Connect Device'", DEVICES_UI)
         self.assertIn("device.meshcentral_node_id && !mobile && !browserProfileOnly", DEVICES_UI)
 
     def test_browser_profiles_are_blocked_from_meshcentral_routes(self):
-        gateway_message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
+        message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
+        self.assertGreaterEqual(GATEWAY.count(message), 3)
+        self.assertGreaterEqual(GATEWAY_CONFIGMAP.count(message), 2)
         registry_message = "Browser profiles cannot be linked to MeshCentral; browser-session integration is not implemented."
-        self.assertGreaterEqual(GATEWAY.count(gateway_message), 3)
-        self.assertGreaterEqual(GATEWAY_CONFIGMAP.count(gateway_message), 2)
         self.assertIn(registry_message, REGISTRY_CONFIGMAP)
         self.assertIn('if str(device.get("platform") or "").strip().lower() == "browser":', REGISTRY_CONFIGMAP)
         self.assertIn('browser?"Profile only":esc(d.status)', LEGACY_UI)
@@ -48,6 +50,29 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("explicit browser permissions", INTEGRATION)
         self.assertIn("must not inherit host shell", INTEGRATION)
         self.assertIn("cross-user access", INTEGRATION)
+
+    def test_browser_session_extension_is_least_privilege(self):
+        extension = ROOT / "browser-extension"
+        manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["permissions"]), {"storage", "alarms"})
+        self.assertEqual(manifest["host_permissions"], ["https://devices.shopnoltd.dpdns.org/*"])
+        self.assertNotIn("tabs", manifest["permissions"])
+        self.assertNotIn("activeTab", manifest["permissions"])
+        background = (extension / "background.js").read_text(encoding="utf-8")
+        popup = (extension / "popup.js").read_text(encoding="utf-8")
+        self.assertIn("/api/browser-session/heartbeat", background)
+        self.assertIn("/api/browser-session/consume", popup)
+        self.assertNotIn("executeScript", background + popup)
+
+    def test_gateway_exposes_browser_session_routes(self):
+        self.assertIn("/api/devices/{device_id}/browser-session/pairing", GATEWAY)
+        self.assertIn("/api/browser-session/consume", GATEWAY)
+        self.assertIn("/api/browser-session/heartbeat", GATEWAY)
+        self.assertIn("include_authorization=True", GATEWAY)
+        self.assertIn("def consume_browser_session", REGISTRY_CONFIGMAP)
+        self.assertIn("def browser_session_heartbeat", REGISTRY_CONFIGMAP)
+        self.assertIn("browser_session_pairing", REGISTRY_CONFIGMAP)
+        self.assertIn("browser_session_status", REGISTRY_CONFIGMAP)
 
 
 if __name__ == "__main__":

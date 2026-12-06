@@ -1,5 +1,7 @@
 import importlib.util
 import os
+import json
+import asyncio
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -237,6 +239,66 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
                 self.module.PairingConsume(device_id=created2.id, pairing_secret=result2["pairing_secret"], hostname="ci-host", platform="windows")
             )
         self.assertEqual(caught2.exception.status_code, 401)
+
+    def browser_device(self):
+        return self.module.create_device(
+            self.module.DeviceCreate(name="CI browser profile", platform="browser", owner_id="ci-user")
+        )
+
+    def json_request(self, payload):
+        body = json.dumps(payload).encode("utf-8")
+        sent = False
+        async def receive():
+            nonlocal sent
+            if sent:
+                return {"type": "http.request", "body": b"", "more_body": False}
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return Request({
+            "type": "http", "http_version": "1.1", "method": "POST",
+            "scheme": "https", "path": "/", "raw_path": b"/",
+            "query_string": b"", "headers": [(b"content-type", b"application/json")],
+            "server": ("test", 443), "client": ("test", 1234),
+        }, receive=receive)
+
+    def test_browser_session_pairing_is_profile_bound_hashed_and_single_use(self):
+        created = self.browser_device()
+        pairing = self.module.create_browser_session_pairing(created.id, self.control_request())
+        stored = self.module.load_devices()[0]
+        self.assertEqual(stored["browser_session_pairing"]["secret_hash"], self.module.hashlib.sha256(pairing["pairing_secret"].encode()).hexdigest())
+        self.assertNotIn("pairing_secret", stored["browser_session_pairing"])
+        result = asyncio.run(self.module.consume_browser_session(self.json_request({"device_id": created.id, "pairing_secret": pairing["pairing_secret"]})))
+        self.assertTrue(result["session_token"])
+        stored = self.module.load_devices()[0]
+        self.assertNotIn("session_token", stored["browser_session"])
+        self.assertEqual(stored["browser_session"]["token_hash"], self.module.hashlib.sha256(result["session_token"].encode()).hexdigest())
+        self.assertIsNone(stored["browser_session_pairing"]["secret_hash"])
+        with self.assertRaises(HTTPException) as caught:
+            asyncio.run(self.module.consume_browser_session(self.json_request({"device_id": created.id, "pairing_secret": pairing["pairing_secret"]})))
+        self.assertEqual(caught.exception.status_code, 401)
+
+    def test_browser_session_heartbeat_and_revocation(self):
+        created = self.browser_device()
+        pairing = self.module.create_browser_session_pairing(created.id, self.control_request())
+        result = asyncio.run(self.module.consume_browser_session(self.json_request({"device_id": created.id, "pairing_secret": pairing["pairing_secret"]})))
+        heartbeat = Request({
+            "type": "http", "http_version": "1.1", "method": "POST", "scheme": "https",
+            "path": "/", "raw_path": b"/", "query_string": b"",
+            "headers": [(b"authorization", ("Bearer " + result["session_token"]).encode())],
+            "server": ("test", 443), "client": ("test", 1234),
+        })
+        self.assertEqual(self.module.browser_session_heartbeat(heartbeat)["status"], "connected")
+        self.assertEqual(self.module.public_device(self.module.load_devices()[0]).browser_session_status, "connected")
+        self.assertEqual(self.module.revoke_browser_session(created.id, self.control_request())["status"], "revoked")
+        with self.assertRaises(HTTPException) as caught:
+            self.module.browser_session_heartbeat(heartbeat)
+        self.assertEqual(caught.exception.status_code, 401)
+
+    def test_browser_session_pairing_rejects_non_browser_devices(self):
+        created = self.new_device()
+        with self.assertRaises(HTTPException) as caught:
+            self.module.create_browser_session_pairing(created.id, self.control_request())
+        self.assertEqual(caught.exception.status_code, 409)
 
     def test_browser_profile_cannot_be_linked_to_meshcentral(self):
         created = self.module.create_device(

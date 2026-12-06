@@ -191,6 +191,7 @@ data:
         method: str,
         path: str,
         request: Request,
+        include_authorization: bool = False,
     ):
         body = await request.body()
 
@@ -208,6 +209,10 @@ data:
 
             if value:
                 headers[name] = value
+
+        if include_authorization and request.headers.get("Authorization"):
+            headers["Authorization"] = request.headers["Authorization"]
+
 
         try:
             async with httpx.AsyncClient(timeout=35.0) as client:
@@ -631,6 +636,44 @@ data:
             raise HTTPException(status_code=404, detail="device not found")
         return await registry_control_request("DELETE", f"/api/devices/{device_id}/shares/{shared_user_id}")
 
+
+    @app.post("/api/devices/{device_id}/browser-session/pairing")
+    async def create_browser_session_pairing(device_id: str, request: Request):
+        identity = await verify_user(request)
+        devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+        device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+        if device is None or str(device.get("platform") or "").lower() != "browser" or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+            raise HTTPException(status_code=404, detail="browser profile not found")
+        return await registry_control_request("POST", f"/api/devices/{device_id}/browser-session/pairing", b"{}", parse_json=True)
+
+    @app.get("/api/devices/{device_id}/browser-session")
+    async def get_browser_session_status(device_id: str, request: Request):
+        identity = await verify_user(request)
+        devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+        device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+        if device is None or str(device.get("platform") or "").lower() != "browser" or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+            raise HTTPException(status_code=404, detail="browser profile not found")
+        return {"device_id": device_id, "status": device.get("browser_session_status", "not_paired"), "last_seen": device.get("browser_session_last_seen")}
+
+    @app.delete("/api/devices/{device_id}/browser-session")
+    async def revoke_browser_session(device_id: str, request: Request):
+        identity = await verify_user(request)
+        devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+        device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+        if device is None or str(device.get("platform") or "").lower() != "browser" or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+            raise HTTPException(status_code=404, detail="browser profile not found")
+        return await registry_control_request("DELETE", f"/api/devices/{device_id}/browser-session", parse_json=True)
+
+    @app.post("/api/browser-session/consume")
+    async def consume_browser_session(request: Request):
+        body = await request.body()
+        if len(body) > 4096:
+            raise HTTPException(status_code=413, detail="browser pairing request too large")
+        return await registry_request("POST", "/api/browser-session/consume", request)
+
+    @app.post("/api/browser-session/heartbeat")
+    async def browser_session_heartbeat(request: Request):
+        return await registry_request("POST", "/api/browser-session/heartbeat", request, include_authorization=True)
 
     @app.post("/api/devices/{device_id}/pairing")
     async def create_pairing_session(device_id: str, request: Request):

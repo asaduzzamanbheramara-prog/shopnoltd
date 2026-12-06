@@ -307,7 +307,7 @@
       "version_detection": "navigator.userAgentData where available; userAgent fallback",
       "versions": [
         {
-          "range": "Chrome / Edge / Firefox / Safari / Opera current and previous major",
+          "range": "Chromium-based Chrome and Edge current and previous major",
           "status": "candidate_requires_validation"
         }
       ],
@@ -319,10 +319,10 @@
           "browser extension / authenticated web session"
         ],
         "entrypoint": null,
-        "status": "profile_only_extension_not_implemented"
+        "status": "presence_connector_candidate_requires_validation"
       },
       "capabilities": {
-        "browser_session": "profile_only",
+        "browser_session": "presence_only_candidate_requires_validation",
         "native_agent": "not_applicable"
       }
     },

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shopnoltd Browser Session</title><style>
+body{font:14px system-ui,sans-serif;width:310px;padding:16px;color:#172033}h1{font-size:17px;margin:0 0 8px}p{color:#526176;line-height:1.45}label{display:block;margin:12px 0 5px}input{box-sizing:border-box;width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:7px}button{margin-top:12px;padding:9px 12px;border:0;border-radius:7px;background:#0f172a;color:white;font-weight:600;cursor:pointer}button.secondary{background:#475569}#status{margin-top:12px;overflow-wrap:anywhere;color:#166534}
+</style></head>
+<body>
+<h1>Shopnoltd Browser Session</h1>
+<p>Pair this browser profile using the device ID and one-time code from your signed-in Shopnoltd Devices page. This connector reports presence only; it does not read tabs, pages, or browser content.</p>
+<label for="device">Device ID</label><input id="device" autocomplete="off" spellcheck="false">
+<label for="code">One-time pairing code</label><input id="code" type="password" autocomplete="off">
+<button id="pair">Pair browser profile</button>
+<button id="revoke" class="secondary">Disconnect this browser</button>
+<div id="status" role="status"></div>
+<script src="popup.js"></script>
+</body></html>
