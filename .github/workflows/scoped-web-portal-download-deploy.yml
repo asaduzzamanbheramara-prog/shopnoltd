@@ -38,6 +38,25 @@ jobs:
           set -Eeuo pipefail
           trap 'rc=$?; printf "::error::Web Portal preflight command failed (exit=%s): %s\\n" "$rc" "$BASH_COMMAND"; exit "$rc"' ERR
 
+          if ! command -v kubectl >/dev/null 2>&1; then
+            if [ -x /usr/local/bin/k3s ]; then
+              wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+              mkdir -p "$wrapper_dir"
+              cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+              chmod 0755 "$wrapper_dir/kubectl"
+              export PATH="$wrapper_dir:$PATH"
+              echo "$wrapper_dir" >> "$GITHUB_PATH"
+              echo "Using the installed K3s kubectl wrapper on the trusted runner."
+            else
+              echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on the self-hosted runner."
+              exit 1
+            fi
+          fi
+
           for binary in kubectl curl jq; do
             if ! command -v "$binary" >/dev/null 2>&1; then
               echo "::error::Required command is missing on the self-hosted runner: $binary"
@@ -47,7 +66,7 @@ jobs:
           done
 
           kubeconfig="${KUBECONFIG:-$HOME/.kube/config}"
-          if [ ! -s "$kubeconfig" ]; then
+          if [ ! -s "$kubeconfig" ] && [ ! -x /usr/local/bin/k3s ]; then
             echo "::error::Kubeconfig is missing or empty for runner user $(id -un): $kubeconfig"
             echo "No Kubernetes resource was read or changed."
             exit 1
