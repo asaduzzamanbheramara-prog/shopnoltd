@@ -19,12 +19,12 @@ LEGACY_UI = (REPO / "k8s/services/remote-device/ui-configmap-v2.yaml").read_text
 class BrowserProfileContractTests(unittest.TestCase):
     def test_browser_profile_is_not_a_native_executor(self):
         browser = next(item for item in MANIFEST["platforms"] if item["id"] == "browser")
-        self.assertEqual(browser["installer"]["status"], "profile_only_extension_not_implemented")
-        self.assertEqual(browser["capabilities"]["browser_session"], "profile_only")
+        self.assertEqual(browser["installer"]["status"], "presence_connector_candidate_requires_validation")
+        self.assertEqual(browser["capabilities"]["browser_session"], "presence_only_candidate_requires_validation")
         self.assertEqual(browser["capabilities"]["native_agent"], "not_applicable")
 
     def test_compatibility_matrix_discloses_missing_extension(self):
-        self.assertIn("| Browser | Authenticated browser profile only | Profile record only; extension and authenticated browser-session control not implemented |", COMPATIBILITY)
+        self.assertIn("| Browser | Authenticated browser profile + optional presence-only extension | 12-hour authenticated heartbeat session; no tab, page, host, or remote-control access; candidate pending CI and browser E2E validation |", COMPATIBILITY)
 
     def test_ui_does_not_offer_browser_auto_connect(self):
         self.assertIn("const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)", DEVICES_UI)
