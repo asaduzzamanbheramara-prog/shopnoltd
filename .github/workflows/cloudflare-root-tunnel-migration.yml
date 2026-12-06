@@ -1,0 +1,157 @@
+name: Migrate root domain to Cloudflare Tunnel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cloudflare-root-tunnel-migration.yml"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply the guarded root DNS migration"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-root-tunnel-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: ${{ github.event_name == 'push' || inputs.apply == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID || vars.CLOUDFLARE_ZONE_ID }}
+      TUNNEL_TARGET: 5d6e037a-7c09-4788-8532-11dba5fc1a72.cfargotunnel.com
+      ROOT_HOST: shopnoltd.dpdns.org
+      EXPECTED_RENDER_IPS: "216.24.57.16,216.24.57.18"
+    steps:
+      - name: Guard and migrate only the known Render apex records
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          command -v curl >/dev/null
+          command -v jq >/dev/null
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is not configured; no DNS changes were made."
+            exit 1
+          fi
+
+          api="https://api.cloudflare.com/client/v4"
+          headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+          zone="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID")"
+          jq -e --arg zone "shopnoltd.dpdns.org" '.success == true and .result.status == "active" and .result.name == $zone' <<<"$zone" >/dev/null || {
+            echo "::error::The configured Cloudflare zone ID is not the active shopnoltd.dpdns.org zone; no DNS changes were made."
+            exit 1
+          }
+
+          render_origin_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://shopnoltd-web-portal.onrender.com/)"
+          api_preflight_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://api.shopnoltd.dpdns.org/health)"
+          devices_preflight_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://devices.shopnoltd.dpdns.org/)"
+          if [ "$render_origin_status" != "200" ] || [ "$api_preflight_status" != "200" ] || [ "$devices_preflight_status" != "200" ]; then
+            echo "::error::Pre-migration origin checks failed (Render=$render_origin_status API=$api_preflight_status Devices=$devices_preflight_status); no DNS changes were made."
+            exit 1
+          fi
+
+          records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
+          jq -e '.success == true' <<<"$records" >/dev/null
+          routing_count="$(jq '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")] | length' <<<"$records")"
+          a_count="$(jq '[.result[] | select(.type == "A")] | length' <<<"$records")"
+          aaaa_count="$(jq '[.result[] | select(.type == "AAAA")] | length' <<<"$records")"
+          cname_count="$(jq '[.result[] | select(.type == "CNAME")] | length' <<<"$records")"
+          a_ips="$(jq -r '[.result[] | select(.type == "A") | .content] | sort | join(",")' <<<"$records")"
+          a_dns_only="$(jq -r '[.result[] | select(.type == "A")] | all(.[]; .proxied == false)' <<<"$records")"
+          current_cname="$(jq -r '[.result[] | select(.type == "CNAME")][0].content // empty' <<<"$records")"
+          current_proxy="$(jq -r '[.result[] | select(.type == "CNAME")][0].proxied // false' <<<"$records")"
+
+          original_posts="$(jq -c '[.result[] | select(.type == "A") | {type,name,content,ttl,proxied,comment,tags,settings} | with_entries(select(.value != null))]' <<<"$records")"
+          did_change=0
+
+          if [ "$routing_count" -eq 1 ] && [ "$cname_count" -eq 1 ] && [ "$current_cname" = "$TUNNEL_TARGET" ] && [ "$current_proxy" = "true" ]; then
+            echo "VERIFIED: root already points to the existing proxied Cloudflare Tunnel."
+          else
+            if [ "$routing_count" -ne 2 ] || [ "$a_count" -ne 2 ] || [ "$aaaa_count" -ne 0 ] || [ "$cname_count" -ne 0 ] || [ "$a_ips" != "$EXPECTED_RENDER_IPS" ] || [ "$a_dns_only" != "true" ]; then
+              echo "::error::Root DNS records differ from the exact known Render A-record pair; refusing to guess or delete anything."
+              echo "Observed routing-record counts: total=$routing_count A=$a_count AAAA=$aaaa_count CNAME=$cname_count."
+              echo "No DNS changes were made."
+              exit 1
+            fi
+
+            delete_ids="$(jq -c '[.result[] | select(.type == "A") | {id}]' <<<"$records")"
+            payload="$(jq -cn --arg host "$ROOT_HOST" --arg target "$TUNNEL_TARGET" --argjson deletes "$delete_ids" '{deletes:$deletes,posts:[{type:"CNAME",name:$host,content:$target,ttl:1,proxied:true,comment:"Shopnoltd root routed through existing Cloudflare Tunnel; static origin remains Render"}]}')"
+            response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records/batch" --data "$payload")"
+            jq -e '.success == true' <<<"$response" >/dev/null || {
+              echo "::error::Cloudflare rejected the guarded DNS batch; no further changes were attempted."
+              exit 1
+            }
+            did_change=1
+            echo "Applied one guarded DNS batch: replaced only the two verified Render A records with the existing proxied Tunnel CNAME."
+          fi
+
+          verify_records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
+          jq -e --arg target "$TUNNEL_TARGET" '[.result[] | select(.type == "CNAME" and .content == $target and .proxied == true)] | length == 1' <<<"$verify_records" >/dev/null
+          jq -e '[.result[] | select(.type == "A" or .type == "AAAA")] | length == 0' <<<"$verify_records" >/dev/null
+
+          rollback_root() {
+            if [ "$did_change" -ne 1 ]; then
+              echo "No DNS rollback needed because this workflow did not change the root record."
+              return 0
+            fi
+            current="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
+            cname_id="$(jq -r --arg target "$TUNNEL_TARGET" '[.result[] | select(.type == "CNAME" and .content == $target)][0].id // empty' <<<"$current")"
+            if [ -z "$cname_id" ]; then
+              echo "::error::Could not locate the migrated CNAME for safe rollback."
+              return 1
+            fi
+            deletes="$(jq -cn --arg id "$cname_id" '[{id:$id}]')"
+            rollback_payload="$(jq -cn --argjson deletes "$deletes" --argjson posts "$original_posts" '{deletes:$deletes,posts:$posts}')"
+            rollback_response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records/batch" --data "$rollback_payload")"
+            jq -e '.success == true' <<<"$rollback_response" >/dev/null || {
+              echo "::error::Automatic DNS rollback was rejected; restore the saved Render A records from Cloudflare DNS history."
+              return 1
+            }
+            echo "ROLLBACK VERIFIED: restored the original Render A records."
+          }
+
+          purge_payload="$(jq -cn --arg root "https://$ROOT_HOST" '{files:[$root + "/", $root + "/api/v1/users/me", $root + "/profile", $root + "/download/Shopnoltd.apk", $root + "/download/Shopnoltd-Admin.apk", $root + "/download/ShopnoltdCollect.apk"]}')"
+          purge_status="$(curl --silent --show-error --max-time 30 -o /tmp/shopnoltd-cf-purge.json -w '%{http_code}' -X POST "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID/purge_cache" --data "$purge_payload" || true)"
+          if [ "$purge_status" = "200" ] && jq -e '.success == true' /tmp/shopnoltd-cf-purge.json >/dev/null 2>&1; then
+            echo "Purged cached root and dynamic-route responses."
+          else
+            echo "Cache purge permission was unavailable; waiting for the known 5-minute Render HTML cache TTL before testing routes."
+            sleep 310
+          fi
+          rm -f /tmp/shopnoltd-cf-purge.json
+          echo "Waiting briefly for DNS and Tunnel propagation."
+          sleep 30
+
+          root_status="$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "https://$ROOT_HOST/")"
+          api_headers_file="$(mktemp)"
+          api_body_file="$(mktemp)"
+          api_status="$(curl --silent --show-error --max-time 30 -D "$api_headers_file" -o "$api_body_file" -w '%{http_code}' "https://$ROOT_HOST/api/v1/users/me")"
+          api_json="$(grep -qi 'content-type: application/json' "$api_headers_file" && echo yes || echo no)"
+          download_headers_file="$(mktemp)"
+          download_status="$(curl --silent --show-error --max-time 30 -D "$download_headers_file" -o /dev/null -w '%{http_code}' "https://$ROOT_HOST/download/Shopnoltd.apk")"
+          download_location="$(awk 'tolower($1) == "location:" {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$download_headers_file" | tail -n 1)"
+          api_health="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://api.shopnoltd.dpdns.org/health)"
+          devices_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://devices.shopnoltd.dpdns.org/)"
+
+          rm -f "$api_headers_file" "$api_body_file" "$download_headers_file"
+          echo "Post-migration checks: root=$root_status API-route=$api_status API-json=$api_json APK=$download_status API-health=$api_health devices=$devices_status."
+
+          expected_location="https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd.apk"
+          if [ "$root_status" = "200" ] && { [ "$api_status" = "401" ] || [ "$api_status" = "403" ]; } && [ "$api_json" = "yes" ] && [ "$download_status" = "302" ] && [ "$download_location" = "$expected_location" ] && [ "$api_health" = "200" ] && [ "$devices_status" = "200" ]; then
+            echo "SUCCESS: root static website, authenticated API route, APK redirect, API health, and Devices portal are verified."
+            exit 0
+          fi
+
+          echo "::error::A root/dynamic route smoke test failed. Restoring the original Render DNS records where this workflow changed them."
+          rollback_root || true
+          exit 1
