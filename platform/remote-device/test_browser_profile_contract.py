@@ -31,6 +31,7 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("Browser profiles do not run a native agent; extension and session control are not implemented yet.", DEVICES_UI)
         self.assertIn("browserProfileOnly ? 'Profile only'", DEVICES_UI)
         self.assertIn("platform === 'browser' ? 'Register Profile' : 'Connect Device'", DEVICES_UI)
+        self.assertIn("device.meshcentral_node_id && !mobile && !browserProfileOnly", DEVICES_UI)
 
     def test_browser_profiles_are_blocked_from_meshcentral_routes(self):
         message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
