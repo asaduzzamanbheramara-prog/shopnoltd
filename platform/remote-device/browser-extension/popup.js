@@ -1,35 +1,88 @@
 const API = "https://devices.shopnoltd.dpdns.org";
 const $ = (id) => document.getElementById(id);
+const STORAGE_KEYS = ["deviceId", "sessionToken", "expiresAt", "sessionMode"];
+
+function setStatus(message, state = "info") {
+  $("status").textContent = message;
+  $("status").dataset.state = state;
+}
+
 async function showState() {
   const data = await chrome.storage.local.get(["deviceId", "expiresAt", "sessionMode"]);
   $("device").value = data.deviceId || "";
-  const duration = data.sessionMode === "renewable" ? " · Unlimited (auto-renewing while active)" : (data.expiresAt ? " · session expires " + new Date(data.expiresAt).toLocaleString() : "");
-  $("status").textContent = data.deviceId ? "Paired device: " + data.deviceId + duration : "Not paired";
+  if (!data.deviceId) {
+    setStatus("Not paired");
+    return;
+  }
+  if (!Number.isFinite(data.expiresAt) || Date.now() >= data.expiresAt) {
+    setStatus("Session expired. Pair this browser again.", "error");
+    return;
+  }
+  const duration = data.sessionMode === "renewable"
+    ? " · auto-renewing while active"
+    : " · expires " + new Date(data.expiresAt).toLocaleString();
+  setStatus("Paired device: " + data.deviceId + duration, "success");
 }
+
 $("pair").addEventListener("click", async () => {
   const deviceId = $("device").value.trim();
   const pairingSecret = $("code").value.trim();
-  if (!deviceId || !pairingSecret) { $("status").textContent = "Enter both the device ID and one-time pairing code."; return; }
+  if (!deviceId || !pairingSecret) {
+    setStatus("Enter both the device ID and one-time pairing code.", "error");
+    return;
+  }
+
   $("pair").disabled = true;
-  $("status").textContent = "Pairing…";
+  $("revoke").disabled = true;
+  setStatus("Pairing…");
   try {
     const response = await fetch(API + "/api/browser-session/consume", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ device_id: deviceId, pairing_secret: pairingSecret })
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.detail || "Pairing failed");
-    await chrome.storage.local.set({ deviceId: result.device_id, sessionToken: result.session_token, expiresAt: Date.now() + result.expires_in_seconds * 1000, sessionMode: result.session_mode || "fixed" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = typeof result.detail === "string" ? result.detail : "Pairing failed. Check the device ID and one-time code.";
+      throw new Error(detail);
+    }
+
+    if (typeof result.device_id !== "string" || !result.device_id ||
+        typeof result.session_token !== "string" || !result.session_token ||
+        !Number.isFinite(result.expires_in_seconds) || result.expires_in_seconds <= 0) {
+      throw new Error("The server returned an invalid pairing response. Please try again.");
+    }
+
+    await chrome.storage.local.set({
+      deviceId: result.device_id,
+      sessionToken: result.session_token,
+      expiresAt: Date.now() + result.expires_in_seconds * 1000,
+      sessionMode: result.session_mode === "renewable" ? "renewable" : "fixed"
+    });
     $("code").value = "";
-    $("status").textContent = "Paired. Presence heartbeat is active.";
+    setStatus("Paired. Browser presence heartbeat is active.", "success");
     await chrome.runtime.sendMessage({ type: "SHOPNOLTD_HEARTBEAT_NOW" }).catch(() => {});
-  } catch (error) { $("status").textContent = error.message; }
-  finally { $("pair").disabled = false; }
+  } catch (error) {
+    $("code").value = "";
+    setStatus(error instanceof Error ? error.message : "Pairing failed. Please try again.", "error");
+  } finally {
+    $("pair").disabled = false;
+    $("revoke").disabled = false;
+  }
 });
+
 $("revoke").addEventListener("click", async () => {
-  await chrome.storage.local.remove(["deviceId", "sessionToken", "expiresAt", "sessionMode"]);
-  $("code").value = "";
-  $("status").textContent = "Disconnected locally. To revoke server-side access, use the Shopnoltd Devices dashboard.";
+  $("pair").disabled = true;
+  $("revoke").disabled = true;
+  try {
+    await chrome.storage.local.remove(STORAGE_KEYS);
+    $("code").value = "";
+    setStatus("Disconnected locally. To revoke server-side access, use the Shopnoltd Devices dashboard.", "success");
+    $("device").value = "";
+  } finally {
+    $("pair").disabled = false;
+    $("revoke").disabled = false;
+  }
 });
-showState();
+
+showState().catch(() => setStatus("Could not read the local browser session.", "error"));
