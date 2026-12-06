@@ -47,7 +47,7 @@ $("pair").addEventListener("click", async () => {
       throw new Error(detail);
     }
 
-    if (typeof result.device_id !== "string" || !result.device_id ||
+    if (typeof result.device_id !== "string" || result.device_id !== deviceId ||
         typeof result.session_token !== "string" || !result.session_token ||
         !Number.isFinite(result.expires_in_seconds) || result.expires_in_seconds <= 0) {
       throw new Error("The server returned an invalid pairing response. Please try again.");
