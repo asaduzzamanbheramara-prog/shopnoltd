@@ -59,10 +59,16 @@ class KeycloakMCPTokenVerifier(TokenVerifier):
                 options={"require_exp": True, "require_sub": True},
             )
             raw_scopes = claims.get("scope", "")
-            scopes = raw_scopes.split() if isinstance(raw_scopes, str) else list(raw_scopes or [])
+            # OAuth scope claims must be a space-delimited string; reject
+            # arrays, objects, nulls, and other malformed token payloads.
+            if not isinstance(raw_scopes, str):
+                return None
+            scopes = raw_scopes.split()
             if REQUIRED_SCOPE not in scopes:
                 return None
-            subject = str(claims.get("sub", ""))
+            subject = claims.get("sub")
+            if not isinstance(subject, str):
+                return None
             if not agent.USER_RE.fullmatch(subject):
                 return None
             return AccessToken(
