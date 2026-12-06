@@ -256,8 +256,9 @@ def sync_client(token, client_id):
         sync_ai_audience_mapper(token, client_uuid)
         sync_storage_audience_mapper(token, client_uuid)
         sync_mail_audience_mapper(token, client_uuid)
+        sync_audience_mapper(token, client_uuid, canonical_name=MCP_AUDIENCE_MAPPER_NAME, repair_name=MCP_AUDIENCE_REPAIR_MAPPER_NAME, audience="shopno-agent-mcp")
         print(f"[OK] created {client_id} client")
-        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service and mail-service JWT audiences")
+        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
 
 
 
