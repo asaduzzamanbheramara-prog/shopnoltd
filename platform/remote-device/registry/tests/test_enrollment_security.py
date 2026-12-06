@@ -274,7 +274,7 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
         self.assertEqual(stored["browser_session"]["token_hash"], self.module.hashlib.sha256(result["session_token"].encode()).hexdigest())\n        self.assertIsNone(stored["browser_session_pairing"]["secret_hash"])
         with self.assertRaises(HTTPException) as caught:
             asyncio.run(self.module.consume_browser_session(self.json_request({"device_id": created.id, "pairing_secret": pairing["pairing_secret"]})))
-        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.status_code, 401)
 
     def test_browser_session_heartbeat_and_revocation(self):
         created = self.browser_device()
