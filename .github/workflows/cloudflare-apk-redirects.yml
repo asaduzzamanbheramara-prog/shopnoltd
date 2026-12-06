@@ -88,4 +88,4 @@ jobs:
           apply_rule "/download/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
           apply_rule "/downloads/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
 
-          echo "All six Shopnoltd APK redirect rules are confirmed by the Cloudflare API."
+          echo "Cloudflare API confirmed all six Shopnoltd APK redirect rules."
