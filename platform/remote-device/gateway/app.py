@@ -639,7 +639,10 @@ async def create_browser_session_pairing(device_id: str, request: Request):
     device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
     if device is None or str(device.get("platform") or "").lower() != "browser" or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
         raise HTTPException(status_code=404, detail="browser profile not found")
-    return await registry_control_request("POST", f"/api/devices/{device_id}/browser-session/pairing", b"{}", parse_json=True)
+    body = await request.body()
+    if len(body) > 4096:
+        raise HTTPException(status_code=413, detail="browser session options too large")
+    return await registry_control_request("POST", f"/api/devices/{device_id}/browser-session/pairing", body or b"{}", parse_json=True)
 
 @app.get("/api/devices/{device_id}/browser-session")
 async def get_browser_session_status(device_id: str, request: Request):
