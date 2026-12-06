@@ -41,18 +41,23 @@ jobs:
 
           api="https://api.cloudflare.com/client/v4"
           headers=(-H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json")
-          zone="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID")"
-          jq -e '.success == true and .result.status == "active" and .result.name == "shopnoltd.dpdns.org"' <<<"$zone" >/dev/null || {
-            echo "::error::Configured zone is not the active shopnoltd.dpdns.org zone; no redirect changes made."
+          zone_lookup="$(curl --silent --show-error "${headers[@]}" --get "$api/zones" --data-urlencode "name=shopnoltd.dpdns.org")"
+          if ! jq -e '.success == true and ([.result[] | select(.name == "shopnoltd.dpdns.org" and .status == "active")] | length == 1)' <<<"$zone_lookup" >/dev/null; then
+            echo "::error::Cloudflare API could not resolve exactly one active shopnoltd.dpdns.org zone. No redirect changes made."
+            jq -c '{success,errors:[.errors[]? | {code,message}],matching_active_zones:([.result[]? | select(.name == "shopnoltd.dpdns.org" and .status == "active")] | length)}' <<<"$zone_lookup"
             exit 1
-          }
+          fi
+          zone_id="$(jq -r '.result[] | select(.name == "shopnoltd.dpdns.org" and .status == "active") | .id' <<<"$zone_lookup")"
+          if [ -n "${CLOUDFLARE_ZONE_ID:-}" ] && [ "$CLOUDFLARE_ZONE_ID" != "$zone_id" ]; then
+            echo "NOTICE: Configured zone ID did not match the active domain zone; using the API-verified zone ID for shopnoltd.dpdns.org."
+          fi
 
-          entrypoint_status="$(curl --silent --show-error -o /tmp/cf-entrypoint.json -w '%{http_code}' "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID/rulesets/phases/http_request_dynamic_redirect/entrypoint")"
+          entrypoint_status="$(curl --silent --show-error -o /tmp/cf-entrypoint.json -w '%{http_code}' "${headers[@]}" "$api/zones/$zone_id/rulesets/phases/http_request_dynamic_redirect/entrypoint")"
           if [ "$entrypoint_status" = "200" ]; then
             ruleset_id="$(jq -r '.result.id // empty' /tmp/cf-entrypoint.json)"
           elif [ "$entrypoint_status" = "404" ]; then
             create_payload='{"name":"Shopnoltd APK download redirects","kind":"zone","phase":"http_request_dynamic_redirect","rules":[]}'
-            created="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/rulesets" --data "$create_payload")"
+            created="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$zone_id/rulesets" --data "$create_payload")"
             jq -e '.success == true' <<<"$created" >/dev/null || { echo "::error::Could not create the Cloudflare redirect ruleset."; jq -c '.errors' <<<"$created"; exit 1; }
             ruleset_id="$(jq -r '.result.id // empty' <<<"$created")"
           else
