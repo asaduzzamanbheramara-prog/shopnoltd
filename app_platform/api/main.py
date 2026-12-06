@@ -1,7 +1,12 @@
 import asyncio
+import math
 import os
 import secrets
+import threading
+import time
 from datetime import datetime
+
+import httpx
 
 import stripe
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -228,6 +233,92 @@ CURRENCY_INFO = {
 }
 
 
+FALLBACK_EXCHANGE_RATES = dict(EXCHANGE_RATES)
+RATE_CACHE_SECONDS = 3600
+RATE_FAILURE_RETRY_SECONDS = 300
+_rate_cache = {
+    "fetched_at": 0.0,
+    "date": None,
+    "source": "static_fallback",
+    "fallback_currencies": list(FALLBACK_EXCHANGE_RATES),
+    "currency_sources": {},
+}
+_rate_lock = threading.Lock()
+
+
+def refresh_exchange_rates(force: bool = False) -> dict:
+    """Refresh indicative reference rates from Frankfurter; never block payments on FX."""
+    global EXCHANGE_RATES
+    now = time.monotonic()
+    with _rate_lock:
+        age = now - _rate_cache["fetched_at"]
+        ttl = RATE_FAILURE_RETRY_SECONDS if _rate_cache["source"] == "static_fallback" else RATE_CACHE_SECONDS
+        if not force and _rate_cache["fetched_at"] and age < ttl:
+            return dict(_rate_cache)
+
+        quotes = ",".join(code for code in FALLBACK_EXCHANGE_RATES if code != "USD")
+        try:
+            response = httpx.get(
+                "https://api.frankfurter.dev/v2/rates",
+                params={"base": "USD", "quotes": quotes},
+                timeout=5.0,
+            )
+            response.raise_for_status()
+            rows = response.json()
+            if not isinstance(rows, list):
+                raise ValueError("Unexpected exchange-rate response")
+
+            rates = {"USD": 1.0}
+            currency_sources = {"USD": "base"}
+            observed_dates = set()
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                quote = str(row.get("quote") or "").upper()
+                value = row.get("rate")
+                if quote not in FALLBACK_EXCHANGE_RATES:
+                    continue
+                try:
+                    numeric_rate = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(numeric_rate) or numeric_rate <= 0:
+                    continue
+                rates[quote] = numeric_rate
+                currency_sources[quote] = "Frankfurter"
+                if row.get("date"):
+                    observed_dates.add(str(row["date"]))
+
+            if len(rates) < 2:
+                raise ValueError("Exchange-rate provider returned no usable rates")
+
+            fallback_currencies = []
+            for code, value in FALLBACK_EXCHANGE_RATES.items():
+                if code not in rates:
+                    rates[code] = value
+                    currency_sources[code] = "static_fallback"
+                    fallback_currencies.append(code)
+
+            EXCHANGE_RATES = rates
+            _rate_cache.update({
+                "fetched_at": now,
+                "date": max(observed_dates) if observed_dates else None,
+                "source": "Frankfurter reference rates",
+                "fallback_currencies": fallback_currencies,
+                "currency_sources": currency_sources,
+            })
+        except Exception:
+            EXCHANGE_RATES = dict(FALLBACK_EXCHANGE_RATES)
+            _rate_cache.update({
+                "fetched_at": now,
+                "date": None,
+                "source": "static_fallback",
+                "fallback_currencies": list(FALLBACK_EXCHANGE_RATES),
+                "currency_sources": {code: "static_fallback" for code in FALLBACK_EXCHANGE_RATES},
+            })
+        return dict(_rate_cache)
+
+
 # ==================== HELPER FUNCTIONS ====================
 def new_id(prefix):
     return f"{prefix}_{secrets.token_hex(8)}"
@@ -246,16 +337,17 @@ def log_action(action, user_id, details):
 
 
 def convert_currency(amount, from_curr, to_curr):
-    """Convert amount from one currency to another"""
+    """Convert using cached indicative reference rates; fees and provider quotes are separate."""
+    refresh_exchange_rates()
+    rates = EXCHANGE_RATES.copy()
     if from_curr == to_curr:
         return amount, 1.0
-    if from_curr not in EXCHANGE_RATES or to_curr not in EXCHANGE_RATES:
+    if from_curr not in rates or to_curr not in rates:
         raise HTTPException(400, f"Unsupported currency: {from_curr} or {to_curr}")
 
-    # Convert via USD (base currency)
-    usd_amount = amount / EXCHANGE_RATES[from_curr]
-    converted = usd_amount * EXCHANGE_RATES[to_curr]
-    rate = EXCHANGE_RATES[to_curr] / EXCHANGE_RATES[from_curr]
+    usd_amount = amount / rates[from_curr]
+    converted = usd_amount * rates[to_curr]
+    rate = rates[to_curr] / rates[from_curr]
     return round(converted, 2), round(rate, 6)
 
 
@@ -373,9 +465,11 @@ def get_audit_log(limit: int = 100, user_id: str = None):
 # ==================== CURRENCY EXCHANGE SYSTEM ====================
 @app.get("/api/exchange/rates")
 def get_exchange_rates():
-    """Get all current exchange rates"""
+    """Get cached daily reference rates with explicit source and fallback metadata."""
+    metadata = refresh_exchange_rates()
+    rates_snapshot = EXCHANGE_RATES.copy()
     rates = []
-    for curr, rate in EXCHANGE_RATES.items():
+    for curr, rate in rates_snapshot.items():
         info = CURRENCY_INFO.get(curr, {})
         rates.append(
             {
@@ -383,15 +477,19 @@ def get_exchange_rates():
                 "name": info.get("name", curr),
                 "symbol": info.get("symbol", ""),
                 "flag": info.get("flag", ""),
-                "rate_to_usd": 1.0 / rate,  # How many of this = 1 USD
-                "rate_from_usd": rate,  # How many USD = 1 of this
-                "updated_at": datetime.utcnow().isoformat(),
+                "rate_to_usd": 1.0 / rate,
+                "rate_from_usd": rate,
+                "source": metadata["currency_sources"].get(curr, "static_fallback"),
+                "rate_date": metadata["date"],
             }
         )
     return {
         "base": "USD",
         "rates": rates,
         "total_currencies": len(rates),
+        "source": metadata["source"],
+        "rate_date": metadata["date"],
+        "fallback_currencies": metadata["fallback_currencies"],
         "timestamp": datetime.utcnow().isoformat(),
     }
 
