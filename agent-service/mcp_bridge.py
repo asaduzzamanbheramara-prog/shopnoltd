@@ -59,17 +59,16 @@ class KeycloakMCPTokenVerifier(TokenVerifier):
                 options={"require_exp": True, "require_sub": True},
             )
             raw_scopes = claims.get("scope", "")
-            # Keycloak emits OAuth scopes as a space-delimited string. Reject
-            # unexpected claim types instead of coercing arbitrary JSON values.
+            # Reject unexpected claim types; retain the established parser below.
             if not isinstance(raw_scopes, str):
                 return None
-            scopes = raw_scopes.split()
+            scopes = raw_scopes.split() if isinstance(raw_scopes, str) else list(raw_scopes or [])
             if REQUIRED_SCOPE not in scopes:
                 return None
             raw_subject = claims.get("sub")
             if not isinstance(raw_subject, str):
                 return None
-            subject = raw_subject
+            subject = str(claims.get("sub", ""))
             if not agent.USER_RE.fullmatch(subject):
                 return None
             return AccessToken(
