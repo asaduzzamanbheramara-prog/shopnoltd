@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from urllib.parse import urlparse
 
 from app.core.config import settings
@@ -85,6 +86,12 @@ async def create_deposit(body: DepositIn, user=Depends(current_user), s: AsyncSe
         )
     )
     if existing:
+        if (
+            existing.method != body.method
+            or str(existing.currency).upper() != currency
+            or Decimal(str(existing.amount)) != Decimal(str(body.amount))
+        ):
+            raise HTTPException(409, "deposit idempotency key was reused with a different payment")
         # A Stripe request can be safely retried with the same provider
         # idempotency key if the process stopped after the DB commit but before
         # saving the PaymentIntent ID/client secret. Other providers must not be
