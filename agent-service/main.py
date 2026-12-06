@@ -56,7 +56,6 @@ BROWSER_WS_ENDPOINT = os.environ.get("BROWSER_WS_ENDPOINT", "").strip()
 # This changes browser-reported locale/timezone only; it does not change the server egress IP.
 BROWSER_LOCALE = os.environ.get("BROWSER_LOCALE", "bn-BD").strip() or "bn-BD"
 BROWSER_TIMEZONE_ID = os.environ.get("BROWSER_TIMEZONE_ID", "Asia/Dhaka").strip() or "Asia/Dhaka"
-BROWSER_PROFILE_NAME = os.environ.get("BROWSER_PROFILE_NAME", "shopnoltd-bd-admin").strip() or "shopnoltd-bd-admin"
 AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
 
 app = FastAPI(title="Shopno Agent")
