@@ -46,7 +46,8 @@ class BrowserProfileContractTests(unittest.TestCase):
         registry_message = "Browser profiles cannot be linked to MeshCentral; browser-session integration is not implemented."
         self.assertIn(registry_message, REGISTRY_CONFIGMAP)
         self.assertIn('if str(device.get("platform") or "").strip().lower() == "browser":', REGISTRY_CONFIGMAP)
-        self.assertIn('browser?"Profile only":esc(d.status)', LEGACY_UI)
+        self.assertIn('d.browser_session_status==="connected"', LEGACY_UI)
+        self.assertIn('Browser Session</span>', LEGACY_UI)
         self.assertIn('d.shared_access||mobile||browser', LEGACY_UI)
         self.assertIn('async function pairBrowser(id)', LEGACY_UI)
         self.assertIn('Unlimited while the extension is active', LEGACY_UI)
