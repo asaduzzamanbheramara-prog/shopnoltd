@@ -77,12 +77,12 @@ jobs:
             local path="$1" target="$2" expression payload current rule_id response
             expression="(http.host eq \"shopnoltd.dpdns.org\" and http.request.uri.path eq \"$path\")"
             payload="$(jq -cn --arg description "Shopnoltd APK 302: $path" --arg expression "$expression" --arg target "$target" '{description:$description,expression:$expression,enabled:true,action:"redirect",action_parameters:{from_value:{status_code:302,preserve_query_string:false,target_url:{value:$target}}}}')"
-            current="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/rulesets/$ruleset_id")"
+            current="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$zone_id/rulesets/$ruleset_id")"
             rule_id="$(jq -r --arg expression "$expression" '.result.rules[]? | select(.expression == $expression) | .id' <<<"$current" | head -n1)"
             if [ -n "$rule_id" ]; then
-              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PUT "$api/rulesets/$ruleset_id/rules/$rule_id" --data "$payload")"
+              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PUT "$api/zones/$zone_id/rulesets/$ruleset_id/rules/$rule_id" --data "$payload")"
             else
-              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/rulesets/$ruleset_id/rules" --data "$payload")"
+              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$zone_id/rulesets/$ruleset_id/rules" --data "$payload")"
             fi
             jq -e --arg expression "$expression" '.success == true and .result.expression == $expression and .result.action == "redirect" and .result.action_parameters.from_value.status_code == 302 and .result.action_parameters.from_value.preserve_query_string == false' <<<"$response" >/dev/null || {
               echo "::error::Cloudflare did not confirm the expected 302 rule for $path."
