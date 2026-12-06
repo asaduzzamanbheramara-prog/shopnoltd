@@ -12,6 +12,7 @@ resources:
 - namespaces/shopno-payments.yaml
 - namespaces/shopno-tools.yaml
 - namespaces/shopno-ingress.yaml
+- ingress/ingress-nginx-controller-configmap.yaml
 - services/observability
 - services/api-service
 - services/gateway
