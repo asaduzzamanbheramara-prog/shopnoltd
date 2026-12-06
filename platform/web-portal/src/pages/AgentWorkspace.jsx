@@ -295,7 +295,16 @@ export default function AgentWorkspace() {
                 {browserCatalog.countries.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
               </select>
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Language / locale
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Language
+              <select value={browserConfig.locale.split('_')[0]} onChange={(e) => {
+                const language = e.target.value
+                const preferred = `${language}_${browserConfig.country}`
+                updateBrowserConfig('locale', browserCatalog.locales.includes(preferred) ? preferred : language)
+              }} style={smallBtn}>
+                {browserCatalog.languages.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Locale
               <select value={browserConfig.locale} onChange={(e) => updateBrowserConfig('locale', e.target.value)} style={smallBtn}>
                 {browserCatalog.locales.map((item) => <option key={item} value={item}>{item.replace('_', '-')}</option>)}
               </select>
