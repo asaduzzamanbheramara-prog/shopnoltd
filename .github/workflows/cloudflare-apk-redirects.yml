@@ -80,12 +80,12 @@ jobs:
             current="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$zone_id/rulesets/$ruleset_id")"
             rule_id="$(jq -r --arg expression "$expression" '.result.rules[]? | select(.expression == $expression) | .id' <<<"$current" | head -n1)"
             if [ -n "$rule_id" ]; then
-              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PUT "$api/zones/$zone_id/rulesets/$ruleset_id/rules/$rule_id" --data "$payload")"
+              response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PATCH "$api/zones/$zone_id/rulesets/$ruleset_id/rules/$rule_id" --data "$payload")"
             else
               response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$zone_id/rulesets/$ruleset_id/rules" --data "$payload")"
             fi
             jq -c '{success,rule:{id:.result.id,action:.result.action,expression:.result.expression,action_parameters:.result.action_parameters},errors:[.errors[]? | {code,message}]}' <<<"$response"
-            jq -e --arg expression "$expression" '.success == true and .result.expression == $expression and .result.action == "redirect" and .result.action_parameters.from_value.status_code == 302 and .result.action_parameters.from_value.preserve_query_string == false' <<<"$response" >/dev/null || {
+            jq -e --arg expression "$expression" '.success == true and any(.result.rules[]?; .expression == $expression and .action == "redirect" and .action_parameters.from_value.status_code == 302 and .action_parameters.from_value.preserve_query_string == false)' <<<"$response" >/dev/null || {
               echo "::error::Cloudflare did not confirm the expected 302 rule for $path."
               jq -c '.errors' <<<"$response" || true
               exit 1
