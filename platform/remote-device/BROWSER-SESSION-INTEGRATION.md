@@ -48,8 +48,9 @@ The repository now contains a Chrome Manifest V3 extension at `browser-extension
 2. The gateway creates a random one-time pairing code valid for 10 minutes. Only its SHA-256 hash is stored in the registry.
 3. The user loads the extension unpacked from `platform/remote-device/browser-extension`, then enters the Device ID and pairing code in the extension popup.
 4. The extension exchanges the code over HTTPS. The registry consumes it once and returns a random session token; only the token hash is stored server-side.
-5. The extension stores its session token in extension-local storage and sends a heartbeat once per minute. Sessions expire after 12 hours.
-6. The owner can revoke the server-side session from My Devices. Revocation invalidates the stored token hash.
+5. The owner chooses a 12-hour fixed session or **Unlimited (renewable)**. Renewable mode extends a 12-hour rolling lease on each authenticated heartbeat; it remains active while the extension is running and checking in, and expires 12 hours after the last heartbeat.
+6. The extension stores its session token in extension-local storage and sends a heartbeat once per minute. The server returns the updated lease expiry; the extension refreshes its local expiry from that response.
+7. The owner can revoke the server-side session from My Devices at any time. Revocation invalidates the stored token hash.
 
 ### API boundary
 
