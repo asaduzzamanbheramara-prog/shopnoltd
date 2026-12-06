@@ -48,6 +48,10 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn('if str(device.get("platform") or "").strip().lower() == "browser":', REGISTRY_CONFIGMAP)
         self.assertIn('browser?"Profile only":esc(d.status)', LEGACY_UI)
         self.assertIn('d.shared_access||mobile||browser', LEGACY_UI)
+        self.assertIn('async function pairBrowser(id)', LEGACY_UI)
+        self.assertIn('Unlimited while the extension is active', LEGACY_UI)
+        self.assertIn('session_mode:sessionMode', LEGACY_UI)
+        self.assertIn('async function revokeBrowserSession(id)', LEGACY_UI)
 
     def test_future_integration_requires_separate_auth_and_consent(self):
         self.assertIn("derive ownership from the verified identity", INTEGRATION)
