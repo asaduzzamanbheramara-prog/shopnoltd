@@ -19,7 +19,7 @@ A version range marked `candidate_requires_validation` is a test target, **not a
 | LG webOS TV | No installer | Not implemented |
 | Roku TV | No installer | Not implemented |
 | iOS / iPadOS | No native agent | Not implemented |
-| Browser | Authenticated browser profile only | Extension and browser-session control not implemented |
+| Browser | Authenticated browser profile only | Profile record only; extension and authenticated browser-session control not implemented |
 | Render | No device agent | Must use a separate Render service integration, never a Windows host installer |
 
 ## Installer and enrollment requirements
@@ -31,7 +31,7 @@ A version range marked `candidate_requires_validation` is a test target, **not a
 5. Platform selection must be explicit when browser detection is ambiguous. Browser user-agent data is advisory; the installed agent is authoritative for OS version and architecture.
 6. Android setup must be presented as a Termux command and must never return a Windows `.cmd` or `.exe` artifact.
 7. TV and iOS categories must not show a fake Auto Connect action until a platform-native implementation exists.
-8. Browser and Render profiles are not native host executors.
+8. Browser and Render profiles are not native host executors. Browser profiles must display a profile-only state; do not offer native Auto Connect, pairing, or MeshCentral controls until a dedicated browser integration exists.
 
 ## Required release gates
 

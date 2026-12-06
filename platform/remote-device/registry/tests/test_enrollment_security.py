@@ -238,6 +238,20 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
             )
         self.assertEqual(caught2.exception.status_code, 401)
 
+    def test_browser_profile_cannot_be_linked_to_meshcentral(self):
+        created = self.module.create_device(
+            self.module.DeviceCreate(name="Browser profile", platform="browser", owner_id="ci-user")
+        )
+        with self.assertRaises(HTTPException) as caught:
+            self.module.link_meshcentral(
+                created.id,
+                self.module.MeshCentralLink(meshcentral_node_id="ci-mesh-node"),
+                self.control_request(),
+            )
+        self.assertEqual(caught.exception.status_code, 409)
+        stored = self.module.load_devices()[0]
+        self.assertIsNone(stored.get("meshcentral_node_id"))
+
     def test_delete_requires_authenticated_gateway(self):
         created = self.new_device()
         unauthenticated = Request({

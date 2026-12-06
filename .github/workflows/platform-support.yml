@@ -5,6 +5,9 @@ on:
       - 'platform/remote-device/platform-support.json'
       - 'platform/remote-device/test_platform_support.py'
       - 'platform/remote-device/PLATFORM-COMPATIBILITY.md'
+      - 'platform/remote-device/BROWSER-SESSION-INTEGRATION.md'
+      - 'platform/remote-device/test_browser_profile_contract.py'
+      - 'platform/web-portal/src/pages/Devices.jsx'
   push:
     branches: [main]
     paths:

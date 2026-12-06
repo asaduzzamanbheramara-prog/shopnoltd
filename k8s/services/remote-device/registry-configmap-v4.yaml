@@ -277,6 +277,8 @@ data:
             devices = load_devices()
             for device in devices:
                 if device["id"] == device_id:
+                    if str(device.get("platform") or "").strip().lower() == "browser":
+                        raise HTTPException(status_code=409, detail="Browser profiles cannot be linked to MeshCentral; browser-session integration is not implemented.")
                     device["meshcentral_node_id"] = req.meshcentral_node_id
                     device["meshcentral_mesh_id"] = req.meshcentral_mesh_id
                     save_devices(devices)
