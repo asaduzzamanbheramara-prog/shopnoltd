@@ -1,0 +1,79 @@
+name: PC-1 Read-only Resource Audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/pc1-readonly-resource-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-pc1-readonly-resource-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 6
+    steps:
+      - name: Ensure the local K3s kubectl client is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl is already available."
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            echo "Installed a job-local K3s kubectl wrapper."
+          else
+            echo "::error::Neither kubectl nor the local K3s client is available."
+            exit 1
+          fi
+
+      - name: Report host, node, pod, deployment, and PVC status (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== WSL MEMORY ==="
+          free -h
+          echo "=== TOP WSL PROCESSES ==="
+          ps -eo pid,comm,rss,%mem --sort=-rss | head -15
+          echo "=== K3S NODE ==="
+          kubectl --request-timeout=15s get nodes -o wide
+          echo "=== NODE MEMORY METRICS ==="
+          if ! kubectl --request-timeout=15s top nodes; then
+            echo "Metrics API unavailable; no workload was changed."
+          fi
+          echo "=== POD MEMORY METRICS (SORTED) ==="
+          if ! kubectl --request-timeout=20s top pods -A --sort-by=memory; then
+            echo "Pod metrics unavailable; no workload was changed."
+          fi
+          echo "=== POD READINESS AND RESTARTS ==="
+          kubectl --request-timeout=15s get pods -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,READY:.status.containerStatuses[*].ready,PHASE:.status.phase,RESTARTS:.status.containerStatuses[*].restartCount'
+          echo "=== DEPLOYMENT REPLICAS ==="
+          kubectl --request-timeout=15s get deployments -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,READY:.status.readyReplicas,DESIRED:.spec.replicas'
+          echo "=== PVC STATUS (NO CONTENT READ) ==="
+          kubectl --request-timeout=15s get pvc -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,STATUS:.status.phase,CAPACITY:.status.capacity.storage'
+          echo "=== ARGO CD APP STATUS ==="
+          kubectl --request-timeout=15s -n argocd get application shopnoltd -o jsonpath='{.status.sync.status}{" "}{.status.health.status}{" "}{.status.sync.revision}{"\\n"}'
+          echo "=== REQUIRED OPTIONAL-SERVICE SECRET OBJECTS (NAMES ONLY) ==="
+          for item in "shopno-platform:ai-platform-secret" "shopno-platform:ai-platform-provider-keys" "shopno-platform:ai-platform-encryption" "shopno-platform:media-service-secret" "shopno-mail:roundcube-secret" "shopno-apps:vpn-service-secret" "shopno-apps:kobotoolbox-secret" "shopno-apps:kobotoolbox-database" "shopno-apps:kobotoolbox-mongo-auth"; do
+            ns="${item%%:*}"
+            secret="${item#*:}"
+            if kubectl --request-timeout=10s -n "$ns" get secret "$secret" >/dev/null 2>&1; then
+              echo "PRESENT: $ns/$secret"
+            else
+              echo "MISSING_OR_UNREADABLE: $ns/$secret"
+            fi
+          done
