@@ -1469,19 +1469,25 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Detect independently deployed Web Portal redirect-only commit
+      - name: Detect whether this push needs a live-cluster reconciliation
         id: scope
         shell: bash
         run: |
           set -euo pipefail
           files="$(git diff --name-only "${GITHUB_SHA}^" "${GITHUB_SHA}")"
-          unexpected="$(grep -Ev '^(k8s/services/web-portal/download-redirects\.yaml|\.github/workflows/scoped-web-portal-download-deploy\.yml)$' <<<"$files" || true)"
-          if grep -Fxq 'k8s/services/web-portal/download-redirects.yaml' <<<"$files" && [ -z "$unexpected" ]; then
+          runtime_files="$(grep -E '^(k8s|platform|services)/' <<<"$files" || true)"
+          if [ -z "$runtime_files" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo 'Only the APK redirect Ingress and its dedicated deployment workflow changed; the scoped workflow owns this deployment. Skipping passive Argo wait to free the single self-hosted runner.'
+            echo 'This push changes workflow or documentation files only; no live-cluster reconciliation is required.'
           else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo 'Other deployment-controlled files changed; normal Argo CD reconciliation remains required.'
+            unexpected_runtime="$(grep -Ev '^k8s/services/web-portal/download-redirects\.yaml$' <<<"$runtime_files" || true)"
+            if [ -n "$runtime_files" ] && [ -z "$unexpected_runtime" ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo 'Only the APK redirect Ingress changed; the dedicated scoped Web Portal deployment owns this change. Skipping passive Argo wait to free the single self-hosted runner.'
+            else
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+              echo 'Runtime resources changed outside the isolated APK redirect; normal Argo CD reconciliation remains required.'
+            fi
           fi
 
       - name: Ensure kubectl is available on the self-hosted K3s runner
