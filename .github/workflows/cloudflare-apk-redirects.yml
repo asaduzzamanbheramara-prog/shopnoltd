@@ -102,7 +102,7 @@ jobs:
 
           echo "Cloudflare redirect ruleset state:"
           curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$zone_id/rulesets/$ruleset_id" |
-            jq -c '{success,phase:.result.phase,kind:.result.kind,version:.result.version,rule_count:(.result.rules|length),rules:[.result.rules[]? | {id,description,enabled,action,expression,action_parameters,position}]}' 
+            jq -c '{success,phase:.result.phase,kind:.result.kind,version:.result.version,rule_count:(.result.rules|length),rules:[.result.rules[]? | {id,description,enabled,action,expression,action_parameters,position}]}'
 
           echo "Cloudflare DNS proxy state for apex hostname:"
           dns_records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$zone_id/dns_records" --data-urlencode "name=shopnoltd.dpdns.org")"
