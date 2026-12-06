@@ -28,7 +28,7 @@ spec:
 
       containers:
         - name: remote-device-gateway
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-remote-device-gateway@sha256:3b810854438b22bfbd176099652a15e41151cc285fc13efa557204f8d09e8bd1
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-remote-device-gateway@sha256:6d70071cc7f54a7285ba0c2436d37933802282842cf5bfb1f80493d05f5b2606
           imagePullPolicy: IfNotPresent
           volumeMounts:
             - name: gateway-source
