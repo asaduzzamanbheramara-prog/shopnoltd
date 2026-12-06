@@ -153,11 +153,15 @@ export default function Devices({ admin = false }) {
   }
 
   async function createBrowserPairing(device) {
+    const choice = window.prompt('Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Unlimited while the extension is active (auto-renews; expires 12 hours after the last heartbeat; can be revoked any time)', '2')
+    if (choice === null) return
+    if (!['1', '2'].includes(choice.trim())) return setError('Choose 1 or 2 for the browser session duration.')
+    const sessionMode = choice.trim() === '2' ? 'renewable' : 'fixed'
     try {
-      const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({}) })
+      const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({ session_mode: sessionMode }) })
       setTokenResult(result.pairing_secret || '')
-      setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser' })
-      setNotice('One-time Browser Extension pairing code created. It expires in 10 minutes and can be used once.')
+      setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
+      setNotice(sessionMode === 'renewable' ? 'Unlimited renewable Browser Extension session selected. It stays active while heartbeats continue and can be revoked any time.' : '12-hour Browser Extension session selected. Pairing code expires in 10 minutes and can be used once.')
     } catch (e) { setError(e.message) }
   }
 
@@ -221,7 +225,7 @@ export default function Devices({ admin = false }) {
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'browser' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Browser Extension · Presence-only MVP</h3>
         <p style={{ color: '#64748b', fontSize: 13 }}>Install the Shopnoltd Browser Session Connector extension from the repository's browser-extension folder using your browser's developer-mode Load unpacked option. Enter the Device ID and this one-time code in the extension popup. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
-        <p style={{ color: '#64748b', fontSize: 12 }}>The session expires after 12 hours. You can revoke it here at any time. This is a connection/presence test, not remote browser control.</p>
+        <p style={{ color: '#64748b', fontSize: 12 }}>{enrollmentDevice?.sessionMode === 'renewable' ? 'Unlimited mode: the extension renews the 12-hour rolling lease while it is running and sending heartbeats. If the browser stays offline for 12 hours, the session expires. You can revoke it here at any time.' : 'Fixed mode: the session expires after 12 hours. You can revoke it here at any time.'} This is a connection/presence test, not remote browser control.</p>
       </div>}
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'windows' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Auto Connect · Windows</h3>

@@ -245,7 +245,7 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
             self.module.DeviceCreate(name="CI browser profile", platform="browser", owner_id="ci-user")
         )
 
-    def json_request(self, payload):
+    def json_request(self, payload, control=False):
         body = json.dumps(payload).encode("utf-8")
         sent = False
         async def receive():
@@ -257,13 +257,13 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
         return Request({
             "type": "http", "http_version": "1.1", "method": "POST",
             "scheme": "https", "path": "/", "raw_path": b"/",
-            "query_string": b"", "headers": [(b"content-type", b"application/json")],
+            "query_string": b"", "headers": [(b"content-type", b"application/json")] + ([(b"x-shopnoltd-control-token", b"ci-only-registry-control-token")] if control else []),
             "server": ("test", 443), "client": ("test", 1234),
         }, receive=receive)
 
     def test_browser_session_pairing_is_profile_bound_hashed_and_single_use(self):
         created = self.browser_device()
-        pairing = self.module.create_browser_session_pairing(created.id, self.control_request())
+        pairing = asyncio.run(self.module.create_browser_session_pairing(created.id, self.json_request({"session_mode": "fixed"}, control=True)))
         stored = self.module.load_devices()[0]
         self.assertEqual(stored["browser_session_pairing"]["secret_hash"], self.module.hashlib.sha256(pairing["pairing_secret"].encode()).hexdigest())
         self.assertNotIn("pairing_secret", stored["browser_session_pairing"])
@@ -279,15 +279,21 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
 
     def test_browser_session_heartbeat_and_revocation(self):
         created = self.browser_device()
-        pairing = self.module.create_browser_session_pairing(created.id, self.control_request())
+        pairing = asyncio.run(self.module.create_browser_session_pairing(created.id, self.json_request({"session_mode": "renewable"}, control=True)))
         result = asyncio.run(self.module.consume_browser_session(self.json_request({"device_id": created.id, "pairing_secret": pairing["pairing_secret"]})))
+        self.assertEqual(result["session_mode"], "renewable")
         heartbeat = Request({
             "type": "http", "http_version": "1.1", "method": "POST", "scheme": "https",
             "path": "/", "raw_path": b"/", "query_string": b"",
             "headers": [(b"authorization", ("Bearer " + result["session_token"]).encode())],
             "server": ("test", 443), "client": ("test", 1234),
         })
-        self.assertEqual(self.module.browser_session_heartbeat(heartbeat)["status"], "connected")
+        before = self.module.load_devices()[0]["browser_session"]["expires_at"]
+        heartbeat_result = self.module.browser_session_heartbeat(heartbeat)
+        self.assertEqual(heartbeat_result["status"], "connected")
+        self.assertEqual(heartbeat_result["session_mode"], "renewable")
+        after = self.module.load_devices()[0]["browser_session"]["expires_at"]
+        self.assertGreaterEqual(datetime.fromisoformat(after), datetime.fromisoformat(before))
         self.assertEqual(self.module.public_device(self.module.load_devices()[0]).browser_session_status, "connected")
         self.assertEqual(self.module.revoke_browser_session(created.id, self.control_request())["status"], "revoked")
         with self.assertRaises(HTTPException) as caught:
@@ -297,7 +303,7 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
     def test_browser_session_pairing_rejects_non_browser_devices(self):
         created = self.new_device()
         with self.assertRaises(HTTPException) as caught:
-            self.module.create_browser_session_pairing(created.id, self.control_request())
+            asyncio.run(self.module.create_browser_session_pairing(created.id, self.json_request({"session_mode": "fixed"}, control=True)))
         self.assertEqual(caught.exception.status_code, 409)
 
     def test_browser_profile_cannot_be_linked_to_meshcentral(self):

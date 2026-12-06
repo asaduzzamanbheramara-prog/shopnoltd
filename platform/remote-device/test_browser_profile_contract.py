@@ -24,7 +24,11 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertEqual(browser["capabilities"]["native_agent"], "not_applicable")
 
     def test_compatibility_matrix_discloses_missing_extension(self):
-        self.assertIn("| Browser | Authenticated browser profile + optional presence-only extension | 12-hour authenticated heartbeat session; no tab, page, host, or remote-control access; candidate pending CI and browser E2E validation |", COMPATIBILITY)
+        self.assertIn("| Browser | Authenticated browser profile + optional presence-only extension | 12-hour fixed session or renewable session while heartbeats continue (12-hour idle expiry); no tab, page, host, or remote-control access; candidate pending CI and browser E2E validation |", COMPATIBILITY)
+        self.assertIn('session_mode = str(payload.get("session_mode") or "fixed").lower()', REGISTRY_CONFIGMAP)
+        self.assertIn('if session.get("session_mode") == "renewable":', REGISTRY_CONFIGMAP)
+        self.assertIn('body = await request.body()', GATEWAY)
+        self.assertIn('body = await request.body()', GATEWAY_CONFIGMAP)
 
     def test_ui_does_not_offer_browser_auto_connect(self):
         self.assertIn("const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)", DEVICES_UI)
