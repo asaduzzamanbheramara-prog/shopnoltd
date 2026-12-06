@@ -177,6 +177,7 @@ app.include_router(__import__("app.api.graphql", fromlist=["router"]).router, pr
 app.include_router(__import__("app.api.health", fromlist=["router"]).router, prefix="", tags=["health"])
 
 
+@app.get("/health", include_in_schema=False)
 @app.get("/healthz", include_in_schema=False)
 async def healthz():
     return {"status": "ok"}

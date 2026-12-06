@@ -16,18 +16,22 @@ data:
         service: http://127.0.0.1:30849
       - hostname: ee.shopnoltd.dpdns.org
         service: http://127.0.0.1:30849
+      # Keep dynamic paths on the local ingress; serve the static SPA from Render CDN.
       - hostname: shopnoltd.dpdns.org
+        path: ^/(api|profile-share|profile|software-os-center|software-os-center\.html|catalogue\.json|offline-recovery-guide\.html|android-cloud|download|healthz|readyz)(/.*)?$
         service: http://127.0.0.1:30849
+      - hostname: shopnoltd.dpdns.org
+        service: https://shopnoltd-web-portal.onrender.com
+        originRequest:
+          httpHostHeader: shopnoltd-web-portal.onrender.com
+          originServerName: shopnoltd-web-portal.onrender.com
+          noTLSVerify: false
       - hostname: domain.shopnoltd.dpdns.org
         service: http://127.0.0.1:30849
-      # Route the public API hostname to the verified Render API origin.
-      # Keep the public hostname as the ingress match; Render receives its own Host/SNI.
+      # The web portal uses the unified /api/v1 facade in K3s.
+      # The standalone Render API remains available on its onrender.com origin.
       - hostname: api.shopnoltd.dpdns.org
-        service: https://shopnoltd.onrender.com
-        originRequest:
-          httpHostHeader: shopnoltd.onrender.com
-          originServerName: shopnoltd.onrender.com
-          noTLSVerify: false
+        service: http://127.0.0.1:30849
       - hostname: auth.shopnoltd.dpdns.org
         service: http://127.0.0.1:30849
       - hostname: billing.shopnoltd.dpdns.org
