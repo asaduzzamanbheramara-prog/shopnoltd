@@ -393,19 +393,43 @@ jobs:
           fi
           for attempt in $(seq 1 "$attempts"); do
             code="$(curl -k -L -sS -o /tmp/body -w '%{http_code}' --connect-timeout 10 --max-time 30 "$url" || true)"
-            case "$code" in
-              2*|3*|401|403)
-                ok=1
-                echo "${{ matrix.name }} reachable with HTTP $code"
-                break
-                ;;
-              *)
-                echo "${{ matrix.name }} attempt $attempt/$attempts returned HTTP ${code:-000}"
-                if [ "$attempt" -lt "$attempts" ]; then
-                  sleep 10
+            if [ '${{ matrix.name }}' = 'agent-health' ] || [ '${{ matrix.name }}' = 'agent-mcp-resource-metadata' ]; then
+              # These two Agent endpoints are deliberately public and must return
+              # their actual contract, not merely an auth gateway response.
+              if [ "$code" = '200' ]; then
+                if [ '${{ matrix.name }}' = 'agent-mcp-resource-metadata' ]; then
+                  if ! jq -e '
+                    (.resource | type == "string" and startswith("https://") and endswith("/mcp")) and
+                    (.authorization_servers | type == "array" and length > 0 and all(.[]; type == "string" and startswith("https://"))) and
+                    (.scopes_supported | type == "array" and length > 0 and all(.[]; type == "string" and length > 0)) and
+                    (.bearer_methods_supported | type == "array" and index("header") != null)
+                  ' /tmp/body >/dev/null; then
+                    echo "Agent MCP metadata returned HTTP 200 but failed its OAuth protected-resource contract."
+                    exit 1
+                  fi
+                else
+                  jq -e '.status == "ok"' /tmp/body >/dev/null || {
+                    echo "Agent health returned HTTP 200 but did not report status=ok."
+                    exit 1
+                  }
                 fi
-                ;;
-            esac
+                ok=1
+                echo "${{ matrix.name }} contract verified with HTTP 200"
+                break
+              fi
+            else
+              case "$code" in
+                2*|3*|401|403)
+                  ok=1
+                  echo "${{ matrix.name }} reachable with HTTP $code"
+                  break
+                  ;;
+              esac
+            fi
+            echo "${{ matrix.name }} attempt $attempt/$attempts returned HTTP ${code:-000} or an invalid response"
+            if [ "$attempt" -lt "$attempts" ]; then
+              sleep 10
+            fi
           done
           test "$ok" -eq 1
 
