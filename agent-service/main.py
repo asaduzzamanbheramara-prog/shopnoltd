@@ -767,7 +767,7 @@ async def ui_socket(ws: WebSocket):
                 continue
             if msg.get("type") == "browser_config":
                 if user in running:
-                    await ws.send_json({"type": "browser_config_error", "text": "Finish the current task before changing browser settings."})
+                    await ws.send_json({"type": "browser_config_error", "text": "Finish the current task before changing browser settings.", "config": user_browser_configs.get(user) or normalize_config({})})
                     continue
                 try:
                     selected = normalize_config(msg.get("config") or {})
@@ -775,7 +775,7 @@ async def ui_socket(ws: WebSocket):
                     await ws.send_json({"type": "browser_config_saved", "config": selected,
                                         "persistence": "connection memory; resets when Agent Service restarts"})
                 except ValueError as exc:
-                    await ws.send_json({"type": "browser_config_error", "text": str(exc)})
+                    await ws.send_json({"type": "browser_config_error", "text": str(exc), "config": user_browser_configs.get(user) or normalize_config({})})
                 continue
             if msg.get("type") == "cancel":
                 if cur and cur.task and cur.status == "running": cur.task.cancel()
