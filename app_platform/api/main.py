@@ -768,77 +768,31 @@ def get_transactions(wallet_id: str, limit: int = 50):
 
 
 # ==================== GATEWAY ROUTING ====================
+@app.get("/api/gateway/status")
+def payment_gateway_status():
+    """Report live payment readiness without pretending mock routing is processing payments."""
+    return {
+        "status": "not_configured",
+        "live_processing_enabled": False,
+        "configured_providers": [],
+        "reason": "No live payment provider adapter and credentials are configured.",
+        "no_charge_attempted": True,
+    }
+
+
 @app.post("/api/gateway/route-payment")
 def route_payment(amount: float, currency: str, country: str, method_type: str):
-    gateways = [
-        {
-            "name": "stripe",
-            "fee": 2.9,
-            "success_rate": 0.98,
-            "supported_methods": ["card"],
-            "supported_currencies": ["USD", "EUR", "GBP", "AUD", "CAD", "SGD"],
+    """Fail closed until a real provider checkout and webhook adapter is configured."""
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "code": "PAYMENT_PROVIDER_NOT_CONFIGURED",
+            "message": "Live payment processing is not configured. No charge was attempted.",
+            "currency": currency.upper(),
+            "country": country.upper(),
+            "method": method_type,
         },
-        {
-            "name": "bkash",
-            "fee": 1.5,
-            "success_rate": 0.95,
-            "supported_methods": ["mobile_money"],
-            "supported_currencies": ["BDT"],
-        },
-        {
-            "name": "paypal",
-            "fee": 3.5,
-            "success_rate": 0.97,
-            "supported_methods": ["card"],
-            "supported_currencies": ["USD", "EUR", "GBP", "AUD", "CAD"],
-        },
-        {
-            "name": "razorpay",
-            "fee": 2.0,
-            "success_rate": 0.96,
-            "supported_methods": ["card"],
-            "supported_currencies": ["INR", "USD"],
-        },
-        {
-            "name": "sslcommerz",
-            "fee": 2.5,
-            "success_rate": 0.94,
-            "supported_methods": ["card"],
-            "supported_currencies": ["BDT"],
-        },
-        {
-            "name": "alipay",
-            "fee": 1.2,
-            "success_rate": 0.97,
-            "supported_methods": ["mobile_money"],
-            "supported_currencies": ["CNY"],
-        },
-    ]
-
-    best_gateway = None
-    best_score = -1
-
-    for gw in gateways:
-        if method_type in gw["supported_methods"] and currency in gw["supported_currencies"]:
-            score = gw["success_rate"] * 100 - gw["fee"]
-            if score > best_score:
-                best_score = score
-                best_gateway = gw
-
-    if not best_gateway:
-        return {"error": "No gateway found", "amount": amount}
-
-    fee = (amount * best_gateway["fee"]) / 100
-    return {
-        "gateway": best_gateway["name"],
-        "fee_percent": best_gateway["fee"],
-        "fee_amount": round(fee, 2),
-        "net_amount": round(amount - fee, 2),
-        "success_rate": best_gateway["success_rate"],
-        "currency": currency,
-        "method": method_type,
-        "country": country,
-    }
+    )
 
 
 # ==================== KYC / AML ====================
