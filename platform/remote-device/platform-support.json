@@ -319,10 +319,10 @@
           "browser extension / authenticated web session"
         ],
         "entrypoint": null,
-        "status": "profile_only_extension_not_implemented"
+        "status": "presence_connector_candidate_requires_validation"
       },
       "capabilities": {
-        "browser_session": "profile_only",
+        "browser_session": "presence_only_candidate_requires_validation",
         "native_agent": "not_applicable"
       }
     },
