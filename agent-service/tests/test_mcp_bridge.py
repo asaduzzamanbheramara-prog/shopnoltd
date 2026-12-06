@@ -4,7 +4,7 @@ from unittest import mock
 
 os.environ.setdefault("LITELLM_MASTER_KEY", "ci-only-not-a-real-key")
 os.environ.setdefault("MCP_AUDIENCE", "shopno-agent-mcp")
-os.environ.setdefault("MCP_REQUIRED_SCOPE", "profile")
+os.environ.setdefault("MCP_REQUIRED_SCOPE", "shopno-agent:read")
 
 import main
 import mcp_bridge
@@ -29,7 +29,7 @@ class MCPBridgeTests(unittest.TestCase):
         valid_claims = {
             "sub": "user-a",
             "exp": 2_000_000_000,
-            "scope": "openid profile",
+            "scope": "openid profile shopno-agent:read",
             "azp": "chatgpt-client",
         }
         with (
@@ -41,7 +41,7 @@ class MCPBridgeTests(unittest.TestCase):
             token = asyncio.run(verifier.verify_token("test-signed-token"))
             self.assertIsNotNone(token)
             self.assertEqual(token.subject, "user-a")
-            self.assertIn("profile", token.scopes)
+            self.assertIn("shopno-agent:read", token.scopes)
             decode.assert_called_once()
             self.assertEqual(decode.call_args.kwargs["audience"], "shopno-agent-mcp")
 
@@ -51,7 +51,7 @@ class MCPBridgeTests(unittest.TestCase):
             mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
             mock.patch.object(mcp_bridge.jwt, "decode", return_value={**valid_claims, "scope": "openid"}),
         ):
-            self.assertIsNone(asyncio.run(verifier.verify_token("wrong-scope-token")))
+            self.assertIsNone(asyncio.run(verifier.verify_token("generic-profile-only-token")))
 
     def test_session_status_is_scoped_to_one_user(self):
         class Sink:
