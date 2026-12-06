@@ -52,6 +52,7 @@ def build_catalog() -> dict:
         "countries": countries,
         "languages": languages,
         "locales": locales,
+        "timezones": sorted(_TIMEZONES),
         "ip_routes": [
             {"id": "direct", "label": "Direct worker egress", "available": True,
              "note": "Uses the Agent Browser worker's actual outbound IP."},
@@ -122,10 +123,6 @@ def normalize_config(raw: dict | None) -> dict:
     timezone = str(raw.get("timezone") or country_entry["default_timezone"])
     if timezone not in _TIMEZONES:
         raise ValueError("unsupported IANA timezone")
-    if country_entry["timezones"] and timezone not in country_entry["timezones"]:
-        raise ValueError("timezone does not belong to the selected country")
-    if not country_entry["timezones"] and timezone != "UTC":
-        raise ValueError("country has no CLDR timezone mapping; UTC is the only safe default")
 
     ip_route = str(raw.get("ip_route") or "direct")
     if ip_route != "direct":
