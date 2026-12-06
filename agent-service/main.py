@@ -65,6 +65,7 @@ histories: dict[str, list] = {}            # user id -> conversation (memory onl
 recent_goals: dict[str, deque] = {}        # user id -> timestamps of started goals
 _jwks_cache: dict | None = None
 model_cooldowns: dict[str, float] = {}
+model_catalog_status: dict[str, str] = {}
 
 # approval needed in the UI before these browser actions run
 SENSITIVE_BROWSER = {"open", "click", "type"}
@@ -501,24 +502,44 @@ async def llm(messages: list, model: str) -> dict:
 
 
 async def get_model_catalog(claims: dict) -> list[dict]:
-    """Return active models from the authenticated AI catalog; free_tier is admin-controlled."""
+    """Return active gateway-backed models and retain a safe per-user diagnostic."""
+    user = str(claims.get("sub") or "")
     token = claims.get("_access_token")
     if not token:
+        model_catalog_status[user] = "Authentication token is missing; reconnect Shopno Agent."
         return []
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(AI_MODEL_CATALOG_URL, headers={"Authorization": f"Bearer {token}"})
-            response.raise_for_status()
-            payload = response.json()
-            gateway_response = await client.get(
-                f"{LITELLM_URL}/models",
-                headers={"Authorization": f"Bearer {LITELLM_KEY}"},
-            )
-            gateway_response.raise_for_status()
-            gateway_payload = gateway_response.json()
-        if not isinstance(payload, list):
+            try:
+                response = await client.get(AI_MODEL_CATALOG_URL, headers={"Authorization": f"Bearer {token}"})
+                response.raise_for_status()
+                payload = response.json()
+            except httpx.HTTPStatusError as exc:
+                model_catalog_status[user] = f"AI model catalog returned HTTP {exc.response.status_code}."
+                return []
+            except (httpx.HTTPError, ValueError):
+                model_catalog_status[user] = "AI model catalog is unreachable or returned invalid JSON."
+                return []
+            if not isinstance(payload, list):
+                model_catalog_status[user] = "AI model catalog returned an unexpected response format."
+                return []
+            try:
+                gateway_response = await client.get(
+                    f"{LITELLM_URL}/models",
+                    headers={"Authorization": f"Bearer {LITELLM_KEY}"},
+                )
+                gateway_response.raise_for_status()
+                gateway_payload = gateway_response.json()
+            except httpx.HTTPStatusError as exc:
+                model_catalog_status[user] = f"AI Gateway returned HTTP {exc.response.status_code}."
+                return []
+            except (httpx.HTTPError, ValueError):
+                model_catalog_status[user] = "AI Gateway is unreachable or returned invalid JSON."
+                return []
+        gateway_data = gateway_payload.get("data", []) if isinstance(gateway_payload, dict) else None
+        if not isinstance(gateway_data, list):
+            model_catalog_status[user] = "AI Gateway returned an unexpected model-list format."
             return []
-        gateway_data = gateway_payload.get("data", []) if isinstance(gateway_payload, dict) else []
         gateway_models = {
             str(item.get("id")) for item in gateway_data
             if isinstance(item, dict) and item.get("id")
@@ -528,10 +549,11 @@ async def get_model_catalog(claims: dict) -> list[dict]:
             if not isinstance(item, dict) or not item.get("model_name"):
                 continue
             capabilities = item.get("capabilities") or {}
+            if not isinstance(capabilities, dict):
+                capabilities = {}
             provider_name = str(item.get("provider_name") or "")
             model_name = str(item["model_name"])
             model_key = f"{provider_name}:{model_name}"
-            # The virtual key must be allowed to use the alias in LiteLLM.
             if model_key not in gateway_models:
                 continue
             models.append({
@@ -542,8 +564,19 @@ async def get_model_catalog(claims: dict) -> list[dict]:
                 "free_tier": capabilities.get("free_tier") is True,
                 "priority": int(item.get("priority") or 100),
             })
+        if not payload:
+            model_catalog_status[user] = "AI model catalog is empty; an administrator must configure an active model."
+        elif not gateway_models:
+            model_catalog_status[user] = "AI Gateway currently exposes no model aliases."
+        elif not models:
+            model_catalog_status[user] = "Catalog models do not match any model alias exposed by AI Gateway."
+        elif not any(item.get("free_tier") is True for item in models):
+            model_catalog_status[user] = "Models are connected, but none is marked as free-tier for automatic selection."
+        else:
+            model_catalog_status[user] = "ready"
         return sorted(models, key=lambda item: (item["priority"], item["display_name"].lower()))
     except Exception:
+        model_catalog_status[user] = "Unexpected error while checking AI model availability."
         return []
 
 
@@ -731,7 +764,9 @@ async def ui_socket(ws: WebSocket):
     if not claims: return
     user = claims["sub"]
     dog = asyncio.create_task(watchdog(ws, claims))
-    await ws.send_json({"type": "models", "items": await get_model_catalog(claims)})
+    initial_catalog = await get_model_catalog(claims)
+    await ws.send_json({"type": "models", "items": initial_catalog})
+    await ws.send_json({"type": "model_status", "status": model_catalog_status.get(user, "availability unknown")})
     attached: TaskSink | None = None
     try:
         cur = sinks.get(user)
@@ -765,6 +800,7 @@ async def ui_socket(ws: WebSocket):
             if not goal:
                 continue
             catalog = await get_model_catalog(claims)
+            await ws.send_json({"type": "model_status", "status": model_catalog_status.get(user, "availability unknown")})
             catalog_names = {item["model_key"] for item in catalog}
             if model != "auto" and model not in catalog_names and (not ALLOWED_MODELS or model not in ALLOWED_MODELS):
                 await ws.send_json({"type": "error", "text": "model not active or not permitted"}); continue
