@@ -29,8 +29,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          command -v kubectl >/dev/null || { echo "::error::kubectl is required on the trusted self-hosted runner."; exit 1; }
-          test -s "${KUBECONFIG:-$HOME/.kube/config}" || { echo "::error::Runner kubeconfig is missing."; exit 1; }
+          if ! command -v kubectl >/dev/null 2>&1; then
+            if [ -x /usr/local/bin/k3s ]; then
+              wrapper_dir="${RUNNER_TEMP:-/tmp}/shopnoltd-k3s-kubectl"
+              mkdir -p "$wrapper_dir"
+              cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+              chmod 0755 "$wrapper_dir/kubectl"
+              export PATH="$wrapper_dir:$PATH"
+              echo "$wrapper_dir" >> "$GITHUB_PATH"
+              echo "Using the installed K3s kubectl wrapper on the trusted runner."
+            else
+              echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on the trusted self-hosted runner."
+              exit 1
+            fi
+          fi
+          if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+            export KUBECONFIG="$HOME/.kube/config"
+            echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
+          fi
+          if [ ! -s "${KUBECONFIG:-$HOME/.kube/config}" ] && [ ! -x /usr/local/bin/k3s ]; then
+            echo "::error::Runner kubeconfig is missing and no local K3s client is available."
+            exit 1
+          fi
           kubectl --request-timeout=15s -n shopno-identity get service keycloak >/dev/null
           echo "Trusted runner and Keycloak service are available; no customer account will be modified."
 
