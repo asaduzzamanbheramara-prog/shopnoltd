@@ -103,6 +103,16 @@ mcp = FastMCP(
         # Keycloak uses a dedicated audience identifier, checked by our verifier.
         validate_token_resource=False,
     ),
+    # MCP SDK 1.30.0 configures transport options on FastMCP itself;
+    # streamable_http_app() is a no-argument factory in the 1.x line.
+    host="0.0.0.0",
+    streamable_http_path="/",
+    json_response=True,
+    stateless_http=True,
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=[ALLOWED_HOST, f"{ALLOWED_HOST}:*"],
+        allowed_origins=["https://shopnoltd.dpdns.org"],
+    ),
 )
 
 
@@ -121,13 +131,4 @@ def shopno_agent_service_health() -> dict[str, str]:
     return {"service": "Shopno Agent", "status": "ok"}
 
 
-mcp_app = mcp.streamable_http_app(
-    streamable_http_path="/",
-    json_response=True,
-    stateless_http=True,
-    host="0.0.0.0",
-    transport_security=TransportSecuritySettings(
-        allowed_hosts=[ALLOWED_HOST, f"{ALLOWED_HOST}:*"],
-        allowed_origins=["https://shopnoltd.dpdns.org"],
-    ),
-)
+mcp_app = mcp.streamable_http_app()
