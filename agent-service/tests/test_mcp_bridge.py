@@ -21,6 +21,35 @@ class MCPBridgeTests(unittest.TestCase):
             import asyncio
             self.assertIsNone(asyncio.run(verifier.verify_token("not-a-token")))
 
+    def test_verifier_requires_dedicated_audience_and_read_scope(self):
+        import asyncio
+        verifier = mcp_bridge.KeycloakMCPTokenVerifier()
+        jwks = {"keys": [{"kid": "test-kid", "alg": "RS256"}]}
+        valid_claims = {
+            "sub": "user-a",
+            "exp": 2_000_000_000,
+            "scope": "openid shopno-agent:read",
+            "azp": "chatgpt-client",
+        }
+        with (
+            mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
+            mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
+            mock.patch.object(mcp_bridge.jwt, "decode", return_value=valid_claims) as decode,
+        ):
+            token = asyncio.run(verifier.verify_token("test-signed-token"))
+            self.assertIsNotNone(token)
+            self.assertEqual(token.subject, "user-a")
+            self.assertIn("shopno-agent:read", token.scopes)
+            decode.assert_called_once()
+            self.assertEqual(decode.call_args.kwargs["audience"], "shopno-agent-mcp")
+
+        with (
+            mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
+            mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
+            mock.patch.object(mcp_bridge.jwt, "decode", return_value={**valid_claims, "scope": "openid"}),
+        ):
+            self.assertIsNone(asyncio.run(verifier.verify_token("wrong-scope-token")))
+
     def test_session_status_is_scoped_to_one_user(self):
         class Sink:
             status = "running"
