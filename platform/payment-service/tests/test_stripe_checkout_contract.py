@@ -69,3 +69,23 @@ def test_deposit_response_exposes_client_secret_for_authenticated_owner():
 
     response = tx_out(tx)
     assert response.client_secret == "pi_secret_test"
+
+
+
+def test_completed_deposit_does_not_return_client_secret():
+    tx = SimpleNamespace(
+        id=uuid4(),
+        type=TxType.deposit,
+        method=PaymentMethod.stripe,
+        status=TxStatus.completed,
+        amount=Decimal("12.34"),
+        fee=Decimal("0"),
+        currency="USD",
+        external_id="pi_test",
+        created_at=datetime.utcnow(),
+        completed_at=datetime.utcnow(),
+        meta={"_client_secret": "pi_secret_test"},
+    )
+
+    response = tx_out(tx)
+    assert response.client_secret is None
