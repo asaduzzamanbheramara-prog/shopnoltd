@@ -32,6 +32,7 @@ class MCPBridgeTests(unittest.TestCase):
             "azp": "chatgpt-client",
         }
         with (
+            mock.patch.object(mcp_bridge, "AUDIENCE", "shopno-agent-mcp"),
             mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
             mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
             mock.patch.object(mcp_bridge.jwt, "decode", return_value=valid_claims) as decode,
@@ -44,6 +45,7 @@ class MCPBridgeTests(unittest.TestCase):
             self.assertEqual(decode.call_args.kwargs["audience"], "shopno-agent-mcp")
 
         with (
+            mock.patch.object(mcp_bridge, "AUDIENCE", "shopno-agent-mcp"),
             mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
             mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
             mock.patch.object(mcp_bridge.jwt, "decode", return_value={**valid_claims, "scope": "openid"}),
