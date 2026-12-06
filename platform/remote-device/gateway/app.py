@@ -374,6 +374,8 @@ async def connect(device_id: str, request: Request):
             detail="device not found",
         )
 
+    if str(device.get("platform") or "").strip().lower() == "browser":
+        raise HTTPException(status_code=409, detail="Browser profiles cannot use MeshCentral; browser-session integration is not implemented.")
     if str(device.get("platform") or "").strip().lower() in {"android", "ios", "termux"}:
         raise HTTPException(
             status_code=409,
@@ -547,6 +549,8 @@ async def link_meshcentral_device(device_id: str, request: Request):
     device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
     if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
         raise HTTPException(status_code=404, detail="device not found")
+    if str(device.get("platform") or "").strip().lower() == "browser":
+        raise HTTPException(status_code=409, detail="Browser profiles cannot use MeshCentral; browser-session integration is not implemented.")
     if str(device.get("platform") or "").strip().lower() in {"android", "ios", "termux"}:
         raise HTTPException(status_code=409, detail="MeshCentral remote desktop is not supported for this mobile platform.")
     try:
