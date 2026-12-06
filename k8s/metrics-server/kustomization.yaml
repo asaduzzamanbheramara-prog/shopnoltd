@@ -12,3 +12,19 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: --kubelet-insecure-tls
+  - target:
+      kind: Deployment
+      name: metrics-server
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: 30m
+            memory: 40Mi
+          limits:
+            cpu: 100m
+            memory: 100Mi
