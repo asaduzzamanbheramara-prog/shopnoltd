@@ -31,3 +31,7 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) heartbeat();
 });
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === "SHOPNOLTD_HEARTBEAT_NOW") heartbeat();
+});
