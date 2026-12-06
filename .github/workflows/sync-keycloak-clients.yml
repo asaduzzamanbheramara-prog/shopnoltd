@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           test -x /usr/local/bin/k3s
           mkdir -p "$RUNNER_TEMP/shopnoltd-kubectl"
-          printf '%s\\n' '#!/usr/bin/env bash' 'exec /usr/local/bin/k3s kubectl "$@"' > "$RUNNER_TEMP/shopnoltd-kubectl/kubectl"
+          printf '%s\n' '#!/usr/bin/env bash' 'exec /usr/local/bin/k3s kubectl "$@"' > "$RUNNER_TEMP/shopnoltd-kubectl/kubectl"
           chmod 0755 "$RUNNER_TEMP/shopnoltd-kubectl/kubectl"
           echo "$RUNNER_TEMP/shopnoltd-kubectl" >> "$GITHUB_PATH"
 
