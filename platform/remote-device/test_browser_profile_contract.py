@@ -10,6 +10,10 @@ MANIFEST = json.loads((ROOT / "platform-support.json").read_text(encoding="utf-8
 COMPATIBILITY = (ROOT / "PLATFORM-COMPATIBILITY.md").read_text(encoding="utf-8")
 DEVICES_UI = (REPO / "platform/web-portal/src/pages/Devices.jsx").read_text(encoding="utf-8")
 INTEGRATION = (ROOT / "BROWSER-SESSION-INTEGRATION.md").read_text(encoding="utf-8")
+GATEWAY = (ROOT / "gateway/app.py").read_text(encoding="utf-8")
+GATEWAY_CONFIGMAP = (REPO / "k8s/services/remote-device/gateway-source-configmap.yaml").read_text(encoding="utf-8")
+REGISTRY_CONFIGMAP = (REPO / "k8s/services/remote-device/registry-configmap-v4.yaml").read_text(encoding="utf-8")
+LEGACY_UI = (REPO / "k8s/services/remote-device/ui-configmap-v2.yaml").read_text(encoding="utf-8")
 
 
 class BrowserProfileContractTests(unittest.TestCase):
@@ -27,6 +31,14 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("Browser profiles do not run a native agent; extension and session control are not implemented yet.", DEVICES_UI)
         self.assertIn("browserProfileOnly ? 'Profile only'", DEVICES_UI)
         self.assertIn("platform === 'browser' ? 'Register Profile' : 'Connect Device'", DEVICES_UI)
+
+    def test_browser_profiles_are_blocked_from_meshcentral_routes(self):
+        message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
+        self.assertGreaterEqual(GATEWAY.count(message), 3)
+        self.assertGreaterEqual(GATEWAY_CONFIGMAP.count(message), 3)
+        self.assertIn(message, REGISTRY_CONFIGMAP)
+        self.assertIn('browser?"Profile only":esc(d.status)', LEGACY_UI)
+        self.assertIn('d.shared_access||mobile||browser', LEGACY_UI)
 
     def test_future_integration_requires_separate_auth_and_consent(self):
         self.assertIn("derive ownership from the verified identity", INTEGRATION)
