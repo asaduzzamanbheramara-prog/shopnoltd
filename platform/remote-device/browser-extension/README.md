@@ -49,7 +49,12 @@ This repository folder is source code, not a signed or store-submitted package. 
 - Test the packaged build in a clean Edge profile, including pairing, heartbeat, expiry, and revocation.
 - Complete publisher registration and the applicable developer agreement through an authorized publisher account owner.
 
-**Release verification (7 December 2026):** the privacy notice is available and verified on the PR Cloudflare Pages preview at `https://chore-edge-addons-store-read.shopnoltd-web-portal.pages.dev/browser-session-connector-privacy.html`. The production URL currently returns HTTP 404 because the PR has not been merged/deployed to production. Do not submit the listing until the production URL is live and independently verified. Automated repository checks are green; a real Edge popup/pairing/heartbeat test and store screenshots are still outstanding.
+**Release verification (7 December 2026):**
+- The privacy notice is live on the latest PR Cloudflare Pages preview at `https://chore-edge-addons-store-read.shopnoltd-web-portal.pages.dev/browser-session-connector-privacy.html`; the page title, date, data-handling, retention, and revocation sections were browser-verified.
+- The production URL `https://shopnoltd.dpdns.org/browser-session-connector-privacy.html` still returns HTTP 404 because the PR is not merged/deployed to production. Do not submit the listing until the production URL is live and independently verified.
+- Edge runtime smoke test passed on Microsoft Edge 157 in a separate temporary profile: unpacked extension loaded, Manifest V3 background service worker started, the one-minute alarm was registered, the popup rendered, and empty-input validation worked. No real pairing code or session token was used.
+- Mocked background tests passed for stale-401 protection, single-flight heartbeat behavior, current-session revocation, and server-authoritative expiry refresh. Node syntax checks and the 8-file ZIP validation passed.
+- **Still outstanding:** real one-time pairing, authenticated heartbeat against the live service, expiry/revocation end-to-end checks, and genuine store screenshots. Do not describe these as completed.
 
 No publisher registration, agreement acceptance, or store submission is performed by this source change.
 
