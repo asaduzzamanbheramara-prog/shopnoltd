@@ -46,13 +46,21 @@ jobs:
 
           api="https://api.cloudflare.com/client/v4"
           headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
-          zone="$(curl --fail-with-body --silent --show-error "\${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID")"
+          zone="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID")"
           jq -e --arg zone "shopnoltd.dpdns.org" '.success == true and .result.status == "active" and .result.name == $zone' <<<"$zone" >/dev/null || {
             echo "::error::The configured Cloudflare zone ID is not the active shopnoltd.dpdns.org zone; no DNS changes were made."
             exit 1
           }
 
-          records="$(curl --fail-with-body --silent --show-error "\${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
+          render_origin_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://shopnoltd-web-portal.onrender.com/)"
+          api_preflight_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://api.shopnoltd.dpdns.org/health)"
+          devices_preflight_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://devices.shopnoltd.dpdns.org/)"
+          if [ "$render_origin_status" != "200" ] || [ "$api_preflight_status" != "200" ] || [ "$devices_preflight_status" != "200" ]; then
+            echo "::error::Pre-migration origin checks failed (Render=$render_origin_status API=$api_preflight_status Devices=$devices_preflight_status); no DNS changes were made."
+            exit 1
+          fi
+
+          records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
           jq -e '.success == true' <<<"$records" >/dev/null
           routing_count="$(jq '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")] | length' <<<"$records")"
           a_count="$(jq '[.result[] | select(.type == "A")] | length' <<<"$records")"
@@ -78,7 +86,7 @@ jobs:
 
             delete_ids="$(jq -c '[.result[] | select(.type == "A") | {id}]' <<<"$records")"
             payload="$(jq -cn --arg host "$ROOT_HOST" --arg target "$TUNNEL_TARGET" --argjson deletes "$delete_ids" '{deletes:$deletes,posts:[{type:"CNAME",name:$host,content:$target,ttl:1,proxied:true,comment:"Shopnoltd root routed through existing Cloudflare Tunnel; static origin remains Render"}]}')"
-            response="$(curl --fail-with-body --silent --show-error "\${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records/batch" --data "$payload")"
+            response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records/batch" --data "$payload")"
             jq -e '.success == true' <<<"$response" >/dev/null || {
               echo "::error::Cloudflare rejected the guarded DNS batch; no further changes were attempted."
               exit 1
@@ -87,7 +95,7 @@ jobs:
             echo "Applied one guarded DNS batch: replaced only the two verified Render A records with the existing proxied Tunnel CNAME."
           fi
 
-          verify_records="$(curl --fail-with-body --silent --show-error "\${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
+          verify_records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
           jq -e --arg target "$TUNNEL_TARGET" '[.result[] | select(.type == "CNAME" and .content == $target and .proxied == true)] | length == 1' <<<"$verify_records" >/dev/null
           jq -e '[.result[] | select(.type == "A" or .type == "AAAA")] | length == 0' <<<"$verify_records" >/dev/null
 
@@ -96,7 +104,7 @@ jobs:
               echo "No DNS rollback needed because this workflow did not change the root record."
               return 0
             fi
-            current="$(curl --fail-with-body --silent --show-error "\${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
+            current="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$ROOT_HOST" --data-urlencode "per_page=100")"
             cname_id="$(jq -r --arg target "$TUNNEL_TARGET" '[.result[] | select(.type == "CNAME" and .content == $target)][0].id // empty' <<<"$current")"
             if [ -z "$cname_id" ]; then
               echo "::error::Could not locate the migrated CNAME for safe rollback."
@@ -104,7 +112,7 @@ jobs:
             fi
             deletes="$(jq -cn --arg id "$cname_id" '[{id:$id}]')"
             rollback_payload="$(jq -cn --argjson deletes "$deletes" --argjson posts "$original_posts" '{deletes:$deletes,posts:$posts}')"
-            rollback_response="$(curl --fail-with-body --silent --show-error "\${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records/batch" --data "$rollback_payload")"
+            rollback_response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records/batch" --data "$rollback_payload")"
             jq -e '.success == true' <<<"$rollback_response" >/dev/null || {
               echo "::error::Automatic DNS rollback was rejected; restore the saved Render A records from Cloudflare DNS history."
               return 1
@@ -112,6 +120,15 @@ jobs:
             echo "ROLLBACK VERIFIED: restored the original Render A records."
           }
 
+          purge_payload="$(jq -cn --arg root "https://$ROOT_HOST" '{files:[$root + "/", $root + "/api/v1/users/me", $root + "/profile", $root + "/download/Shopnoltd.apk", $root + "/download/Shopnoltd-Admin.apk", $root + "/download/ShopnoltdCollect.apk"]}')"
+          purge_status="$(curl --silent --show-error --max-time 30 -o /tmp/shopnoltd-cf-purge.json -w '%{http_code}' -X POST "${headers[@]}" "$api/zones/$CLOUDFLARE_ZONE_ID/purge_cache" --data "$purge_payload" || true)"
+          if [ "$purge_status" = "200" ] && jq -e '.success == true' /tmp/shopnoltd-cf-purge.json >/dev/null 2>&1; then
+            echo "Purged cached root and dynamic-route responses."
+          else
+            echo "Cache purge permission was unavailable; waiting for the known 5-minute Render HTML cache TTL before testing routes."
+            sleep 310
+          fi
+          rm -f /tmp/shopnoltd-cf-purge.json
           echo "Waiting briefly for DNS and Tunnel propagation."
           sleep 30
 
