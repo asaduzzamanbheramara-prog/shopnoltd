@@ -399,10 +399,10 @@ jobs:
               if [ "$code" = '200' ]; then
                 if [ '${{ matrix.name }}' = 'agent-mcp-resource-metadata' ]; then
                   if ! jq -e '
-                    (.resource | type == "string" and startswith("https://") and endswith("/mcp")) and
-                    (.authorization_servers | type == "array" and length > 0 and all(.[]; type == "string" and startswith("https://"))) and
-                    (.scopes_supported | type == "array" and length > 0 and all(.[]; type == "string" and length > 0)) and
-                    (.bearer_methods_supported | type == "array" and index("header") != null)
+                    (.resource | (type == "string" and startswith("https://") and endswith("/mcp"))) and
+                    (.authorization_servers | (type == "array" and length > 0 and all(.[]; type == "string" and startswith("https://")))) and
+                    (.scopes_supported | (type == "array" and length > 0 and all(.[]; type == "string" and length > 0))) and
+                    (.bearer_methods_supported | (type == "array" and index("header") != null))
                   ' /tmp/body >/dev/null; then
                     echo "Agent MCP metadata returned HTTP 200 but failed its OAuth protected-resource contract."
                     exit 1
