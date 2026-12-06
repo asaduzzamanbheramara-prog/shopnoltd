@@ -69,7 +69,8 @@ jobs:
           cname_count="$(jq '[.result[] | select(.type == "CNAME")] | length' <<<"$records")"
           a_ips="$(jq -r '[.result[] | select(.type == "A") | .content] | sort | join(",")' <<<"$records")"
           a_dns_only="$(jq -r '[.result[] | select(.type == "A")] | all(.[]; .proxied == false)' <<<"$records")"
-          current_cname="$(jq -r '[.result[] | select(.type == "CNAME")][0].content // empty' <<<"$records" | sed 's/\\.$//')"
+          current_cname="$(jq -r '[.result[] | select(.type == \"CNAME\")][0].content // empty' <<<\"$records\")"
+          current_cname="${current_cname%.}"
           current_proxy="$(jq -r '[.result[] | select(.type == "CNAME")][0].proxied // false' <<<"$records")"
           record_summary="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME") | "\(.type)=\(.content) proxied=\(.proxied // false)"] | join("; ")' <<<"$records")"
           echo "Observed root routing records: $record_summary"
@@ -127,7 +128,7 @@ jobs:
               echo "::error::Automatic DNS rollback was rejected; restore the saved Render A records from Cloudflare DNS history."
               return 1
             }
-            echo "ROLLBACK VERIFIED: restored the original Render A records."
+            echo "ROLLBACK VERIFIED: restored the original Render apex record(s)."
           }
 
           purge_payload="$(jq -cn --arg root "https://$ROOT_HOST" '{files:[$root + "/", $root + "/api/v1/users/me", $root + "/profile", $root + "/download/Shopnoltd.apk", $root + "/download/Shopnoltd-Admin.apk", $root + "/download/ShopnoltdCollect.apk"]}')"
