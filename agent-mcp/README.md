@@ -1,6 +1,6 @@
 # Shopno Agent MCP bridge
 
-Status: read-only MCP implementation added to the Agent source; not deployed. Runtime access remains disabled until Keycloak issues the dedicated audience and scope.
+Status: read-only MCP implementation added to the Agent source; not deployed. Runtime access remains disabled until Keycloak issues the dedicated audience (`shopno-agent-mcp`) and narrow `shopno-agent:read` scope.
 
 This directory defines the safe integration boundary for connecting the existing Shopno Agent to ChatGPT through a remote MCP server. It deliberately does not expose the existing `/ws/ui` WebSocket as an unauthenticated proxy.
 
@@ -32,7 +32,7 @@ The MCP adapter must be a separate, least-privilege boundary. It must not accept
 ## Implementation gates
 
 - [ ] Confirm the Keycloak realm can register/authorize a dedicated public OAuth client using Authorization Code + PKCE and refresh tokens, without weakening existing clients.
-- [ ] Add a dedicated audience and narrow scopes for the MCP resource server; do not broaden the existing `api-service` audience.
+- [ ] Add a dedicated audience (`shopno-agent-mcp`) and the narrow `shopno-agent:read` scope for the MCP resource server; do not reuse generic OIDC `profile` or broaden the existing `api-service` audience.
 - [x] Implement MCP Streamable HTTP with authenticated resource-server middleware; CI protocol/auth tests are required before merge.
 - [x] Implement a per-user read-only status adapter. The authenticated subject selects only its own in-memory Agent state.
 - [ ] Add approval hand-off that reuses the existing UI approval mechanism and fails closed when the UI is disconnected.
