@@ -336,6 +336,16 @@ def log_action(action, user_id, details):
     )
 
 
+def validate_positive_amount(amount: float, field_name: str = "amount") -> float:
+    """Reject non-finite, zero, and negative values before any money mutation."""
+    if not math.isfinite(amount) or amount <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{field_name} must be a finite number greater than zero",
+        )
+    return amount
+
+
 def convert_currency(amount, from_curr, to_curr):
     """Convert using cached indicative reference rates; fees and provider quotes are separate."""
     refresh_exchange_rates()
@@ -517,6 +527,7 @@ def get_specific_rate(from_curr: str, to_curr: str):
 @app.get("/api/exchange/convert")
 def convert(amount: float, from_currency: str, to_currency: str):
     """Convert amount between currencies"""
+    validate_positive_amount(amount)
     metadata = refresh_exchange_rates()
     converted, rate = convert_currency(amount, from_currency, to_currency)
     return {
@@ -533,6 +544,7 @@ def convert(amount: float, from_currency: str, to_currency: str):
 @app.post("/api/exchange/order")
 def create_exchange_order(from_currency: str, to_currency: str, amount: float, wallet_id: str):
     """Create a currency exchange order"""
+    validate_positive_amount(amount)
     if wallet_id not in wallets_db:
         raise HTTPException(404, "Wallet not found")
 
@@ -632,6 +644,11 @@ def popular_exchanges():
 # ==================== WALLET SYSTEM ====================
 @app.post("/api/wallet/create")
 def create_wallet(owner_id: str, currency: str = "USD", initial_balance: float = 0):
+    if not math.isfinite(initial_balance) or initial_balance < 0:
+        raise HTTPException(400, "initial_balance must be a finite number greater than or equal to zero")
+    currency = currency.upper()
+    if currency not in EXCHANGE_RATES:
+        raise HTTPException(400, f"Unsupported currency: {currency}")
     wallet_id = new_id("wal")
     wallets_db[wallet_id] = {
         "wallet_id": wallet_id,
@@ -651,6 +668,7 @@ def create_wallet(owner_id: str, currency: str = "USD", initial_balance: float =
 
 @app.post("/api/wallet/add-funds")
 def add_funds(wallet_id: str, amount: float, source: str = "bank_transfer"):
+    validate_positive_amount(amount)
     if wallet_id not in wallets_db:
         raise HTTPException(404, "Wallet not found")
     w = wallets_db[wallet_id]
@@ -672,6 +690,7 @@ def add_funds(wallet_id: str, amount: float, source: str = "bank_transfer"):
 
 @app.post("/api/wallet/subtract-funds")
 def subtract_funds(wallet_id: str, amount: float, destination: str = "withdrawal"):
+    validate_positive_amount(amount)
     if wallet_id not in wallets_db:
         raise HTTPException(404, "Wallet not found")
     w = wallets_db[wallet_id]
@@ -721,6 +740,7 @@ def get_balance(wallet_id: str):
 # ==================== TRANSFERS ====================
 @app.post("/api/transfer")
 def transfer_funds(from_wallet: str, to_wallet: str, amount: float, description: str = "Transfer"):
+    validate_positive_amount(amount)
     if from_wallet not in wallets_db:
         raise HTTPException(404, "Source wallet not found")
     if to_wallet not in wallets_db:
