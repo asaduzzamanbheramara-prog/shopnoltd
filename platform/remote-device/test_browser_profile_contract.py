@@ -39,7 +39,7 @@ class BrowserProfileContractTests(unittest.TestCase):
         message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
         self.assertGreaterEqual(GATEWAY.count(message), 3)
         self.assertGreaterEqual(GATEWAY_CONFIGMAP.count(message), 2)
-        self.assertIn(message, REGISTRY_CONFIGMAP)
+        registry_message = "Browser profiles cannot be linked to MeshCentral; browser-session integration is not implemented."\n        self.assertIn(registry_message, REGISTRY_CONFIGMAP)
         self.assertIn('browser?"Profile only":esc(d.status)', LEGACY_UI)
         self.assertIn('d.shared_access||mobile||browser', LEGACY_UI)
 
