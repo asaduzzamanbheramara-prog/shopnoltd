@@ -1,6 +1,7 @@
 const API = "https://devices.shopnoltd.dpdns.org";
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEYS = ["deviceId", "sessionToken", "expiresAt", "sessionMode"];
+const MAX_SESSION_SECONDS = 12 * 60 * 60;
 
 function setStatus(message, state = "info") {
   $("status").textContent = message;
@@ -14,7 +15,7 @@ async function showState() {
     setStatus("Not paired");
     return;
   }
-  if (!Number.isFinite(data.expiresAt) || Date.now() >= data.expiresAt) {
+  if (!Number.isSafeInteger(data.expiresAt) || Date.now() >= data.expiresAt) {
     setStatus("Session expired. Pair this browser again.", "error");
     return;
   }
@@ -47,9 +48,17 @@ $("pair").addEventListener("click", async () => {
       throw new Error(detail);
     }
 
-    if (typeof result.device_id !== "string" || result.device_id !== deviceId ||
-        typeof result.session_token !== "string" || !result.session_token ||
-        !Number.isFinite(result.expires_in_seconds) || result.expires_in_seconds <= 0) {
+    if (
+      result.ok !== true ||
+      typeof result.device_id !== "string" ||
+      result.device_id !== deviceId ||
+      typeof result.session_token !== "string" ||
+      result.session_token.length < 40 ||
+      !["fixed", "renewable"].includes(result.session_mode) ||
+      !Number.isSafeInteger(result.expires_in_seconds) ||
+      result.expires_in_seconds <= 0 ||
+      result.expires_in_seconds > MAX_SESSION_SECONDS
+    ) {
       throw new Error("The server returned an invalid pairing response. Please try again.");
     }
 
@@ -57,7 +66,7 @@ $("pair").addEventListener("click", async () => {
       deviceId: result.device_id,
       sessionToken: result.session_token,
       expiresAt: Date.now() + result.expires_in_seconds * 1000,
-      sessionMode: result.session_mode === "renewable" ? "renewable" : "fixed"
+      sessionMode: result.session_mode
     });
     $("code").value = "";
     setStatus("Paired. Presence heartbeat is scheduled.", "success");
