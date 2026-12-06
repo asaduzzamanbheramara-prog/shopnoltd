@@ -34,10 +34,12 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("device.meshcentral_node_id && !mobile && !browserProfileOnly", DEVICES_UI)
 
     def test_browser_profiles_are_blocked_from_meshcentral_routes(self):
-        message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
-        self.assertGreaterEqual(GATEWAY.count(message), 3)
-        self.assertGreaterEqual(GATEWAY_CONFIGMAP.count(message), 2)
-        self.assertIn(message, REGISTRY_CONFIGMAP)
+        gateway_message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
+        registry_message = "Browser profiles cannot be linked to MeshCentral; browser-session integration is not implemented."
+        self.assertGreaterEqual(GATEWAY.count(gateway_message), 3)
+        self.assertGreaterEqual(GATEWAY_CONFIGMAP.count(gateway_message), 2)
+        self.assertIn(registry_message, REGISTRY_CONFIGMAP)
+        self.assertIn('if str(device.get("platform") or "").strip().lower() == "browser":', REGISTRY_CONFIGMAP)
         self.assertIn('browser?"Profile only":esc(d.status)', LEGACY_UI)
         self.assertIn('d.shared_access||mobile||browser', LEGACY_UI)
 
