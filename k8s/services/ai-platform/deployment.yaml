@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ai-platform
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ai-platform:1327eea27e71763dc8705db30dab2857b1fb319a
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ai-platform:cc5dc8508add4cd3682a2502a0b6b44d9a422f4f
           imagePullPolicy: Always
           ports:
             - name: http
