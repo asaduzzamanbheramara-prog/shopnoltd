@@ -55,6 +55,15 @@ jobs:
           if ! kubectl --request-timeout=15s top nodes; then
             echo "Metrics API unavailable; no workload was changed."
           fi
+          echo "=== ROOT-HOST LOCAL INGRESS ROUTE PROBES (READ-ONLY) ==="
+          for route in "/api/v1/users/me" "/download/Shopnoltd.apk" "/software-os-center.html"; do
+            header_file="$(mktemp)"
+            status="$(curl --silent --show-error --max-time 15 -D "$header_file" -o /dev/null -H "Host: shopnoltd.dpdns.org" -w '%{http_code}' "http://127.0.0.1:30849$route" || true)"
+            content_type="$(awk 'tolower($1) == "content-type:" {print tolower($2)}' "$header_file" | tail -n 1 | tr -d '\r')"
+            location="$(awk 'tolower($1) == "location:" {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$header_file" | tail -n 1)"
+            echo "LOCAL_INGRESS $route status=$status type=$content_type location=$location"
+            rm -f "$header_file"
+          done
           echo "=== POD MEMORY METRICS (SORTED) ==="
           if ! kubectl --request-timeout=20s top pods -A --sort-by=memory; then
             echo "Pod metrics unavailable; no workload was changed."
