@@ -92,6 +92,9 @@ export default function AgentWorkspace() {
   const [status, setStatus] = useState('connecting')
   const [model, setModel] = useState('auto')
   const [modelCatalog, setModelCatalog] = useState([])
+  const [browserCatalog, setBrowserCatalog] = useState(null)
+  const [browserConfig, setBrowserConfig] = useState(null)
+  const [browserConfigStatus, setBrowserConfigStatus] = useState('')
   const [goal, setGoal] = useState('')
   const [running, setRunning] = useState(false)
   const [plan, setPlan] = useState([])
@@ -115,6 +118,18 @@ export default function AgentWorkspace() {
         break
       case 'auth_ok': setStatus('connected'); retryRef.current = 0; break
       case 'models': setModelCatalog(Array.isArray(m.items) ? m.items : []); break
+      case 'browser_catalog':
+        setBrowserCatalog(m.catalog || null)
+        setBrowserConfig(m.config || null)
+        break
+      case 'browser_config_saved':
+        setBrowserConfig(m.config || null)
+        setBrowserConfigStatus('Saved for this connection')
+        break
+      case 'browser_config_error':
+        if (m.config) setBrowserConfig(m.config)
+        setBrowserConfigStatus(String(m.text || 'Configuration rejected'))
+        break
       case 'model': push({ kind: 'text', text: `Using model: ${String(m.display_name || m.model || '')}` }); break
       case 'model_failover': push({ kind: 'error', text: `Model ${String(m.display_name || m.model || '')} is temporarily unavailable. ${String(m.reason || 'Switching to another eligible model.')}` }); break
       case 'text': push({ kind: 'text', text: String(m.text || '') }); break
@@ -215,6 +230,22 @@ export default function AgentWorkspace() {
     setItems((current) => current.map((it) => (it.id === item.id ? { ...it, state: approved ? 'allowed' : 'denied' } : it)))
   }
 
+  function updateBrowserConfig(key, value) {
+    const ws = wsRef.current
+    if (!browserConfig || ws?.readyState !== 1 || running) return
+    const next = { ...browserConfig, [key]: value }
+    if (key === 'country' && browserConfig.mode === 'auto') {
+      const country = browserCatalog?.countries?.find((item) => item.code === value)
+      if (country?.default_timezone) next.timezone = country.default_timezone
+      const preferred = value === 'BD' ? 'bn_BD' : `en_${value}`
+      if (browserCatalog?.locales?.includes(preferred)) next.locale = preferred
+      else if (!browserCatalog?.locales?.includes(next.locale)) next.locale = 'en'
+    }
+    setBrowserConfig(next)
+    setBrowserConfigStatus('Saving…')
+    ws.send(JSON.stringify({ type: 'browser_config', config: next }))
+  }
+
   function cancel() {
     const ws = wsRef.current
     if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'cancel' }))
@@ -250,6 +281,74 @@ export default function AgentWorkspace() {
         </label>
         {(status === 'disconnected' || status === 'auth_failed') && <button type="button" onClick={() => { retryRef.current = 0; clearTimeout(timerRef.current); connect() }} style={{ ...smallBtn, display: 'inline-flex', alignItems: 'center', gap: 5 }}><RefreshCw size={13} /> Reconnect</button>}
       </div>
+
+      {browserCatalog && browserConfig && (
+        <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Browser settings · {browserConfig.country} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 9, padding: '12px 0 4px' }}>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Mode
+              <select value={browserConfig.mode} onChange={(e) => updateBrowserConfig('mode', e.target.value)} style={smallBtn}>
+                <option value="auto">Auto</option><option value="manual">Manual</option>
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Country
+              <select value={browserConfig.country} onChange={(e) => updateBrowserConfig('country', e.target.value)} style={smallBtn}>
+                {browserCatalog.countries.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Language
+              <select value={browserConfig.locale.split('_')[0]} onChange={(e) => {
+                const language = e.target.value
+                const preferred = `${language}_${browserConfig.country}`
+                updateBrowserConfig('locale', browserCatalog.locales.includes(preferred) ? preferred : language)
+              }} style={smallBtn}>
+                {browserCatalog.languages.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Locale
+              <select value={browserConfig.locale} onChange={(e) => updateBrowserConfig('locale', e.target.value)} style={smallBtn}>
+                {browserCatalog.locales.map((item) => <option key={item} value={item}>{item.replace('_', '-')}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Timezone
+              <select value={browserConfig.timezone} onChange={(e) => updateBrowserConfig('timezone', e.target.value)} style={smallBtn}>
+                {(browserCatalog.timezones || ['UTC']).map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>IP route
+              <select value={browserConfig.ip_route} onChange={(e) => updateBrowserConfig('ip_route', e.target.value)} style={smallBtn}>
+                {browserCatalog.ip_routes.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.label}{item.available ? '' : ' · not configured'}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Device / worker
+              <select value="shopnoltd-pc-1" disabled style={smallBtn}>
+                {browserCatalog.device_targets.map((item) => <option key={item.id} value={item.id}>{item.label}{item.available ? '' : ' · offline / unregistered'}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Operating system
+              <select value={browserConfig.operating_system} onChange={(e) => updateBrowserConfig('operating_system', e.target.value)} style={smallBtn}>
+                {browserCatalog.operating_systems.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.id}{item.available ? '' : ' · unavailable'}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Browser engine
+              <select value={browserConfig.browser_engine} onChange={(e) => updateBrowserConfig('browser_engine', e.target.value)} style={smallBtn}>
+                {browserCatalog.browser_engines.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.id}{item.available ? '' : ' · not installed'}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Platform
+              <select value={browserConfig.platform} onChange={(e) => updateBrowserConfig('platform', e.target.value)} style={smallBtn}>
+                {browserCatalog.platforms.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.id}{item.available ? '' : ' · no verified device'}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Browser profile
+              <select value={browserConfig.profile} onChange={(e) => updateBrowserConfig('profile', e.target.value)} style={smallBtn}>
+                {browserCatalog.profiles.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.label}{item.persistent ? ' · persistent' : ' · temporary'}</option>)}
+              </select>
+            </label>
+          </div>
+          <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Changes apply to the next browser task. Settings currently live in Agent Service memory.'}</div>
+        </details>
+      )}
 
       <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
         {!items.length && (

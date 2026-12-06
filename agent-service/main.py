@@ -26,6 +26,7 @@ from manus import create_manus_task, manus_configured
 from playwright.async_api import async_playwright
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
+from browser_config import build_catalog, normalize_config
 from jose import JWTError, jwt
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
@@ -60,6 +61,7 @@ os.makedirs(WORKSPACE, exist_ok=True)
 extensions: dict[str, WebSocket] = {}      # user id -> extension socket
 pending: dict[str, asyncio.Future] = {}    # request id -> future
 browser_sessions: dict[str, dict] = {}    # one isolated browser context per active user task
+user_browser_configs: dict[str, dict] = {}  # active per-user browser settings (memory only)
 browser_semaphore = asyncio.Semaphore(max(1, int(os.environ.get("BROWSER_CONCURRENCY", "1"))))
 running: set[str] = set()                  # users with an active run (one at a time)
 histories: dict[str, list] = {}            # user id -> conversation (memory only)
@@ -284,9 +286,12 @@ async def _get_browser_session(user: str) -> dict:
     try:
         playwright = await async_playwright().start()
         browser = await playwright.chromium.connect_over_cdp(BROWSER_WS_ENDPOINT, timeout=45000)
+        browser_config = user_browser_configs.get(user) or normalize_config({})
         context = await browser.new_context(
             accept_downloads=True,
             viewport={"width": 1440, "height": 900},
+            locale=browser_config["locale"].replace("_", "-"),
+            timezone_id=browser_config["timezone"],
         )
         page = await context.new_page()
         session = {"playwright": playwright, "browser": browser, "context": context, "page": page}
@@ -733,6 +738,8 @@ async def ui_socket(ws: WebSocket):
     user = claims["sub"]
     dog = asyncio.create_task(watchdog(ws, claims))
     await ws.send_json({"type": "models", "items": await get_model_catalog(claims)})
+    await ws.send_json({"type": "browser_catalog", "catalog": build_catalog(),
+                        "config": user_browser_configs.get(user) or normalize_config({})})
     attached: TaskSink | None = None
     try:
         cur = sinks.get(user)
@@ -757,6 +764,18 @@ async def ui_socket(ws: WebSocket):
             cur = sinks.get(user)
             if msg.get("type") == "approval":
                 if cur and cur.status == "running": cur.inbox.put_nowait(msg)
+                continue
+            if msg.get("type") == "browser_config":
+                if user in running:
+                    await ws.send_json({"type": "browser_config_error", "text": "Finish the current task before changing browser settings.", "config": user_browser_configs.get(user) or normalize_config({})})
+                    continue
+                try:
+                    selected = normalize_config(msg.get("config") or {})
+                    user_browser_configs[user] = selected
+                    await ws.send_json({"type": "browser_config_saved", "config": selected,
+                                        "persistence": "connection memory; resets when Agent Service restarts"})
+                except ValueError as exc:
+                    await ws.send_json({"type": "browser_config_error", "text": str(exc), "config": user_browser_configs.get(user) or normalize_config({})})
                 continue
             if msg.get("type") == "cancel":
                 if cur and cur.task and cur.status == "running": cur.task.cancel()
