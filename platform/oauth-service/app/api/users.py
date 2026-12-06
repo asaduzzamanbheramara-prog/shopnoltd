@@ -1,7 +1,7 @@
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +55,14 @@ def _user_name(payload: dict) -> str:
 def _normalize_email(value: object) -> str:
     """Use one normalized email representation for every identity write path."""
     return str(value or "").strip().lower()
+
+
+def _require_verified_legacy_email(payload: dict, legacy_email: str) -> None:
+    """Only link an imported account when the signed Keycloak token proves email ownership."""
+    if payload.get("email_verified") is not True:
+        raise HTTPException(403, "verify your email before linking the legacy account")
+    if _normalize_email(payload.get("email")) != _normalize_email(legacy_email):
+        raise HTTPException(409, "verified email does not match the legacy account email")
 
 
 async def _find_email_owner(
@@ -128,6 +136,8 @@ async def ensure_user_mirror(payload: dict, s: AsyncSession) -> UserMirror:
         await s.execute(select(UserMirror).where(UserMirror.keycloak_id == keycloak_id))
     ).scalar_one_or_none()
     if existing:
+        if existing.identity_source == "legacy_sql":
+            _require_verified_legacy_email(payload, existing.email)
         # Keycloak is authoritative for identity roles. Refresh the mirror from
         # the already-validated token so first-login defaults cannot leave an
         # administrator mislabeled as a customer in the portal.
@@ -159,6 +169,47 @@ async def ensure_user_mirror(payload: dict, s: AsyncSession) -> UserMirror:
 
     email_owner = await _find_email_owner(s, email)
     if email_owner and email_owner.keycloak_id != keycloak_id:
+        # An imported legacy row may have a synthetic import:<id> subject.
+        # Replace only that synthetic subject, and only after Keycloak has
+        # cryptographically validated a token with email_verified=true.
+        if (
+            email_owner.identity_source == "legacy_sql"
+            and email_owner.keycloak_id.startswith("import:")
+        ):
+            _require_verified_legacy_email(payload, email_owner.email)
+            previous_subject = email_owner.keycloak_id
+            email_owner.keycloak_id = keycloak_id
+            email_owner.roles = sorted(set(payload.get("roles") or []))
+            token_tenant_id = payload.get("tenant_id")
+            if token_tenant_id:
+                email_owner.tenant_id = token_tenant_id
+            email_owner.active = True
+            await s.execute(
+                update(AccountProvisioningJob)
+                .where(
+                    AccountProvisioningJob.user_id == email_owner.id,
+                    AccountProvisioningJob.keycloak_id == previous_subject,
+                )
+                .values(keycloak_id=keycloak_id)
+            )
+            profile = (
+                await s.execute(
+                    select(UserProfile).where(UserProfile.user_id == email_owner.id)
+                )
+            ).scalar_one_or_none()
+            if not profile:
+                profile = UserProfile(
+                    user_id=email_owner.id,
+                    display_name=email_owner.name or email.split("@")[0],
+                    first_name=(payload.get("given_name") or "").strip() or None,
+                    last_name=(payload.get("family_name") or "").strip() or None,
+                    source="legacy_sql",
+                )
+                s.add(profile)
+            await _ensure_account_provisioning_jobs(s, email_owner)
+            await s.commit()
+            await s.refresh(email_owner)
+            return email_owner
         raise HTTPException(409, "email is already linked to another account")
 
     u = UserMirror(
