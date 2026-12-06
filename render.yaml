@@ -4,8 +4,7 @@ services:
     runtime: static
     repo: https://github.com/asaduzzamanbheramara-prog/shopnoltd
     branch: main
-    rootDir: platform/web-portal
-    buildCommand: npm ci && npm run build
+    buildCommand: cd platform/web-portal && (npm ci || npm install) && npm run build
     staticPublishPath: dist
     autoDeployTrigger: commit
     renderSubdomainPolicy: enabled
