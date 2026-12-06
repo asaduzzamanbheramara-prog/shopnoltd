@@ -100,4 +100,33 @@ jobs:
           apply_rule "/download/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
           apply_rule "/downloads/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
 
-          echo "Cloudflare API confirmed all six Shopnoltd APK redirect rules."
+          verify_public_redirect() {
+            local path="$1" target="$2" attempt result status location
+            for attempt in 1 2 3 4 5 6; do
+              result="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}|%{redirect_url}' "https://shopnoltd.dpdns.org$path" || true)"
+              status="${result%%|*}"
+              location="${result#*|}"
+              if [ "$status" = "302" ] && [ "$location" = "$target" ]; then
+                echo "PUBLIC VERIFIED: $path -> HTTP 302 -> $target"
+                return
+              fi
+              sleep 5
+            done
+            echo "::error::Public redirect smoke test failed for $path (last HTTP $status)."
+            exit 1
+          }
+
+          verify_public_redirect "/download/Shopnoltd.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd.apk"
+          verify_public_redirect "/download/Shopnoltd-Admin.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd-Admin.apk"
+          verify_public_redirect "/download/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
+
+          for asset in \
+            "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd.apk" \
+            "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd-Admin.apk" \
+            "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"; do
+            asset_status="$(curl --location --silent --show-error --max-time 45 -o /dev/null -w '%{http_code}' "$asset")"
+            test "$asset_status" = "200" || { echo "::error::Release asset check failed (HTTP $asset_status): $asset"; exit 1; }
+            echo "RELEASE ASSET VERIFIED: HTTP 200 $asset"
+          done
+
+          echo "Cloudflare API rules and public APK redirect smoke tests all passed."
