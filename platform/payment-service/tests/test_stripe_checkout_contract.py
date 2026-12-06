@@ -1,9 +1,9 @@
+import asyncio
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
 
-import pytest
 import stripe
 
 from app.api.deposits import tx_out
@@ -26,8 +26,7 @@ def test_stripe_is_not_enabled_without_webhook_verification_secret(monkeypatch):
     assert StripeProvider().enabled is True
 
 
-@pytest.mark.asyncio
-async def test_payment_intent_uses_provider_idempotency_key(monkeypatch):
+def test_payment_intent_uses_provider_idempotency_key(monkeypatch):
     monkeypatch.setattr(settings, "stripe_secret_key", "sk_test_placeholder")
     monkeypatch.setattr(settings, "stripe_webhook_secret", "whsec_test_placeholder")
     captured = {}
@@ -45,7 +44,7 @@ async def test_payment_intent_uses_provider_idempotency_key(monkeypatch):
         currency="JPY",
     )
 
-    result = await provider.create_deposit(tx, idempotency_key="deposit-retry-key-001")
+    result = asyncio.run(provider.create_deposit(tx, idempotency_key="deposit-retry-key-001"))
 
     assert captured["amount"] == 125
     assert captured["currency"] == "jpy"
