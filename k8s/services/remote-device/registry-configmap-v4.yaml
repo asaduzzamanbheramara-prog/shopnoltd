@@ -353,8 +353,17 @@ data:
 
 
     @app.post("/api/devices/{device_id}/browser-session/pairing")
-    def create_browser_session_pairing(device_id: str, request: Request):
+    async def create_browser_session_pairing(device_id: str, request: Request):
         authenticate_control(request)
+        try:
+            payload = await request.json()
+        except ValueError:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="invalid browser session options")
+        session_mode = str(payload.get("session_mode") or "fixed").lower()
+        if session_mode not in {"fixed", "renewable"}:
+            raise HTTPException(status_code=400, detail="session_mode must be fixed or renewable")
         with LOCK:
             devices = load_devices()
             for device in devices:
@@ -364,7 +373,7 @@ data:
                     raise HTTPException(status_code=409, detail="browser session pairing requires a Browser profile")
                 secret = secrets.token_urlsafe(32)
                 now = datetime.now(timezone.utc)
-                device["browser_session_pairing"] = {"secret_hash": hashlib.sha256(secret.encode()).hexdigest(), "status": "pending", "created_at": now.isoformat(), "expires_at": (now + timedelta(minutes=10)).isoformat()}
+                device["browser_session_pairing"] = {"secret_hash": hashlib.sha256(secret.encode()).hexdigest(), "status": "pending", "session_mode": session_mode, "created_at": now.isoformat(), "expires_at": (now + timedelta(minutes=10)).isoformat()}
                 save_devices(devices)
                 return {"ok": True, "device_id": device_id, "pairing_secret": secret, "expires_in_seconds": 600}
         raise HTTPException(status_code=404, detail="device not found")
@@ -436,7 +445,8 @@ data:
                     raise HTTPException(status_code=410, detail="browser pairing code expired")
                 session_token = secrets.token_urlsafe(48)
                 now = datetime.now(timezone.utc)
-                device["browser_session"] = {"token_hash": hashlib.sha256(session_token.encode()).hexdigest(), "status": "active", "created_at": now.isoformat(), "last_seen": now.isoformat(), "expires_at": (now + timedelta(hours=12)).isoformat()}
+                session_mode = pairing.get("session_mode", "fixed")
+                device["browser_session"] = {"token_hash": hashlib.sha256(session_token.encode()).hexdigest(), "status": "active", "session_mode": session_mode, "created_at": now.isoformat(), "last_seen": now.isoformat(), "expires_at": (now + timedelta(hours=12)).isoformat()}
                 pairing["status"] = "consumed"
                 pairing["secret_hash"] = None
                 pairing["consumed_at"] = now.isoformat()
@@ -471,10 +481,16 @@ data:
                     device["browser_session"] = session
                     save_devices(devices)
                     raise HTTPException(status_code=401, detail="browser session expired")
-                session["last_seen"] = datetime.now(timezone.utc).isoformat()
+                now = datetime.now(timezone.utc)
+                session["last_seen"] = now.isoformat()
+                if session.get("session_mode") == "renewable":
+                    # Renewable means no fixed wall-clock end while heartbeats continue.
+                    # The rolling 12-hour expiry bounds stale sessions after browser shutdown.
+                    session["expires_at"] = (now + timedelta(hours=12)).isoformat()
                 device["browser_session"] = session
                 save_devices(devices)
-                return {"ok": True, "device_id": device["id"], "status": "connected"}
+                remaining = max(0, int((datetime.fromisoformat(session["expires_at"]) - now).total_seconds()))
+                return {"ok": True, "device_id": device["id"], "status": "connected", "session_mode": session.get("session_mode", "fixed"), "expires_in_seconds": remaining}
         raise HTTPException(status_code=401, detail="invalid browser session token")
 
     @app.post("/api/devices/{device_id}/pairing")
