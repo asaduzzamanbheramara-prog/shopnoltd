@@ -279,7 +279,7 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
 
     def test_browser_session_heartbeat_and_revocation(self):
         created = self.browser_device()
-        pairing = asyncio.run(self.module.create_browser_session_pairing(created.id, self.json_request({"session_mode": "renewable"})))
+        pairing = asyncio.run(self.module.create_browser_session_pairing(created.id, self.json_request({"session_mode": "renewable"}, control=True)))
         result = asyncio.run(self.module.consume_browser_session(self.json_request({"device_id": created.id, "pairing_secret": pairing["pairing_secret"]})))
         self.assertEqual(result["session_mode"], "renewable")
         heartbeat = Request({
