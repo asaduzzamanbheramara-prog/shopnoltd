@@ -83,11 +83,11 @@ DB_PATCH_JSON="$(python3 - "$AI_DATABASE_URL_B64" <<'PY'
 import base64, json, sys
 value = sys.argv[1]
 base64.b64decode(value).decode()
-print(json.dumps({"data": {"DATABASE_URL": value}}, separators=(",", ":")))
+print(json.dumps({"data": {"AI_DATABASE_URL": value}}, separators=(",", ":")))
 PY
 )"
 kubectl -n shopno-ai patch secret litellm-provider-keys --type merge -p "$DB_PATCH_JSON" >/dev/null
-echo "PASS: synchronized AI database URL to shopno-ai/litellm-provider-keys"
+echo "PASS: synchronized AI Platform database URL to shopno-ai/litellm-provider-keys as AI_DATABASE_URL"
 # LiteLLM's catalog sync init container needs the AI platform database URL.
 # Copy only that existing value into the dedicated LiteLLM secret; never print it.
 AI_DB_B64="$(kubectl -n shopno-platform get secret ai-platform-secret -o jsonpath='{.data.DATABASE_URL}')"
