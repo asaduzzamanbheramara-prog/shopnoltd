@@ -87,6 +87,19 @@ def _provider_api_key(spec: dict[str, str]) -> str:
     return api_key
 
 
+# These Google Gemini Developer API models have a published Standard Free Tier.
+# This is eligibility metadata only: the configured Google project must remain on
+# Google's Free Tier and within its quotas to avoid charges.
+FREE_TIER_MODELS = {
+    ("Google Gemini", "gemini-2.5-flash"),
+    ("Google Gemini", "gemini-2.5-flash-lite"),
+}
+
+
+def _is_free_tier_eligible(provider_name: str, model_name: str) -> bool:
+    return model_name.endswith(":free") or (provider_name, model_name) in FREE_TIER_MODELS
+
+
 async def bootstrap_providers(db: AsyncSession) -> int:
     """Create/update configured providers and models; skip absent credentials."""
     configured = 0
@@ -141,7 +154,7 @@ async def bootstrap_providers(db: AsyncSession) -> int:
                 capabilities={
                     "chat": True,
                     # Only models explicitly identified as free-tier are eligible for Auto.
-                    "free_tier": model_name.endswith(":free"),
+                    "free_tier": _is_free_tier_eligible(spec["name"], model_name),
                     **(
                         {"supports_vision": True}
                         if (
@@ -157,7 +170,7 @@ async def bootstrap_providers(db: AsyncSession) -> int:
             model.is_active = True
             model.priority = spec["priority"]
             capabilities = dict(model.capabilities or {})
-            if model_name.endswith(":free"):
+            if _is_free_tier_eligible(spec["name"], model_name):
                 capabilities["free_tier"] = True
             if (
                 spec["env_key"] == "GOOGLE_AI_API_KEY"
