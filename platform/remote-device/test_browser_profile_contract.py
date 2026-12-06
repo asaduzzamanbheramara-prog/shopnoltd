@@ -34,7 +34,7 @@ class BrowserProfileContractTests(unittest.TestCase):
 
     def test_browser_profiles_are_blocked_from_meshcentral_routes(self):
         message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
-        self.assertGreaterEqual(GATEWAY.count(message), 2)
+        self.assertGreaterEqual(GATEWAY.count(message), 3)
         self.assertGreaterEqual(GATEWAY_CONFIGMAP.count(message), 3)
         self.assertIn(message, REGISTRY_CONFIGMAP)
         self.assertIn('browser?"Profile only":esc(d.status)', LEGACY_UI)
