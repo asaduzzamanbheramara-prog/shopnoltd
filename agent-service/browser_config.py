@@ -134,9 +134,11 @@ def normalize_config(raw: dict | None) -> dict:
     if os_name != "linux":
         raise ValueError("no real device worker is registered for the requested operating system")
     platform = str(raw.get("platform") or "desktop").lower()
-    if platform not in {"desktop", "mobile", "tablet", "tv", "browser"}:
+    platform_ids = {item["id"] for item in catalog["platforms"]}
+    if platform not in platform_ids:
         raise ValueError("unsupported platform")
-    if platform != "desktop":
+    platform_entry = next(item for item in catalog["platforms"] if item["id"] == platform)
+    if not platform_entry["available"]:
         raise ValueError("no verified device profile is currently available for this platform")
     profile = str(raw.get("profile") or "isolated-session")
     if profile != "isolated-session":
