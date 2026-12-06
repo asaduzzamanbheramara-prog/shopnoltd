@@ -199,9 +199,8 @@ jobs:
           - name: auth
             url: https://auth.shopnoltd.dpdns.org
             mode: web
-          - name: ai
-            url: https://ai-platform.shopnoltd.dpdns.org/healthz
-            mode: health
+          # AI Platform is intentionally scaled to zero on the free-tier PC-1 cluster.
+          # Do not treat its disabled endpoint as a production availability failure.
           - name: billing
             url: https://billing.shopnoltd.dpdns.org/health
             mode: health
