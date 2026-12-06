@@ -38,6 +38,35 @@ class PostgresStateStore:
                 """
             )
 
+    def acquire_write_lock(self):
+        """Serialize API state mutations across all Render instances.
+
+        A session-level advisory lock is held on a dedicated connection while a
+        request mutates the in-memory snapshot. Every writer must acquire this
+        same lock before reloading and saving state.
+        """
+        if not self.enabled:
+            return None
+        conn = self._connect()
+        try:
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute("SELECT pg_advisory_lock(hashtext('shopnoltd-render-api-state'))")
+            return conn
+        except Exception:
+            conn.close()
+            raise
+
+    def release_write_lock(self, conn) -> None:
+        """Release the request-scoped advisory lock and close its connection."""
+        if conn is None:
+            return
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT pg_advisory_unlock(hashtext('shopnoltd-render-api-state'))")
+        finally:
+            conn.close()
+
     def load(self, keys: list[str]) -> dict[str, Any]:
         if not self.enabled:
             return {}
