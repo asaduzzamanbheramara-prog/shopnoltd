@@ -26,7 +26,7 @@ chmod 0700 "$BASE" "$CONFIG_DIR"
 
 AGENT_TMP="$BASE/agent.py.tmp"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$AGENT_URL" -o "$AGENT_TMP"
-EXPECTED_AGENT_SHA256="d6716448b7fe65d33b1658a24c6ba1dd18a262a2e5f75d53e9db48cea01ba32d"
+EXPECTED_AGENT_SHA256="20f7d7e0cc28e64d7d30743999c5a4e807f0623feeab360d1b406013841bcfd2"
 ACTUAL_AGENT_SHA256="$(shasum -a 256 "$AGENT_TMP" | awk '{print $1}')"
 if [[ "$ACTUAL_AGENT_SHA256" != "$EXPECTED_AGENT_SHA256" ]]; then
   rm -f "$AGENT_TMP"

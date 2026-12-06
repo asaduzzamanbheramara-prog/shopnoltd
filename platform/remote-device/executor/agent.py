@@ -175,7 +175,7 @@ def http_health_checks(urls):
 
 
 def operation_shopnoltd_health():
-    return http_health_checks(["https://api.shopnoltd.dpdns.org/healthz","https://api.shopnoltd.dpdns.org/readyz","https://shopnoltd.dpdns.org/"])
+    return http_health_checks(["https://api.shopnoltd.dpdns.org/health","https://shopnoltd.dpdns.org/"])
 
 
 def operation_disk_status():

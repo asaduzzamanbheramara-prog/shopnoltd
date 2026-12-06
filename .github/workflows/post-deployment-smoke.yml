@@ -194,7 +194,7 @@ jobs:
             url: https://shopnoltd.dpdns.org/catalogue.json
             mode: web
           - name: api
-            url: https://api.shopnoltd.dpdns.org/healthz
+            url: https://api.shopnoltd.dpdns.org/health
             mode: health
           - name: auth
             url: https://auth.shopnoltd.dpdns.org
