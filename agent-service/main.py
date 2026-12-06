@@ -52,6 +52,11 @@ ENABLE_SHELL = os.environ.get("ENABLE_SHELL", "false").lower() == "true"
 UI_ORIGINS = [o for o in os.environ.get("UI_ORIGINS", "https://shopnoltd.dpdns.org").split(",") if o]
 EXT_IDS = [i for i in os.environ.get("EXTENSION_IDS", "").split(",") if i]
 BROWSER_WS_ENDPOINT = os.environ.get("BROWSER_WS_ENDPOINT", "").strip()
+# Per-user isolated Chromium contexts use Bangladesh browser locale/timezone by default.
+# This changes browser-reported locale/timezone only; it does not change the server egress IP.
+BROWSER_LOCALE = os.environ.get("BROWSER_LOCALE", "bn-BD").strip() or "bn-BD"
+BROWSER_TIMEZONE_ID = os.environ.get("BROWSER_TIMEZONE_ID", "Asia/Dhaka").strip() or "Asia/Dhaka"
+BROWSER_PROFILE_NAME = os.environ.get("BROWSER_PROFILE_NAME", "shopnoltd-bd-admin").strip() or "shopnoltd-bd-admin"
 AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
 
 app = FastAPI(title="Shopno Agent")
@@ -287,6 +292,8 @@ async def _get_browser_session(user: str) -> dict:
         context = await browser.new_context(
             accept_downloads=True,
             viewport={"width": 1440, "height": 900},
+            locale=BROWSER_LOCALE,
+            timezone_id=BROWSER_TIMEZONE_ID,
         )
         page = await context.new_page()
         session = {"playwright": playwright, "browser": browser, "context": context, "page": page}
