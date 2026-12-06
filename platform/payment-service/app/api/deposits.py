@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.security import verify_token
-from app.models.models import Transaction, TxStatus, TxType, Wallet
+from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet
 from app.providers.registry import get_provider, supports_deposit
 from app.schemas.schemas import DepositIn, TxOut
 from fastapi import APIRouter, Depends, HTTPException
