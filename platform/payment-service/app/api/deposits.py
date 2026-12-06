@@ -27,6 +27,26 @@ async def current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     return await verify_token(creds.credentials)
 
 
+async def recover_stripe_client_secret(tx: Transaction, s: AsyncSession) -> None:
+    """Backfill a previously dropped Stripe client secret without exposing it in logs."""
+    if (
+        tx.method != PaymentMethod.stripe
+        or tx.status != TxStatus.pending
+        or not tx.external_id
+        or (tx.meta or {}).get("_client_secret")
+    ):
+        return
+    try:
+        provider = get_provider(PaymentMethod.stripe)
+        client_secret = await provider.get_client_secret(tx.external_id)
+        if client_secret:
+            tx.meta = {**(tx.meta or {}), "_client_secret": client_secret}
+            await s.commit()
+    except Exception:
+        # A later owner retry can attempt recovery again; never expose provider errors.
+        return
+
+
 def tx_out(tx: Transaction) -> TxOut:
     meta = tx.meta or {}
     return TxOut(
@@ -96,7 +116,10 @@ async def create_deposit(body: DepositIn, user=Depends(current_user), s: AsyncSe
         # idempotency key if the process stopped after the DB commit but before
         # saving the PaymentIntent ID/client secret. Other providers must not be
         # called again unless they have an explicit idempotency contract.
-        if existing.external_id or existing.status != TxStatus.pending or body.method != PaymentMethod.stripe:
+        if existing.external_id:
+            await recover_stripe_client_secret(existing, s)
+            return tx_out(existing)
+        if existing.status != TxStatus.pending or body.method != PaymentMethod.stripe:
             return tx_out(existing)
         tx = existing
     else:
@@ -142,7 +165,16 @@ async def create_deposit(body: DepositIn, user=Depends(current_user), s: AsyncSe
             )
             if not existing:
                 raise HTTPException(409, "deposit idempotency conflict")
-            if existing.external_id or existing.status != TxStatus.pending or body.method != PaymentMethod.stripe:
+            if (
+                existing.method != body.method
+                or str(existing.currency).upper() != currency
+                or Decimal(str(existing.amount)) != Decimal(str(body.amount))
+            ):
+                raise HTTPException(409, "deposit idempotency key was reused with a different payment")
+            if existing.external_id:
+                await recover_stripe_client_secret(existing, s)
+                return tx_out(existing)
+            if existing.status != TxStatus.pending or body.method != PaymentMethod.stripe:
                 return tx_out(existing)
             tx = existing
 
@@ -226,4 +258,5 @@ async def get_deposit(tx_id: str, user=Depends(current_user), s: AsyncSession = 
     tx = res.scalar_one_or_none()
     if not tx:
         raise HTTPException(404, "tx not found")
+    await recover_stripe_client_secret(tx, s)
     return tx_out(tx)
