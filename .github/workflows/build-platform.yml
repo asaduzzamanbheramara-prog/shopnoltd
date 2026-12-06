@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'platform/**'
+      - 'agent-service/**'
       - 'enketo/**'
       - 'billing-engine/**'
       - 'services/vpn-service/**'
@@ -13,6 +14,7 @@ on:
   pull_request:
     paths:
       - 'platform/**'
+      - 'agent-service/**'
       - 'enketo/**'
       - 'billing-engine/**'
       - 'services/vpn-service/**'
@@ -26,6 +28,7 @@ on:
         type: choice
         options:
           - web-portal
+          - agent-service
           - shopnoltd-web
           - ai-platform
           - android-cloud-controller
@@ -101,6 +104,7 @@ jobs:
             'media-service': ('platform/media-service/Dockerfile', '.'),
             'admin-portal': ('platform/admin-portal/Dockerfile', '.'),
             'web-portal': ('platform/web-portal/Dockerfile', '.'),
+            'agent-service': ('agent-service/Dockerfile', 'agent-service'),
             'shopnoltd-web': ('platform/shopnoltd-web/Dockerfile', 'platform/shopnoltd-web'),
             'android-portal': ('platform/android-portal/Dockerfile', '.'),
             'android-cloud-controller': ('platform/android-cloud/controller/Dockerfile', '.'),
@@ -116,6 +120,10 @@ jobs:
             'vpn-service': ('services/vpn-service/Dockerfile', 'services/vpn-service'),
             'billing-engine': ('billing-engine/Dockerfile', 'billing-engine'),
             'enketo': ('enketo/Dockerfile', 'enketo'),
+          }
+
+          image_repositories = {
+              'agent-service': 'ghcr.io/' + os.environ['IMAGE_PREFIX'].split('/', 1)[0] + '/shopnoltd-agent-service',
           }
 
           before = os.environ.get('BEFORE', '')
@@ -154,7 +162,7 @@ jobs:
               affected = (
                   'ALL' in changed
                   or shared_changed
-                  or (service == 'web-portal' and '.github/workflows/build-platform.yml' in changed)
+                  or (service in {'web-portal', 'agent-service'} and '.github/workflows/build-platform.yml' in changed)
                   or any(
                       p == prefix or p.startswith(prefix + '/')
                       for p in changed
@@ -180,6 +188,7 @@ jobs:
                       'service': service,
                       'dockerfile': dockerfile,
                       'context': context,
+                  'image': image_repositories.get(service, f"ghcr.io/{os.environ['IMAGE_PREFIX']}/{service}"),
                   })
 
           matrix = {'include': result}
@@ -260,8 +269,8 @@ jobs:
             VITE_SOCIAL_LOGIN_GITHUB=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
           push: true
           tags: |
-            ghcr.io/${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-            ${{ github.event_name != 'pull_request' && format('ghcr.io/{0}/{1}:latest', env.IMAGE_PREFIX, matrix.service) || '' }}
+            ${{ matrix.image }}:${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+            ${{ github.event_name != 'pull_request' && format('{0}:latest', matrix.image) || '' }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
@@ -309,7 +318,7 @@ jobs:
 
           for item in matrix:
               service = item['service']
-              image = f'ghcr.io/{owner}/shopnoltd/{service}'
+              image = item.get('image') or f'ghcr.io/{owner}/shopnoltd/{service}'
               reference = f'{image}:{sha}'
 
               print(f'Resolving {reference}')
