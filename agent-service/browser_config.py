@@ -5,14 +5,16 @@ claims that locale emulation changes the worker's network egress IP.
 """
 from __future__ import annotations
 
-from zoneinfo import available_timezones, ZoneInfo, ZoneInfoNotFoundError
+from functools import lru_cache
+from zoneinfo import available_timezones
 from babel.core import get_global
 from babel.localedata import locale_identifiers
 from babel import Locale
 
-_TERRITORIES = get_global("territories")
+_ENGLISH = Locale("en")
+_TERRITORIES = _ENGLISH.territories
 _TERRITORY_ZONES = get_global("territory_zones")
-_LANGUAGES = get_global("languages")
+_LANGUAGES = _ENGLISH.languages
 _TIMEZONES = available_timezones()
 
 
@@ -21,6 +23,7 @@ def _english_name(mapping: dict, code: str) -> str:
     return str(value)
 
 
+@lru_cache(maxsize=1)
 def build_catalog() -> dict:
     countries = []
     for code, name in _TERRITORIES.items():
