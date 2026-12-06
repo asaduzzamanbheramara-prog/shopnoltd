@@ -79,8 +79,6 @@ spec:
               value: bn-BD
             - name: BROWSER_TIMEZONE_ID
               value: Asia/Dhaka
-            - name: BROWSER_PROFILE_NAME
-              value: shopnoltd-bd-admin
             - name: AI_MODEL_CATALOG_URL
               value: http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models
             - name: KEYCLOAK_ISSUER
