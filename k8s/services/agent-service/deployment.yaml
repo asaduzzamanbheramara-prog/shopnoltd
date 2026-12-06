@@ -84,7 +84,7 @@ spec:
             - name: MCP_AUDIENCE
               value: shopno-agent-mcp
             - name: MCP_REQUIRED_SCOPE
-              value: profile
+              value: shopno-agent:read
             - name: MCP_RESOURCE_URL
               value: https://agent.shopnoltd.dpdns.org/mcp
             - name: MCP_ALLOWED_HOST

@@ -22,7 +22,7 @@ import main as agent
 
 ISSUER = os.environ.get("KEYCLOAK_ISSUER", agent.ISSUER).rstrip("/")
 AUDIENCE = os.environ.get("MCP_AUDIENCE", "").strip()
-REQUIRED_SCOPE = os.environ.get("MCP_REQUIRED_SCOPE", "profile").strip()
+REQUIRED_SCOPE = os.environ.get("MCP_REQUIRED_SCOPE", "shopno-agent:read").strip()
 RESOURCE_URL = os.environ.get(
     "MCP_RESOURCE_URL", "https://agent.shopnoltd.dpdns.org/mcp"
 ).rstrip("/")
