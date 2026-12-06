@@ -100,6 +100,14 @@ jobs:
           apply_rule "/download/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
           apply_rule "/downloads/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
 
+          echo "Cloudflare redirect ruleset state:"
+          curl --fail-with-body --silent --show-error "${headers[@]}" "$api/zones/$zone_id/rulesets/$ruleset_id" |
+            jq -c '{success,phase:.result.phase,kind:.result.kind,version:.result.version,rule_count:(.result.rules|length),rules:[.result.rules[]? | {id,description,enabled,action,expression,action_parameters,position}]}' 
+
+          echo "Cloudflare DNS proxy state for apex hostname:"
+          dns_records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$zone_id/dns_records" --data-urlencode "name=shopnoltd.dpdns.org")"
+          jq -c '{success,records:[.result[]? | {type,name,proxied,content}]}' <<<"$dns_records"
+
           verify_public_redirect() {
             local path="$1" target="$2" attempt result status location
             for attempt in 1 2 3 4 5 6; do
