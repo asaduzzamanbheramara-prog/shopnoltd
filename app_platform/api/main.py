@@ -248,6 +248,7 @@ _rate_lock = threading.Lock()
 
 def refresh_exchange_rates(force: bool = False) -> dict:
     """Refresh indicative reference rates from Frankfurter; never block payments on FX."""
+    global EXCHANGE_RATES
     now = time.monotonic()
     with _rate_lock:
         age = now - _rate_cache["fetched_at"]
@@ -298,7 +299,6 @@ def refresh_exchange_rates(force: bool = False) -> dict:
                     currency_sources[code] = "static_fallback"
                     fallback_currencies.append(code)
 
-            global EXCHANGE_RATES
             EXCHANGE_RATES = rates
             _rate_cache.update({
                 "fetched_at": now,
@@ -308,7 +308,6 @@ def refresh_exchange_rates(force: bool = False) -> dict:
                 "currency_sources": currency_sources,
             })
         except Exception:
-            global EXCHANGE_RATES
             EXCHANGE_RATES = dict(FALLBACK_EXCHANGE_RATES)
             _rate_cache.update({
                 "fetched_at": now,
