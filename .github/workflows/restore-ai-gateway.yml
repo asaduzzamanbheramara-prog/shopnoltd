@@ -32,6 +32,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
           command -v kubectl >/dev/null
           command -v jq >/dev/null
           kubectl --request-timeout=20s get --raw=/readyz >/dev/null
@@ -86,6 +89,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
           kubectl -n shopno-ai get secret litellm-provider-keys \
             -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d | \
             kubectl -n shopno-apps create secret generic code-server-litellm-key \
@@ -97,6 +103,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
           kubectl -n shopno-ai scale deployment/litellm-proxy --replicas=1
           kubectl -n shopno-ai rollout restart deployment/litellm-proxy
           kubectl -n shopno-ai rollout status deployment/litellm-proxy --timeout=8m
@@ -107,6 +116,7 @@ jobs:
         shell: bash
         run: |
           set +e
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
           kubectl -n shopno-ai get deployment litellm-proxy -o wide
           kubectl -n shopno-ai get pods -l app.kubernetes.io/name=litellm-proxy -o wide
           kubectl -n shopno-ai get pods -l app=litellm-proxy -o wide
@@ -120,6 +130,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
           kubectl apply -k k8s/services/code-server >/dev/null
           kubectl -n shopno-ai get secret litellm-provider-keys \
             -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d | \
@@ -134,6 +147,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
           for attempt in {1..12}; do
             code="$(curl -k -sS --connect-timeout 8 --max-time 15 -o /tmp/models.json -w '%{http_code}' https://openai.shopnoltd.dpdns.org/v1/models || true)"
             if [ "$code" = 200 ] || [ "$code" = 401 ]; then
