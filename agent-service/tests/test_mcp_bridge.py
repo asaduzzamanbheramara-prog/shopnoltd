@@ -1,6 +1,14 @@
 import os
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
+
+# Pytest may place only the tests directory on sys.path in CI; explicitly add
+# the Agent service package root so its existing main.py module is importable.
+SERVICE_ROOT = str(Path(__file__).resolve().parents[1])
+if SERVICE_ROOT not in sys.path:
+    sys.path.insert(0, SERVICE_ROOT)
 
 os.environ.setdefault("LITELLM_MASTER_KEY", "ci-only-not-a-real-key")
 os.environ.setdefault("MCP_AUDIENCE", "shopno-agent-mcp")
