@@ -1,0 +1,105 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shopnoltd-root-host
+  namespace: shopno-platform
+  annotations:
+    # Cloudflare terminates public HTTPS; the Tunnel reaches this local origin over HTTP.
+    # Do not redirect the Tunnel's HTTP origin request back to the same public hostname.
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-body-size: "110m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - shopnoltd.dpdns.org
+      secretName: shopno-wildcard-tls
+  rules:
+    - host: shopnoltd.dpdns.org
+      http:
+        paths:
+          - path: /software-os-center
+            pathType: Exact
+            backend:
+              service:
+                name: shopnoltd-web
+                port:
+                  number: 80
+          - path: /software-os-center.html
+            pathType: Exact
+            backend:
+              service:
+                name: shopnoltd-web
+                port:
+                  number: 80
+          - path: /catalogue.json
+            pathType: Exact
+            backend:
+              service:
+                name: shopnoltd-web
+                port:
+                  number: 80
+          - path: /offline-recovery-guide.html
+            pathType: Exact
+            backend:
+              service:
+                name: shopnoltd-web
+                port:
+                  number: 80
+          - path: /android-cloud
+            pathType: Prefix
+            backend:
+              service:
+                name: android-cloud-web
+                port:
+                  number: 8080
+          - path: /download
+            pathType: Prefix
+            backend:
+              service:
+                name: android-portal
+                port:
+                  number: 80
+          - path: /downloads
+            pathType: Prefix
+            backend:
+              service:
+                name: web-portal
+                port:
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 80
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 80
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 80
+          - path: /readyz
+            pathType: Exact
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web-portal
+                port:
+                  number: 80
