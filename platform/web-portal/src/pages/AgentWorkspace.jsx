@@ -127,6 +127,7 @@ export default function AgentWorkspace() {
         setBrowserConfigStatus('Saved for this connection')
         break
       case 'browser_config_error':
+        if (m.config) setBrowserConfig(m.config)
         setBrowserConfigStatus(String(m.text || 'Configuration rejected'))
         break
       case 'model': push({ kind: 'text', text: `Using model: ${String(m.display_name || m.model || '')}` }); break
@@ -233,7 +234,7 @@ export default function AgentWorkspace() {
     const ws = wsRef.current
     if (!browserConfig || ws?.readyState !== 1 || running) return
     const next = { ...browserConfig, [key]: value }
-    if (key === 'country') {
+    if (key === 'country' && browserConfig.mode === 'auto') {
       const country = browserCatalog?.countries?.find((item) => item.code === value)
       if (country?.default_timezone) next.timezone = country.default_timezone
       const preferred = value === 'BD' ? 'bn_BD' : `en_${value}`
