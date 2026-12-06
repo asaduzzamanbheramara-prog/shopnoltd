@@ -20,6 +20,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          # The self-hosted K3s runner may expose kubectl only through k3s.
+          # Resolve the client locally without reading or printing kubeconfig contents.
+          if ! command -v kubectl >/dev/null 2>&1; then
+            if [ -x /usr/local/bin/k3s ]; then
+              wrapper_dir="$RUNNER_TEMP/shopnoltd-smtp-kubectl"
+              mkdir -p "$wrapper_dir"
+              cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+              chmod 0755 "$wrapper_dir/kubectl"
+              export PATH="$wrapper_dir:$PATH"
+            else
+              echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on the self-hosted runner."
+              exit 1
+            fi
+          fi
+          command -v kubectl >/dev/null 2>&1
+
           python3 - <<'PY'
           import base64
           import json
