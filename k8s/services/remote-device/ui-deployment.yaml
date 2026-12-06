@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/ui-source: 98ca54f3015b1cb0835cf55a966e09b81c2c583c
+        checksum/ui-source: 50c07b2c611c55277f503e3af4d81b34544603ac
       labels:
         app: remote-device-ui
     spec:
