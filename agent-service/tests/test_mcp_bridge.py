@@ -14,6 +14,7 @@ class MCPBridgeTests(unittest.TestCase):
     def test_mcp_endpoint_is_mounted(self):
         routes = {getattr(route, "path", None) for route in main.app.routes}
         self.assertIn("/mcp", routes)
+        self.assertIn("/.well-known/oauth-protected-resource/mcp", routes)
 
     def test_empty_audience_fails_closed(self):
         verifier = mcp_bridge.KeycloakMCPTokenVerifier()
