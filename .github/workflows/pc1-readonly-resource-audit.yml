@@ -20,7 +20,7 @@ concurrency:
 jobs:
   audit:
     runs-on: [self-hosted, linux]
-    timeout-minutes: 6
+    timeout-minutes: 20
     steps:
       - name: Ensure the local K3s kubectl client is available
         shell: bash
@@ -43,6 +43,25 @@ jobs:
             echo "::error::Neither kubectl nor the local K3s client is available."
             exit 1
           fi
+
+      - name: Wait for Argo CD to sync this exact main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="$GITHUB_SHA"
+          for attempt in $(seq 1 60); do
+            actual="$(kubectl --request-timeout=10s -n argocd get application shopnoltd -o jsonpath='{.status.sync.revision}' 2>/dev/null || true)"
+            sync_status="$(kubectl --request-timeout=10s -n argocd get application shopnoltd -o jsonpath='{.status.sync.status}' 2>/dev/null || true)"
+            health_status="$(kubectl --request-timeout=10s -n argocd get application shopnoltd -o jsonpath='{.status.health.status}' 2>/dev/null || true)"
+            if [ "$actual" = "$expected" ] && [ "$sync_status" = "Synced" ] && [ "$health_status" = "Healthy" ]; then
+              echo "Argo CD is Synced/Healthy at the current main commit."
+              exit 0
+            fi
+            echo "WAIT: expected=$expected actual=$actual sync=$sync_status health=$health_status"
+            sleep 10
+          done
+          echo "::error::Argo CD did not reach Synced/Healthy at this main commit; skipping local route probes."
+          exit 1
 
       - name: Report host, node, pod, deployment, and PVC status (read-only)
         shell: bash
