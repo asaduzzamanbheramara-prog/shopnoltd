@@ -412,7 +412,13 @@ async def billing_webhook(request: Request, stripe_signature: str = Header(None)
     payload = await request.body()
     sig_header = stripe_signature or request.headers.get("Stripe-Signature")
     if not stripe_webhook_secret:
-        raise HTTPException(status_code=500, detail="Webhook secret not configured")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "PAYMENT_WEBHOOK_NOT_CONFIGURED",
+                "message": "Stripe webhook verification is not configured; event was not accepted.",
+            },
+        )
     try:
         event = stripe.Webhook.construct_event(
             payload=payload, sig_header=sig_header, secret=stripe_webhook_secret
@@ -859,6 +865,7 @@ def approve_kyc(user_id: str, reviewer: str = "system"):
 # ==================== FRAUD DETECTION ====================
 @app.post("/api/fraud/check")
 def check_fraud(transaction_id: str, amount: float, user_id: str, country: str = "US"):
+    validate_positive_amount(amount)
     risk_score = 0
     flags = []
     if amount > 10000:
