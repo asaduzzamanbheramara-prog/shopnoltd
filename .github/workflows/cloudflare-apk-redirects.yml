@@ -108,10 +108,40 @@ jobs:
           dns_records="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$zone_id/dns_records" --data-urlencode "name=shopnoltd.dpdns.org")"
           jq -c '{success,records:[.result[]? | {type,name,proxied,content}]}' <<<"$dns_records"
 
+          # Keep Render as the origin and only proxy the apex CNAME after its TLS endpoint is healthy.
+          origin_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://shopnoltd-web-portal.onrender.com/)"
+          test "$origin_status" = "200" || { echo "::error::Render origin preflight failed (HTTP $origin_status); DNS unchanged."; exit 1; }
+          custom_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' https://shopnoltd.dpdns.org/)"
+          test "$custom_status" = "200" || { echo "::error::Custom-domain TLS preflight failed (HTTP $custom_status); DNS unchanged."; exit 1; }
+
+          apex_cnames="$(jq -c '[.result[]? | select(.type == "CNAME" and .name == "shopnoltd.dpdns.org")]' <<<"$dns_records")"
+          test "$(jq 'length' <<<"$apex_cnames")" = "1" || { echo "::error::Expected exactly one apex CNAME; DNS unchanged."; exit 1; }
+          apex_record_id="$(jq -r '.[0].id' <<<"$apex_cnames")"
+          apex_target="$(jq -r '.[0].content' <<<"$apex_cnames")"
+          apex_proxied="$(jq -r '.[0].proxied' <<<"$apex_cnames")"
+          test "$apex_target" = "shopnoltd-web-portal.onrender.com" || { echo "::error::Apex CNAME target is not the verified Render service; DNS unchanged."; exit 1; }
+          proxy_changed=false
+          keep_proxy=false
+          rollback_proxy() {
+            if [ "$proxy_changed" = "true" ] && [ "$keep_proxy" != "true" ]; then
+              echo "::warning::A public smoke test failed; restoring apex CNAME to DNS-only."
+              curl --fail-with-body --silent --show-error "${headers[@]}" -X PATCH "$api/zones/$zone_id/dns_records/$apex_record_id" --data '{"type":"CNAME","name":"shopnoltd.dpdns.org","content":"shopnoltd-web-portal.onrender.com","ttl":1,"proxied":false}' >/dev/null || echo "::error::Automatic DNS rollback failed; inspect Cloudflare DNS immediately."
+            fi
+          }
+          trap rollback_proxy EXIT
+          if [ "$apex_proxied" != "true" ]; then
+            proxy_response="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PATCH "$api/zones/$zone_id/dns_records/$apex_record_id" --data '{"type":"CNAME","name":"shopnoltd.dpdns.org","content":"shopnoltd-web-portal.onrender.com","ttl":1,"proxied":true}')"
+            jq -e '.success == true and .result.proxied == true' <<<"$proxy_response" >/dev/null || { echo "::error::Cloudflare did not confirm apex proxy activation."; jq -c '.errors' <<<"$proxy_response"; exit 1; }
+            proxy_changed=true
+            echo "Apex CNAME proxy enabled for the Render website only; automatic rollback is armed until all public tests pass."
+          else
+            echo "Apex CNAME proxy was already enabled."
+          fi
+
           verify_public_redirect() {
             local path="$1" target="$2" attempt result status location
             for attempt in 1 2 3 4 5 6; do
-              result="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}|%{redirect_url}' "https://shopnoltd.dpdns.org$path" || true)"
+              result="$(curl --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' -o /dev/null -w '%{http_code}|%{redirect_url}' "https://shopnoltd.dpdns.org$path?__cf_redirect_probe=1" || true)"
               status="${result%%|*}"
               location="${result#*|}"
               if [ "$status" = "302" ] && [ "$location" = "$target" ]; then
@@ -125,8 +155,17 @@ jobs:
           }
 
           verify_public_redirect "/download/Shopnoltd.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd.apk"
+          verify_public_redirect "/downloads/Shopnoltd.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd.apk"
           verify_public_redirect "/download/Shopnoltd-Admin.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd-Admin.apk"
+          verify_public_redirect "/downloads/Shopnoltd-Admin.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd-Admin.apk"
           verify_public_redirect "/download/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
+          verify_public_redirect "/downloads/ShopnoltdCollect.apk" "https://github.com/asaduzzamanbheramara-prog/shopnoltd-collect-android/releases/download/shopnoltdcollect-latest/ShopnoltdCollect.apk"
+
+          final_apex="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$zone_id/dns_records" --data-urlencode "name=shopnoltd.dpdns.org")"
+          jq -e '[.result[]? | select(.type == "CNAME" and .name == "shopnoltd.dpdns.org" and .content == "shopnoltd-web-portal.onrender.com" and .proxied == true)] | length == 1' <<<"$final_apex" >/dev/null
+          keep_proxy=true
+          echo "Apex website, six 302 redirects, and three GitHub APK assets verified. Keeping the Cloudflare proxy enabled."
+          trap - EXIT
 
           for asset in \
             "https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-mobile-latest/Shopnoltd.apk" \
