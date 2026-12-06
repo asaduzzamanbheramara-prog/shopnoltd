@@ -4,7 +4,7 @@ from unittest import mock
 
 os.environ.setdefault("LITELLM_MASTER_KEY", "ci-only-not-a-real-key")
 os.environ.setdefault("MCP_AUDIENCE", "shopno-agent-mcp")
-os.environ.setdefault("MCP_REQUIRED_SCOPE", "shopno-agent:read")
+os.environ.setdefault("MCP_REQUIRED_SCOPE", "profile")
 
 import main
 import mcp_bridge
@@ -29,7 +29,7 @@ class MCPBridgeTests(unittest.TestCase):
         valid_claims = {
             "sub": "user-a",
             "exp": 2_000_000_000,
-            "scope": "openid shopno-agent:read",
+            "scope": "openid profile",
             "azp": "chatgpt-client",
         }
         with (
@@ -41,7 +41,7 @@ class MCPBridgeTests(unittest.TestCase):
             token = asyncio.run(verifier.verify_token("test-signed-token"))
             self.assertIsNotNone(token)
             self.assertEqual(token.subject, "user-a")
-            self.assertIn("shopno-agent:read", token.scopes)
+            self.assertIn("profile", token.scopes)
             decode.assert_called_once()
             self.assertEqual(decode.call_args.kwargs["audience"], "shopno-agent-mcp")
 

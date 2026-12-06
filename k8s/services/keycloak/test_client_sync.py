@@ -226,5 +226,33 @@ class MailApiSwaggerClientTests(TestCase):
         self.assertEqual(created["config"]["id.token.claim"], "false")
 
 
+    def test_shopno_agent_mcp_audience_mapper_is_scoped_to_access_tokens(self):
+        calls = []
+
+        def fake_request(method, path, token=None, body=None, form=False):
+            calls.append((method, path, body))
+            if method == "GET":
+                return 200, []
+            if method == "POST":
+                return 201, None
+            self.fail("Unexpected Keycloak API call: {} {}".format(method, path))
+
+        with patch.object(client_sync, "request", side_effect=fake_request):
+            client_sync.sync_audience_mapper(
+                "test-token",
+                "client-uuid",
+                canonical_name=client_sync.MCP_AUDIENCE_MAPPER_NAME,
+                repair_name=client_sync.MCP_AUDIENCE_REPAIR_MAPPER_NAME,
+                audience="shopno-agent-mcp",
+            )
+
+        created = next(body for method, _path, body in calls if method == "POST")
+        self.assertEqual(created["name"], "shopno-agent-mcp-audience")
+        self.assertEqual(created["protocolMapper"], "oidc-audience-mapper")
+        self.assertEqual(created["config"]["included.custom.audience"], "shopno-agent-mcp")
+        self.assertEqual(created["config"]["access.token.claim"], "true")
+        self.assertEqual(created["config"]["id.token.claim"], "false")
+
+
 if __name__ == "__main__":
     main()

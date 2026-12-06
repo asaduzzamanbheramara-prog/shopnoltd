@@ -101,6 +101,8 @@ STORAGE_AUDIENCE_MAPPER_NAME = "storage-service-audience"
 STORAGE_AUDIENCE_REPAIR_MAPPER_NAME = "storage-service-audience-repaired"
 MAIL_AUDIENCE_MAPPER_NAME = "mail-service-audience"
 MAIL_AUDIENCE_REPAIR_MAPPER_NAME = "mail-service-audience-repaired"
+MCP_AUDIENCE_MAPPER_NAME = "shopno-agent-mcp-audience"
+MCP_AUDIENCE_REPAIR_MAPPER_NAME = "shopno-agent-mcp-audience-repaired"
 
 
 SOCIAL_PROVIDERS = {
@@ -239,7 +241,8 @@ def sync_client(token, client_id):
         sync_ai_audience_mapper(token, client_uuid)
         sync_storage_audience_mapper(token, client_uuid)
         sync_mail_audience_mapper(token, client_uuid)
-        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service and mail-service JWT audiences")
+        sync_audience_mapper(token, client_uuid, canonical_name=MCP_AUDIENCE_MAPPER_NAME, repair_name=MCP_AUDIENCE_REPAIR_MAPPER_NAME, audience="shopno-agent-mcp")
+        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
     else:
         payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}}
         code, _ = request("POST", f"/admin/realms/{REALM}/clients", token=token, body=payload)
@@ -253,8 +256,9 @@ def sync_client(token, client_id):
         sync_ai_audience_mapper(token, client_uuid)
         sync_storage_audience_mapper(token, client_uuid)
         sync_mail_audience_mapper(token, client_uuid)
+        sync_audience_mapper(token, client_uuid, canonical_name=MCP_AUDIENCE_MAPPER_NAME, repair_name=MCP_AUDIENCE_REPAIR_MAPPER_NAME, audience="shopno-agent-mcp")
         print(f"[OK] created {client_id} client")
-        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service and mail-service JWT audiences")
+        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
 
 
 

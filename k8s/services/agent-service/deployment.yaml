@@ -81,6 +81,14 @@ spec:
               value: https://auth.shopnoltd.dpdns.org/realms/shopnoltd
             - name: KEYCLOAK_AUDIENCE
               value: api-service
+            - name: MCP_AUDIENCE
+              value: shopno-agent-mcp
+            - name: MCP_REQUIRED_SCOPE
+              value: profile
+            - name: MCP_RESOURCE_URL
+              value: https://agent.shopnoltd.dpdns.org/mcp
+            - name: MCP_ALLOWED_HOST
+              value: agent.shopnoltd.dpdns.org
             - name: UI_ORIGINS
               value: https://shopnoltd.dpdns.org
             - name: EXTENSION_IDS
