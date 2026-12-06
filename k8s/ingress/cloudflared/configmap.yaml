@@ -18,7 +18,7 @@ data:
         service: http://127.0.0.1:30849
       # Keep dynamic paths on the local ingress; serve the static SPA from Render CDN.
       - hostname: shopnoltd.dpdns.org
-        path: ^/(api|profile-share|profile|software-os-center|android-cloud|download|healthz|readyz)(/.*)?$
+        path: ^/(api|profile-share|profile|software-os-center|software-os-center\.html|catalogue\.json|offline-recovery-guide\.html|android-cloud|download|downloads|healthz|readyz)(/.*)?$
         service: http://127.0.0.1:30849
       - hostname: shopnoltd.dpdns.org
         service: https://shopnoltd-web-portal.onrender.com
