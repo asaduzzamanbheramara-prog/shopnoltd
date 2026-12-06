@@ -2,19 +2,30 @@ const API = "https://devices.shopnoltd.dpdns.org";
 const ALARM = "shopnoltd-browser-session-heartbeat";
 const STORAGE_KEYS = ["deviceId", "sessionToken", "expiresAt", "sessionMode"];
 const MAX_SESSION_SECONDS = 12 * 60 * 60;
+let heartbeatInFlight = false;
 
 async function clearSession() {
   await chrome.storage.local.remove(STORAGE_KEYS);
 }
 
-async function heartbeat() {
-  const { deviceId, sessionToken, expiresAt } = await chrome.storage.local.get(STORAGE_KEYS);
-  if (!deviceId || !sessionToken || !Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt) {
+async function clearSessionIfCurrent(deviceId, sessionToken) {
+  const current = await chrome.storage.local.get(["deviceId", "sessionToken"]);
+  if (current.deviceId === deviceId && current.sessionToken === sessionToken) {
     await clearSession();
-    return;
   }
+}
+
+async function heartbeat() {
+  if (heartbeatInFlight) return;
+  heartbeatInFlight = true;
 
   try {
+    const { deviceId, sessionToken, expiresAt } = await chrome.storage.local.get(STORAGE_KEYS);
+    if (!deviceId || !sessionToken || !Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt) {
+      await clearSessionIfCurrent(deviceId, sessionToken);
+      return;
+    }
+
     const response = await fetch(API + "/api/browser-session/heartbeat", {
       method: "POST",
       headers: {
@@ -24,7 +35,7 @@ async function heartbeat() {
     });
 
     if (response.status === 401 || response.status === 403) {
-      await clearSession();
+      await clearSessionIfCurrent(deviceId, sessionToken);
       return;
     }
     if (!response.ok) return;
@@ -40,8 +51,7 @@ async function heartbeat() {
       result.expires_in_seconds > MAX_SESSION_SECONDS
     ) return;
 
-    // Do not recreate stale session metadata if the user disconnected while
-    // the network request was in flight.
+    // A delayed response must never overwrite a replacement or disconnected session.
     const current = await chrome.storage.local.get(["deviceId", "sessionToken"]);
     if (current.deviceId !== deviceId || current.sessionToken !== sessionToken) return;
 
@@ -51,6 +61,8 @@ async function heartbeat() {
     });
   } catch (_) {
     // Network failures are retried by the next alarm. Never log session credentials.
+  } finally {
+    heartbeatInFlight = false;
   }
 }
 

@@ -9,10 +9,18 @@ function setStatus(message, state = "info") {
 }
 
 async function showState() {
-  const data = await chrome.storage.local.get(["deviceId", "expiresAt", "sessionMode"]);
+  const data = await chrome.storage.local.get(["deviceId", "sessionToken", "expiresAt", "sessionMode"]);
   $("device").value = data.deviceId || "";
   if (!data.deviceId) {
     setStatus("Not paired");
+    return;
+  }
+  if (
+    typeof data.sessionToken !== "string" ||
+    data.sessionToken.length < 40 ||
+    !["fixed", "renewable"].includes(data.sessionMode)
+  ) {
+    setStatus("Stored session is incomplete. Disconnect and pair this browser again.", "error");
     return;
   }
   if (!Number.isSafeInteger(data.expiresAt) || Date.now() >= data.expiresAt) {
