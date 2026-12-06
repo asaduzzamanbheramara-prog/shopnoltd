@@ -184,6 +184,7 @@ async def registry_request(
     method: str,
     path: str,
     request: Request,
+    include_authorization: bool = False,
 ):
     body = await request.body()
 
@@ -195,13 +196,15 @@ async def registry_request(
         "X-Shopnoltd-Timestamp",
         "X-Shopnoltd-Nonce",
         "X-Shopnoltd-Signature",
-        "Authorization",
         "Content-Type",
     ):
         value = request.headers.get(name)
 
         if value:
             headers[name] = value
+        if include_authorization and request.headers.get("Authorization"):
+            headers["Authorization"] = request.headers["Authorization"]
+
 
     try:
         async with httpx.AsyncClient(timeout=35.0) as client:
@@ -664,7 +667,7 @@ async def consume_browser_session(request: Request):
 
 @app.post("/api/browser-session/heartbeat")
 async def browser_session_heartbeat(request: Request):
-    return await registry_request("POST", "/api/browser-session/heartbeat", request)
+    return await registry_request("POST", "/api/browser-session/heartbeat", request, include_authorization=True)
 
 @app.post("/api/devices/{device_id}/pairing")
 async def create_pairing_session(device_id: str, request: Request):
