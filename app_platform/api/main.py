@@ -1,3 +1,4 @@
+import asyncio
 import os
 import secrets
 from datetime import datetime
@@ -33,6 +34,7 @@ payment_methods_db = {}
 audit_log_db = []
 exchange_orders_db = {}
 state_store = PostgresStateStore()
+state_request_lock = asyncio.Lock()
 
 
 @app.on_event("startup")
@@ -52,9 +54,9 @@ def load_persistent_state():
 
 @app.middleware("http")
 async def persist_state_after_request(request: Request, call_next):
-    # This API owns wallet/payment state. Never acknowledge a write when its only
-    # copy would live in Render's ephemeral process memory.
-    if request.method not in {"GET", "HEAD", "OPTIONS"} and not state_store.enabled:
+    """Refresh durable state per request and serialize every mutation safely."""
+    is_mutation = request.method not in {"GET", "HEAD", "OPTIONS"}
+    if is_mutation and not state_store.enabled:
         return JSONResponse(
             status_code=503,
             content={
@@ -63,9 +65,8 @@ async def persist_state_after_request(request: Request, call_next):
             },
         )
 
-    before = None
-    if state_store.enabled:
-        before = serialize_state(
+    def snapshot():
+        return serialize_state(
             {
                 "wallets": wallets_db,
                 "transactions": transactions_db,
@@ -76,45 +77,84 @@ async def persist_state_after_request(request: Request, call_next):
             }
         )
 
-    response = await call_next(request)
-    if state_store.enabled:
-        try:
-            state_store.save(
-                serialize_state(
-                    {
-                        "wallets": wallets_db,
-                        "transactions": transactions_db,
-                        "users": users_db,
-                        "payment_methods": payment_methods_db,
-                        "audit_log": audit_log_db,
-                        "exchange_orders": exchange_orders_db,
-                    }
-                )
-            )
-        except Exception:
-            # Restore the in-process snapshot as well as rejecting the response:
-            # a later request must not accidentally persist a failed mutation.
-            wallets_db.clear()
-            wallets_db.update(before["wallets"])
-            transactions_db.clear()
-            transactions_db.update(before["transactions"])
-            users_db.clear()
-            users_db.update(before["users"])
-            payment_methods_db.clear()
-            payment_methods_db.update(before["payment_methods"])
-            audit_log_db[:] = before["audit_log"]
-            exchange_orders_db.clear()
-            exchange_orders_db.update(before["exchange_orders"])
-            if response.status_code < 400:
+    def restore(state):
+        wallets_db.clear()
+        wallets_db.update(state["wallets"])
+        transactions_db.clear()
+        transactions_db.update(state["transactions"])
+        users_db.clear()
+        users_db.update(state["users"])
+        payment_methods_db.clear()
+        payment_methods_db.update(state["payment_methods"])
+        audit_log_db[:] = state["audit_log"]
+        exchange_orders_db.clear()
+        exchange_orders_db.update(state["exchange_orders"])
+
+    # This process-local async lock protects the shared dictionaries. The
+    # PostgreSQL advisory lock below additionally coordinates other instances.
+    async with state_request_lock:
+        write_lock = None
+        before = None
+        if state_store.enabled:
+            try:
+                if is_mutation:
+                    write_lock = await run_in_threadpool(state_store.acquire_write_lock)
+                loaded = await run_in_threadpool(state_store.load, STATE_KEYS)
+                wallets_db.clear()
+                wallets_db.update(loaded.get("wallets") or {})
+                transactions_db.clear()
+                transactions_db.update(loaded.get("transactions") or {})
+                users_db.clear()
+                users_db.update(loaded.get("users") or {})
+                payment_methods_db.clear()
+                payment_methods_db.update(loaded.get("payment_methods") or {})
+                audit_log_db[:] = loaded.get("audit_log") or []
+                exchange_orders_db.clear()
+                exchange_orders_db.update(loaded.get("exchange_orders") or {})
+                before = snapshot()
+            except Exception:
+                if write_lock is not None:
+                    try:
+                        await run_in_threadpool(state_store.release_write_lock, write_lock)
+                    except Exception:
+                        pass
                 return JSONResponse(
                     status_code=503,
                     content={
-                        "detail": "The operation was not saved; durable storage is unavailable.",
-                        "code": "PERSISTENCE_WRITE_FAILED",
+                        "detail": "Durable storage is unavailable; the request was not processed.",
+                        "code": "PERSISTENCE_READ_FAILED",
                     },
                 )
-    return response
 
+        try:
+            response = await call_next(request)
+            if state_store.enabled and is_mutation:
+                if response.status_code < 400:
+                    try:
+                        state = snapshot()
+                        await run_in_threadpool(state_store.save, state)
+                    except Exception:
+                        restore(before)
+                        return JSONResponse(
+                            status_code=503,
+                            content={
+                                "detail": "The operation was not saved; durable storage is unavailable.",
+                                "code": "PERSISTENCE_WRITE_FAILED",
+                            },
+                        )
+                else:
+                    restore(before)
+            return response
+        except Exception:
+            if before is not None:
+                restore(before)
+            raise
+        finally:
+            if write_lock is not None:
+                try:
+                    await run_in_threadpool(state_store.release_write_lock, write_lock)
+                except Exception:
+                    pass
 
 @app.middleware("http")
 async def require_admin_for_private_api(request: Request, call_next):
