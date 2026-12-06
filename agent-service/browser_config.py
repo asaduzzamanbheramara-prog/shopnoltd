@@ -69,7 +69,21 @@ def build_catalog() -> dict:
             {"id": "android", "available": False, "mode": "device emulation only; no Android executor registered"},
             {"id": "ios", "available": False, "mode": "device emulation only; no iOS executor registered"},
         ],
-        "platforms": ["desktop", "mobile", "tablet", "tv", "browser"],
+        "platforms": [
+            {"id": "desktop", "available": True},
+            {"id": "mobile", "available": False},
+            {"id": "tablet", "available": False},
+            {"id": "tv", "available": False},
+            {"id": "browser", "available": False},
+        ],
+        "device_targets": [
+            {"id": "shopnoltd-pc-1", "label": "Shopnoltd PC-1", "available": False,
+             "kind": "self-hosted worker", "note": "Kubernetes browser worker is currently unhealthy."},
+            {"id": "render", "label": "Render", "available": False,
+             "kind": "cloud worker", "note": "No registered browser worker heartbeat."},
+            {"id": "realme-35", "label": "Realme 35", "available": False,
+             "kind": "Android device", "note": "No verified Android executor heartbeat."},
+        ],
         "profiles": [
             {"id": "isolated-session", "label": "Isolated session", "available": True,
              "persistent": False, "note": "Per-user temporary context; closed after each task."},
