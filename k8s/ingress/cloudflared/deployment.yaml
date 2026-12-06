@@ -16,6 +16,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: cloudflared
+      annotations:
+        shopnoltd.io/config-revision: "unified-api-facade-v1"
     spec:
       serviceAccountName: cloudflared
       hostNetwork: true
