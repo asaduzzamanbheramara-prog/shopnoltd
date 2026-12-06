@@ -816,3 +816,21 @@ def root():
 
 @app.get("/health")
 def health(): return {"status": "ok"}
+
+
+# Authenticated, read-only MCP bridge. It shares the Agent process state so
+# each caller can inspect only their own task/browser connection status.
+from mcp_bridge import mcp, mcp_app
+
+app.mount("/mcp", mcp_app)
+
+@app.on_event("startup")
+async def _start_mcp_session_manager():
+    app.state.mcp_session_context = mcp.session_manager.run()
+    await app.state.mcp_session_context.__aenter__()
+
+@app.on_event("shutdown")
+async def _stop_mcp_session_manager():
+    context = getattr(app.state, "mcp_session_context", None)
+    if context is not None:
+        await context.__aexit__(None, None, None)
