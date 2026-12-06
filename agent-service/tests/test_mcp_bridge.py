@@ -45,13 +45,19 @@ class MCPBridgeTests(unittest.TestCase):
             decode.assert_called_once()
             self.assertEqual(decode.call_args.kwargs["audience"], "shopno-agent-mcp")
 
-        with (
-            mock.patch.object(mcp_bridge, "AUDIENCE", "shopno-agent-mcp"),
-            mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
-            mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
-            mock.patch.object(mcp_bridge.jwt, "decode", return_value={**valid_claims, "scope": "openid"}),
+        for invalid_claims in (
+            {**valid_claims, "scope": "openid profile"},
+            {**valid_claims, "scope": ["openid", "shopno-agent:read"]},
+            {**valid_claims, "scope": {"shopno-agent:read": True}},
+            {**valid_claims, "sub": None},
         ):
-            self.assertIsNone(asyncio.run(verifier.verify_token("generic-profile-only-token")))
+            with (
+                mock.patch.object(mcp_bridge, "AUDIENCE", "shopno-agent-mcp"),
+                mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
+                mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
+                mock.patch.object(mcp_bridge.jwt, "decode", return_value=invalid_claims),
+            ):
+                self.assertIsNone(asyncio.run(verifier.verify_token("invalid-claims-token")))
 
     def test_session_status_is_scoped_to_one_user(self):
         class Sink:
