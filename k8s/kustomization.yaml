@@ -14,6 +14,7 @@ resources:
 - namespaces/shopno-ingress.yaml
 - ingress/ingress-nginx-controller-configmap.yaml
 - services/observability
+- metrics-server
 - services/api-service
 - services/gateway
 - services/web-portal
