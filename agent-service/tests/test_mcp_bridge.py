@@ -24,6 +24,14 @@ class MCPBridgeTests(unittest.TestCase):
         self.assertIn("/mcp", routes)
         self.assertIn("/.well-known/oauth-protected-resource/mcp", routes)
 
+    def test_slashless_mcp_url_redirects_to_canonical_https_resource(self):
+        from fastapi.testclient import TestClient
+
+        response = TestClient(main.app).get("/mcp", follow_redirects=False)
+        self.assertEqual(response.status_code, 307)
+        self.assertEqual(response.headers["location"], f"{mcp_bridge.RESOURCE_URL}/")
+        self.assertTrue(response.headers["location"].startswith("https://"))
+
     def test_empty_audience_fails_closed(self):
         verifier = mcp_bridge.KeycloakMCPTokenVerifier()
         with mock.patch.object(mcp_bridge, "AUDIENCE", ""):
