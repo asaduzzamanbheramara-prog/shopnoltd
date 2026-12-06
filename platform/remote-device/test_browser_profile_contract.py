@@ -71,6 +71,12 @@ class BrowserProfileContractTests(unittest.TestCase):
         popup = (extension / "popup.js").read_text(encoding="utf-8")
         self.assertIn("/api/browser-session/heartbeat", background)
         self.assertIn("/api/browser-session/consume", popup)
+        self.assertIn("async function clearSessionIfCurrent", background)
+        self.assertIn("if (heartbeatInFlight) return;", background)
+        self.assertIn("await clearSessionIfCurrent(deviceId, sessionToken);", background)
+        self.assertIn("current.sessionToken !== sessionToken", background)
+        self.assertIn('typeof data.sessionToken !== "string"', popup)
+        self.assertIn('result.status !== "connected"', background)
         self.assertNotIn("executeScript", background + popup)
 
     def test_gateway_exposes_browser_session_routes(self):
