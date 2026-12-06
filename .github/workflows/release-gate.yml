@@ -293,11 +293,12 @@ jobs:
         run: |
           set -euo pipefail
           workflow='self-hosted-k3s-gitops.yml'
-          if [ "$IMAGE_BUILD_REQUIRED" = "true" ]; then
-            expected_sha="$(gh api -H 'Accept: application/vnd.github+json' "/repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')"
-          else
-            expected_sha="$GITHUB_SHA"
-          fi
+          # The image-promotion workflow commits its manifest update with GITHUB_TOKEN,
+          # so GitHub intentionally does not emit another push workflow run for that
+          # bot commit. The self-hosted run is triggered by this original push and
+          # independently waits for Argo CD to reconcile this revision or a newer
+          # descendant (including the promoted image commit). Match that run here.
+          expected_sha="$GITHUB_SHA"
           echo "Waiting for GitOps reconciliation at expected revision $expected_sha"
           deadline=$((SECONDS + 2100))
           while [ "$SECONDS" -lt "$deadline" ]; do
