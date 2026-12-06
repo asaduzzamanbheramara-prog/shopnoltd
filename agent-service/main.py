@@ -824,6 +824,19 @@ from mcp_bridge import mcp, mcp_app
 
 app.mount("/mcp", mcp_app)
 
+
+@app.get("/.well-known/oauth-protected-resource/mcp")
+def mcp_protected_resource_metadata():
+    # The MCP app is mounted below /mcp, so publish RFC 9728 metadata at the
+    # origin-root discovery path expected by OAuth clients.
+    from mcp_bridge import ISSUER, RESOURCE_URL, REQUIRED_SCOPE
+    return {
+        "resource": RESOURCE_URL,
+        "authorization_servers": [ISSUER],
+        "scopes_supported": [REQUIRED_SCOPE],
+        "bearer_methods_supported": ["header"],
+    }
+
 @app.on_event("startup")
 async def _start_mcp_session_manager():
     app.state.mcp_session_context = mcp.session_manager.run()
