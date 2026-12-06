@@ -15,6 +15,7 @@ from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl
 
 import main as agent
@@ -116,7 +117,7 @@ mcp = FastMCP(
 )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def shopno_agent_session_status() -> dict[str, Any]:
     """Get the current authenticated user's own task and browser connection status."""
     access = get_access_token()
@@ -125,7 +126,7 @@ def shopno_agent_session_status() -> dict[str, Any]:
     return session_status(access.subject)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def shopno_agent_service_health() -> dict[str, str]:
     """Check Shopno Agent service health; returns no private user data."""
     return {"service": "Shopno Agent", "status": "ok"}
