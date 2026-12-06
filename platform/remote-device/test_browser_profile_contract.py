@@ -31,7 +31,7 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("Browser profiles use a separate extension presence session; no host or tab control is granted.", DEVICES_UI)
         self.assertIn("onBrowserPair={createBrowserPairing}", DEVICES_UI)
         self.assertIn("browser_session_status", DEVICES_UI)
-        self.assertIn("browserProfileOnly ? 'Profile only'", DEVICES_UI)
+        self.assertIn("browserProfileOnly ? (device.browser_session_status", DEVICES_UI)
         self.assertIn("platform === 'browser' ? 'Register Profile' : 'Connect Device'", DEVICES_UI)
         self.assertIn("device.meshcentral_node_id && !mobile && !browserProfileOnly", DEVICES_UI)
 
