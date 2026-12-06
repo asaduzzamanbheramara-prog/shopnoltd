@@ -4,6 +4,7 @@ metadata:
   name: shopnoltd-root-host
   namespace: shopno-platform
   annotations:
+    argocd.argoproj.io/sync-wave: "1"
     # Cloudflare terminates public HTTPS; the Tunnel reaches this local origin over HTTP.
     # Do not redirect the Tunnel's HTTP origin request back to the same public hostname.
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
