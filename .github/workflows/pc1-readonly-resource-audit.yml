@@ -50,9 +50,8 @@ jobs:
           set -euo pipefail
           expected="$GITHUB_SHA"
           for attempt in $(seq 1 60); do
-            actual="$(kubectl --request-timeout=10s -n argocd get application shopnoltd -o jsonpath='{.status.sync.revision}' 2>/dev/null || true)"
-            sync_status="$(kubectl --request-timeout=10s -n argocd get application shopnoltd -o jsonpath='{.status.sync.status}' 2>/dev/null || true)"
-            health_status="$(kubectl --request-timeout=10s -n argocd get application shopnoltd -o jsonpath='{.status.health.status}' 2>/dev/null || true)"
+            state="$(kubectl --request-timeout=10s -n argocd get application shopnoltd -o jsonpath='{.status.sync.revision}{"|"}{.status.sync.status}{"|"}{.status.health.status}' 2>/dev/null || true)"
+            IFS='|' read -r actual sync_status health_status <<< "$state"
             if [ "$actual" = "$expected" ] && [ "$sync_status" = "Synced" ] && [ "$health_status" = "Healthy" ]; then
               echo "Argo CD is Synced/Healthy at the current main commit."
               exit 0
