@@ -58,7 +58,7 @@ metadata:
   labels:
     app.kubernetes.io/name: litellm-proxy
 spec:
-  replicas: 0 # Temporarily paused until AI workload is offloaded from PC-1
+  replicas: 1 # Required for the public OpenAI-compatible gateway
   strategy:
     type: Recreate
   selector:
