@@ -442,6 +442,8 @@ async def browser_connect(device_id: str, request: Request):
             detail="device not found",
         )
 
+    if str(device.get("platform") or "").strip().lower() == "browser":
+        raise HTTPException(status_code=409, detail="Browser profiles cannot use MeshCentral; browser-session integration is not implemented.")
     if str(device.get("platform") or "").strip().lower() in {"android", "ios", "termux"}:
         raise HTTPException(
             status_code=409,
