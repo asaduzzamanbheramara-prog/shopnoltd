@@ -153,7 +153,7 @@ export default function Devices({ admin = false }) {
   }
 
   async function createBrowserPairing(device) {
-    const choice = window.prompt('Browser session duration:\\n1 = 12 hours (fixed expiry)\\n2 = Unlimited while the extension is active (auto-renews; expires 12 hours after the last heartbeat; can be revoked any time)', '2')
+    const choice = window.prompt('Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Unlimited while the extension is active (auto-renews; expires 12 hours after the last heartbeat; can be revoked any time)', '2')
     if (choice === null) return
     if (!['1', '2'].includes(choice.trim())) return setError('Choose 1 or 2 for the browser session duration.')
     const sessionMode = choice.trim() === '2' ? 'renewable' : 'fixed'
