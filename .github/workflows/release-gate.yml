@@ -351,7 +351,7 @@ jobs:
           # authentication response (401/403) proves the route is reachable without
           # pretending that an authenticated application session is healthy.
           - { name: root, url: 'https://shopnoltd.dpdns.org' }
-          - { name: api, url: 'https://api.shopnoltd.dpdns.org/healthz' }
+          - { name: api, url: 'https://api.shopnoltd.dpdns.org/health' }
           - { name: auth, url: 'https://auth.shopnoltd.dpdns.org' }
           - { name: kobo, url: 'https://kobo.shopnoltd.dpdns.org' }
           # The Meet backend is deployed, but its current public ingress exposes
