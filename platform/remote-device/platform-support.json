@@ -307,7 +307,7 @@
       "version_detection": "navigator.userAgentData where available; userAgent fallback",
       "versions": [
         {
-          "range": "Chrome / Edge / Firefox / Safari / Opera current and previous major",
+          "range": "Chromium-based Chrome and Edge current and previous major",
           "status": "candidate_requires_validation"
         }
       ],
