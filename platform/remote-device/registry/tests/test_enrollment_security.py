@@ -271,7 +271,8 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
         self.assertTrue(result["session_token"])
         stored = self.module.load_devices()[0]
         self.assertNotIn("session_token", stored["browser_session"])
-        self.assertEqual(stored["browser_session"]["token_hash"], self.module.hashlib.sha256(result["session_token"].encode()).hexdigest())\n        self.assertIsNone(stored["browser_session_pairing"]["secret_hash"])
+        self.assertEqual(stored["browser_session"]["token_hash"], self.module.hashlib.sha256(result["session_token"].encode()).hexdigest())
+        self.assertIsNone(stored["browser_session_pairing"]["secret_hash"])
         with self.assertRaises(HTTPException) as caught:
             asyncio.run(self.module.consume_browser_session(self.json_request({"device_id": created.id, "pairing_secret": pairing["pairing_secret"]})))
         self.assertEqual(caught.exception.status_code, 401)
