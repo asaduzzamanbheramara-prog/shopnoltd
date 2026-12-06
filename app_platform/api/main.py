@@ -490,6 +490,8 @@ def get_exchange_rates():
         "source": metadata["source"],
         "rate_date": metadata["date"],
         "fallback_currencies": metadata["fallback_currencies"],
+        "rate_type": "indicative_reference_mid_market",
+        "disclaimer": "Reference rates are not guaranteed bank, remittance, cash-exchange, or payment-settlement prices.",
         "timestamp": datetime.utcnow().isoformat(),
     }
 
@@ -497,6 +499,7 @@ def get_exchange_rates():
 @app.get("/api/exchange/rate/{from_curr}/{to_curr}")
 def get_specific_rate(from_curr: str, to_curr: str):
     """Get exchange rate between two currencies"""
+    metadata = refresh_exchange_rates()
     converted, rate = convert_currency(1.0, from_curr, to_curr)
     return {
         "from": from_curr,
@@ -504,6 +507,9 @@ def get_specific_rate(from_curr: str, to_curr: str):
         "rate": rate,
         "inverse_rate": round(1.0 / rate, 6) if rate else 0,
         "example_100": convert_currency(100, from_curr, to_curr)[0],
+        "source": metadata["source"],
+        "rate_date": metadata["date"],
+        "rate_type": "indicative_reference_mid_market",
         "timestamp": datetime.utcnow().isoformat(),
     }
 
@@ -511,11 +517,15 @@ def get_specific_rate(from_curr: str, to_curr: str):
 @app.get("/api/exchange/convert")
 def convert(amount: float, from_currency: str, to_currency: str):
     """Convert amount between currencies"""
+    metadata = refresh_exchange_rates()
     converted, rate = convert_currency(amount, from_currency, to_currency)
     return {
         "from": {"currency": from_currency, "amount": amount},
         "to": {"currency": to_currency, "amount": converted},
         "exchange_rate": rate,
+        "source": metadata["source"],
+        "rate_date": metadata["date"],
+        "rate_type": "indicative_reference_mid_market",
         "timestamp": datetime.utcnow().isoformat(),
     }
 
@@ -533,6 +543,7 @@ def create_exchange_order(from_currency: str, to_currency: str, amount: float, w
     if w["available_balance"] < amount:
         raise HTTPException(400, "Insufficient funds")
 
+    metadata = refresh_exchange_rates()
     converted, rate = convert_currency(amount, from_currency, to_currency)
     fee = converted * 0.005  # 0.5% exchange fee
     net = round(converted - fee, 2)
@@ -575,6 +586,8 @@ def create_exchange_order(from_currency: str, to_currency: str, amount: float, w
         "from_amount": amount,
         "to_amount": net,
         "exchange_rate": rate,
+        "rate_source": metadata["source"],
+        "rate_date": metadata["date"],
         "fee": round(fee, 2),
         "status": "completed",
         "timestamp": datetime.utcnow().isoformat(),
@@ -688,6 +701,7 @@ def get_wallet(wallet_id: str):
 
 @app.get("/api/wallet/{wallet_id}/balance")
 def get_balance(wallet_id: str):
+    refresh_exchange_rates()
     if wallet_id not in wallets_db:
         raise HTTPException(404, "Wallet not found")
     w = wallets_db[wallet_id]
