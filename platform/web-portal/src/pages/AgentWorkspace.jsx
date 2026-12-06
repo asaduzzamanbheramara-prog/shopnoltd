@@ -92,6 +92,9 @@ export default function AgentWorkspace() {
   const [status, setStatus] = useState('connecting')
   const [model, setModel] = useState('auto')
   const [modelCatalog, setModelCatalog] = useState([])
+  const [browserCatalog, setBrowserCatalog] = useState(null)
+  const [browserConfig, setBrowserConfig] = useState(null)
+  const [browserConfigStatus, setBrowserConfigStatus] = useState('')
   const [goal, setGoal] = useState('')
   const [running, setRunning] = useState(false)
   const [plan, setPlan] = useState([])
@@ -115,6 +118,17 @@ export default function AgentWorkspace() {
         break
       case 'auth_ok': setStatus('connected'); retryRef.current = 0; break
       case 'models': setModelCatalog(Array.isArray(m.items) ? m.items : []); break
+      case 'browser_catalog':
+        setBrowserCatalog(m.catalog || null)
+        setBrowserConfig(m.config || null)
+        break
+      case 'browser_config_saved':
+        setBrowserConfig(m.config || null)
+        setBrowserConfigStatus('Saved for this connection')
+        break
+      case 'browser_config_error':
+        setBrowserConfigStatus(String(m.text || 'Configuration rejected'))
+        break
       case 'model': push({ kind: 'text', text: `Using model: ${String(m.display_name || m.model || '')}` }); break
       case 'model_failover': push({ kind: 'error', text: `Model ${String(m.display_name || m.model || '')} is temporarily unavailable. ${String(m.reason || 'Switching to another eligible model.')}` }); break
       case 'text': push({ kind: 'text', text: String(m.text || '') }); break
@@ -213,6 +227,22 @@ export default function AgentWorkspace() {
     if (ws?.readyState !== 1) return
     ws.send(JSON.stringify({ type: 'approval', id: item.approvalId, approved }))
     setItems((current) => current.map((it) => (it.id === item.id ? { ...it, state: approved ? 'allowed' : 'denied' } : it)))
+  }
+
+  function updateBrowserConfig(key, value) {
+    const ws = wsRef.current
+    if (!browserConfig || ws?.readyState !== 1 || running) return
+    const next = { ...browserConfig, [key]: value }
+    if (key === 'country') {
+      const country = browserCatalog?.countries?.find((item) => item.code === value)
+      if (country?.default_timezone) next.timezone = country.default_timezone
+      const preferred = value === 'BD' ? 'bn_BD' : `en_${value}`
+      if (browserCatalog?.locales?.includes(preferred)) next.locale = preferred
+      else if (!browserCatalog?.locales?.includes(next.locale)) next.locale = 'en'
+    }
+    setBrowserConfig(next)
+    setBrowserConfigStatus('Saving…')
+    ws.send(JSON.stringify({ type: 'browser_config', config: next }))
   }
 
   function cancel() {
