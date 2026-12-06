@@ -60,7 +60,7 @@ $("pair").addEventListener("click", async () => {
       sessionMode: result.session_mode === "renewable" ? "renewable" : "fixed"
     });
     $("code").value = "";
-    setStatus("Paired. Browser presence heartbeat is active.", "success");
+    setStatus("Paired. Presence heartbeat is scheduled.", "success");
     await chrome.runtime.sendMessage({ type: "SHOPNOLTD_HEARTBEAT_NOW" }).catch(() => {});
   } catch (error) {
     $("code").value = "";
