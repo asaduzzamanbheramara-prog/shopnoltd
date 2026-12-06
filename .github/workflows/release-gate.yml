@@ -238,7 +238,7 @@ jobs:
 
           # The Web Portal is deployed independently by its dedicated workflow.
           # Do not hold its release gate on an unrelated K3s/Argo CD reconciliation.
-          deployment_files="$(awk '!/^platform\/web-portal\//' <<<"$files")"
+          deployment_files="$(awk '!/^platform\/web-portal\// && $0 != "k8s/services/web-portal/download-redirects.yaml"' <<<"$files")"
           echo 'Files requiring image build or self-hosted GitOps:'
           printf '%s\n' "$deployment_files"
 
