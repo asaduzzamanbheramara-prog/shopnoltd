@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: agent-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-agent-service:b53fed0609eade7950f244a6c26605507ac1b8ea
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-agent-service:029f63cf9076eb7ad51cd04e45ebee58b1012d07
           ports:
             - name: http
               containerPort: 8080
