@@ -28,7 +28,9 @@ class BrowserProfileContractTests(unittest.TestCase):
 
     def test_ui_does_not_offer_browser_auto_connect(self):
         self.assertIn("const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)", DEVICES_UI)
-        self.assertIn("Browser profiles do not run a native agent; extension and session control are not implemented yet.", DEVICES_UI)
+        self.assertIn("Browser profiles use a separate extension presence session; no host or tab control is granted.", DEVICES_UI)
+        self.assertIn("onBrowserPair={createBrowserPairing}", DEVICES_UI)
+        self.assertIn("browser_session_status", DEVICES_UI)
         self.assertIn("browserProfileOnly ? 'Profile only'", DEVICES_UI)
         self.assertIn("platform === 'browser' ? 'Register Profile' : 'Connect Device'", DEVICES_UI)
         self.assertIn("device.meshcentral_node_id && !mobile && !browserProfileOnly", DEVICES_UI)
@@ -46,6 +48,26 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("explicit browser permissions", INTEGRATION)
         self.assertIn("must not inherit host shell", INTEGRATION)
         self.assertIn("cross-user access", INTEGRATION)
+
+    def test_browser_session_extension_is_least_privilege(self):
+        import json
+        extension = ROOT / "browser-extension"
+        manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["permissions"]), {"storage", "alarms"})
+        self.assertEqual(manifest["host_permissions"], ["https://devices.shopnoltd.dpdns.org/*"])
+        self.assertNotIn("tabs", manifest["permissions"])
+        self.assertNotIn("activeTab", manifest["permissions"])
+        background = (extension / "background.js").read_text(encoding="utf-8")
+        popup = (extension / "popup.js").read_text(encoding="utf-8")
+        self.assertIn("/api/browser-session/heartbeat", background)
+        self.assertIn("/api/browser-session/consume", popup)
+        self.assertNotIn("executeScript", background + popup)
+
+    def test_gateway_exposes_browser_session_routes(self):
+        self.assertIn("/api/devices/{device_id}/browser-session/pairing", GATEWAY)
+        self.assertIn("/api/browser-session/consume", GATEWAY)
+        self.assertIn("/api/browser-session/heartbeat", GATEWAY)
+        self.assertIn("include_authorization=True", GATEWAY)
 
 
 if __name__ == "__main__":
