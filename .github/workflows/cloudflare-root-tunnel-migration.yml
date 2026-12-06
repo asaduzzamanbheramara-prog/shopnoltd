@@ -22,12 +22,12 @@ concurrency:
 
 jobs:
   migrate:
-    if: \${{ github.event_name == 'push' || inputs.apply == true }}
+    if: ${{ github.event_name == 'push' || inputs.apply == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ZONE_ID: b91594fd560c58a09c43fdcb70752971
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID || vars.CLOUDFLARE_ZONE_ID }}
       TUNNEL_TARGET: 5d6e037a-7c09-4788-8532-11dba5fc1a72.cfargotunnel.com
       ROOT_HOST: shopnoltd.dpdns.org
       EXPECTED_RENDER_IPS: "216.24.57.16,216.24.57.18"
