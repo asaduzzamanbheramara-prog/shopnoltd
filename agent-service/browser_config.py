@@ -1,0 +1,138 @@
+"""Validated global browser configuration metadata for Shopnoltd Agent.
+
+Country/language/time-zone metadata comes from Babel/CLDR. This module never
+claims that locale emulation changes the worker's network egress IP.
+"""
+from __future__ import annotations
+
+from zoneinfo import available_timezones, ZoneInfo, ZoneInfoNotFoundError
+from babel.core import get_global
+from babel.localedata import locale_identifiers
+from babel import Locale
+
+_TERRITORIES = get_global("territories")
+_TERRITORY_ZONES = get_global("territory_zones")
+_LANGUAGES = get_global("languages")
+_TIMEZONES = available_timezones()
+
+
+def _english_name(mapping: dict, code: str) -> str:
+    value = mapping.get(code, code)
+    return str(value)
+
+
+def build_catalog() -> dict:
+    countries = []
+    for code, name in _TERRITORIES.items():
+        if not (isinstance(code, str) and len(code) == 2 and code.isalpha()):
+            continue
+        zones = sorted(z for z in _TERRITORY_ZONES.get(code, []) if z in _TIMEZONES)
+        countries.append({
+            "code": code,
+            "name": str(name),
+            "timezones": zones,
+            "default_timezone": zones[0] if zones else "UTC",
+        })
+    countries.sort(key=lambda item: item["name"].casefold())
+
+    languages = []
+    for code, name in _LANGUAGES.items():
+        if isinstance(code, str) and code.isalpha() and 2 <= len(code) <= 3:
+            languages.append({"code": code, "name": str(name)})
+    languages.sort(key=lambda item: item["name"].casefold())
+
+    locales = sorted(
+        item for item in locale_identifiers()
+        if item and item != "root" and "_" in item
+    )
+    return {
+        "countries": countries,
+        "languages": languages,
+        "locales": locales,
+        "ip_routes": [
+            {"id": "direct", "label": "Direct worker egress", "available": True,
+             "note": "Uses the Agent Browser worker's actual outbound IP."},
+            {"id": "country_proxy", "label": "Country proxy", "available": False,
+             "note": "No verified country proxy endpoints are configured."},
+            {"id": "dedicated_proxy", "label": "Dedicated proxy", "available": False,
+             "note": "Configure and health-check a permitted proxy endpoint before use."},
+        ],
+        "browser_engines": [
+            {"id": "chromium", "available": True, "mode": "real engine"},
+            {"id": "firefox", "available": False, "mode": "not installed on current worker"},
+            {"id": "webkit", "available": False, "mode": "not installed on current worker"},
+        ],
+        "operating_systems": [
+            {"id": "linux", "available": True, "mode": "worker host"},
+            {"id": "windows", "available": False, "mode": "emulation only; no Windows worker registered"},
+            {"id": "macos", "available": False, "mode": "emulation only; no macOS worker registered"},
+            {"id": "android", "available": False, "mode": "device emulation only; no Android executor registered"},
+            {"id": "ios", "available": False, "mode": "device emulation only; no iOS executor registered"},
+        ],
+        "platforms": ["desktop", "mobile", "tablet", "tv", "browser"],
+        "profiles": [
+            {"id": "isolated-session", "label": "Isolated session", "available": True,
+             "persistent": False, "note": "Per-user temporary context; closed after each task."},
+            {"id": "persistent-encrypted", "label": "Persistent encrypted profile", "available": False,
+             "persistent": True, "note": "Requires encrypted Neon-backed profile storage and key management."},
+        ],
+        "defaults": {
+            "country": "BD", "locale": "bn_BD", "timezone": "Asia/Dhaka",
+            "ip_route": "direct", "browser_engine": "chromium",
+            "operating_system": "linux", "platform": "desktop",
+            "profile": "isolated-session", "mode": "auto",
+        },
+    }
+
+
+def normalize_config(raw: dict | None) -> dict:
+    """Validate a user-selected config against supported metadata and runtime limits."""
+    raw = raw if isinstance(raw, dict) else {}
+    catalog = build_catalog()
+    country = str(raw.get("country") or "BD").upper()
+    country_entry = next((item for item in catalog["countries"] if item["code"] == country), None)
+    if country_entry is None:
+        raise ValueError("unsupported country code")
+
+    locale = str(raw.get("locale") or "bn_BD").replace("-", "_")
+    if locale not in catalog["locales"]:
+        # Accept a known language-only locale when Babel has it.
+        language = locale.split("_", 1)[0]
+        if language not in _LANGUAGES:
+            raise ValueError("unsupported locale")
+        locale = language
+
+    timezone = str(raw.get("timezone") or country_entry["default_timezone"])
+    if timezone not in _TIMEZONES:
+        raise ValueError("unsupported IANA timezone")
+    if country_entry["timezones"] and timezone not in country_entry["timezones"]:
+        raise ValueError("timezone does not belong to the selected country")
+
+    ip_route = str(raw.get("ip_route") or "direct")
+    if ip_route != "direct":
+        raise ValueError("requested IP route is not configured or verified")
+    engine = str(raw.get("browser_engine") or "chromium")
+    if engine != "chromium":
+        raise ValueError("requested browser engine is not installed on this worker")
+    os_name = str(raw.get("operating_system") or "linux").lower()
+    if os_name not in {"linux", "windows", "macos", "android", "ios"}:
+        raise ValueError("unsupported operating system")
+    if os_name != "linux":
+        raise ValueError("no real device worker is registered for the requested operating system")
+    platform = str(raw.get("platform") or "desktop").lower()
+    if platform not in {"desktop", "mobile", "tablet", "tv", "browser"}:
+        raise ValueError("unsupported platform")
+    if platform != "desktop":
+        raise ValueError("no verified device profile is currently available for this platform")
+    profile = str(raw.get("profile") or "isolated-session")
+    if profile != "isolated-session":
+        raise ValueError("persistent profile storage is not configured")
+    mode = str(raw.get("mode") or "auto").lower()
+    if mode not in {"auto", "manual"}:
+        raise ValueError("mode must be auto or manual")
+    return {
+        "country": country, "locale": locale, "timezone": timezone,
+        "ip_route": ip_route, "browser_engine": engine,
+        "operating_system": os_name, "platform": platform,
+        "profile": profile, "mode": mode,
+    }
