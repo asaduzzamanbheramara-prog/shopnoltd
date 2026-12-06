@@ -25,6 +25,7 @@ import httpx
 from manus import create_manus_task, manus_configured
 from playwright.async_api import async_playwright
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import RedirectResponse
 from jose import JWTError, jwt
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
@@ -820,7 +821,19 @@ def health(): return {"status": "ok"}
 
 # Authenticated, read-only MCP bridge. It shares the Agent process state so
 # each caller can inspect only their own task/browser connection status.
-from mcp_bridge import mcp, mcp_app
+from mcp_bridge import mcp, mcp_app, RESOURCE_URL
+
+
+@app.api_route("/mcp", methods=["GET", "POST", "OPTIONS"], include_in_schema=False)
+def mcp_canonical_redirect():
+    """Redirect the slash-less MCP URL to its configured HTTPS resource URL.
+
+    Starlette's automatic Mount redirect derives its scheme from the ASGI
+    request. Behind TLS-terminating ingress that can be HTTP unless proxy
+    headers are trusted, so publish the canonical external URL explicitly.
+    """
+    return RedirectResponse(url=f"{RESOURCE_URL}/", status_code=307)
+
 
 app.mount("/mcp", mcp_app)
 
