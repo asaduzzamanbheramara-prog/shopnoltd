@@ -54,6 +54,13 @@ class StripeProvider(BaseProvider):
         )
         return {"external_id": tr.id, "status": tr.status}
 
+    async def get_client_secret(self, external_id):
+        """Recover a PaymentIntent client secret for its authenticated owner."""
+        if not self.enabled:
+            raise RuntimeError("Stripe credentials are not configured")
+        intent = stripe.PaymentIntent.retrieve(external_id)
+        return intent.client_secret
+
     async def verify_webhook(self, body, headers):
         event = stripe.Webhook.construct_event(
             body, headers.get("stripe-signature", ""), settings.stripe_webhook_secret
