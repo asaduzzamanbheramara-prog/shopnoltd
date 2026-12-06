@@ -57,8 +57,14 @@ jobs:
             ruleset_id="$(jq -r '.result.id // empty' /tmp/cf-entrypoint.json)"
           elif [ "$entrypoint_status" = "404" ]; then
             create_payload='{"name":"Shopnoltd APK download redirects","kind":"zone","phase":"http_request_dynamic_redirect","rules":[]}'
-            created="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X POST "$api/zones/$zone_id/rulesets" --data "$create_payload")"
-            jq -e '.success == true' <<<"$created" >/dev/null || { echo "::error::Could not create the Cloudflare redirect ruleset."; jq -c '.errors' <<<"$created"; exit 1; }
+            create_status="$(curl --silent --show-error -o /tmp/cf-create-ruleset.json -w '%{http_code}' "${headers[@]}" -X POST "$api/zones/$zone_id/rulesets" --data "$create_payload")"
+            created="$(cat /tmp/cf-create-ruleset.json)"
+            if [ "$create_status" != "200" ] && [ "$create_status" != "201" ]; then
+              echo "::error::Cloudflare ruleset creation failed (HTTP $create_status)."
+              jq -c '{success,errors:[.errors[]? | {code,message}]}' <<<"$created" || true
+              exit 1
+            fi
+            jq -e '.success == true' <<<"$created" >/dev/null || { echo "::error::Cloudflare returned an unsuccessful ruleset creation response."; jq -c '{errors:[.errors[]? | {code,message}]}' <<<"$created"; exit 1; }
             ruleset_id="$(jq -r '.result.id // empty' <<<"$created")"
           else
             echo "::error::Unable to inspect Cloudflare redirect entrypoint (HTTP $entrypoint_status); no redirect rules changed."
