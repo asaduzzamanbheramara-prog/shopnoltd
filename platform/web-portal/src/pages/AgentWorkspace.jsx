@@ -92,6 +92,7 @@ export default function AgentWorkspace() {
   const [status, setStatus] = useState('connecting')
   const [model, setModel] = useState('auto')
   const [modelCatalog, setModelCatalog] = useState([])
+  const [modelStatus, setModelStatus] = useState('Checking AI model availability…')
   const [goal, setGoal] = useState('')
   const [running, setRunning] = useState(false)
   const [plan, setPlan] = useState([])
@@ -115,6 +116,7 @@ export default function AgentWorkspace() {
         break
       case 'auth_ok': setStatus('connected'); retryRef.current = 0; break
       case 'models': setModelCatalog(Array.isArray(m.items) ? m.items : []); break
+      case 'model_status': setModelStatus(String(m.status || 'AI model availability is unknown.')); break
       case 'model': push({ kind: 'text', text: `Using model: ${String(m.display_name || m.model || '')}` }); break
       case 'model_failover': push({ kind: 'error', text: `Model ${String(m.display_name || m.model || '')} is temporarily unavailable. ${String(m.reason || 'Switching to another eligible model.')}` }); break
       case 'text': push({ kind: 'text', text: String(m.text || '') }); break
@@ -250,6 +252,8 @@ export default function AgentWorkspace() {
         </label>
         {(status === 'disconnected' || status === 'auth_failed') && <button type="button" onClick={() => { retryRef.current = 0; clearTimeout(timerRef.current); connect() }} style={{ ...smallBtn, display: 'inline-flex', alignItems: 'center', gap: 5 }}><RefreshCw size={13} /> Reconnect</button>}
       </div>
+
+      {connected && modelStatus !== 'ready' && <div role="status" aria-live="polite" style={{ margin: '10px 18px 0', padding: '9px 12px', border: '1px solid #fcd34d', borderRadius: 10, background: '#fffbeb', color: '#92400e', fontSize: 13 }}>{modelStatus}</div>}
 
       <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
         {!items.length && (
