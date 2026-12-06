@@ -39,7 +39,8 @@ class BrowserProfileContractTests(unittest.TestCase):
         message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
         self.assertGreaterEqual(GATEWAY.count(message), 3)
         self.assertGreaterEqual(GATEWAY_CONFIGMAP.count(message), 2)
-        registry_message = "Browser profiles cannot be linked to MeshCentral; browser-session integration is not implemented."\n        self.assertIn(registry_message, REGISTRY_CONFIGMAP)
+        registry_message = "Browser profiles cannot be linked to MeshCentral; browser-session integration is not implemented."
+        self.assertIn(registry_message, REGISTRY_CONFIGMAP)
         self.assertIn('browser?"Profile only":esc(d.status)', LEGACY_UI)
         self.assertIn('d.shared_access||mobile||browser', LEGACY_UI)
 
@@ -50,7 +51,6 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("cross-user access", INTEGRATION)
 
     def test_browser_session_extension_is_least_privilege(self):
-        import json
         extension = ROOT / "browser-extension"
         manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(set(manifest["permissions"]), {"storage", "alarms"})
