@@ -139,18 +139,43 @@ jobs:
           fi
 
           kubectl --request-timeout=30s -n shopno-platform rollout status deployment/web-portal --timeout=300s
-          after="$(kubectl --request-timeout=20s -n shopno-platform get deployment web-portal -o json)"
+
+          # The local K3s API can briefly time out immediately after a rollout.
+          # Retry read-only verification before failing; never print full resource JSON.
+          after=""
+          for attempt in 1 2 3; do
+            if after="$(kubectl --request-timeout=45s -n shopno-platform get deployment web-portal -o json)"; then
+              break
+            fi
+            echo "Deployment status read attempt $attempt failed; retrying after 5 seconds."
+            sleep 5
+          done
+          if [ -z "$after" ]; then
+            echo "::error::Could not read Web Portal deployment status after three attempts."
+            kubectl --request-timeout=20s -n shopno-platform get deployment web-portal -o wide || true
+            exit 1
+          fi
+
           after_replicas="$(jq -r '.spec.replicas // 1' <<<"$after")"
           ready="$(jq -r '.status.readyReplicas // 0' <<<"$after")"
           available="$(jq -r '.status.availableReplicas // 0' <<<"$after")"
           image="$(jq -r '.spec.template.spec.containers[] | select(.name == "web-portal") | .image' <<<"$after")"
-          pvc_phase="$(kubectl --request-timeout=20s -n shopno-platform get pvc web-portal-data -o jsonpath='{.status.phase}')"
-          test "$after_replicas" = "$WEB_PORTAL_REPLICAS"
-          test "$ready" = "$WEB_PORTAL_REPLICAS"
-          test "$available" = "$WEB_PORTAL_REPLICAS"
-          test "$image" = "$WEB_PORTAL_IMAGE"
-          test "$pvc_phase" = "Bound"
-          echo "Deployment PASS: image=$image replicas=$ready/$after_replicas PVC=Bound."
+          pvc_phase=""
+          for attempt in 1 2 3; do
+            if pvc_phase="$(kubectl --request-timeout=30s -n shopno-platform get pvc web-portal-data -o jsonpath='{.status.phase}')"; then
+              break
+            fi
+            echo "PVC phase read attempt $attempt failed; retrying after 5 seconds."
+            sleep 5
+          done
+
+          if [ "$after_replicas" != "$WEB_PORTAL_REPLICAS" ] || [ "$ready" != "$WEB_PORTAL_REPLICAS" ] || [ "$available" != "$WEB_PORTAL_REPLICAS" ] || [ "$image" != "$WEB_PORTAL_IMAGE" ] || [ "$pvc_phase" != "Bound" ]; then
+            echo "::error::Web Portal post-rollout verification failed."
+            echo "Observed safe status fields: desired=$after_replicas ready=$ready available=$available image_match=$([ "$image" = "$WEB_PORTAL_IMAGE" ] && echo true || echo false) pvc_phase=$pvc_phase."
+            kubectl --request-timeout=20s -n shopno-platform get deployment web-portal -o wide || true
+            exit 1
+          fi
+          echo "Deployment PASS: image matches requested immutable image; replicas=$ready/$after_replicas PVC=Bound."
 
       - name: Verify public downloads and immutable release assets
         shell: bash
