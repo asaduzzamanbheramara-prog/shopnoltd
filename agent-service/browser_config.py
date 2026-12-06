@@ -29,7 +29,7 @@ def build_catalog() -> dict:
     for code, name in _TERRITORIES.items():
         if not (isinstance(code, str) and len(code) == 2 and code.isalpha()):
             continue
-        zones = sorted(z for z in _TERRITORY_ZONES.get(code, []) if z in _TIMEZONES)
+        zones = list(dict.fromkeys(z for z in _TERRITORY_ZONES.get(code, []) if z in _TIMEZONES))
         countries.append({
             "code": code,
             "name": str(name),
@@ -124,6 +124,8 @@ def normalize_config(raw: dict | None) -> dict:
         raise ValueError("unsupported IANA timezone")
     if country_entry["timezones"] and timezone not in country_entry["timezones"]:
         raise ValueError("timezone does not belong to the selected country")
+    if not country_entry["timezones"] and timezone != "UTC":
+        raise ValueError("country has no CLDR timezone mapping; UTC is the only safe default")
 
     ip_route = str(raw.get("ip_route") or "direct")
     if ip_route != "direct":
