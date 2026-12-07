@@ -17,11 +17,11 @@ spec:
       labels:
         app.kubernetes.io/name: cloudflared
       annotations:
-        shopnoltd.io/config-revision: "unified-api-facade-v2-root-dynamic-paths"
+        shopnoltd.io/config-revision: "cluster-ingress-service-origin-v1"
     spec:
       serviceAccountName: cloudflared
       hostNetwork: true
-      dnsPolicy: Default
+      dnsPolicy: ClusterFirstWithHostNet
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
