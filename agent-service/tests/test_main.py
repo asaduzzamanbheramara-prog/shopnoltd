@@ -100,6 +100,39 @@ class ModelFailoverTests(unittest.TestCase):
         self.assertTrue(main.is_retryable_model_error(httpx.TimeoutException("timeout")))
 
 
+class ModelCatalogDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
+    def test_catalog_includes_only_gateway_allowed_aliases(self):
+        payload = [
+            {"model_name": "free-model", "provider_name": "Provider", "display_name": "Free model",
+             "capabilities": {"free_tier": True}, "priority": 20},
+            {"model_name": "paid-model", "provider_name": "Provider", "display_name": "Paid model",
+             "capabilities": {"free_tier": False}, "priority": 10},
+            {"model_name": "not-allowed", "provider_name": "Provider",
+             "capabilities": {"free_tier": True}, "priority": 1},
+        ]
+        gateway = {"data": [{"id": "Provider:free-model"}, {"id": "Provider:paid-model"}]}
+
+        catalog = main.build_model_catalog(payload, gateway)
+
+        self.assertEqual([item["model_key"] for item in catalog],
+                         ["Provider:paid-model", "Provider:free-model"])
+        self.assertTrue(catalog[1]["free_tier"])
+        self.assertFalse(catalog[0]["free_tier"])
+
+    def test_empty_active_catalog_has_specific_diagnostic(self):
+        with self.assertRaisesRegex(main.ModelCatalogError, "No active AI models"):
+            main.build_model_catalog([], {"data": [{"id": "Provider:model"}]})
+
+    def test_no_matching_gateway_alias_has_specific_diagnostic(self):
+        payload = [{"model_name": "model", "provider_name": "Provider", "capabilities": {}}]
+        with self.assertRaisesRegex(main.ModelCatalogError, "no matching model aliases"):
+            main.build_model_catalog(payload, {"data": [{"id": "Different:model"}]})
+
+    async def test_missing_access_token_is_not_reported_as_no_free_models(self):
+        with self.assertRaisesRegex(main.ModelCatalogError, "sign-in session is missing"):
+            await main.get_model_catalog({})
+
+
 class WorkspaceIsolationTests(unittest.TestCase):
     def setUp(self):
         self.previous_workspace = main.WORKSPACE
