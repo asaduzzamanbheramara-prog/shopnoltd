@@ -335,7 +335,10 @@ async def _stream_browser_preview(user: str, ui: WebSocket, page) -> None:
         except asyncio.CancelledError:
             raise
         except Exception:
-            return
+            if page.is_closed():
+                return
+            await asyncio.sleep(1.5)
+            continue
         await asyncio.sleep(1.5)
 
 
