@@ -53,6 +53,12 @@ ENABLE_SHELL = os.environ.get("ENABLE_SHELL", "false").lower() == "true"
 UI_ORIGINS = [o for o in os.environ.get("UI_ORIGINS", "https://shopnoltd.dpdns.org").split(",") if o]
 EXT_IDS = [i for i in os.environ.get("EXTENSION_IDS", "").split(",") if i]
 BROWSER_WS_ENDPOINT = os.environ.get("BROWSER_WS_ENDPOINT", "").strip()
+BROWSER_MODE = os.environ.get("BROWSER_MODE", "cdp").strip().lower()
+if BROWSER_MODE not in {"cdp", "local"}:
+    raise RuntimeError("BROWSER_MODE must be cdp or local")
+if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
+    # Keep extension fallback available when no CDP endpoint is configured.
+    pass
 AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
 
 app = FastAPI(title="Shopno Agent")
@@ -276,8 +282,8 @@ async def _get_browser_session(user: str) -> dict:
         return session
     if session:
         await close_browser_session(user)
-    if not BROWSER_WS_ENDPOINT:
-        raise RuntimeError("isolated browser endpoint is not configured")
+    if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
+        raise RuntimeError("BROWSER_MODE=cdp requires BROWSER_WS_ENDPOINT")
     try:
         await asyncio.wait_for(browser_semaphore.acquire(), timeout=30)
     except asyncio.TimeoutError:
@@ -285,7 +291,13 @@ async def _get_browser_session(user: str) -> dict:
     playwright = None
     try:
         playwright = await async_playwright().start()
-        browser = await playwright.chromium.connect_over_cdp(BROWSER_WS_ENDPOINT, timeout=45000)
+        if BROWSER_MODE == "local":
+            browser = await playwright.chromium.launch(
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+        else:
+            browser = await playwright.chromium.connect_over_cdp(BROWSER_WS_ENDPOINT, timeout=45000)
         browser_config = user_browser_configs.get(user) or normalize_config({})
         context = await browser.new_context(
             accept_downloads=True,
@@ -350,7 +362,7 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
 
 
 async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
-    if not BROWSER_WS_ENDPOINT:
+    if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
         return await _extension_browser_action(user, ui, args)
     session = await _get_browser_session(user)
     page = session["page"]
