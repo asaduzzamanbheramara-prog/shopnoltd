@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: shopnoltd-dashboard
+    runtime: python
+    repo: https://github.com/asaduzzamanbheramara-prog/shopnoltd
+    branch: ops/render-agentserver-adoption
+    rootDir: agent-service
+    buildCommand: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: BROWSER_MODE
+        value: local
+      - key: BROWSER_CONCURRENCY
+        value: "1"
+      - key: UI_ORIGINS
+        value: https://shopnoltd.dpdns.org
+      - key: KEYCLOAK_ISSUER
+        value: https://auth.shopnoltd.dpdns.org/realms/shopnoltd
+      - key: KEYCLOAK_AUDIENCE
+        value: api-service
+      - key: LITELLM_URL
+        value: https://openai.shopnoltd.dpdns.org/v1
+      - key: AI_MODEL_CATALOG_URL
+        value: https://ai-platform.shopnoltd.dpdns.org/api/v1/inference/models
+      - key: LITELLM_KEY
+        sync: false
