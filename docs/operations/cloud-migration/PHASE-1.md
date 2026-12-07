@@ -4,17 +4,29 @@
 
 Move production workloads off the PC-1 Kubernetes host while preserving the live site, authentication, data, and Shopnoltd's own Agent Browser. The PC-1 host remains available as a rollback target until cloud parity is demonstrated.
 
-## Current known deployment inventory
+## Audited deployment inventory (2026-12-07)
 
-| Component | Current known target | Migration direction | Cutover gate |
+| Component | Verified state | Migration direction | Cutover gate |
 |---|---|---|---|
-| Public web portal | Render Static Site `shopnoltd-web-portal` | Keep on Render; verify custom-domain parity | Live-domain smoke tests pass |
-| Platform API | Render Web Service `shopnoltd` (root Dockerfile) | Keep/complete Render deployment | Health, auth, and Neon connectivity pass |
-| PostgreSQL | Neon project `shopnoltdapp`, production branch | Use Neon as cloud database | Backup restore and app read/write checks pass |
-| Agent Service | PC-1 Kubernetes deployment | Deploy as a separate cloud service only after dependency review | Keycloak, LiteLLM, MCP, and browser session tests pass |
-| Agent Browser | PC-1 Kubernetes Browserless service, cluster-internal endpoint | Provide a cloud-reachable, authenticated browser endpoint | Browser launch, navigation, session isolation, and WebSocket tests pass |
-| AI Platform / LiteLLM | PC-1 Kubernetes internal services | Identify cloud-hosted equivalents or supported external endpoints | Model listing and authenticated inference pass |
-| GitOps / cluster workloads | PC-1 K3s/ArgoCD | Retain during migration; do not trigger broad sync as part of this phase | All replacement workloads proven healthy |
+| Public web portal | Render Static Site `shopnoltd-web-portal`, latest deploy `e1b3c019` is live; auto-deploy on commit | Keep on Render; verify custom-domain parity | Live-domain smoke tests pass |
+| Platform API | Render Web Service `shopnoltd`, latest deploy `a3b1354a` is live; Free plan; auto-deploy is OFF | Keep on Render; preserve controlled deploys | Health, auth, and Neon connectivity pass |
+| API environment | Render reports variable names `DATABASE_URL` and `PORT` only (values not read) | Verify `DATABASE_URL` targets intended Neon production branch | Non-destructive DB connectivity and read/write checks pass |
+| PostgreSQL | Neon project `shopnoltdapp`, production branch is ready; compute was idle/suspended by autosuspend at last audit | Use Neon as cloud database | App connectivity, backup restore, and read/write checks pass |
+| Agent Service | PC-1 Kubernetes deployment; image is built/published by CI | Deploy as a separate cloud service only after dependency review | Keycloak, LiteLLM, MCP, and browser session tests pass |
+| Agent Browser | PC-1 Kubernetes Browserless Chromium service; Agent Service uses CDP over cluster-only WebSocket DNS | Provide a cloud-reachable, authenticated browser endpoint | Browser launch, navigation, session isolation, and WebSocket tests pass |
+| AI Platform / LiteLLM | Agent Service references Kubernetes-only internal DNS names | Identify cloud-hosted equivalents or supported external endpoints | Model listing and authenticated inference pass |
+| GitOps / cluster workloads | PC-1 K3s/ArgoCD; repository workflow uses a self-hosted Linux runner and can reconcile broad cluster state | Retain during migration; do not trigger broad sync as a shortcut | All replacement workloads proven healthy |
+
+## Verified technical dependencies
+
+The Agent Service deployment currently sets:
+- `BROWSER_WS_ENDPOINT=ws://agent-browser.shopno-apps.svc.cluster.local:3000`
+- `LITELLM_URL=http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1`
+- `AI_MODEL_CATALOG_URL=http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models`
+
+The Agent Service uses Playwright `chromium.connect_over_cdp()`. It creates a separate browser context per authenticated user task and closes that context at task completion. The Browserless deployment is Chromium v2.61.0, requests 384Mi RAM, and has a 1Gi memory limit. A cloud replacement must preserve CDP compatibility and per-user context isolation; merely changing the WebSocket URL is not enough.
+
+The existing root `Dockerfile` builds the Platform API, not Agent Service. Agent Service has its own `agent-service/Dockerfile`; a separate Render service would need that directory as its Docker context and Dockerfile path.
 
 ## Safety rules
 
@@ -25,18 +37,18 @@ Move production workloads off the PC-1 Kubernetes host while preserving the live
 5. Do not run the repository's broad self-hosted K3s GitOps workflow as a migration shortcut; it can reconcile unrelated production resources.
 6. Keep the migration within already-configured free tiers. Do not enable paid plans or paid resources without explicit approval.
 7. Preserve Keycloak issuer/client settings, RBAC, user data, and existing payment behavior.
+8. Do not rotate, print, or copy production secret values into Git or logs.
 
 ## Execution sequence
 
 ### Phase 1 — Establish a safe cloud baseline
-- Verify the Render static site and API service configuration and latest live deployments.
-- Verify the API's required environment-variable names without exposing secret values.
-- Verify the Neon production branch is ready and test connectivity from the Render API using a non-destructive health/read-only check.
+- Render service and deployment state has been inspected; API environment variable names were checked without reading secret values.
+- Verify the API's `DATABASE_URL` targets the intended Neon production branch and test connectivity from the Render API using a non-destructive health/read-only check.
 - Verify Cloudflare Pages/DNS configuration and identify the actual production origin before changing any routing.
 - Record current live-domain health checks as the rollback baseline.
 
 ### Phase 2 — Move the Agent Browser dependency
-- Inventory the Agent Service's exact browser protocol, WebSocket path, authentication expectations, and session lifecycle.
+- Inventory the Agent Service's exact browser protocol, WebSocket path, authentication expectations, and session lifecycle (CDP and per-user contexts confirmed).
 - Choose a cloud runtime compatible with the current browser workload and free-tier limits; do not assume a static site or Neon can run Chromium.
 - Deploy a private/authenticated browser endpoint and validate it from the cloud Agent Service.
 - Test two-user isolation, browser session cleanup, navigation, downloads policy, and reconnect behavior.
@@ -68,12 +80,12 @@ Move production workloads off the PC-1 Kubernetes host while preserving the live
 - [ ] Existing RBAC and payment safeguards remain intact.
 - [ ] Rollback to the unchanged PC-1 deployment is documented and tested.
 
-## Known blockers requiring verification
+## Open blockers
 
-- The existing Agent Service configuration references Kubernetes-only DNS names for Browserless, LiteLLM, and AI Platform. Those names will not resolve from Render.
-- Browserless/Chromium hosting and WebSocket connectivity must be proven on the selected cloud runtime; a Render static site cannot host this workload.
-- Neon being ready does not by itself prove the Render API is configured to use it.
-- Cloudflare Pages and DNS routing must be inspected before any DNS or origin change.
+- Agent Service currently points to Kubernetes-only DNS names for Browserless, LiteLLM, and AI Platform. Those names will not resolve from Render.
+- Browserless/Chromium hosting and WebSocket connectivity must be proven on the selected cloud runtime. The current Chromium pod has a 1Gi memory limit; a Render static site cannot host this workload, and no unverified free-tier capability is assumed.
+- Render API's `DATABASE_URL` value was intentionally not read, so Neon connectivity is not yet proven.
+- Cloudflare Pages and DNS configuration still need an account-level inspection before any routing change.
 - Free-tier availability, sleep behavior, resource limits, and outbound connectivity must be checked against the actual account configuration before promising always-on service.
 
-**Status:** Phase 1 migration tracking has been opened. No production routing, secrets, database schema, or PC-1 resources are changed by this document.
+**Status:** Migration tracking and deployment inventory are in progress. The PR changes documentation only. No production routing, environment variables, database schema, service state, or PC-1 resources have been changed.
