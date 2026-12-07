@@ -323,7 +323,7 @@ async def _stream_browser_preview(user: str, ui: WebSocket, page) -> None:
     """Continuously send low-bandwidth browser frames while this task owns the session."""
     while user in browser_sessions:
         try:
-            image = await page.screenshot(type="jpeg", quality=45, full_page=False, timeout=8000)
+            image = await asyncio.wait_for(page.screenshot(type="jpeg", quality=45, full_page=False), timeout=8)
             await ui.send_json({
                 "type": "screenshot",
                 "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
