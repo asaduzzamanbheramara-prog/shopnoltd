@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, Check, FileText, RefreshCw, Send, X } from 'lucide-react'
+import { Activity, Bot, Check, FileText, Globe, MonitorPlay, RefreshCw, Send, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
