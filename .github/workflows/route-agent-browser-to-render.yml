@@ -1,3 +1,4 @@
+# Safe single-host migration; only the Agent hostname is routed.
 name: Route Agent Browser to existing Render service
 
 on:
