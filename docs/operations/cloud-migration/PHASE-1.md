@@ -24,7 +24,7 @@ The Agent Service deployment currently sets:
 - `LITELLM_URL=http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1`
 - `AI_MODEL_CATALOG_URL=http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models`
 
-The Agent Service uses Playwright `chromium.connect_over_cdp()`. It creates a separate browser context per authenticated user task and closes that context at task completion. The Browserless deployment is Chromium v2.61.0, requests 384Mi RAM, and has a 1Gi memory limit. A cloud replacement must preserve CDP compatibility and per-user context isolation; merely changing the WebSocket URL is not enough.
+The Agent Service previously required Playwright `chromium.connect_over_cdp()` and a PC-1-only Browserless endpoint. This branch adds an opt-in `BROWSER_MODE=local` path that launches Chromium inside the Agent Service container, while preserving the existing `cdp` default for production compatibility. It still creates a separate browser context per authenticated user task and closes the context at task completion. The Agent Service image now uses the matching Playwright Python 1.56.0 Noble image so Chromium and its OS dependencies are present. The Browserless deployment is Chromium v2.61.0, requests 384Mi RAM, and has a 1Gi memory limit. A cloud replacement must preserve CDP compatibility and per-user context isolation; merely changing the WebSocket URL is not enough.
 
 The existing root `Dockerfile` builds the Platform API, not Agent Service. Agent Service has its own `agent-service/Dockerfile`; a separate Render service would need that directory as its Docker context and Dockerfile path.
 
@@ -83,9 +83,9 @@ The existing root `Dockerfile` builds the Platform API, not Agent Service. Agent
 ## Open blockers
 
 - Agent Service currently points to Kubernetes-only DNS names for Browserless, LiteLLM, and AI Platform. Those names will not resolve from Render.
-- Browserless/Chromium hosting and WebSocket connectivity must be proven on the selected cloud runtime. The current Chromium pod has a 1Gi memory limit; a Render static site cannot host this workload, and no unverified free-tier capability is assumed.
+- The new local-Chromium path must pass image build, Render resource, browser launch, WebSocket, and two-user isolation tests before enabling it. The current Chromium pod has a 1Gi memory limit; Render Free resource limits may be insufficient for bundled Chromium, so this is not yet a verified free-tier deployment.
 - Render API's `DATABASE_URL` value was intentionally not read, so Neon connectivity is not yet proven.
 - Cloudflare Pages and DNS configuration still need an account-level inspection before any routing change.
 - Free-tier availability, sleep behavior, resource limits, and outbound connectivity must be checked against the actual account configuration before promising always-on service.
 
-**Status:** Migration tracking and deployment inventory are in progress. The PR changes documentation only. No production routing, environment variables, database schema, service state, or PC-1 resources have been changed.
+**Status:** A code path and container image for an opt-in cloud-local Chromium runtime have been added to this draft PR. It is not enabled in production and has not been deployed or runtime-tested. No production routing, environment variables, database schema, service state, or PC-1 resources have been changed.
