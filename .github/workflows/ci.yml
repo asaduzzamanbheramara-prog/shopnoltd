@@ -120,3 +120,17 @@ jobs:
         env:
           PYTHONPATH: platform/api-service
         run: python -m pytest platform/api-service/tests/test_integration_catalog.py -q
+
+  test-browser-extension:
+    name: Validate Shopno Agent browser extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate extension JavaScript and manifest
+        run: |
+          node --check browser-extension/background.js
+          node --check browser-extension/popup.js
+          node -e "JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json', 'utf8'))"
