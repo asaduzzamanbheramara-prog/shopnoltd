@@ -4,7 +4,7 @@ import { tryRefresh } from '../lib/tokenRefresh'
 
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
-const AGENT_WS_URL = 'wss://shopnoltd-dashboard.onrender.com/ws/ui'
+const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
 const STATUS_LABEL = {
   connecting: 'Connecting…',
   connected: 'Connected',
