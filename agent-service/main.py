@@ -30,7 +30,7 @@ from browser_config import build_catalog, normalize_config
 from jose import JWTError, jwt
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
-LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ["LITELLM_MASTER_KEY"]
+LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "")
 ALLOWED_MODELS = [m.strip() for m in os.environ.get("ALLOWED_MODELS", "").split(",") if m.strip()]
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "auto")
 AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models")
@@ -511,6 +511,8 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
 
 
 async def llm(messages: list, model: str) -> dict:
+    if not LITELLM_KEY:
+        raise RuntimeError("LiteLLM virtual key is not configured; contact the Shopnoltd administrator.")
     async with httpx.AsyncClient(timeout=120) as c:
         r = await c.post(f"{LITELLM_URL}/chat/completions", headers={"Authorization": f"Bearer {LITELLM_KEY}"},
                          json={"model": model, "messages": messages, "tools": TOOLS})
