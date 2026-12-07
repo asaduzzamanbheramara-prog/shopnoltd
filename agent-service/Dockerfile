@@ -7,4 +7,4 @@ RUN useradd -u 10001 -m agent && mkdir -p /workspace && chown -R agent:agent /ap
 USER 10001
 ENV WORKSPACE=/workspace PYTHONUNBUFFERED=1
 EXPOSE 8080
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]
