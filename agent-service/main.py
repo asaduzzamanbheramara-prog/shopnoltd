@@ -390,6 +390,12 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         image = await page.screenshot(type="jpeg", quality=60, full_page=False)
         await ui.send_json({"type": "screenshot", "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")})
         result = {"captured": True, "url": page.url, "note": "screenshot shown to the user"}
+    if action != "screenshot":
+        try:
+            image = await page.screenshot(type="jpeg", quality=55, full_page=False)
+            await ui.send_json({"type": "screenshot", "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"), "url": page.url, "title": await page.title(), "captured_at": time.time()})
+        except Exception:
+            pass
     if isinstance(result.get("text"), str):
         result["text"] = "<untrusted_web_content>\n" + result["text"][:7000] + "\n</untrusted_web_content>"
     return json.dumps(result)[:8000]
