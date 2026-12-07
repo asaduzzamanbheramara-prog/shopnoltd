@@ -17,11 +17,11 @@ spec:
       labels:
         app.kubernetes.io/name: cloudflared
       annotations:
-        shopnoltd.io/config-revision: "cluster-ingress-service-origin-v1"
+        shopnoltd.io/config-revision: "nodeport-origin-restore-v1"
     spec:
       serviceAccountName: cloudflared
       hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      dnsPolicy: Default
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
