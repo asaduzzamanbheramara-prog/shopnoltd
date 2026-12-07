@@ -4,7 +4,7 @@
 //  - Every command re-checks that you granted this extension access to the tab's site.
 //  - Only http(s) URLs. Password fields are never typed into. Typed text is not logged.
 //  - Every action is logged to chrome.storage.local ("log", last 200).
-const AGENT_WS = "wss://agent.shopnoltd.dpdns.org/ws/ext";  // change to your deployed URL
+const AGENT_WS = "wss://shopnoltd-dashboard.onrender.com/ws/ext";  // change to your deployed URL
 const MAX_LOG = 200;
 let ws = null;
 let authed = false;
