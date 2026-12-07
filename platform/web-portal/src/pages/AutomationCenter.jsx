@@ -135,16 +135,16 @@ export default function AutomationCenter() {
       </section>
 
       <section style={{ ...panel, marginTop: 22 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><RadioTower size={20} /><h2 style={{ margin: 0, fontSize: 20 }}>Distributed worker fabric</h2></div>
-        <p style={muted}>The scheduler must check device identity, heartbeat, free RAM/CPU/disk, network health, trust and task compatibility before assigning work. Stateful databases and persistent files stay on their verified host until a tested restore and migration plan exists.</p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><RadioTower size={20} /><h2 style={{ margin: 0, fontSize: 20 }}>Approved Shopnoltd runtime</h2></div>
+        <p style={muted}>Workloads stay on the approved Shopnoltd stack. The scheduler must verify identity, heartbeat, available capacity, network health and task compatibility before assigning work. Persistent data is not moved without a tested backup and restore plan.</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginTop: 12 }}>
-          <div style={{ ...panel, padding: 13 }}><strong>PC-1 · Main host</strong><p style={muted}>Keep existing K3s and persistent data pinned; offload only after destination health is proven.</p></div>
-          <div style={{ ...panel, padding: 13 }}><strong>PC-2 · Worker candidate</strong><p style={muted}>Enroll and measure hardware, availability, power and network before assigning jobs.</p></div>
-          <div style={{ ...panel, padding: 13 }}><strong>Realme C35 · Lightweight agent</strong><p style={muted}>Heartbeat, notifications and small bounded tasks only; no heavy browser, AI or database workload.</p></div>
-          <div style={{ ...panel, padding: 13 }}><strong>Render · Remote runtime</strong><p style={muted}>Stateless API or bounded jobs only after plan limits, sleep behavior, storage and capacity are verified.</p></div>
+          <div style={{ ...panel, padding: 13 }}><strong>PC-1 · Main host</strong><p style={muted}>Primary self-hosted K3s node. Keep existing stateful workloads and persistent data here unless a verified migration plan is approved.</p></div>
+          <div style={{ ...panel, padding: 13 }}><strong>Render · Stateless runtime</strong><p style={muted}>Use only for supported stateless web services and bounded jobs within the existing free-tier limits.</p></div>
+          <div style={{ ...panel, padding: 13 }}><strong>Neon · Managed database</strong><p style={muted}>Use the existing Neon project for supported application data workloads; do not expose database credentials to the browser.</p></div>
+          <div style={{ ...panel, padding: 13 }}><strong>Cloudflare + GitHub</strong><p style={muted}>Use the existing DNS, Tunnel, Pages/Workers and repository workflows for routing, frontend delivery and version-controlled deployment.</p></div>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
-          <Link to="/devices" style={{ fontWeight: 700 }}>Manage enrolled devices →</Link>
+          <Link to="/devices" style={{ fontWeight: 700 }}>Manage approved devices →</Link>
         </div>
       </section>
     </main>
