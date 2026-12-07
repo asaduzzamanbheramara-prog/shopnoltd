@@ -11,15 +11,15 @@ data:
       noTLSVerify: true
     ingress:
       - hostname: kf.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: kc.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: ee.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       # Keep dynamic paths on the local ingress; serve the static SPA from Render CDN.
       - hostname: shopnoltd.dpdns.org
         path: ^/(api|profile-share|profile|software-os-center|software-os-center\.html|catalogue\.json|offline-recovery-guide\.html|android-cloud|download|downloads|healthz|readyz)(/.*)?$
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: shopnoltd.dpdns.org
         service: https://shopnoltd-web-portal.onrender.com
         originRequest:
@@ -27,50 +27,50 @@ data:
           originServerName: shopnoltd-web-portal.onrender.com
           noTLSVerify: false
       - hostname: domain.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       # The web portal uses the unified /api/v1 facade in K3s.
       # The standalone Render API remains available on its onrender.com origin.
       - hostname: api.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: auth.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: billing.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: chat.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: social.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: social-service.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: freedomain.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: live.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: meet.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: event.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: interior.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: foundation.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: kobo.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: enketo.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: pgadmin.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: portainer.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: mail.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       # Android Cloud public endpoint; keep this explicit before the wildcard fallback.
       - hostname: android.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: shopnoltdandroid.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: shopnoltdpc.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: "*.shopnoltd.dpdns.org"
-        service: http://127.0.0.1:30849
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - service: http_status:404
