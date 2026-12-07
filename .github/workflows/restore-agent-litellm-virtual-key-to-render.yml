@@ -1,0 +1,126 @@
+name: Restore Agent LiteLLM virtual key to existing Render service
+
+on:
+  push:
+    branches:
+      - ops/render-agentserver-adoption
+    paths:
+      - .github/workflows/restore-agent-litellm-virtual-key-to-render.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout encrypted backup metadata
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Decrypt Agent key and update existing Render service
+        shell: bash
+        env:
+          RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
+          BACKUP_REPOSITORY: ${{ secrets.BACKUP_REPOSITORY }}
+          BACKUP_REPOSITORY_TOKEN: ${{ secrets.BACKUP_REPOSITORY_TOKEN }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in RENDER_API_TOKEN BACKUP_REPOSITORY BACKUP_REPOSITORY_TOKEN BACKUP_ENCRYPTION_KEY; do
+            test -n "${!name:-}" || { echo "::error::$name is missing"; exit 1; }
+          done
+          echo "::add-mask::$RENDER_API_TOKEN"
+          echo "::add-mask::$BACKUP_REPOSITORY_TOKEN"
+          echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
+
+          mkdir -p "$RUNNER_TEMP/backup"
+          REPO_URL="https://github.com/$BACKUP_REPOSITORY.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$BACKUP_REPOSITORY_TOKEN" | base64 -w0)" \
+            clone --depth 1 --branch database-backups "$REPO_URL" "$RUNNER_TEMP/backup"
+          cd "$RUNNER_TEMP/backup/backup"
+          sha256sum -c latest.kubernetes-secrets.json.enc.sha256
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+            -in latest.kubernetes-secrets.json.enc \
+            -out "$RUNNER_TEMP/kubernetes-secrets.json" \
+            -pass env:BACKUP_ENCRYPTION_KEY
+
+          python3 - "$RUNNER_TEMP/kubernetes-secrets.json" <<'PY'
+          import base64, hashlib, hmac, json, os, sys, urllib.request, urllib.error
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              export = json.load(stream)
+
+          def secret(namespace, name, key):
+              matches = [
+                  item for item in export.get("items", [])
+                  if item.get("kind") == "Secret"
+                  and item.get("metadata", {}).get("namespace") == namespace
+                  and item.get("metadata", {}).get("name") == name
+              ]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one backup Secret: {namespace}/{name}")
+              encoded = (matches[0].get("data") or {}).get(key)
+              if not encoded:
+                  raise SystemExit(f"Required key missing in backup Secret: {namespace}/{name}:{key}")
+              value = base64.b64decode(encoded, validate=True)
+              if not value:
+                  raise SystemExit(f"Backup key is empty: {namespace}/{name}:{key}")
+              return value
+
+          # This dedicated Agent secret is intentionally distinct from the LiteLLM proxy master key.
+          agent_key = secret("shopno-apps", "agent-service-litellm-key", "LITELLM_MASTER_KEY")
+          proxy_master = secret("shopno-ai", "litellm-provider-keys", "LITELLM_MASTER_KEY")
+          if hmac.compare_digest(hashlib.sha256(agent_key).digest(), hashlib.sha256(proxy_master).digest()):
+              raise SystemExit("Safety stop: Agent secret equals the LiteLLM proxy master key; nothing was changed.")
+          if len(agent_key) < 20:
+              raise SystemExit("Safety stop: Agent virtual key is unexpectedly short; nothing was changed.")
+
+          token = os.environ["RENDER_API_TOKEN"]
+          service = "srv-d5lpqhbe5dus73e0f120"
+          headers = {
+              "Authorization": "Bearer " + token,
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+
+          def request(method, url, payload=None):
+              data = json.dumps(payload).encode() if payload is not None else None
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      raw = response.read()
+                      return json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as error:
+                  body = error.read(2000).decode("utf-8", "replace")
+                  print(f"Render API {method} failed: HTTP {error.code}; {body}")
+                  raise SystemExit(1)
+
+          # Update only LITELLM_KEY; do not replace any other service environment variables.
+          request(
+              "PUT",
+              f"https://api.render.com/v1/services/{service}/env-vars/LITELLM_KEY",
+              {"value": agent_key.decode("utf-8")},
+          )
+          print("Render service environment: LITELLM_KEY set from the dedicated Agent backup secret.")
+
+          deploy = request(
+              "POST",
+              f"https://api.render.com/v1/services/{service}/deploys",
+              {"deployMode": "deploy_only"},
+          )
+          deploy_id = deploy.get("id")
+          if not deploy_id:
+              raise SystemExit("Render accepted no deploy ID; check the service Deploys page.")
+          print("Existing Render service redeploy accepted: " + deploy_id)
+          print("No new Render service was created; no provider key or proxy master key was copied.")
+          PY
+
+      - name: Remove decrypted backup
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/kubernetes-secrets.json"
