@@ -1,0 +1,104 @@
+name: Route Agent Browser to existing Render service
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/route-agent-browser-to-render.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-agent-render-domain
+  cancel-in-progress: false
+
+jobs:
+  route-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID || vars.CLOUDFLARE_ZONE_ID }}
+      RENDER_SERVICE_ID: srv-d5lpqhbe5dus73e0f120
+      RENDER_HOST: shopnoltd-dashboard.onrender.com
+      AGENT_HOST: agent.shopnoltd.dpdns.org
+      OLD_TUNNEL_TARGET: 5d6e037a-7c09-4788-8532-11dba5fc1a72.cfargotunnel.com
+    steps:
+      - name: Attach only the Agent hostname to the existing Render service
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in RENDER_API_TOKEN CLOUDFLARE_API_TOKEN CLOUDFLARE_ZONE_ID; do
+            test -n "${!name:-}" || { echo "::error::$name is missing; no DNS changes were made."; exit 1; }
+          done
+          echo "::add-mask::$RENDER_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+
+          render_api="https://api.render.com/v1"
+          cf_api="https://api.cloudflare.com/client/v4"
+          render_headers=(-H "Authorization: Bearer $RENDER_API_TOKEN" -H "Accept: application/json" -H "Content-Type: application/json")
+          cf_headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Accept: application/json" -H "Content-Type: application/json")
+
+          # Confirm the exact active zone before touching DNS.
+          zone="$(curl --fail-with-body --silent --show-error "${cf_headers[@]}" "$cf_api/zones/$CLOUDFLARE_ZONE_ID")"
+          jq -e '.success == true and .result.status == "active" and .result.name == "shopnoltd.dpdns.org"' <<<"$zone" >/dev/null || {
+            echo "::error::Cloudflare zone is not the active shopnoltd.dpdns.org zone; no changes made."
+            exit 1
+          }
+
+          # Read the exact hostname first. Never overwrite unrelated A/AAAA/CNAME routes.
+          records="$(curl --fail-with-body --silent --show-error "${cf_headers[@]}" --get "$cf_api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$AGENT_HOST" --data-urlencode "per_page=100")"
+          jq -e '.success == true' <<<"$records" >/dev/null
+          routing_count="$(jq '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")] | length' <<<"$records")"
+          if [ "$routing_count" -gt 1 ]; then
+            echo "::error::Multiple routing records exist for $AGENT_HOST; preserving them and stopping."
+            exit 1
+          fi
+          record_id="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].id // empty' <<<"$records")"
+          record_type="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].type // empty' <<<"$records")"
+          record_content="$(jq -r '[.result[] | select(.type == "A" or .type == "AAAA" or .type == "CNAME")][0].content // empty' <<<"$records")"
+          if [ -n "$record_id" ] && { [ "$record_type" != "CNAME" ] || { [ "$record_content" != "$OLD_TUNNEL_TARGET" ] && [ "$record_content" != "$RENDER_HOST" ]; }; }; then
+            echo "::error::Existing $AGENT_HOST route is not the known Tunnel or target Render CNAME; preserving it and stopping."
+            exit 1
+          fi
+
+          # Add the custom domain only if it is not already attached. Keep within the
+          # two-domain Hobby allowance; do not risk a paid overage or a new service.
+          domains="$(curl --fail-with-body --silent --show-error "${render_headers[@]}" "$render_api/services/$RENDER_SERVICE_ID/custom-domains?limit=100")"
+          domain_count="$(jq 'length' <<<"$domains")"
+          domain_exists="$(jq -r --arg host "$AGENT_HOST" '[.[] | select((.customDomain.name // .name // "") == $host)] | length' <<<"$domains")"
+          if [ "$domain_exists" = "0" ]; then
+            if [ "$domain_count" -ge 2 ]; then
+              echo "::error::Two Render custom domains are already attached; stopping to avoid any paid domain overage."
+              exit 1
+            fi
+            payload="$(jq -cn --arg name "$AGENT_HOST" '{name:$name}')"
+            created="$(curl --fail-with-body --silent --show-error "${render_headers[@]}" -X POST "$render_api/services/$RENDER_SERVICE_ID/custom-domains" --data "$payload")"
+            jq -e --arg host "$AGENT_HOST" 'any(.[]?; .name == $host) or (.name == $host)' <<<"$created" >/dev/null || {
+              echo "::error::Render did not confirm the Agent custom domain; DNS was not changed."
+              exit 1
+            }
+            echo "Render custom domain attached to the existing Agent service."
+          else
+            echo "Agent custom domain is already attached to the existing Render service."
+          fi
+
+          # DNS-only is required initially for Render to verify ownership and issue TLS.
+          dns_payload="$(jq -cn --arg name "$AGENT_HOST" --arg content "$RENDER_HOST" '{type:"CNAME",name:$name,content:$content,ttl:1,proxied:false,comment:"Shopnoltd Agent Browser on existing Render service"}')"
+          if [ -n "$record_id" ]; then
+            dns_result="$(curl --fail-with-body --silent --show-error "${cf_headers[@]}" -X PUT "$cf_api/zones/$CLOUDFLARE_ZONE_ID/dns_records/$record_id" --data "$dns_payload")"
+          else
+            dns_result="$(curl --fail-with-body --silent --show-error "${cf_headers[@]}" -X POST "$cf_api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data "$dns_payload")"
+          fi
+          jq -e --arg host "$AGENT_HOST" --arg target "$RENDER_HOST" '.success == true and .result.name == $host and .result.type == "CNAME" and .result.content == $target and .result.proxied == false' <<<"$dns_result" >/dev/null || {
+            echo "::error::Cloudflare did not confirm the exact DNS-only Render CNAME."
+            exit 1
+          }
+          echo "Cloudflare DNS now points only $AGENT_HOST to the existing Render Agent service (DNS-only for TLS verification)."
+
+          verify="$(curl --fail-with-body --silent --show-error "${render_headers[@]}" -X POST "$render_api/services/$RENDER_SERVICE_ID/custom-domains/$AGENT_HOST/verify")"
+          echo "Render custom-domain verification was requested."
+          echo "No existing Render service was created or deleted. Other Shopnoltd DNS records were not changed."
