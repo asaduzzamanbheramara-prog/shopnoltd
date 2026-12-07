@@ -95,6 +95,7 @@ export default function AgentWorkspace() {
   const [browserCatalog, setBrowserCatalog] = useState(null)
   const [browserConfig, setBrowserConfig] = useState(null)
   const [browserConfigStatus, setBrowserConfigStatus] = useState('')
+  const [browserPreview, setBrowserPreview] = useState(null)
   const [goal, setGoal] = useState('')
   const [running, setRunning] = useState(false)
   const [plan, setPlan] = useState([])
@@ -152,7 +153,7 @@ export default function AgentWorkspace() {
         break
       case 'file': push({ kind: 'file', path: String(m.path || '') }); break
       case 'screenshot':
-        if (typeof m.image === 'string' && m.image.startsWith('data:image/jpeg;base64,')) push({ kind: 'shot', image: m.image })
+        if (typeof m.image === 'string' && m.image.startsWith('data:image/jpeg;base64,')) setBrowserPreview({ image: m.image, url: String(m.url || ''), title: String(m.title || ''), capturedAt: Number(m.captured_at || Date.now() / 1000) })
         break
       case 'approval': push({ kind: 'approval', approvalId: m.id, tool: m.tool, args: m.args, state: 'pending' }); break
       case 'error': push({ kind: 'error', text: String(m.text || 'Something went wrong.') }); break
@@ -263,7 +264,6 @@ export default function AgentWorkspace() {
 
   const connected = status === 'connected'
   const modelUnavailable = items.some((item) => item.kind === 'error' && /No healthy free model/i.test(item.text))
-  const latestShot = [...items].reverse().find((item) => item.kind === 'shot')
   const activityItems = items.filter((item) => item.kind === 'tool' || item.kind === 'file')
 
   return (
@@ -402,7 +402,7 @@ export default function AgentWorkspace() {
         <aside className="shopno-agent-side">
           <div className="shopno-agent-panelhead"><MonitorPlay size={16}/> Browser workspace <span style={{marginLeft:'auto',fontSize:11,color:connected?'#059669':'#9ca3af',fontWeight:600}}>{connected?'SESSION READY':'OFFLINE'}</span></div>
           <div className="shopno-agent-sidebody">
-            <div className="shopno-agent-preview">{latestShot?<img src={latestShot.image} alt="Latest isolated browser screenshot"/>:<div className="shopno-agent-empty"><Globe size={30} style={{marginBottom:10,color:'#94a3b8'}}/><div style={{color:'#334155',fontWeight:700,marginBottom:5}}>Browser preview</div>The isolated Chromium session will appear here after an approved browser action. No page has been opened by this layout.</div>}</div>
+            <div className="shopno-agent-preview">{browserPreview?<div style={{width:'100%',height:'100%',display:'flex',flexDirection:'column'}}><img src={browserPreview.image} alt="Live isolated browser preview"/><div style={{display:'flex',gap:8,alignItems:'center',padding:'7px 9px',borderTop:'1px solid #e5e7eb',fontSize:11,color:'#64748b',background:'#fff'}}><span style={{width:7,height:7,borderRadius:99,background:'#10a37f'}}/> LIVE PREVIEW <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}}>{browserPreview.title || browserPreview.url || 'Isolated Chromium'}</span><span>{new Date(browserPreview.capturedAt*1000).toLocaleTimeString()}</span></div></div>:<div className="shopno-agent-empty"><Globe size={30} style={{marginBottom:10,color:'#94a3b8'}}/><div style={{color:'#334155',fontWeight:700,marginBottom:5}}>Browser preview</div>The isolated Chromium session will appear here after an approved browser action. No page has been opened by this layout.</div>}</div>
             <div className="shopno-agent-side-section"><div className="shopno-agent-side-title"><Check size={14}/> Execution plan</div>{plan.length?<PlanCard plan={plan}/>:<div style={{...card,color:'#9ca3af',fontSize:13}}>Your task plan will appear here when the agent starts.</div>}</div>
             <div className="shopno-agent-side-section"><div className="shopno-agent-side-title"><Activity size={14}/> Activity</div><div className="shopno-agent-activity">{activityItems.length?activityItems.slice(-8).map((item)=>item.kind==='tool'?<ToolCard key={item.id} item={item}/>:<div key={item.id} style={{...card,display:'flex',alignItems:'center',gap:8}}><FileText size={15}/><span>File saved: <b>{item.path}</b></span></div>):<div style={{...card,color:'#9ca3af',fontSize:13}}>Agent actions and results will be listed here.</div>}</div></div>
           </div>
