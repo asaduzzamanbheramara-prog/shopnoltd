@@ -262,27 +262,57 @@ export default function AgentWorkspace() {
   }
 
   const connected = status === 'connected'
+  const modelUnavailable = items.some((item) => item.kind === 'error' && /No healthy free model/i.test(item.text))
+  const latestShot = [...items].reverse().find((item) => item.kind === 'shot')
+  const activityItems = items.filter((item) => item.kind === 'tool' || item.kind === 'file')
 
   return (
-    <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', background: '#fff' }}>
-      <style>{`.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}`}</style>
-      <div className="shopno-agent-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 18px', borderBottom: '1px solid #e5e7eb', flexWrap: 'wrap' }}>
-        <span style={{ width: 9, height: 9, borderRadius: 99, background: connected ? '#10a37f' : status === 'connecting' ? '#f59e0b' : '#ef4444' }} />
-        <span style={{ fontSize: 13, color: '#4b5563', marginRight: 'auto' }}>{STATUS_LABEL[status] || status}</span>
-        <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
-          <select className="shopno-agent-model-select" value={model} onChange={(event) => setModel(event.target.value)} disabled={running} aria-label="Agent model" style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontWeight: 600, width: 'min(58vw, 280px)', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+    <div className="shopno-agent-shell">
+      <style>{`
+        .shopno-agent-shell{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column;background:#f7f8fa;color:#111827}
+        .shopno-agent-topbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px;background:#fff;border-bottom:1px solid #e5e7eb}
+        .shopno-agent-brand{display:flex;align-items:center;gap:9px;font-weight:750;letter-spacing:-.02em;margin-right:auto}
+        .shopno-agent-brandmark{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:#111827;color:#fff}
+        .shopno-agent-status{display:inline-flex;align-items:center;gap:7px;border:1px solid #e5e7eb;border-radius:999px;padding:5px 10px;font-size:12px;color:#4b5563;background:#fff}
+        .shopno-agent-layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(300px,.92fr);gap:14px;flex:1;min-height:0;padding:14px}
+        .shopno-agent-main,.shopno-agent-side{display:flex;min-width:0;min-height:0;flex-direction:column;background:#fff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden}
+        .shopno-agent-panelhead{display:flex;align-items:center;gap:8px;padding:12px 15px;border-bottom:1px solid #eef0f2;font-size:13px;font-weight:700}
+        .shopno-agent-chat{flex:1;min-height:180px;overflow:auto;overscroll-behavior:contain;padding:18px}
+        .shopno-agent-chatbody{display:flex;flex-direction:column;gap:12px;max-width:850px;margin:0 auto}
+        .shopno-agent-welcome{padding:30px 18px;text-align:center;color:#6b7280}
+        .shopno-agent-welcome h2{margin:12px 0 7px;color:#111827;font-size:22px;letter-spacing:-.03em}
+        .shopno-agent-composer{padding:12px 16px 14px;border-top:1px solid #eef0f2;background:#fff}
+        .shopno-agent-composer form{position:relative;border:1px solid #d1d5db;border-radius:15px;background:#fff;box-shadow:0 3px 12px rgba(15,23,42,.05)}
+        .shopno-agent-composer textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:68px;max-height:180px;border:0;outline:0;border-radius:15px;padding:13px 58px 13px 14px;font:inherit;line-height:1.5}
+        .shopno-agent-send{position:absolute;right:9px;bottom:9px;width:36px;height:36px;border:0;border-radius:10px;display:grid;place-items:center;background:#111827;color:#fff;cursor:pointer}
+        .shopno-agent-send:disabled{background:#d1d5db;cursor:not-allowed}
+        .shopno-agent-sidebody{display:flex;flex:1;min-height:0;flex-direction:column;gap:12px;padding:13px;overflow:auto}
+        .shopno-agent-preview{display:flex;flex:1;min-height:210px;align-items:center;justify-content:center;overflow:hidden;border:1px solid #e5e7eb;border-radius:12px;background:linear-gradient(135deg,#f8fafc,#eef2f7)}
+        .shopno-agent-preview img{display:block;width:100%;height:100%;max-height:520px;object-fit:contain;background:#fff}
+        .shopno-agent-empty{max-width:260px;padding:22px;text-align:center;color:#6b7280;font-size:13px;line-height:1.55}
+        .shopno-agent-side-section{display:flex;flex-direction:column;gap:8px}
+        .shopno-agent-side-title{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:750;color:#4b5563;text-transform:uppercase;letter-spacing:.06em}
+        .shopno-agent-activity{display:flex;flex-direction:column;gap:7px}
+        .shopno-agent-model-error{display:flex;gap:9px;align-items:flex-start;padding:11px 14px;margin:12px 14px 0;border:1px solid #fecaca;border-radius:12px;background:#fff5f5;color:#991b1b;font-size:13px;line-height:1.45}
+        .shopno-agent-model-label{display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;color:#6b7280}
+        .shopno-agent-model-select{max-width:min(52vw,270px);min-width:0;padding:7px 10px;border:1px solid #d1d5db;border-radius:9px;background:#fff;color:#111827;font-weight:650}
+        .shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}
+        @media(max-width:760px){.shopno-agent-topbar{padding:10px 12px}.shopno-agent-layout{grid-template-columns:minmax(0,1fr);padding:9px;gap:9px}.shopno-agent-main{min-height:420px}.shopno-agent-side{min-height:320px}.shopno-agent-preview{min-height:190px}.shopno-agent-chat{padding:13px}.shopno-agent-model-select{max-width:48vw}}
+      `}</style>
+      <header className="shopno-agent-topbar">
+        <div className="shopno-agent-brand"><span className="shopno-agent-brandmark"><Bot size={18} /></span><span>Shopnoltd Agent</span></div>
+        <span className="shopno-agent-status"><span style={{width:7,height:7,borderRadius:99,background:connected?'#10a37f':status==='connecting'?'#f59e0b':'#ef4444'}} />{STATUS_LABEL[status] || status}</span>
+        <label className="shopno-agent-model-label">Model
+          <select className="shopno-agent-model-select" value={model} onChange={(event)=>setModel(event.target.value)} disabled={running} aria-label="Agent model">
             <option value="auto">Auto · free models first</option>
-            {modelCatalog.map((item) => (
-              <option key={item.model_key} value={item.model_key}>
-                {item.free_tier ? 'Free · ' : 'Manual · '}{item.display_name}{item.provider_name ? ` · ${item.provider_name}` : ''}
-              </option>
-            ))}
+            {modelCatalog.map((item)=><option key={item.model_key} value={item.model_key}>{item.free_tier?'Free · ':'Manual · '}{item.display_name}{item.provider_name?' · '+item.provider_name:''}</option>)}
           </select>
         </label>
-        {(status === 'disconnected' || status === 'auth_failed') && <button type="button" onClick={() => { retryRef.current = 0; clearTimeout(timerRef.current); connect() }} style={{ ...smallBtn, display: 'inline-flex', alignItems: 'center', gap: 5 }}><RefreshCw size={13} /> Reconnect</button>}
-      </div>
-
-      {browserCatalog && browserConfig && (
+        {(status==='disconnected'||status==='auth_failed')&&<button type="button" onClick={()=>{retryRef.current=0;clearTimeout(timerRef.current);connect()}} style={{...smallBtn,display:'inline-flex',alignItems:'center',gap:5}}><RefreshCw size={13}/> Reconnect</button>}
+      </header>
+      {modelUnavailable&&<div className="shopno-agent-model-error" role="alert"><X size={16} style={{flex:'0 0 auto',marginTop:1}}/><div><b>No healthy free model is available.</b><div>Agent tasks cannot start until an eligible free-tier model becomes healthy. Your existing account and provider settings have not been changed.</div></div></div>}
+            {browserCatalog && browserConfig && (
         <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>
           <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Browser settings · {browserConfig.country} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 9, padding: '12px 0 4px' }}>
@@ -349,38 +379,34 @@ export default function AgentWorkspace() {
           <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Changes apply to the next browser task. Settings currently live in Agent Service memory.'}</div>
         </details>
       )}
-
-      <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
-        {!items.length && (
-          <div style={{ textAlign: 'center', padding: '40px 10px', color: '#6b7280' }}>
-            <div style={{ width: 54, height: 54, margin: '0 auto 16px', borderRadius: 16, display: 'grid', placeItems: 'center', background: '#10a37f', color: '#fff' }}><Bot size={28} /></div>
-            <h2 style={{ margin: '0 0 8px', color: '#111827' }}>Give the agent a goal</h2>
-            <p style={{ margin: 0 }}>It plans the steps, works in its own workspace, and asks before it opens pages or clicks in your browser.</p>
-            <p style={{ margin: '10px 0 0', fontSize: 13 }}>Browser actions run in an isolated Shopnoltd Chromium session. Opening pages, clicking and typing require your approval.</p>
+      <div className="shopno-agent-layout">
+        <section className="shopno-agent-main">
+          <div className="shopno-agent-panelhead"><Sparkles size={16}/> Agent conversation <span style={{marginLeft:'auto',color:'#9ca3af',fontWeight:500}}>Task workspace</span></div>
+          <div ref={scrollRef} className="shopno-agent-chat"><div className="shopno-agent-chatbody">
+            {!items.length&&<div className="shopno-agent-welcome"><div style={{width:54,height:54,margin:'0 auto',borderRadius:16,display:'grid',placeItems:'center',background:'#111827',color:'#fff'}}><Bot size={27}/></div><h2>What should Shopnoltd do?</h2><p style={{margin:0}}>Describe the outcome. The agent will prepare a plan, show its progress and request approval before browser actions.</p><div style={{display:'flex',justifyContent:'center',flexWrap:'wrap',gap:7,marginTop:16}}><span className="shopno-agent-status"><ShieldCheck size={13}/> Approval before actions</span><span className="shopno-agent-status"><Globe size={13}/> Isolated browser</span></div></div>}
+            {items.map((item)=>{
+              if(item.kind==='shot'||item.kind==='tool'||item.kind==='file')return null
+              if(item.kind==='user')return <div key={item.id} style={{alignSelf:'flex-end',maxWidth:'88%',background:'#111827',color:'#fff',borderRadius:14,padding:'10px 14px',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.text}</div>
+              if(item.kind==='text')return <div key={item.id} style={{lineHeight:1.65,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.text}</div>
+              if(item.kind==='approval')return <ApprovalCard key={item.id} item={item} onRespond={respond}/>
+              if(item.kind==='error')return <div key={item.id} role="alert" style={{...card,background:'#fff5f5',color:'#991b1b',borderColor:'#fecaca',display:'flex',gap:8}}><X size={15} style={{flex:'0 0 auto',marginTop:2}}/>{item.text}</div>
+              return null
+            })}
+            {running&&<div style={{display:'flex',alignItems:'center',gap:8,color:'#6b7280',fontSize:13}}><Activity size={15}/> Working on your task… <button type="button" onClick={cancel} style={{...smallBtn,marginLeft:'auto'}}>Stop</button></div>}
+          </div></div>
+          <div className="shopno-agent-composer"><form onSubmit={(event)=>{event.preventDefault();send()}}>
+            <textarea value={goal} onChange={(event)=>setGoal(event.target.value)} onKeyDown={(event)=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send()}}} rows={2} maxLength={4000} placeholder={connected?'Describe the task for your agent…':'Waiting for agent connection…'} disabled={!connected||running}/>
+            <button className="shopno-agent-send" type="submit" disabled={!connected||running||!goal.trim()} aria-label="Send goal" title="Send"><Send size={17}/></button>
+          </form><div style={{textAlign:'center',fontSize:11,color:'#9ca3af',marginTop:8}}>Enter to send · The agent asks before opening pages, clicking or typing</div></div>
+        </section>
+        <aside className="shopno-agent-side">
+          <div className="shopno-agent-panelhead"><MonitorPlay size={16}/> Browser workspace <span style={{marginLeft:'auto',fontSize:11,color:connected?'#059669':'#9ca3af',fontWeight:600}}>{connected?'SESSION READY':'OFFLINE'}</span></div>
+          <div className="shopno-agent-sidebody">
+            <div className="shopno-agent-preview">{latestShot?<img src={latestShot.image} alt="Latest isolated browser screenshot"/>:<div className="shopno-agent-empty"><Globe size={30} style={{marginBottom:10,color:'#94a3b8'}}/><div style={{color:'#334155',fontWeight:700,marginBottom:5}}>Browser preview</div>The isolated Chromium session will appear here after an approved browser action. No page has been opened by this layout.</div>}</div>
+            <div className="shopno-agent-side-section"><div className="shopno-agent-side-title"><Check size={14}/> Execution plan</div>{plan.length?<PlanCard plan={plan}/>:<div style={{...card,color:'#9ca3af',fontSize:13}}>Your task plan will appear here when the agent starts.</div>}</div>
+            <div className="shopno-agent-side-section"><div className="shopno-agent-side-title"><Activity size={14}/> Activity</div><div className="shopno-agent-activity">{activityItems.length?activityItems.slice(-8).map((item)=>item.kind==='tool'?<ToolCard key={item.id} item={item}/>:<div key={item.id} style={{...card,display:'flex',alignItems:'center',gap:8}}><FileText size={15}/><span>File saved: <b>{item.path}</b></span></div>):<div style={{...card,color:'#9ca3af',fontSize:13}}>Agent actions and results will be listed here.</div>}</div></div>
           </div>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {items.map((item) => {
-            if (item.kind === 'user') return <div key={item.id} style={{ alignSelf: 'flex-end', maxWidth: '88%', background: '#111827', color: '#fff', borderRadius: 14, padding: '9px 14px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.text}</div>
-            if (item.kind === 'text') return <div key={item.id} style={{ lineHeight: 1.6, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.text}</div>
-            if (item.kind === 'tool') return <ToolCard key={item.id} item={item} />
-            if (item.kind === 'approval') return <ApprovalCard key={item.id} item={item} onRespond={respond} />
-            if (item.kind === 'file') return <div key={item.id} style={{ ...card, display: 'flex', alignItems: 'center', gap: 8 }}><FileText size={15} /> <span>File saved: <b>{item.path}</b></span></div>
-            if (item.kind === 'shot') return <img key={item.id} src={item.image} alt="Browser screenshot" style={{ maxWidth: '100%', borderRadius: 10, border: '1px solid #e5e7eb' }} />
-            if (item.kind === 'error') return <div key={item.id} role="alert" style={{ ...card, background: '#fef2f2', color: '#991b1b', borderColor: '#fecaca', display: 'flex', gap: 8 }}><X size={15} style={{ flex: '0 0 auto', marginTop: 2 }} />{item.text}</div>
-            return null
-          })}
-          {plan.length > 0 && <div style={{ position: 'sticky', bottom: 0 }}><PlanCard plan={plan} /></div>}
-          {running && <div style={{ color: '#6b7280', fontSize: 13 }}>Working…</div>}
-        </div>
-      </div>
-
-      <div style={{ padding: '10px max(18px, calc((100% - 820px) / 2)) 16px', borderTop: '1px solid #f3f4f6' }}>
-        <form onSubmit={(event) => { event.preventDefault(); send() }} style={{ position: 'relative', border: '1px solid #d1d5db', borderRadius: 16, boxShadow: '0 2px 8px rgba(0,0,0,.06)', background: '#fff' }}>
-          <textarea value={goal} onChange={(event) => setGoal(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() } }} rows={2} maxLength={4000} placeholder={connected ? 'Describe what the agent should do…' : 'Waiting for connection…'} disabled={!connected || running} style={{ display: 'block', width: '100%', boxSizing: 'border-box', border: 0, outline: 0, resize: 'none', borderRadius: 16, padding: '14px 56px 14px 16px', font: 'inherit', lineHeight: 1.45 }} />
-          <button type="submit" disabled={!connected || running || !goal.trim()} aria-label="Send goal" title="Send" style={{ position: 'absolute', right: 9, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: !connected || running || !goal.trim() ? '#d1d5db' : '#111827', color: '#fff', cursor: 'pointer' }}><Send size={17} /></button>
-        </form>
-        <div style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Enter to send · Auto uses active free-tier models first and switches on quota or provider failures · Opening pages, clicking and typing always ask first</div>
+        </aside>
       </div>
     </div>
   )
