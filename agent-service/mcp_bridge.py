@@ -92,6 +92,9 @@ def session_status(subject: str) -> dict[str, Any]:
         "task_status": getattr(sink, "status", "idle"),
         "browser_extension_connected": subject in agent.extensions,
         "isolated_browser_session": subject in agent.browser_sessions,
+        # Report configuration state only; never return the endpoint, token, or cookies.
+        "browser_mode": agent.BROWSER_MODE,
+        "cdp_endpoint_configured": bool(agent.BROWSER_WS_ENDPOINT),
         "last_task_finished_at": getattr(sink, "finished_at", None),
     }
 
