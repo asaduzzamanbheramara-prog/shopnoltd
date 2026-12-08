@@ -304,7 +304,13 @@ async def _get_browser_session(user: str) -> dict:
             viewport={"width": 1440, "height": 900},
             locale=browser_config["locale"].replace("_", "-"),
             timezone_id=browser_config["timezone"],
+            geolocation=(
+                {"latitude": browser_config["latitude"], "longitude": browser_config["longitude"]}
+                if browser_config["geolocation_enabled"] else None
+            ),
         )
+        if browser_config["geolocation_enabled"]:
+            await context.grant_permissions(["geolocation"])
         page = await context.new_page()
         session = {"playwright": playwright, "browser": browser, "context": context, "page": page}
         browser_sessions[user] = session
