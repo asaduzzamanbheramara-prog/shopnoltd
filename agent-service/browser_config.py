@@ -104,7 +104,8 @@ def build_catalog() -> dict:
              "persistent": True, "note": "Requires encrypted Neon-backed profile storage and key management."},
         ],
         "defaults": {
-            "country": _DEFAULT_COUNTRY, "locale": _DEFAULT_LOCALE,\n            "timezone": _DEFAULT_TIMEZONE, "currency": _DEFAULT_CURRENCY,
+            "country": _DEFAULT_COUNTRY, "locale": _DEFAULT_LOCALE,
+            "timezone": _DEFAULT_TIMEZONE, "currency": _DEFAULT_CURRENCY,
             "ip_route": "direct", "browser_engine": "chromium",
             "operating_system": "linux", "platform": "desktop",
             "profile": "isolated-session", "mode": "auto",
@@ -133,7 +134,11 @@ def normalize_config(raw: dict | None) -> dict:
     if timezone not in _TIMEZONES:
         raise ValueError("unsupported IANA timezone")
 
-    currency = str(raw.get("currency") or _DEFAULT_CURRENCY).upper()\n    if currency not in _SUPPORTED_CURRENCIES:\n        raise ValueError("unsupported currency code")\n\n    ip_route = str(raw.get("ip_route") or "direct")
+    currency = str(raw.get("currency") or _DEFAULT_CURRENCY).upper()
+    if currency not in _SUPPORTED_CURRENCIES:
+        raise ValueError("unsupported currency code")
+
+    ip_route = str(raw.get("ip_route") or "direct")
     if ip_route != "direct":
         raise ValueError("requested IP route is not configured or verified")
     engine = str(raw.get("browser_engine") or "chromium")
