@@ -16,6 +16,15 @@ _TERRITORIES = _ENGLISH.territories
 _TERRITORY_ZONES = get_global("territory_zones")
 _LANGUAGES = _ENGLISH.languages
 _TIMEZONES = available_timezones()
+_DEFAULT_COUNTRY = "US"
+_DEFAULT_LOCALE = "en_US"
+_DEFAULT_TIMEZONE = "America/New_York"
+_DEFAULT_CURRENCY = "USD"
+_SUPPORTED_CURRENCIES = frozenset({
+    "USD", "BDT", "EUR", "GBP", "INR", "AUD", "CAD", "SGD", "AED", "SAR",
+    "JPY", "CNY", "HKD", "MYR", "THB", "IDR", "PKR", "NPR", "LKR", "QAR",
+    "KWD", "OMR", "NZD", "CHF", "SEK", "NOK", "DKK", "ZAR", "TRY", "BRL",
+})
 
 
 def _english_name(mapping: dict, code: str) -> str:
@@ -53,6 +62,7 @@ def build_catalog() -> dict:
         "languages": languages,
         "locales": locales,
         "timezones": sorted(_TIMEZONES),
+        "currencies": sorted(_SUPPORTED_CURRENCIES),
         "ip_routes": [
             {"id": "direct", "label": "Direct worker egress", "available": True,
              "note": "Uses the Agent Browser worker's actual outbound IP."},
@@ -95,7 +105,8 @@ def build_catalog() -> dict:
              "persistent": True, "note": "Requires encrypted Neon-backed profile storage and key management."},
         ],
         "defaults": {
-            "country": "BD", "locale": "bn_BD", "timezone": "Asia/Dhaka",
+            "country": _DEFAULT_COUNTRY, "locale": _DEFAULT_LOCALE,
+            "timezone": _DEFAULT_TIMEZONE, "currency": _DEFAULT_CURRENCY,
             "ip_route": "direct", "browser_engine": "chromium",
             "operating_system": "linux", "platform": "desktop",
             "profile": "isolated-session", "mode": "auto",
@@ -107,12 +118,12 @@ def normalize_config(raw: dict | None) -> dict:
     """Validate a user-selected config against supported metadata and runtime limits."""
     raw = raw if isinstance(raw, dict) else {}
     catalog = build_catalog()
-    country = str(raw.get("country") or "BD").upper()
+    country = str(raw.get("country") or _DEFAULT_COUNTRY).upper()
     country_entry = next((item for item in catalog["countries"] if item["code"] == country), None)
     if country_entry is None:
         raise ValueError("unsupported country code")
 
-    locale = str(raw.get("locale") or "bn_BD").replace("-", "_")
+    locale = str(raw.get("locale") or _DEFAULT_LOCALE).replace("-", "_")
     if locale not in catalog["locales"]:
         # Accept a known language-only locale when Babel has it.
         language = locale.split("_", 1)[0]
@@ -120,9 +131,13 @@ def normalize_config(raw: dict | None) -> dict:
             raise ValueError("unsupported locale")
         locale = language
 
-    timezone = str(raw.get("timezone") or country_entry["default_timezone"])
+    timezone = str(raw.get("timezone") or (_DEFAULT_TIMEZONE if country == _DEFAULT_COUNTRY else country_entry["default_timezone"]))
     if timezone not in _TIMEZONES:
         raise ValueError("unsupported IANA timezone")
+
+    currency = str(raw.get("currency") or _DEFAULT_CURRENCY).upper()
+    if currency not in _SUPPORTED_CURRENCIES:
+        raise ValueError("unsupported currency code")
 
     ip_route = str(raw.get("ip_route") or "direct")
     if ip_route != "direct":
@@ -150,7 +165,7 @@ def normalize_config(raw: dict | None) -> dict:
         raise ValueError("mode must be auto or manual")
     return {
         "country": country, "locale": locale, "timezone": timezone,
-        "ip_route": ip_route, "browser_engine": engine,
+        "currency": currency, "ip_route": ip_route, "browser_engine": engine,
         "operating_system": os_name, "platform": platform,
         "profile": profile, "mode": mode,
     }

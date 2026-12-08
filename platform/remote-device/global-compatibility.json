@@ -8,11 +8,13 @@
     "language_count": 184
   },
   "defaults": {
-    "locale": "en",
+    "country": "US",
+    "currency": "USD",
+    "locale": "en-US",
     "fallback_locale": "en",
-    "country_selection": "user_choice_then_trusted_geo_hint",
-    "timezone": "browser_iana_timezone_then_user_setting",
-    "currency": "country_default_then_user_setting",
+    "timezone": "America/New_York",
+    "country_selection": "user_choice_then_default_US",
+    "currency_selection": "user_choice_then_default_USD",
     "direction": "locale_metadata"
   },
   "countries": {
