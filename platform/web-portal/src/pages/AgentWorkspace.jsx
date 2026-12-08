@@ -28,6 +28,26 @@ async function freshToken() {
   return token && tokenExpiresInMs(token) > 0 ? token : null
 }
 
+function browserConfigStorageKey() {
+  try {
+    const token = localStorage.getItem('shopno_token')
+    const encoded = token?.split('.')[1]
+    if (!encoded) return null
+    const payload = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')))
+    const subject = String(payload.sub || '').trim()
+    return subject ? `shopno_agent_browser_config:${encodeURIComponent(subject)}` : null
+  } catch { return null }
+}
+
+function readSavedBrowserConfig() {
+  const key = browserConfigStorageKey()
+  if (!key) return null
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || 'null')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+  } catch { return null }
+}
+
 function describeApproval(tool, args) {
   if (!args) return tool
   if (args.action === 'open') return `Open this page in your browser:\n${args.url}`
@@ -118,14 +138,25 @@ export default function AgentWorkspace() {
         break
       case 'auth_ok': setStatus('connected'); retryRef.current = 0; break
       case 'models': setModelCatalog(Array.isArray(m.items) ? m.items : []); break
-      case 'browser_catalog':
+      case 'browser_catalog': {
         setBrowserCatalog(m.catalog || null)
-        setBrowserConfig(m.config || null)
+        const saved = readSavedBrowserConfig()
+        setBrowserConfig(saved || m.config || null)
+        if (saved && wsRef.current?.readyState === 1) {
+          setBrowserConfigStatus('Restoring settings saved in this browser…')
+          wsRef.current.send(JSON.stringify({ type: 'browser_config', config: saved }))
+        }
         break
-      case 'browser_config_saved':
+      }
+      case 'browser_config_saved': {
         setBrowserConfig(m.config || null)
-        setBrowserConfigStatus('Saved for this connection')
+        const key = browserConfigStorageKey()
+        if (key && m.config) {
+          try { localStorage.setItem(key, JSON.stringify(m.config)) } catch {}
+        }
+        setBrowserConfigStatus('Saved on this browser for this signed-in account')
         break
+      }
       case 'browser_config_error':
         if (m.config) setBrowserConfig(m.config)
         setBrowserConfigStatus(String(m.text || 'Configuration rejected'))
@@ -363,7 +394,7 @@ export default function AgentWorkspace() {
               </select>
             </label>
           </div>
-          <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Browser GPS affects only navigator.geolocation; it does not change public IP, physical location, billing or shipping address. Address forms can be filled using approved browser actions. Settings currently live in Agent Service memory.'}</div>
+          <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Settings are saved in this browser for this signed-in account and restored to Agent Service when it connects; they do not sync across browsers/devices. Browser GPS affects only navigator.geolocation, not public IP, physical location, billing or shipping address. Address forms require approved browser actions.'}</div>
         </details>
       )}
 
