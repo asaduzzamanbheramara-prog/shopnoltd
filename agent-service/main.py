@@ -550,10 +550,18 @@ async def get_model_catalog(claims: dict) -> list[dict]:
             capabilities = item.get("capabilities") or {}
             provider_name = str(item.get("provider_name") or "")
             model_name = str(item["model_name"])
-            model_key = f"{provider_name}:{model_name}"
-            # The virtual key must be allowed to use the alias in LiteLLM.
-            if model_key not in gateway_models:
+
+            # LiteLLM model IDs are aliases, not necessarily provider-qualified.
+            # Prefer a qualified alias when configured, then accept the exact
+            # model_name alias used by the existing gateway config.
+            qualified_alias = f"{provider_name}:{model_name}"
+            if qualified_alias in gateway_models:
+                model_key = qualified_alias
+            elif model_name in gateway_models:
+                model_key = model_name
+            else:
                 continue
+
             models.append({
                 "model_name": model_name,
                 "model_key": model_key,
