@@ -236,7 +236,7 @@ export default function AgentWorkspace() {
     const next = { ...browserConfig, [key]: value }
     if (key === 'country' && browserConfig.mode === 'auto') {
       const country = browserCatalog?.countries?.find((item) => item.code === value)
-      if (country?.default_timezone) next.timezone = country.default_timezone
+      if (value === 'US') next.timezone = 'America/New_York'\n      else if (country?.default_timezone) next.timezone = country.default_timezone
       const preferred = value === 'BD' ? 'bn_BD' : `en_${value}`
       if (browserCatalog?.locales?.includes(preferred)) next.locale = preferred
       else if (!browserCatalog?.locales?.includes(next.locale)) next.locale = 'en'
