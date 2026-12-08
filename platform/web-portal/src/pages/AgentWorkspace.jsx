@@ -5,6 +5,8 @@ import { tryRefresh } from '../lib/tokenRefresh'
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
 const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
+const CHATGPT_MCP_URL = 'https://agent.shopnoltd.dpdns.org/mcp/'
+const CHATGPT_APPS_URL = 'https://chatgpt.com/plugins'
 const STATUS_LABEL = {
   connecting: 'Connecting…',
   connected: 'Connected',
@@ -110,6 +112,7 @@ function ApprovalCard({ item, onRespond }) {
 
 export default function AgentWorkspace() {
   const [status, setStatus] = useState('connecting')
+  const [mcpConnectStatus, setMcpConnectStatus] = useState('')
   const [model, setModel] = useState('auto')
   const [modelCatalog, setModelCatalog] = useState([])
   const [browserCatalog, setBrowserCatalog] = useState(null)
@@ -295,6 +298,17 @@ export default function AgentWorkspace() {
 
   const connected = status === 'connected'
 
+  async function startChatGPTConnection() {
+    // Open synchronously from the click so popup blockers do not suppress it.
+    window.open(CHATGPT_APPS_URL, '_blank', 'noopener,noreferrer')
+    try {
+      await navigator.clipboard.writeText(CHATGPT_MCP_URL)
+      setMcpConnectStatus('MCP URL copied. In ChatGPT, choose Add custom MCP server and paste it. OAuth authorization will work only after Shopnoltd registers the dedicated Keycloak client; authenticated MCP calls are not yet verified. Current tools are read-only.')
+    } catch {
+      setMcpConnectStatus(`Copy this MCP URL into ChatGPT: ${CHATGPT_MCP_URL}. OAuth setup is still pending on Shopnoltd; authenticated MCP calls are not yet verified.`)
+    }
+  }
+
   return (
     <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', background: '#fff' }}>
       <style>{`.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}`}</style>
@@ -312,7 +326,10 @@ export default function AgentWorkspace() {
           </select>
         </label>
         {(status === 'disconnected' || status === 'auth_failed') && <button type="button" onClick={() => { retryRef.current = 0; clearTimeout(timerRef.current); connect() }} style={{ ...smallBtn, display: 'inline-flex', alignItems: 'center', gap: 5 }}><RefreshCw size={13} /> Reconnect</button>}
+        <button type="button" onClick={startChatGPTConnection} style={{ ...smallBtn, background: '#111827', color: '#fff', borderColor: '#111827' }}>Connect to ChatGPT</button>
+        <a href={CHATGPT_MCP_URL} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: '#2563eb' }}>MCP endpoint</a>
       </div>
+      {mcpConnectStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{mcpConnectStatus} <button type="button" onClick={() => setMcpConnectStatus('')} style={{ ...smallBtn, marginLeft: 8 }}>Dismiss</button></div>}
 
       {browserCatalog && browserConfig && (
         <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>

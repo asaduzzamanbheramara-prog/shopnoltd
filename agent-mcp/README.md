@@ -43,8 +43,13 @@ The MCP adapter must be a separate, least-privilege boundary. It must not accept
 
 ## ChatGPT availability
 
-Custom MCP server connections are available on ChatGPT Business and Enterprise/Edu. Pro can connect custom MCP servers with read/fetch permissions; full MCP write support is limited to eligible Business and Enterprise/Edu workspaces. Free accounts do not currently have custom MCP server connection access. This is a ChatGPT product entitlement, not something the Shopnoltd server can override. See the current [OpenAI Help Center guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+OpenAI's current Help Center lists custom MCP connections with full MCP support for ChatGPT Business and Enterprise/Edu. Pro can connect custom MCP servers with read/fetch permissions; full MCP write support is limited to eligible Business and Enterprise/Edu workspaces. Free is not listed among supported plans in that guide. This is a ChatGPT product entitlement, not something the Shopnoltd server can override. See the current [OpenAI Help Center guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
 ## Operational rule
 
 Do not deploy this design by adding an unauthenticated proxy to the existing WebSocket. Do not change the existing Agent UI authentication, production secrets, payment services, or database state as part of this integration.
+
+
+## User-facing connection helper
+
+The Agent Workspace includes a **Connect to ChatGPT** helper. On click it opens ChatGPT's Plugins page and copies the canonical MCP URL (`https://agent.shopnoltd.dpdns.org/mcp/`) to the clipboard. The user must still add the custom MCP server in ChatGPT, choose the authentication method offered by the server, and approve access there. The helper does not create OAuth clients, grant consent, or bypass ChatGPT plan/workspace permissions. Until the dedicated Keycloak client and authenticated MCP tool-call gates above pass, the endpoint must remain read-only and must not expose browser control.
