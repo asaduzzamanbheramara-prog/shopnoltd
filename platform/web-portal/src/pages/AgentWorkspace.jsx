@@ -284,7 +284,7 @@ export default function AgentWorkspace() {
 
       {browserCatalog && browserConfig && (
         <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>
-          <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Browser settings · {browserConfig.country} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
+          <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Browser settings · {browserConfig.country} · {browserConfig.currency || 'USD'} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 9, padding: '12px 0 4px' }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Mode
               <select value={browserConfig.mode} onChange={(e) => updateBrowserConfig('mode', e.target.value)} style={smallBtn}>
@@ -303,6 +303,11 @@ export default function AgentWorkspace() {
                 updateBrowserConfig('locale', browserCatalog.locales.includes(preferred) ? preferred : language)
               }} style={smallBtn}>
                 {browserCatalog.languages.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Default currency
+              <select value={browserConfig.currency || 'USD'} onChange={(e) => updateBrowserConfig('currency', e.target.value)} style={smallBtn}>
+                {(browserCatalog.currencies || ['USD', 'BDT']).map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Locale
