@@ -866,6 +866,20 @@ def mcp_canonical_redirect():
     return RedirectResponse(url=f"{RESOURCE_URL}/", status_code=307)
 
 
+class _McpNoRedirect:
+    """Pure ASGI: serve /mcp directly (no 307 -> /mcp/); safe for SSE streaming."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] == "/mcp":
+            scope = dict(scope, path="/mcp/", raw_path=b"/mcp/")
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(_McpNoRedirect)
+
 app.mount("/mcp", mcp_app)
 
 
