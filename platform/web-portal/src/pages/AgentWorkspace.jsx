@@ -303,9 +303,9 @@ export default function AgentWorkspace() {
     window.open(CHATGPT_APPS_URL, '_blank', 'noopener,noreferrer')
     try {
       await navigator.clipboard.writeText(CHATGPT_MCP_URL)
-      setMcpConnectStatus('MCP URL copied. In ChatGPT, choose Add custom MCP server, paste the URL, select OAuth if prompted, then approve the requested access.')
+      setMcpConnectStatus('MCP URL copied. In ChatGPT, choose Add custom MCP server and paste it. OAuth authorization will work only after Shopnoltd registers the dedicated Keycloak client; authenticated MCP calls are not yet verified. Current tools are read-only.')
     } catch {
-      setMcpConnectStatus(`Copy this MCP URL into ChatGPT: ${CHATGPT_MCP_URL}`)
+      setMcpConnectStatus(`Copy this MCP URL into ChatGPT: ${CHATGPT_MCP_URL}. OAuth setup is still pending on Shopnoltd; authenticated MCP calls are not yet verified.`)
     }
   }
 
