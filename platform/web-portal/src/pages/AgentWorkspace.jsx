@@ -30,13 +30,9 @@ async function freshToken() {
 
 function describeApproval(tool, args) {
   if (!args) return tool
-  if (args.action === 'open') return `Open this page in your browser:
-${args.url}`
-  if (args.action === 'click') return `Click this element:
-${args.selector}`
-  if (args.action === 'type') return `Type into: ${args.selector}
-
-“${String(args.text || '').slice(0, 300)}”`
+  if (args.action === 'open') return `Open this page in your browser:\n${args.url}`
+  if (args.action === 'click') return `Click this element:\n${args.selector}`
+  if (args.action === 'type') return `Type into: ${args.selector}\n\n“${String(args.text || '').slice(0, 300)}”`
   return JSON.stringify(args, null, 2).slice(0, 600)
 }
 
@@ -70,9 +66,7 @@ function ToolCard({ item }) {
         <span className="shopno-agent-tool-target" style={{ color: '#6b7280', flex: 1 }}>{String(target).slice(0, 120)}</span>
         <span style={{ color: item.result === null ? '#b45309' : '#10a37f', fontSize: 12 }}>{item.result === null ? 'running…' : 'done'}</span>
       </button>
-      {open && <pre style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12, color: '#374151', maxHeight: 260, overflow: 'auto' }}>{JSON.stringify(item.args, null, 2)}{item.result !== null ? `
-
-→ ${item.result}` : ''}</pre>}
+      {open && <pre style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12, color: '#374151', maxHeight: 260, overflow: 'auto' }}>{JSON.stringify(item.args, null, 2)}{item.result !== null ? `\n\n→ ${item.result}` : ''}</pre>}
     </div>
   )
 }
