@@ -20,6 +20,8 @@ _DEFAULT_COUNTRY = "US"
 _DEFAULT_LOCALE = "en_US"
 _DEFAULT_TIMEZONE = "America/New_York"
 _DEFAULT_CURRENCY = "USD"
+# Browser-only test location (New York City); this never changes network egress IP.
+_DEFAULT_GEOLOCATION = {"latitude": 40.7128, "longitude": -74.0060}
 _SUPPORTED_CURRENCIES = frozenset({
     "USD", "BDT", "EUR", "GBP", "INR", "AUD", "CAD", "SGD", "AED", "SAR",
     "JPY", "CNY", "HKD", "MYR", "THB", "IDR", "PKR", "NPR", "LKR", "QAR",
@@ -62,6 +64,7 @@ def build_catalog() -> dict:
         "languages": languages,
         "locales": locales,
         "timezones": sorted(_TIMEZONES),
+        "geolocation": {"default_enabled": True, "default": dict(_DEFAULT_GEOLOCATION), "note": "Browser Geolocation API override only; does not change IP or physical location."},
         "currencies": sorted(_SUPPORTED_CURRENCIES),
         "ip_routes": [
             {"id": "direct", "label": "Direct worker egress", "available": True,
@@ -107,6 +110,7 @@ def build_catalog() -> dict:
         "defaults": {
             "country": _DEFAULT_COUNTRY, "locale": _DEFAULT_LOCALE,
             "timezone": _DEFAULT_TIMEZONE, "currency": _DEFAULT_CURRENCY,
+            "geolocation_enabled": True, **_DEFAULT_GEOLOCATION,
             "ip_route": "direct", "browser_engine": "chromium",
             "operating_system": "linux", "platform": "desktop",
             "profile": "isolated-session", "mode": "auto",
@@ -139,6 +143,15 @@ def normalize_config(raw: dict | None) -> dict:
     if currency not in _SUPPORTED_CURRENCIES:
         raise ValueError("unsupported currency code")
 
+    geolocation_enabled = raw.get("geolocation_enabled", True) is True
+    try:
+        latitude = float(raw.get("latitude", _DEFAULT_GEOLOCATION["latitude"]))
+        longitude = float(raw.get("longitude", _DEFAULT_GEOLOCATION["longitude"]))
+    except (TypeError, ValueError):
+        raise ValueError("geolocation coordinates must be numbers")
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise ValueError("geolocation coordinates are outside valid latitude/longitude ranges")
+
     ip_route = str(raw.get("ip_route") or "direct")
     if ip_route != "direct":
         raise ValueError("requested IP route is not configured or verified")
@@ -166,6 +179,7 @@ def normalize_config(raw: dict | None) -> dict:
     return {
         "country": country, "locale": locale, "timezone": timezone,
         "currency": currency, "ip_route": ip_route, "browser_engine": engine,
+        "geolocation_enabled": geolocation_enabled, "latitude": latitude, "longitude": longitude,
         "operating_system": os_name, "platform": platform,
         "profile": profile, "mode": mode,
     }
