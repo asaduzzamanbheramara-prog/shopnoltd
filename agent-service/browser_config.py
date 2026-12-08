@@ -62,6 +62,7 @@ def build_catalog() -> dict:
         "languages": languages,
         "locales": locales,
         "timezones": sorted(_TIMEZONES),
+        "currencies": sorted(_SUPPORTED_CURRENCIES),
         "ip_routes": [
             {"id": "direct", "label": "Direct worker egress", "available": True,
              "note": "Uses the Agent Browser worker's actual outbound IP."},
