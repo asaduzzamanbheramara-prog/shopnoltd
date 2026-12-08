@@ -164,7 +164,7 @@ def normalize_config(raw: dict | None) -> dict:
         raise ValueError("mode must be auto or manual")
     return {
         "country": country, "locale": locale, "timezone": timezone,
-        "ip_route": ip_route, "browser_engine": engine,
+        "currency": currency, "ip_route": ip_route, "browser_engine": engine,
         "operating_system": os_name, "platform": platform,
         "profile": profile, "mode": mode,
     }
