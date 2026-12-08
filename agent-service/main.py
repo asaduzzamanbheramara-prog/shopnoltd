@@ -325,10 +325,37 @@ async def _get_browser_session(user: str) -> dict:
         raise
 
 
+async def _stream_browser_preview(user: str, ui: WebSocket, page) -> None:
+    """Continuously send low-bandwidth browser frames while this task owns the session."""
+    while user in browser_sessions:
+        try:
+            image = await asyncio.wait_for(page.screenshot(type="jpeg", quality=45, full_page=False), timeout=8)
+            await ui.send_json({
+                "type": "screenshot",
+                "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
+                "url": page.url,
+                "title": await page.title(),
+                "captured_at": time.time(),
+                "stream": True,
+            })
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            if page.is_closed():
+                return
+            await asyncio.sleep(1.5)
+            continue
+        await asyncio.sleep(1.5)
+
+
 async def close_browser_session(user: str) -> None:
     session = browser_sessions.pop(user, None)
     if not session:
         return
+    stream_task = session.get("stream_task")
+    if stream_task and not stream_task.done():
+        stream_task.cancel()
+        await asyncio.gather(stream_task, return_exceptions=True)
     try:
         await session["context"].close()
     except Exception:
@@ -372,6 +399,9 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         return await _extension_browser_action(user, ui, args)
     session = await _get_browser_session(user)
     page = session["page"]
+    stream_task = session.get("stream_task")
+    if not stream_task or stream_task.done():
+        session["stream_task"] = asyncio.create_task(_stream_browser_preview(user, ui, page))
     action = args["action"]
     result = {}
     if action == "open":
@@ -396,6 +426,12 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         image = await page.screenshot(type="jpeg", quality=60, full_page=False)
         await ui.send_json({"type": "screenshot", "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")})
         result = {"captured": True, "url": page.url, "note": "screenshot shown to the user"}
+    if action != "screenshot":
+        try:
+            image = await page.screenshot(type="jpeg", quality=55, full_page=False)
+            await ui.send_json({"type": "screenshot", "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"), "url": page.url, "title": await page.title(), "captured_at": time.time()})
+        except Exception:
+            pass
     if isinstance(result.get("text"), str):
         result["text"] = "<untrusted_web_content>\n" + result["text"][:7000] + "\n</untrusted_web_content>"
     return json.dumps(result)[:8000]
@@ -524,51 +560,85 @@ async def llm(messages: list, model: str) -> dict:
         return r.json()["choices"][0]["message"]
 
 
+class ModelCatalogError(RuntimeError):
+    """Safe, actionable model-catalog diagnostics; never contains credentials or response bodies."""
+
+
+def build_model_catalog(payload: list, gateway_payload: dict) -> list[dict]:
+    """Intersect active AI Models with LiteLLM aliases and preserve explicit free-tier flags."""
+    if not isinstance(payload, list):
+        raise ModelCatalogError("AI Model catalog returned an invalid response.")
+    if not payload:
+        raise ModelCatalogError("No active AI models are registered. Activate a model in AI Models.")
+    if not isinstance(gateway_payload, dict) or not isinstance(gateway_payload.get("data"), list):
+        raise ModelCatalogError("LiteLLM gateway returned an invalid model list.")
+    gateway_models = {
+        str(item.get("id")) for item in gateway_payload["data"]
+        if isinstance(item, dict) and item.get("id")
+    }
+    if not gateway_models:
+        raise ModelCatalogError("LiteLLM gateway currently exposes no models to the Agent key.")
+    models = []
+    for item in payload:
+        if not isinstance(item, dict) or not item.get("model_name"):
+            continue
+        capabilities = item.get("capabilities") or {}
+        provider_name = str(item.get("provider_name") or "")
+        model_name = str(item["model_name"])
+        model_key = f"{provider_name}:{model_name}"
+        # The virtual key must be allowed to use the alias in LiteLLM.
+        if model_key not in gateway_models:
+            continue
+        models.append({
+            "model_name": model_name,
+            "model_key": model_key,
+            "display_name": str(item.get("display_name") or model_name),
+            "provider_name": provider_name,
+            "free_tier": capabilities.get("free_tier") is True,
+            "priority": int(item.get("priority") or 100),
+        })
+    if not models:
+        raise ModelCatalogError(
+            "AI Models and LiteLLM have no matching model aliases. Check provider-qualified aliases and catalog sync."
+        )
+    return sorted(models, key=lambda item: (item["priority"], item["display_name"].lower()))
+
+
 async def get_model_catalog(claims: dict) -> list[dict]:
-    """Return active models from the authenticated AI catalog; free_tier is admin-controlled."""
+    """Return active models; distinguish catalog outages from a genuinely empty free-tier set."""
     token = claims.get("_access_token")
     if not token:
-        return []
+        raise ModelCatalogError("Your sign-in session is missing. Reconnect Shopnoltd Agent and sign in again.")
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             response = await client.get(AI_MODEL_CATALOG_URL, headers={"Authorization": f"Bearer {token}"})
             response.raise_for_status()
             payload = response.json()
+    except httpx.HTTPStatusError as exc:
+        raise ModelCatalogError(
+            f"AI Platform model catalog request failed (HTTP {exc.response.status_code})."
+        ) from None
+    except (httpx.RequestError, ValueError):
+        raise ModelCatalogError(
+            "AI Platform model catalog is unreachable or returned invalid JSON. Check AI Platform readiness."
+        ) from None
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
             gateway_response = await client.get(
                 f"{LITELLM_URL}/models",
                 headers={"Authorization": f"Bearer {LITELLM_KEY}"},
             )
             gateway_response.raise_for_status()
             gateway_payload = gateway_response.json()
-        if not isinstance(payload, list):
-            return []
-        gateway_data = gateway_payload.get("data", []) if isinstance(gateway_payload, dict) else []
-        gateway_models = {
-            str(item.get("id")) for item in gateway_data
-            if isinstance(item, dict) and item.get("id")
-        }
-        models = []
-        for item in payload:
-            if not isinstance(item, dict) or not item.get("model_name"):
-                continue
-            capabilities = item.get("capabilities") or {}
-            provider_name = str(item.get("provider_name") or "")
-            model_name = str(item["model_name"])
-            model_key = f"{provider_name}:{model_name}"
-            # The virtual key must be allowed to use the alias in LiteLLM.
-            if model_key not in gateway_models:
-                continue
-            models.append({
-                "model_name": model_name,
-                "model_key": model_key,
-                "display_name": str(item.get("display_name") or model_name),
-                "provider_name": provider_name,
-                "free_tier": capabilities.get("free_tier") is True,
-                "priority": int(item.get("priority") or 100),
-            })
-        return sorted(models, key=lambda item: (item["priority"], item["display_name"].lower()))
-    except Exception:
-        return []
+    except httpx.HTTPStatusError as exc:
+        raise ModelCatalogError(
+            f"LiteLLM gateway rejected the Agent model-list request (HTTP {exc.response.status_code}). Check gateway key permissions."
+        ) from None
+    except (httpx.RequestError, ValueError):
+        raise ModelCatalogError(
+            "LiteLLM gateway is unreachable or returned invalid JSON. Check the AI gateway service."
+        ) from None
+    return build_model_catalog(payload, gateway_payload)
 
 
 def is_retryable_model_error(exc: Exception) -> bool:
@@ -755,7 +825,11 @@ async def ui_socket(ws: WebSocket):
     if not claims: return
     user = claims["sub"]
     dog = asyncio.create_task(watchdog(ws, claims))
-    await ws.send_json({"type": "models", "items": await get_model_catalog(claims)})
+    try:
+        await ws.send_json({"type": "models", "items": await get_model_catalog(claims)})
+    except ModelCatalogError as exc:
+        await ws.send_json({"type": "models", "items": []})
+        await ws.send_json({"type": "error", "text": str(exc)})
     await ws.send_json({"type": "browser_catalog", "catalog": build_catalog(),
                         "config": user_browser_configs.get(user) or normalize_config({})})
     attached: TaskSink | None = None
@@ -802,7 +876,11 @@ async def ui_socket(ws: WebSocket):
             model = str(msg.get("model") or DEFAULT_MODEL)
             if not goal:
                 continue
-            catalog = await get_model_catalog(claims)
+            try:
+                catalog = await get_model_catalog(claims)
+            except ModelCatalogError as exc:
+                await ws.send_json({"type": "error", "text": str(exc)})
+                continue
             catalog_names = {item["model_key"] for item in catalog}
             if model != "auto" and model not in catalog_names and (not ALLOWED_MODELS or model not in ALLOWED_MODELS):
                 await ws.send_json({"type": "error", "text": "model not active or not permitted"}); continue

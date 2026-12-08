@@ -4,7 +4,7 @@
 //  - Every command re-checks that you granted this extension access to the tab's site.
 //  - Only http(s) URLs. Password fields are never typed into. Typed text is not logged.
 //  - Every action is logged to chrome.storage.local ("log", last 200).
-const AGENT_WS = "wss://shopnoltd-dashboard.onrender.com/ws/ext";  // change to your deployed URL
+const AGENT_WS = "wss://agent.shopnoltd.dpdns.org/ws/ext";
 const MAX_LOG = 200;
 let ws = null;
 let authed = false;
@@ -81,6 +81,26 @@ async function inPage(tabId, fn, args) {
   return r.result;
 }
 
+async function capturePreview(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  if (!(await siteAllowed(tab.url))) return null;
+  await chrome.tabs.update(tabId, { active: true });
+  return chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 55 });
+}
+
+async function waitVisible(tabId, selector, ms = 15000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const visible = await inPage(tabId, (sel) => {
+      const el = document.querySelector(sel);
+      return !!el && !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    }, [selector]);
+    if (visible) return true;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return false;
+}
+
 async function run(cmd) {
   if (cmd.action === "open") {
     if (!isHttp(cmd.url)) throw new Error("only http(s) URLs");
@@ -88,8 +108,9 @@ async function run(cmd) {
     await addAgentTab(t.id);
     await waitLoad(t.id);
     const t2 = await chrome.tabs.get(t.id);
+    const image = await capturePreview(t.id);
     await log({ action: "open", host: new URL(t2.url || cmd.url).host, ok: true });
-    return { tabId: t.id, url: t2.url };
+    return { tabId: t.id, url: t2.url, image };
   }
 
   const { last } = await chrome.storage.session.get("last");
@@ -105,15 +126,17 @@ async function run(cmd) {
   switch (cmd.action) {
     case "get_text": {
       const text = await inPage(tabId, () => document.body.innerText.slice(0, 20000), []);
+      const image = await capturePreview(tabId);
       await log({ action: "get_text", host, ok: true });
-      return { url: tab.url, text };
+      return { url: tab.url, text, image };
     }
     case "click": {
       const clicked = await inPage(tabId, (sel) => {
         const el = document.querySelector(sel); if (!el) return false; el.click(); return true;
       }, [String(cmd.selector).slice(0, 500)]);
+      const image = await capturePreview(tabId);
       await log({ action: "click", host, selector: String(cmd.selector).slice(0, 100), ok: clicked });
-      return { clicked };
+      return { clicked, image };
     }
     case "type": {
       const r = await inPage(tabId, (sel, txt) => {
@@ -135,15 +158,26 @@ async function run(cmd) {
       }, [String(cmd.selector).slice(0, 500), String(cmd.text).slice(0, 5000)]);
       await log({ action: "type", host, selector: String(cmd.selector).slice(0, 100), chars: String(cmd.text).length, ok: r === "ok" });
       if (r !== "ok") throw new Error("type failed: " + r);
-      return { typed: true };
+      const image = await capturePreview(tabId);
+      return { typed: true, image };
     }
-    case "scroll":
+    case "scroll": {
       await inPage(tabId, () => window.scrollBy(0, window.innerHeight * 0.8), []);
+      const image = await capturePreview(tabId);
       await log({ action: "scroll", host, ok: true });
-      return { scrolled: true };
+      return { scrolled: true, image };
+    }
+    case "wait_for": {
+      const selector = String(cmd.selector).slice(0, 500);
+      const visible = await waitVisible(tabId, selector);
+      if (!visible) throw new Error("wait_for timed out: selector not visible");
+      const image = await capturePreview(tabId);
+      await log({ action: "wait_for", host, ok: true });
+      return { visible: true, image };
+    }
     case "screenshot": {
-      await chrome.tabs.update(tabId, { active: true });   // captureVisibleTab shoots the active tab
-      const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+      const image = await capturePreview(tabId);
+      if (!image) throw new Error("grant this extension site access before capturing a preview");
       await log({ action: "screenshot", host, ok: true });
       return { image };
     }
