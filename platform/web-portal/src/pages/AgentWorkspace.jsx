@@ -321,6 +321,17 @@ export default function AgentWorkspace() {
                 {(browserCatalog.timezones || ['UTC']).map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
             </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Browser GPS simulation
+              <select value={browserConfig.geolocation_enabled ? 'enabled' : 'disabled'} onChange={(e) => updateBrowserConfig('geolocation_enabled', e.target.value === 'enabled')} style={smallBtn}>
+                <option value="enabled">Enabled · browser location only</option><option value="disabled">Disabled</option>
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Latitude
+              <input type="number" min="-90" max="90" step="0.000001" value={browserConfig.latitude} onChange={(e) => updateBrowserConfig('latitude', Number(e.target.value))} style={smallBtn} disabled={!browserConfig.geolocation_enabled} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Longitude
+              <input type="number" min="-180" max="180" step="0.000001" value={browserConfig.longitude} onChange={(e) => updateBrowserConfig('longitude', Number(e.target.value))} style={smallBtn} disabled={!browserConfig.geolocation_enabled} />
+            </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>IP route
               <select value={browserConfig.ip_route} onChange={(e) => updateBrowserConfig('ip_route', e.target.value)} style={smallBtn}>
                 {browserCatalog.ip_routes.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.label}{item.available ? '' : ' · not configured'}</option>)}
@@ -352,7 +363,7 @@ export default function AgentWorkspace() {
               </select>
             </label>
           </div>
-          <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Changes apply to the next browser task. Settings currently live in Agent Service memory.'}</div>
+          <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Browser GPS affects only navigator.geolocation; it does not change public IP, physical location, billing or shipping address. Address forms can be filled using approved browser actions. Settings currently live in Agent Service memory.'}</div>
         </details>
       )}
 
