@@ -13,13 +13,26 @@ class BrowserConfigTests(unittest.TestCase):
         self.assertIn("bn", language_codes)
         self.assertIn("bn_BD", catalog["locales"])
 
-    def test_default_is_bangladesh_chromium_direct_egress(self):
+    def test_default_is_usd_united_states_chromium_direct_egress(self):
         config = normalize_config({})
-        self.assertEqual(config["country"], "BD")
-        self.assertEqual(config["locale"], "bn_BD")
-        self.assertEqual(config["timezone"], "Asia/Dhaka")
+        self.assertEqual(config["country"], "US")
+        self.assertEqual(config["locale"], "en_US")
+        self.assertEqual(config["timezone"], "America/New_York")
+        self.assertEqual(config["currency"], "USD")
         self.assertEqual(config["ip_route"], "direct")
         self.assertEqual(config["browser_engine"], "chromium")
+        self.assertTrue(config["geolocation_enabled"])
+        self.assertAlmostEqual(config["latitude"], 40.7128)
+        self.assertAlmostEqual(config["longitude"], -74.0060)
+
+    def test_currency_can_be_overridden_without_changing_country(self):
+        config = normalize_config({"currency": "BDT"})
+        self.assertEqual(config["currency"], "BDT")
+        self.assertEqual(config["country"], "US")
+
+    def test_unsupported_currency_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "currency"):
+            normalize_config({"currency": "XYZ"})
 
     def test_country_locale_and_timezone_can_be_selected(self):
         config = normalize_config({
@@ -27,6 +40,18 @@ class BrowserConfigTests(unittest.TestCase):
         })
         self.assertEqual(config["country"], "US")
         self.assertEqual(config["timezone"], "America/New_York")
+
+    def test_browser_geolocation_can_be_disabled_or_overridden(self):
+        config = normalize_config({"geolocation_enabled": False, "latitude": 23.8103, "longitude": 90.4125})
+        self.assertFalse(config["geolocation_enabled"])
+        self.assertAlmostEqual(config["latitude"], 23.8103)
+        self.assertAlmostEqual(config["longitude"], 90.4125)
+
+    def test_invalid_geolocation_coordinates_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "latitude/longitude"):
+            normalize_config({"latitude": 91, "longitude": 0})
+        with self.assertRaisesRegex(ValueError, "must be numbers"):
+            normalize_config({"latitude": "not-a-number"})
 
     def test_unconfigured_proxy_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "IP route"):
