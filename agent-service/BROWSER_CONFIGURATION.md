@@ -18,9 +18,11 @@ Current settings are held in Agent Service memory and reset when the service res
 
 ## Defaults
 
-- Country: Bangladesh (BD)
-- Locale: bn_BD
-- Time zone: Asia/Dhaka
+- Default country: United States (US)
+- Default currency: USD
+- Default locale: en_US
+- Default time zone: America/New_York
+- User-selected country, currency, locale and timezone remain overridable; defaults do not assert the user's actual location.
 - IP route: direct worker egress
 - Browser engine: Chromium
 - Operating system: Linux worker
