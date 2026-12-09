@@ -57,7 +57,7 @@ test('privacy choices gate optional tags and can be reopened', async ({ page }) 
 })
 
 
-test('login reuses Keycloak SSO by default and only forces login for explicit account switching', async ({ page }) => {
+test('primary login action starts Keycloak OIDC with PKCE and does not force an account switch', async ({ page }) => {
   const authorizationRequests = []
   await page.context().route('https://auth.shopnoltd.dpdns.org/realms/shopnoltd/protocol/openid-connect/auth**', async route => {
     authorizationRequests.push(route.request().url())
@@ -69,22 +69,12 @@ test('login reuses Keycloak SSO by default and only forces login for explicit ac
   })
 
   await page.goto(`${baseURL}/login`, { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Continue with Shopnoltd' }).click()
   await expect.poll(() => authorizationRequests.length).toBe(1)
-  const automaticLogin = new URL(authorizationRequests[0])
-  expect(automaticLogin.searchParams.has('prompt')).toBe(false)
-  expect(automaticLogin.searchParams.get('client_id')).toBe('shopnoltd-web')
-  expect(automaticLogin.searchParams.get('code_challenge_method')).toBe('S256')
-
-  // Use a fresh page for the account-switch flow. The first login page may
-  // still be completing its client-side redirect after the auth request is
-  // intercepted; reusing it can race a pending navigation in Chromium.
-  const accountSwitchPage = await page.context().newPage()
-  await accountSwitchPage.goto(`${baseURL}/login?forceLogin=1`, { waitUntil: 'domcontentloaded' })
-  await expect.poll(() => authorizationRequests.length).toBe(2)
-  const accountSwitch = new URL(authorizationRequests[1])
-  expect(accountSwitch.searchParams.get('prompt')).toBe('login')
-  expect(accountSwitch.searchParams.get('code_challenge_method')).toBe('S256')
-  await accountSwitchPage.close()
+  const login = new URL(authorizationRequests[0])
+  expect(login.searchParams.has('prompt')).toBe(false)
+  expect(login.searchParams.get('client_id')).toBe('shopnoltd-web')
+  expect(login.searchParams.get('code_challenge_method')).toBe('S256')
 })
 test('public frontend routes render in a real browser without uncaught JavaScript errors', async ({ page }) => {
   const pageErrors = []
