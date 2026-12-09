@@ -1,0 +1,91 @@
+name: Shopnoltd Keycloak Auth Recovery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-keycloak-auth-recovery
+  cancel-in-progress: false
+
+jobs:
+  recover-auth:
+    name: Apply only the reviewed Keycloak deployment
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Prepare local K3s client
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v kubectl >/dev/null 2>&1; then
+            test -x /usr/local/bin/k3s
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+          fi
+          kubectl --request-timeout=20s cluster-info >/dev/null
+          echo 'Local K3s API is reachable.'
+
+      - name: Guard node pressure and Argo operation
+        shell: bash
+        run: |
+          set -euo pipefail
+          available_kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
+          if [ "$available_kb" -lt 700000 ]; then
+            echo "::error::Available host RAM is below 700000 KiB; refusing to start Keycloak under heavier memory pressure."
+            free -h
+            exit 1
+          fi
+          node_ready="$(kubectl --request-timeout=20s get nodes -o jsonpath='{.items[0].status.conditions[?(@.type=="Ready")].status}')"
+          test "$node_ready" = "True"
+          live_operation="$(kubectl --request-timeout=20s -n argocd get application shopnoltd -o jsonpath='{.operation.sync.revision}' 2>/dev/null || true)"
+          if [ -n "$live_operation" ]; then
+            echo "::error::Argo CD already has an active operation; refusing to race it."
+            exit 1
+          fi
+          kubectl --request-timeout=20s -n shopno-identity get secret keycloak-secret >/dev/null
+          echo "Host memory guard passed with $((available_kb / 1024)) MiB available."
+          echo 'Node is Ready, no active Argo operation is running, and Keycloak credentials exist.'
+
+      - name: Validate and apply the Keycloak Deployment only
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl --request-timeout=20s apply --dry-run=server -f k8s/services/keycloak/deployment.yaml
+          kubectl --request-timeout=30s apply -f k8s/services/keycloak/deployment.yaml
+          echo 'Only k8s/services/keycloak/deployment.yaml was applied.'
+
+      - name: Wait for Keycloak and verify public OIDC
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl --request-timeout=30s -n shopno-identity rollout status deployment/keycloak --timeout=8m
+          kubectl --request-timeout=20s -n shopno-identity get deployment,pods,services,endpoints -l app.kubernetes.io/name=keycloak -o wide
+          verified=0
+          for attempt in {1..12}; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 'https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration' || true)"
+            echo "Public OIDC HTTP status: ${code:-000} (attempt $attempt/12)"
+            if [ "$code" = "200" ]; then
+              verified=1
+              break
+            fi
+            sleep 10
+          done
+          test "$verified" -eq 1
