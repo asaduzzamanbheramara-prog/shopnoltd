@@ -1,0 +1,46 @@
+name: Shopnoltd PC Node Health
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-pc-node-health
+  cancel-in-progress: false
+
+jobs:
+  host-health:
+    name: Read-only PC resource and K3s status
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 3
+    steps:
+      - name: Report host capacity and K3s service state without changing services
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "---- Runner host ----"
+          hostname
+          id
+          uptime
+          echo "---- Host RAM and swap ----"
+          free -h
+          grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo
+          echo "---- Host storage ----"
+          df -h /
+          echo "---- Largest process RSS (name only) ----"
+          ps -eo comm,rss --sort=-rss | sed -n '1,16p'
+          echo "---- K3s service states ----"
+          for service in k3s k3s-agent; do
+            if command -v systemctl >/dev/null 2>&1; then
+              systemctl show "$service" -p LoadState -p ActiveState -p SubState -p Result -p ExecMainStatus 2>/dev/null || true
+            fi
+          done
+          echo "---- Cgroup memory ----"
+          for file in /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.max; do
+            if [ -r "$file" ]; then
+              printf '%s=' "$file"
+              cat "$file"
+            fi
+          done
