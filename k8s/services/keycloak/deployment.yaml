@@ -58,7 +58,9 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 384Mi
+              # Keep the scheduler request aligned with the 256 MiB JVM floor;
+              # Keycloak may grow to 384 MiB heap under the 1 GiB container limit.
+              memory: 256Mi
               ephemeral-storage: 256Mi
             limits:
               cpu: 2000m
