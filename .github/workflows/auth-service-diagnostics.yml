@@ -14,7 +14,7 @@ jobs:
   diagnostics:
     name: Read-only Keycloak and ingress health
     runs-on: [self-hosted, linux]
-    timeout-minutes: 5
+    timeout-minutes: 7
     steps:
       - name: Inspect cluster health without reading secrets or changing resources
         shell: bash
@@ -39,15 +39,29 @@ jobs:
           if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
             export KUBECONFIG="$HOME/.kube/config"
           fi
-          kubectl --request-timeout=15s cluster-info >/dev/null
+          k() {
+            local attempt
+            for attempt in 1 2 3 4 5; do
+              if kubectl --request-timeout=12s "$@"; then return 0; fi
+              echo "Kubernetes request failed; retry ${attempt}/5." >&2
+              sleep 2
+            done
+            return 1
+          }
+          k cluster-info >/dev/null
           echo "Cluster API: reachable"
+          echo "---- Nodes and resource capacity ----"
+          k get nodes -o wide
+          k describe nodes | grep -E '^(Name:|  Ready |  MemoryPressure |  DiskPressure |  PIDPressure |Allocatable:|  cpu:|  memory:|  ephemeral-storage:)' || true
           echo "---- Keycloak namespace workloads ----"
-          kubectl --request-timeout=15s -n shopno-identity get deployments,pods,services,endpoints -o wide
-          echo "---- Auth ingress route ----"
-          kubectl --request-timeout=15s get ingress -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,HOSTS:.spec.rules[*].host,BACKENDS:.spec.rules[*].http.paths[*].backend.service.name' | grep -E 'NAMESPACE|auth.shopnoltd.dpdns.org' || true
-          echo "---- K3s node health ----"
-          kubectl --request-timeout=15s get nodes
+          k -n shopno-identity get deployments,pods,services,endpoints -o wide
+          echo "---- Pending Keycloak pod details (no secret values) ----"
+          for pod in $(k -n shopno-identity get pods -l app.kubernetes.io/name=keycloak -o name); do
+            k -n shopno-identity describe "$pod" | grep -E '^(Name:|Namespace:|Node:|Status:|Reason:|Message:|Events:|  Type|  Reason|  Age|  From|  Message|  Warning|  Normal)' || true
+          done
           echo "---- Keycloak namespace recent events ----"
-          kubectl --request-timeout=15s -n shopno-identity get events --sort-by=.lastTimestamp -o custom-columns='TYPE:.type,REASON:.reason,OBJECT:.involvedObject.name,COUNT:.count,LAST:.lastTimestamp' | tail -n 21
+          k -n shopno-identity get events --sort-by=.lastTimestamp -o custom-columns='TYPE:.type,REASON:.reason,OBJECT:.involvedObject.name,MESSAGE:.message,LAST:.lastTimestamp' | tail -n 21
+          echo "---- Auth ingress route ----"
+          k get ingress -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,HOSTS:.spec.rules[*].host,BACKENDS:.spec.rules[*].http.paths[*].backend.service.name' | grep -E 'NAMESPACE|auth.shopnoltd.dpdns.org' || true
           code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 20 'https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration' || true)"
           echo "Public OIDC endpoint HTTP status: ${code:-000}"
