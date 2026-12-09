@@ -1,14 +1,48 @@
-name: Repair Facebook Keycloak Identity Provider
+name: Configure Keycloak social providers
 
 on:
   workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply provider credentials to the production Keycloak cluster
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  repair-facebook-provider:
-    if: ${{ false }} # Disabled until Integration validation is complete.
+  preflight:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 5
+    steps:
+      - name: Check runner tools and cluster access
+        shell: bash
+        env:
+          FACEBOOK_APP_SECRET: ${{ secrets.FACEBOOK_APP_SECRET }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GITHUB_CLIENT_ID: ${{ secrets.SHOPNOLTD_GITHUB_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.SHOPNOLTD_GITHUB_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          command -v kubectl
+          command -v jq
+          command -v curl
+          test -n "${FACEBOOK_APP_SECRET:-}" || { echo 'FACEBOOK_APP_SECRET is missing.' >&2; exit 1; }
+          test -n "${GOOGLE_CLIENT_SECRET:-}" || { echo 'GOOGLE_CLIENT_SECRET is missing.' >&2; exit 1; }
+          test -n "${GITHUB_CLIENT_ID:-}" || { echo 'SHOPNOLTD_GITHUB_CLIENT_ID is missing.' >&2; exit 1; }
+          test -n "${GITHUB_CLIENT_SECRET:-}" || { echo 'SHOPNOLTD_GITHUB_CLIENT_SECRET is missing.' >&2; exit 1; }
+          test -s "${KUBECONFIG:-$HOME/.kube/config}"
+          kubectl --request-timeout=20s cluster-info >/dev/null
+          kubectl --request-timeout=20s get namespace shopno-identity >/dev/null
+          kubectl --request-timeout=20s auth can-i get secrets -n shopno-identity | grep -qx yes
+          kubectl --request-timeout=20s auth can-i create secrets -n shopno-identity | grep -qx yes
+          echo 'Preflight passed. No cluster resources were changed.'
+
+  apply-providers:
+    if: ${{ inputs.apply == true }}
+    needs: preflight
     runs-on: [self-hosted, linux]
     timeout-minutes: 15
     steps:
@@ -18,29 +52,15 @@ jobs:
           ref: main
           fetch-depth: 1
 
-      - name: Verify runner and cluster access
-        shell: bash
-        run: |
-          set -euo pipefail
-          command -v kubectl
-          command -v jq
-          command -v curl
-          test -s "${KUBECONFIG:-$HOME/.kube/config}"
-          kubectl --request-timeout=20s cluster-info >/dev/null
-
-      - name: Preserve provider settings and add Facebook credentials
+      - name: Preserve provider settings and add social credentials
         shell: bash
         env:
-          FACEBOOK_LOGIN_APP_SECRET: ${{ secrets.FACEBOOK_LOGIN_APP_SECRET }}
+          FACEBOOK_LOGIN_APP_SECRET: ${{ secrets.FACEBOOK_APP_SECRET }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GITHUB_CLIENT_ID: ${{ secrets.SHOPNOLTD_GITHUB_CLIENT_ID }}
           GITHUB_CLIENT_SECRET: ${{ secrets.SHOPNOLTD_GITHUB_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          test -n "${FACEBOOK_LOGIN_APP_SECRET:-}" || { echo 'FACEBOOK_LOGIN_APP_SECRET is not configured.' >&2; exit 1; }
-          test -n "${GOOGLE_CLIENT_SECRET:-}" || { echo 'GOOGLE_CLIENT_SECRET is not configured.' >&2; exit 1; }
-          test -n "${GITHUB_CLIENT_ID:-}" || { echo 'GITHUB_CLIENT_ID is not configured.' >&2; exit 1; }
-          test -n "${GITHUB_CLIENT_SECRET:-}" || { echo 'GITHUB_CLIENT_SECRET is not configured.' >&2; exit 1; }
           existing="$(kubectl -n shopno-identity get secret keycloak-social-providers -o json 2>/dev/null || printf '%s' '{"apiVersion":"v1","kind":"Secret","metadata":{}}')"
           facebook_app_id_b64="$(printf '%s' '1239063184913011' | base64 -w0)"
           facebook_app_secret_b64="$(printf '%s' "$FACEBOOK_LOGIN_APP_SECRET" | base64 -w0)"
@@ -67,12 +87,9 @@ jobs:
               })
             ' |
             kubectl apply -f -
-          unset FACEBOOK_LOGIN_APP_SECRET
-          unset GOOGLE_CLIENT_SECRET
-          unset GITHUB_CLIENT_ID
-          unset GITHUB_CLIENT_SECRET
+          unset FACEBOOK_LOGIN_APP_SECRET GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET
 
-      - name: Refresh the existing Keycloak sync job
+      - name: Refresh the Keycloak provider sync job
         shell: bash
         run: |
           set -euo pipefail
@@ -83,14 +100,19 @@ jobs:
           kubectl -n shopno-identity apply -f k8s/services/keycloak/client-sync-job.yaml
           kubectl -n shopno-identity wait --for=condition=complete job/keycloak-client-sync --timeout=10m
 
-      - name: Verify Facebook broker endpoint
+      - name: Verify provider broker endpoints
         shell: bash
         run: |
           set -euo pipefail
-          code="$(curl -sS -o /tmp/facebook-broker-response -w '%{http_code}' \
-            'https://auth.shopnoltd.dpdns.org/realms/shopnoltd/broker/facebook/endpoint')"
-          if [ "$code" = "404" ] && grep -q 'Identity Provider \[facebook\] not found' /tmp/facebook-broker-response; then
-            echo 'Facebook provider is still missing from Keycloak.' >&2
-            exit 1
-          fi
-          echo "Facebook broker endpoint responded with HTTP $code."
+          for provider in google facebook github; do
+            body="$(mktemp)"
+            code="$(curl -sS -o "$body" -w '%{http_code}' \
+              "https://auth.shopnoltd.dpdns.org/realms/shopnoltd/broker/$provider/endpoint")"
+            if [ "$code" = "404" ] && grep -q "Identity Provider \[$provider\] not found" "$body"; then
+              echo "$provider provider is missing from Keycloak." >&2
+              rm -f "$body"
+              exit 1
+            fi
+            echo "$provider broker endpoint responded with HTTP $code."
+            rm -f "$body"
+          done
