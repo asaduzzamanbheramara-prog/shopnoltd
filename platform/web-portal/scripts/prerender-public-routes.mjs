@@ -67,31 +67,18 @@ const staticBodies = {
     </main>`,
   '/pricing': `
     <main>
-      <h1>Shopnoltd Pricing</h1>
-      <p>Compare the plan details displayed by Shopnoltd before choosing a workspace. Confirm the selected plan and final payable amount at checkout before making a payment.</p>
-      <section aria-labelledby="plans-heading">
-        <h2 id="plans-heading">Plan comparison</h2>
-        <table>
-          <thead><tr><th scope="col">Plan</th><th scope="col">Displayed price</th><th scope="col">Included users</th><th scope="col">Storage</th><th scope="col">Support</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Free</th><td>$0/month</td><td>1 user</td><td>1 GB</td><td>Community support</td></tr>
-            <tr><th scope="row">Starter</th><td>$9/month</td><td>5 users</td><td>50 GB</td><td>Email support</td></tr>
-            <tr><th scope="row">Pro</th><td>$29/month</td><td>25 users</td><td>500 GB</td><td>Priority support</td></tr>
-            <tr><th scope="row">Business</th><td>$99/month</td><td>100 users</td><td>5 TB</td><td>24/7 support</td></tr>
-            <tr><th scope="row">Enterprise</th><td>$299/month</td><td>Unlimited users</td><td>Unlimited storage</td><td>Dedicated success manager</td></tr>
-          </tbody>
-        </table>
-      </section>
+      <h1>Shopnoltd Pricing and Plan Information</h1>
+      <p>Plan availability, prices, included features, billing periods, and support options can change. Use the current plan details shown inside Shopnoltd and verify the currency, renewal terms, taxes, fees, and final payable amount before confirming any purchase.</p>
       <section>
-        <h2>Choosing a plan</h2>
-        <p>The Free plan is listed for an individual starting with the platform. Starter and Pro list larger user and storage allowances, while Business and Enterprise list larger-scale capacity and support.</p>
-        <p>Before paying, review the plan, currency, billing period, taxes or fees, and final payable amount shown by checkout. A displayed plan or button click does not mean payment has completed.</p>
+        <h2>Before choosing a plan</h2>
+        <ul>
+          <li>Check which features are currently available for your account.</li>
+          <li>Review user, storage, and usage limits displayed for the selected plan.</li>
+          <li>Confirm the billing period and renewal terms.</li>
+          <li>Do not treat a plan description as proof that a payment or subscription is active.</li>
+        </ul>
       </section>
-      <section>
-        <h2>Shopnoltd services</h2>
-        <p>Shopnoltd brings domain registration, business tools, data workflows, communication, and workspace applications into one platform. Separate domain registration and other individually priced services may have different charges.</p>
-        <p><a href="/services">Explore services</a> · <a href="/domain-registration">Domain registration</a> · <a href="/contact">Contact Shopnoltd</a></p>
-      </section>
+      <p><a href="/services/">Explore services</a> · <a href="/contact/">Contact Shopnoltd</a></p>
     </main>`,
   '/about': `<main><h1>About Shopnoltd</h1><p>Shopnoltd provides information about digital services, domain-related options, business resources, data workflows, communication, and workspace applications.</p><section><h2>Explore the platform</h2><p>Use the service pages to review the information currently published for each area. Availability and functionality may vary by service and account; check the relevant page or contact Shopnoltd before relying on a feature.</p><ul><li>Domain and online address information</li><li>Data collection and management resources</li><li>Business applications and plugin information</li><li>Communication and workspace resources</li></ul></section><p><a href="/services/">Explore services</a> · <a href="/pricing/">Plan information</a> · <a href="/contact/">Contact Shopnoltd</a></p></main>`,
   '/services': `<main><h1>Shopnoltd Services</h1><p>Shopnoltd offers connected digital services for individuals and small businesses. Each service works on its own and together with the rest of the platform.</p><section><h2>Domain registration</h2><p>Search for an available subdomain and register an online address for your project. <a href=/domain-registration>Learn about domain registration</a>.</p></section><section><h2>Data collection and management</h2><p>Create forms and surveys, collect responses, and organise results. See the <a href=/profile/data-management>data management profile</a> for research, statistics, database, and analysis services.</p></section><section><h2>Business tools and plugins</h2><p>Extend your workspace with integrations and business applications. <a href=/plugins>Browse plugins</a>.</p></section><section><h2>Communication</h2><p>Use business calling and meetings for team communication. <a href=/phone>Read about Shopnoltd Phone</a>.</p></section><p><a href=/pricing>Compare plans</a> | <a href=/contact>Ask a question</a></p></main>`,
