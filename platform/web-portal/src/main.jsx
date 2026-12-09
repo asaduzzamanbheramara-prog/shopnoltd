@@ -377,7 +377,7 @@ function RouteMetadata() {
       canonical.rel = 'canonical'
       document.head.appendChild(canonical)
     }
-    canonical.href = 'https://shopnoltd.dpdns.org' + path
+    canonical.href = 'https://shopnoltd.dpdns.org' + (path === '/' ? '/' : path + '/')
   }, [location.pathname])
   return null
 }

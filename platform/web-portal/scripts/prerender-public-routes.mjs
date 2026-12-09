@@ -30,15 +30,39 @@ const staticBodies = {
   '/': `
     <main>
       <h1>Shopnoltd — Digital Services, Domains &amp; Business Tools</h1>
-      <p>Shopnoltd brings domain registration, data collection, business applications, communication, and workspace tools together in one platform.</p>
-      <section><h2>Explore Shopnoltd</h2>
+      <p>Shopnoltd is a digital workspace for people and small businesses looking to manage online services from one place. The platform brings together domain registration, business and workflow resources, data-related services, communication options, and connected applications.</p>
+      <section aria-labelledby="shopnoltd-overview">
+        <h2 id="shopnoltd-overview">A practical starting point for your digital work</h2>
+        <p>Start by identifying the task you need to complete. If you need an online address, visit domain registration to check the available Shopnoltd subdomains and review the registration details before confirming. If you are comparing workspace services, browse the services directory and pricing information first.</p>
+        <p>For research and information workflows, Shopnoltd provides public information about data management, survey systems, statistics, databases, and analysis services. The public profile explains the scope of this work and provides a way to make an inquiry.</p>
+      </section>
+      <section aria-labelledby="shopnoltd-tools">
+        <h2 id="shopnoltd-tools">Explore services and resources</h2>
         <ul>
-          <li><a href="/services">Services and business tools</a> for online workflows and connected applications.</li>
-          <li><a href="/pricing">Pricing and plans</a> to compare displayed user limits, storage, and support.</li>
-          <li><a href="/domain-registration">Domain registration</a> to explore available online addresses.</li>
-          <li><a href="/blog">Blog and guides</a> for practical information and platform updates.</li>
-          <li><a href="/contact">Contact Shopnoltd</a> for service questions and support inquiries.</li>
+          <li><a href="/services/">Services and business tools</a> — review the service catalogue and follow the relevant product or workspace link.</li>
+          <li><a href="/domain-registration/">Domain registration</a> — check an address, review availability, and confirm the terms shown during registration.</li>
+          <li><a href="/pricing/">Pricing and plans</a> — compare the plan information displayed and verify the final amount at checkout.</li>
+          <li><a href="/profile/data-management/">Data management profile</a> — learn about research, survey design, databases, and reporting support.</li>
+          <li><a href="/plugins/">Plugins and integrations</a> — review options for extending a workflow with supported connections.</li>
+          <li><a href="/phone/">Phone and communication</a> — read about calling, meetings, and team communication options.</li>
+          <li><a href="/downloads/">Downloads</a> — check official application information and supported-device details.</li>
+          <li><a href="/blog/">Guides and updates</a> — find practical information about the platform and its services.</li>
         </ul>
+      </section>
+      <section aria-labelledby="shopnoltd-how-to-start">
+        <h2 id="shopnoltd-how-to-start">How to get started</h2>
+        <ol>
+          <li>Browse the service directory and open the page that matches your goal.</li>
+          <li>Read the relevant service, plan, and availability details before creating an account or placing an order.</li>
+          <li>Sign in when a service requires an account, and grant third-party integrations only the permissions you intend to use.</li>
+          <li>For questions about a service, account, or partnership, use the <a href="/contact/">Contact Shopnoltd</a> page.</li>
+        </ol>
+        <p>Feature availability can vary by service and may require sign-in, configuration, or an external provider connection. A catalogue entry is not a guarantee that every integration is enabled for every account. Check the individual service page for its current requirements and status.</p>
+      </section>
+      <section aria-labelledby="shopnoltd-trust">
+        <h2 id="shopnoltd-trust">Service information and support</h2>
+        <p>Before registering a domain or paying for a plan, review the applicable terms, privacy information, availability, currency, billing period, and final payable amount displayed at checkout. Do not send passwords or payment credentials through a general contact message.</p>
+        <p>Learn more about <a href="/about/">Shopnoltd</a>, review the <a href="/privacy/">Privacy Policy</a> and <a href="/terms/">Terms of Service</a>, or contact the team with a specific question. These pages help visitors understand the platform before deciding whether a service meets their needs.</p>
       </section>
     </main>`,
   '/pricing': `
@@ -90,7 +114,7 @@ function escapeHtml(value) {
 }
 
 function pageHtml(path, title, description) {
-  const canonical = 'https://shopnoltd.dpdns.org' + path
+  const canonical = 'https://shopnoltd.dpdns.org' + (path === '/' ? '/' : path + '/')
   let html = baseHtml
   html = html.replace(/<title>[\s\S]*?<\/title>/i, '<title>' + escapeHtml(title) + '</title>')
   html = html.replace(/<meta\s+name="description"[\s\S]*?\/>/i, '<meta name="description" content="' + escapeHtml(description) + '" />')
