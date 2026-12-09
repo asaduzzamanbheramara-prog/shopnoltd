@@ -69,6 +69,7 @@ test('primary login action starts Keycloak OIDC with PKCE and does not force an 
   })
 
   await page.goto(`${baseURL}/login`, { waitUntil: 'domcontentloaded' })
+  await dismissConsentBanner(page)
   await page.getByRole('button', { name: 'Continue with Shopnoltd' }).click()
   await expect.poll(() => authorizationRequests.length).toBe(1)
   const login = new URL(authorizationRequests[0])
