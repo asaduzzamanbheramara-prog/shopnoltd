@@ -79,6 +79,7 @@ resources:
 - services/mail-server
 - services/chatwoot
 - ingress/cloudflared
+- alloy-events-rbac.yaml
 
 patches:
 - path: tls/wildcard-tls.json
