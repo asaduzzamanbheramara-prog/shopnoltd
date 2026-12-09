@@ -1,0 +1,111 @@
+name: Shopnoltd Auth Service Diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-auth-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  diagnostics:
+    name: Read-only Keycloak and ingress health
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect cluster health without reading secrets or changing resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v kubectl >/dev/null 2>&1; then
+            if [ -x /usr/local/bin/k3s ]; then
+              wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+              mkdir -p "$wrapper_dir"
+              cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+              chmod 0755 "$wrapper_dir/kubectl"
+              export PATH="$wrapper_dir:$PATH"
+            else
+              echo "::error::No kubectl or local K3s client is available."
+              exit 1
+            fi
+          fi
+          if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+            export KUBECONFIG="$HOME/.kube/config"
+          fi
+          kubectl --request-timeout=15s cluster-info >/dev/null
+          echo "Cluster API: reachable"
+
+          kubectl --request-timeout=15s -n shopno-identity get deployments,pods,services,endpoints -o json |
+            python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)
+          for x in d.get("items",[]):
+            kind=x.get("kind","")
+            meta=x.get("metadata",{})
+            name=meta.get("name","")
+            if kind=="Deployment":
+              s=x.get("status",{})
+              spec=x.get("spec",{})
+              print(f"Deployment {name}: desired={spec.get('replicas',1)} ready={s.get('readyReplicas',0)} updated={s.get('updatedReplicas',0)} available={s.get('availableReplicas',0)}")
+              for c in s.get("conditions",[]):
+                if c.get("status")=="False" or c.get("type")=="Progressing":
+                  print(f"  condition {c.get('type')}={c.get('status')} reason={c.get('reason','unknown')}")
+            elif kind=="Pod":
+              s=x.get("status",{})
+              cs=s.get("containerStatuses",[])
+              summary=",".join(f"{v.get('name')}:{'ready' if v.get('ready') else ((v.get('state') or {}).get('waiting') or {}).get('reason') or ((v.get('state') or {}).get('terminated') or {}).get('reason') or 'not-ready'}:restarts={v.get('restartCount',0)}" for v in cs) or "no-container-status"
+              print(f"Pod {name}: phase={s.get('phase','unknown')} node={x.get('spec',{}).get('nodeName','unassigned')} {summary}")
+            elif kind=="Service":
+              print(f"Service {name}: type={x.get('spec',{}).get('type','ClusterIP')} selector={x.get('spec',{}).get('selector',{})}")
+            elif kind=="Endpoints":
+              count=sum(len(sub.get("addresses",[])) for sub in x.get("subsets",[]))
+              ports=sorted({str(p.get("port")) for sub in x.get("subsets",[]) for p in sub.get("ports",[])})
+              print(f"Endpoints {name}: ready_addresses={count} ports={','.join(ports)}")
+          '
+
+          kubectl --request-timeout=15s get ingress -A -o json |
+            python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)
+          for x in d.get("items",[]):
+            meta=x.get("metadata",{})
+            rules=x.get("spec",{}).get("rules",[])
+            hits=[r for r in rules if any(h.get("host")=="auth.shopnoltd.dpdns.org" for h in [r])]
+            if hits:
+              backends=[]
+              for r in hits:
+                for p in (r.get("http") or {}).get("paths",[]):
+                  b=p.get("backend",{}).get("service",{})
+                  backends.append(f"{b.get('name','?')}:{b.get('port',{}).get('number',b.get('port',{}).get('name','?'))}")
+              print(f"Ingress {meta.get('namespace')}/{meta.get('name')}: auth host backend={','.join(backends) or 'none'}")
+          '
+
+          kubectl --request-timeout=15s get nodes -o json |
+            python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)
+          for x in d.get("items",[]):
+            name=x.get("metadata",{}).get("name","")
+            for c in x.get("status",{}).get("conditions",[]):
+              if c.get("type") in ("Ready","MemoryPressure","DiskPressure","PIDPressure"):
+                print(f"Node {name}: {c.get('type')}={c.get('status')} reason={c.get('reason','unknown')}")
+          '
+
+          kubectl --request-timeout=15s -n shopno-identity get events --sort-by=.lastTimestamp -o json |
+            python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)
+          for x in d.get("items",[])[-20:]:
+            m=x.get("metadata",{})
+            print(f"Event {x.get('type','')}/{x.get('reason','')}: {((x.get('involvedObject') or {}).get('kind',''))}/{((x.get('involvedObject') or {}).get('name',''))} count={x.get('count',1)}")
+          '
+
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 20 'https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration' || true)"
+          echo "Public OIDC endpoint HTTP status: ${code:-000}"
