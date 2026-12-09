@@ -53,6 +53,13 @@ jobs:
           echo "---- Nodes and resource capacity ----"
           k get nodes -o wide
           k describe nodes | grep -E '^(Name:|  Ready |  MemoryPressure |  DiskPressure |  PIDPressure |Allocatable:|  cpu:|  memory:|  ephemeral-storage:)' || true
+          echo "---- Node allocated resource requests ----"
+          node="$(k get nodes -o name | head -n 1)"
+          if [ -n "$node" ]; then
+            k describe "$node" | sed -n '/Allocated resources:/,/Events:/p' | head -n 12
+          fi
+          echo "---- Cluster pod requests ----"
+          k get pods -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,PHASE:.status.phase,MEMORY_REQUEST:.spec.containers[*].resources.requests.memory,CPU_REQUEST:.spec.containers[*].resources.requests.cpu' --no-headers | head -n 80
           echo "---- Keycloak namespace workloads ----"
           k -n shopno-identity get deployments,pods,services,endpoints -o wide
           echo "---- Pending Keycloak pod details (no secret values) ----"
