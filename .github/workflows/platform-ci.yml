@@ -192,9 +192,9 @@ jobs:
           const sitemap = await readFile('dist/sitemap.xml', 'utf8')
           assert.match(sitemap, /<loc>https:\/\/shopnoltd\.dpdns\.org\/about\/<\/loc>/)
           assert.doesNotMatch(sitemap, /<loc>https:\/\/shopnoltd\.dpdns\.org\/(about|services|pricing|contact)<\/loc>/)
-          assert.match(pricing, /<h1>Shopnoltd Pricing<\/h1>/)
-          assert.match(pricing, /<th scope="row">Enterprise<\/th>/)
-          assert.match(pricing, /Confirm the selected plan and final payable amount at checkout/)
+          assert.match(pricing, /<h1>Shopnoltd Pricing and Plan Information<\/h1>/)
+          assert.match(pricing, /verify the currency, renewal terms, taxes, fees, and final payable amount/)
+          assert.doesNotMatch(pricing, /\$(?:9|29|99|299)\/month|<th scope="row">Enterprise<\/th>/)
           assert.doesNotMatch(pricing, /<link rel="canonical" href="https:\/\/shopnoltd\.dpdns\.org\/"\s*\/>/)
           console.log('SEO HTML, homepage content, sitemap and canonical checks passed.')
           NODE
