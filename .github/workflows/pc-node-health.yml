@@ -37,6 +37,11 @@ jobs:
               systemctl show "$service" -p LoadState -p ActiveState -p SubState -p Result -p ExecMainStatus 2>/dev/null || true
             fi
           done
+          echo "---- Kubernetes node and pod actual memory (if metrics are available) ----"
+          if command -v kubectl >/dev/null 2>&1; then
+            timeout 20s kubectl top nodes || true
+            timeout 20s kubectl top pods -A --sort-by=memory || true
+          fi
           echo "---- Cgroup memory ----"
           for file in /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.max; do
             if [ -r "$file" ]; then
