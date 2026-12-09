@@ -11,9 +11,10 @@ export const REDIRECT_URI = `${origin}/callback`
 
 export const API_URL = env.VITE_API_URL || ''
 
-// Social sign-in buttons stay hidden until matching OAuth credentials are provisioned in Keycloak.
+// Reference Vite's public flags directly so the production build can inline them.
+// Social buttons are enabled only when matching providers exist in Keycloak.
 export const SOCIAL_LOGIN_PROVIDERS = {
-  google: env.VITE_SOCIAL_LOGIN_GOOGLE === 'true',
-  facebook: env.VITE_SOCIAL_LOGIN_FACEBOOK === 'true',
-  github: env.VITE_SOCIAL_LOGIN_GITHUB === 'true',
+  google: import.meta.env?.VITE_SOCIAL_LOGIN_GOOGLE === 'true',
+  facebook: import.meta.env?.VITE_SOCIAL_LOGIN_FACEBOOK === 'true',
+  github: import.meta.env?.VITE_SOCIAL_LOGIN_GITHUB === 'true',
 }
