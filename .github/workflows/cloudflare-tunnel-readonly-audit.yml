@@ -32,7 +32,7 @@ jobs:
           headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
           for hostname in shopnoltd.dpdns.org api.shopnoltd.dpdns.org devices.shopnoltd.dpdns.org auth.shopnoltd.dpdns.org remote.shopnoltd.dpdns.org; do
             response="$(curl --fail-with-body --silent --show-error "${headers[@]}" --get "$api/zones/$CLOUDFLARE_ZONE_ID/dns_records" --data-urlencode "name=$hostname" --data-urlencode "per_page=100")"
-            jq -r --arg host "$hostname" '.result[] | "DNS host=($host) type=(.type) target=(.content) proxied=(.proxied)"' <<<"$response"
+            jq -r --arg host "$hostname" '.result[] | "DNS host=\($host) type=\(.type) target=\(.content) proxied=\(.proxied)"' <<<"$response"
           done
 
       - name: Read tunnel metadata and active connector grouping (no changes)
@@ -43,21 +43,34 @@ jobs:
           headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
           tunnel="$(curl --silent --show-error "${headers[@]}" "$api/accounts/$CLOUDFLARE_ACCOUNT_ID/cfd_tunnel/$CLOUDFLARE_TUNNEL_ID")"
           if jq -e '.success == true' <<<"$tunnel" >/dev/null; then
-            jq -r '.result | "TUNNEL id=(.id) status=(.status) config_source=(.config_src)"' <<<"$tunnel"
+            jq -r '.result | "TUNNEL id=\(.id) status=\(.status) config_source=\(.config_src)"' <<<"$tunnel"
           else
             echo "TUNNEL_METADATA_READ_UNAVAILABLE (token may not have Tunnel:Read permission)"
           fi
 
           connections="$(curl --silent --show-error "${headers[@]}" "$api/accounts/$CLOUDFLARE_ACCOUNT_ID/cfd_tunnel/$CLOUDFLARE_TUNNEL_ID/connections")"
           if jq -e '.success == true' <<<"$connections" >/dev/null; then
-            jq -r '[.result[]] | group_by(.client_id)[] | "CONNECTOR connections=(length) version=(.[0].client_version // "unknown") colo=([.[].colo_name // "unknown"] | unique | join(",")) pending_reconnect=([.[].is_pending_reconnect // false] | any)"' <<<"$connections"
+            jq -r '[.result[]] | group_by(.client_id)[] | "CONNECTOR connections=\(length) version=\(.[0].client_version // "unknown") colo=\([.[].colo_name // "unknown"] | unique | join(",")) pending_reconnect=\([.[].is_pending_reconnect // false] | any)"' <<<"$connections"
           else
             echo "TUNNEL_CONNECTION_READ_UNAVAILABLE (token may not have Tunnel:Read permission)"
           fi
 
           config="$(curl --silent --show-error "${headers[@]}" "$api/accounts/$CLOUDFLARE_ACCOUNT_ID/cfd_tunnel/$CLOUDFLARE_TUNNEL_ID/configurations")"
           if jq -e '.success == true' <<<"$config" >/dev/null; then
-            jq -r '.result.config.ingress[]? | "REMOTE_INGRESS hostname=(.hostname // "*") path=(.path // "ALL") service=(.service)"' <<<"$config"
+            jq -r '.result.config.ingress[]? | "REMOTE_INGRESS hostname=\(.hostname // "*") path=\(.path // "ALL") service=\(.service)"' <<<"$config"
           else
             echo "REMOTE_TUNNEL_CONFIG_READ_UNAVAILABLE (local-managed tunnels may not expose a remote config)"
+          fi
+      - name: Read Cloudflare Pages projects and domain bindings (no changes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          api="https://api.cloudflare.com/client/v4"
+          headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+          pages="$(curl --silent --show-error "${headers[@]}" "$api/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects" || true)"
+          if jq -e '.success == true' <<<"$pages" >/dev/null; then
+            jq -r '.result[] | "PAGES project=\(.name) domains=\([.domains[]?] | join(","))"' <<<"$pages"
+          else
+            echo "PAGES_PROJECT_READ_UNAVAILABLE (token may not have Pages:Read permission)"
           fi
