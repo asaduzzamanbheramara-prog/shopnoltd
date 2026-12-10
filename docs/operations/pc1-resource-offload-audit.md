@@ -141,3 +141,15 @@ The patch stores browser configuration in browser localStorage, namespaced by th
 The IP route remains direct unless a separately configured route is selected; the patch does not provide a USA rotating-IP provider or prove USA network egress. Country, timezone, locale, currency and browser GPS simulation are independent browser settings; they do not change the actual public IP or physical device location. The device selector intentionally shows no verified cloud worker as registered. Do not represent the feature as cloud browser migration or rotating-USA-IP capability.
 
 No production deploy or image promotion was observed in the PR #951 checks. Keep it Draft until the desired persistence scope, real egress capability, and target worker registration are separately resolved and tested.
+
+
+## Follow-up source audit: backup and cloud-routing workflow boundaries
+
+A second source-only review of the current `main` branch clarified which existing workflows are safe cloud-side checks and which ones touch PC-1 or mutate routing:
+
+- `.github/workflows/postgres-backup.yml` runs on `[self-hosted, linux]`. It exports PostgreSQL databases and global roles, encrypts the dumps, creates SHA-256 and keyed HMAC sidecars, verifies decryption/archive contents, and publishes encrypted artifacts to a separate private GitHub repository. This is database backup coverage, not a PVC/PV filesystem backup or volume snapshot. Dispatching it would execute on the PC-1 self-hosted runner; it was not dispatched.
+- `.github/workflows/cloudflare-tunnel-readonly-audit.yml` runs on `ubuntu-latest` and is read-only by its checked steps: DNS targets, tunnel metadata/connections/configuration, and Pages domain bindings. It is a candidate for a cloud-hosted read-only check when its required Cloudflare credentials are available. It was not dispatched in this review.
+- `.github/workflows/route-agent-browser-to-render.yml` is **not** a health-only workflow. Its dispatch path can attach a Render custom domain and create/update the `agent.shopnoltd.dpdns.org` DNS record to point at the existing Render Agent Dashboard service. This does not prove a Chromium worker is registered, nor does it migrate browser execution. Do not dispatch it as a browser migration or health check; any route change requires a separate approved cutover plan and verified worker endpoint.
+- `ops/backup/publish_github_backup.py` deliberately requires a separate private destination repository, publishes encrypted backup artifacts, and uses a normal fast-forward push rather than rewriting backup history. Keep the encryption key outside the repository and never print it in workflow logs.
+
+**Operational decision:** use GitHub-hosted read-only audits for Cloudflare metadata where available; keep self-hosted PC-1 workflows idle until PC-1/WSL stability and explicit local read-only approval; do not run DNS/Render routing workflows as a proxy for worker registration. No workflow was dispatched and no backup, DNS, Render domain, or production state was changed during this follow-up.
