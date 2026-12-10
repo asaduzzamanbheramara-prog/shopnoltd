@@ -93,3 +93,16 @@ The following additional dependencies were confirmed from the current default-br
 6. Retain the PC-1 tunnel, ingress and workloads as rollback until traffic parity and stability are proven.
 
 No live routing, service, replica, secret, DNS or deployment change was made during this source audit.
+
+
+## Existing live-audit workflow availability and execution boundary
+
+A source review found existing read-only GitHub Actions workflows:
+
+- `.github/workflows/read-only-k3s-inventory.yml` is manually dispatched and runs on `[self-hosted, linux]`. It collects node and workload state, PVC metadata/status, and (when metrics-server is available) node/pod metrics. It also runs a read-only PostgreSQL database-size query and uploads a short-retention inventory artifact. It does not measure PVC filesystem bytes used.
+- `.github/workflows/production-cluster-readonly-audit.yml` also runs on `[self-hosted, linux]`; it collects node/pod metrics, allocated requests/limits, PVC metadata/capacity, and selected service readiness metadata. It does not collect PVC filesystem bytes used.
+- `.github/workflows/pc1-readonly-resource-audit.yml` runs on `[self-hosted, linux]` and includes WSL memory/process snapshots, local ingress probes, Kubernetes pod/node metrics, and PVC status/capacity metadata.
+
+The repository's runner documentation identifies this self-hosted runner as the bridge to the private PC-1 K3s cluster. These workflows are therefore not GitHub-hosted cloud measurements: dispatching them would execute commands on the local runner/PC-1 environment. Given the previously reported WSL hangs and low available host memory, none was dispatched in this task. No PC/WSL command was run.
+
+**Measurement gap:** PVC metadata/capacity is not actual volume usage. A future dedicated read-only storage audit should report filesystem used/available bytes from the mounted volume or storage backend without reading application file contents, printing secrets, or altering mounts. It should be separately reviewed and run only when PC-1/WSL is stable and the user explicitly approves that local read-only execution.
