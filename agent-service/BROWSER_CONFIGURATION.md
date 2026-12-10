@@ -35,7 +35,7 @@ Browser contexts remain temporary and are closed after each task. Durable cross-
 - Profile: isolated temporary session
 - Mode: Auto (country selection selects the catalog default locale, currency, and timezone; unsupported infrastructure remains disabled)
 
-Users may manually override supported country, locale, currency, timezone, and GPS settings. The Bangladesh defaults are BD / bn_BD / BDT / Asia/Dhaka, with curated Dhaka GPS coordinates.
+Users may manually override supported country, locale, currency, timezone, and GPS settings. Selecting Bangladesh (BD) in Auto mode selects bn_BD / BDT / Asia/Dhaka and the curated Dhaka GPS coordinates. Curated GPS coordinates are currently available only for the US and Bangladesh; other countries default to geolocation disabled until the user enters coordinates manually.
 
 ## Safety
 
