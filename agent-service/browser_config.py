@@ -5,6 +5,7 @@ claims that locale emulation changes the worker's network egress IP.
 """
 from __future__ import annotations
 
+from datetime import date
 from functools import lru_cache
 from zoneinfo import available_timezones
 from babel.core import get_global
@@ -15,6 +16,8 @@ _ENGLISH = Locale("en")
 _TERRITORIES = _ENGLISH.territories
 _TERRITORY_ZONES = get_global("territory_zones")
 _LANGUAGES = _ENGLISH.languages
+_TERRITORY_CURRENCIES = get_global("territory_currencies")
+_TERRITORY_LANGUAGES = get_global("territory_languages")
 _TIMEZONES = available_timezones()
 _DEFAULT_COUNTRY = "US"
 _DEFAULT_LOCALE = "en_US"
@@ -34,6 +37,52 @@ def _english_name(mapping: dict, code: str) -> str:
     return str(value)
 
 
+def _country_defaults(code: str) -> dict:
+    """Return CLDR-backed market defaults without pretending GPS changes IP."""
+    zones = list(dict.fromkeys(z for z in _TERRITORY_ZONES.get(code, []) if z in _TIMEZONES))
+    timezone = _DEFAULT_TIMEZONE if code == "US" else (zones[0] if zones else "UTC")
+
+    today = date.today()
+    currency = _DEFAULT_CURRENCY
+    for item in _TERRITORY_CURRENCIES.get(code, []):
+        if len(item) < 4:
+            continue
+        candidate, starts, ends, tender = item[:4]
+        if tender and (starts is None or starts <= today) and (ends is None or ends >= today):
+            if candidate in _SUPPORTED_CURRENCIES:
+                currency = candidate
+                break
+
+    language_rows = _TERRITORY_LANGUAGES.get(code, [])
+    language_rows = sorted(
+        language_rows,
+        key=lambda item: (
+            item.get("official_status") not in {"official", "de_facto_official"},
+            -(item.get("population_percent") or 0),
+        ),
+    )
+    language = language_rows[0].get("language") if language_rows else "en"
+    preferred_locale = f"{language}_{code}"
+    locale = preferred_locale if preferred_locale in locale_identifiers() else (
+        language if language in _LANGUAGES else _DEFAULT_LOCALE
+    )
+
+    # Only publish coordinates for locations deliberately curated and tested.
+    # Other countries require the user to enter a city/location manually.
+    geolocation = {
+        "US": {"latitude": 40.7128, "longitude": -74.0060},
+        "BD": {"latitude": 23.8103, "longitude": 90.4125},
+    }.get(code)
+    return {
+        "timezone": timezone,
+        "locale": locale,
+        "currency": currency,
+        "geolocation_enabled": geolocation is not None,
+        "latitude": (geolocation or {}).get("latitude", 0.0),
+        "longitude": (geolocation or {}).get("longitude", 0.0),
+    }
+
+
 @lru_cache(maxsize=1)
 def build_catalog() -> dict:
     countries = []
@@ -41,11 +90,17 @@ def build_catalog() -> dict:
         if not (isinstance(code, str) and len(code) == 2 and code.isalpha()):
             continue
         zones = list(dict.fromkeys(z for z in _TERRITORY_ZONES.get(code, []) if z in _TIMEZONES))
+        defaults = _country_defaults(code)
         countries.append({
             "code": code,
             "name": str(name),
             "timezones": zones,
-            "default_timezone": zones[0] if zones else "UTC",
+            "default_timezone": defaults["timezone"],
+            "default_locale": defaults["locale"],
+            "default_currency": defaults["currency"],
+            "default_geolocation_enabled": defaults["geolocation_enabled"],
+            "default_latitude": defaults["latitude"],
+            "default_longitude": defaults["longitude"],
         })
     countries.sort(key=lambda item: item["name"].casefold())
 
@@ -110,7 +165,7 @@ def build_catalog() -> dict:
         "defaults": {
             "country": _DEFAULT_COUNTRY, "locale": _DEFAULT_LOCALE,
             "timezone": _DEFAULT_TIMEZONE, "currency": _DEFAULT_CURRENCY,
-            "geolocation_enabled": True, **_DEFAULT_GEOLOCATION,
+            **_country_defaults(_DEFAULT_COUNTRY),
             "ip_route": "direct", "browser_engine": "chromium",
             "operating_system": "linux", "platform": "desktop",
             "profile": "isolated-session", "mode": "auto",
@@ -127,7 +182,8 @@ def normalize_config(raw: dict | None) -> dict:
     if country_entry is None:
         raise ValueError("unsupported country code")
 
-    locale = str(raw.get("locale") or _DEFAULT_LOCALE).replace("-", "_")
+    country_defaults = _country_defaults(country)
+    locale = str(raw.get("locale") or country_defaults["locale"]).replace("-", "_")
     if locale not in catalog["locales"]:
         # Accept a known language-only locale when Babel has it.
         language = locale.split("_", 1)[0]
@@ -135,18 +191,18 @@ def normalize_config(raw: dict | None) -> dict:
             raise ValueError("unsupported locale")
         locale = language
 
-    timezone = str(raw.get("timezone") or (_DEFAULT_TIMEZONE if country == _DEFAULT_COUNTRY else country_entry["default_timezone"]))
+    timezone = str(raw.get("timezone") or country_defaults["timezone"])
     if timezone not in _TIMEZONES:
         raise ValueError("unsupported IANA timezone")
 
-    currency = str(raw.get("currency") or _DEFAULT_CURRENCY).upper()
+    currency = str(raw.get("currency") or country_defaults["currency"]).upper()
     if currency not in _SUPPORTED_CURRENCIES:
         raise ValueError("unsupported currency code")
 
-    geolocation_enabled = raw.get("geolocation_enabled", True) is True
+    geolocation_enabled = raw.get("geolocation_enabled", country_defaults["geolocation_enabled"]) is True
     try:
-        latitude = float(raw.get("latitude", _DEFAULT_GEOLOCATION["latitude"]))
-        longitude = float(raw.get("longitude", _DEFAULT_GEOLOCATION["longitude"]))
+        latitude = float(raw.get("latitude", country_defaults["latitude"]))
+        longitude = float(raw.get("longitude", country_defaults["longitude"]))
     except (TypeError, ValueError):
         raise ValueError("geolocation coordinates must be numbers")
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
