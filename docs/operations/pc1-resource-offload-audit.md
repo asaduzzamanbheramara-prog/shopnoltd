@@ -119,3 +119,14 @@ The following current official limits rule out treating the free services as a c
 **Decision:** Cloudflare Workers/Pages remain suitable for static assets, lightweight API adapters and routing logic. Cloudflare Browser Run Free may be used for tightly bounded short browser tasks or a proof-of-concept, but its daily minutes and timeout are not a drop-in replacement for the persistent Shopnoltd Agent Browser service. Render Free is also not suitable as a production persistent browser worker. Do not deploy a continuous browser worker to either free tier or change production routes on this evidence alone.
 
 A viable fully free long-term, continuously available cloud Chromium host has not been verified in the current approved provider set. Until one is proven, retain the existing runtime and optimize only after live resource measurement; do not claim a free cloud migration is available.
+
+
+### Critical storage safety evidence from disaster-recovery documentation
+
+- A read-only live inventory dated 2026-11-25 recorded 49 PVCs, all Bound, across PostgreSQL, MongoDB, Redis, MinIO, Keycloak, Gitea, mail, code-server, monitoring and application data. This is a dated historical inventory, not a current live measurement.
+- The matching PVs reported reclaim policy `Delete`. Never delete/recreate a PVC or PV as a cleanup or capacity experiment; doing so can destroy its backing data.
+- The `local-path` and `standard` StorageClasses were documented with `allowVolumeExpansion=false`. Do not attempt a PVC size increase without a separately designed and tested storage migration procedure.
+- The verified backup workflow does not include PVC/PV file data or volume snapshots. A Bound claim is not evidence that its contents are backed up or restorable.
+- The selected PVC capacity examples above are not a complete inventory of the 49 claims and must not be summed or treated as current actual usage.
+
+**Storage decision:** no PVC deletion, resize, reclaim-policy change, or storage-class mutation is permitted as part of this offload audit. First obtain a safe current read-only filesystem-usage inventory and a tested application-consistent backup/restore plan for each stateful workload.
