@@ -130,3 +130,14 @@ A viable fully free long-term, continuously available cloud Chromium host has no
 - The selected PVC capacity examples above are not a complete inventory of the 49 claims and must not be summed or treated as current actual usage.
 
 **Storage decision:** no PVC deletion, resize, reclaim-policy change, or storage-class mutation is permitted as part of this offload audit. First obtain a safe current read-only filesystem-usage inventory and a tested application-consistent backup/restore plan for each stateful workload.
+
+
+### Agent Browser configuration PR #951 review (source and CI only)
+
+The latest reviewed PR #951 revision passed its eight observed workflow runs: browser configuration unit tests, Kubernetes validation, CI, security scan, secret guard, auth/session tests, cross-platform app builds, and image build. Image promotion and desktop release publishing were skipped, so these checks do not mean a production image was promoted or deployed.
+
+The patch stores browser configuration in browser localStorage, namespaced by the signed-in JWT subject. This preserves settings within that browser profile, but is not server-side persistence and does not synchronize settings across devices or browsers. The browser UI restores the saved config to the Agent Service over its WebSocket connection; cross-device consistency would require an authenticated server-side profile/config store and explicit ownership/authorization tests.
+
+The IP route remains direct unless a separately configured route is selected; the patch does not provide a USA rotating-IP provider or prove USA network egress. Country, timezone, locale, currency and browser GPS simulation are independent browser settings; they do not change the actual public IP or physical device location. The device selector intentionally shows no verified cloud worker as registered. Do not represent the feature as cloud browser migration or rotating-USA-IP capability.
+
+No production deploy or image promotion was observed in the PR #951 checks. Keep it Draft until the desired persistence scope, real egress capability, and target worker registration are separately resolved and tested.
