@@ -106,3 +106,16 @@ A source review found existing read-only GitHub Actions workflows:
 The repository's runner documentation identifies this self-hosted runner as the bridge to the private PC-1 K3s cluster. These workflows are therefore not GitHub-hosted cloud measurements: dispatching them would execute commands on the local runner/PC-1 environment. Given the previously reported WSL hangs and low available host memory, none was dispatched in this task. No PC/WSL command was run.
 
 **Measurement gap:** PVC metadata/capacity is not actual volume usage. A future dedicated read-only storage audit should report filesystem used/available bytes from the mounted volume or storage backend without reading application file contents, printing secrets, or altering mounts. It should be separately reviewed and run only when PC-1/WSL is stable and the user explicitly approves that local read-only execution.
+
+
+## Free-tier cloud runtime suitability (official provider limits checked 2026-12-10)
+
+The following current official limits rule out treating the free services as a continuously available production Chromium replacement:
+
+- **Render Free web services:** spin down after 15 minutes without inbound traffic; spin-up takes about one minute; local filesystem changes are lost on spin-down/restart/redeploy; no persistent disks, no scaling beyond one instance, and no background-worker service on the Free compute plan. Render explicitly says Free instances should not be used for production applications. Source: https://render.com/docs/free
+- **Cloudflare Browser Run / Browser Sessions on Workers Free:** 10 browser minutes per day, up to 3 concurrent browser sessions, one new browser instance every 20 seconds, and a 60-second browser timeout. Source: https://developers.cloudflare.com/browser-run/limits/ and https://developers.cloudflare.com/browser-run/pricing/
+- **Cloudflare Workers Free:** 100,000 requests/day, 10 ms CPU per invocation and 128 MB memory. This is appropriate for lightweight stateless request handling, not for hosting a full Chromium process. Source: https://developers.cloudflare.com/workers/platform/limits/
+
+**Decision:** Cloudflare Workers/Pages remain suitable for static assets, lightweight API adapters and routing logic. Cloudflare Browser Run Free may be used for tightly bounded short browser tasks or a proof-of-concept, but its daily minutes and timeout are not a drop-in replacement for the persistent Shopnoltd Agent Browser service. Render Free is also not suitable as a production persistent browser worker. Do not deploy a continuous browser worker to either free tier or change production routes on this evidence alone.
+
+A viable fully free long-term, continuously available cloud Chromium host has not been verified in the current approved provider set. Until one is proven, retain the existing runtime and optimize only after live resource measurement; do not claim a free cloud migration is available.
