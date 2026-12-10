@@ -28,6 +28,26 @@ async function freshToken() {
   return token && tokenExpiresInMs(token) > 0 ? token : null
 }
 
+function browserConfigStorageKey() {
+  try {
+    const token = localStorage.getItem('shopno_token')
+    const encoded = token?.split('.')[1]
+    if (!encoded) return null
+    const payload = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')))
+    const subject = String(payload.sub || '').trim()
+    return subject ? `shopno_agent_browser_config:${encodeURIComponent(subject)}` : null
+  } catch { return null }
+}
+
+function readSavedBrowserConfig() {
+  const key = browserConfigStorageKey()
+  if (!key) return null
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || 'null')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+  } catch { return null }
+}
+
 function describeApproval(tool, args) {
   if (!args) return tool
   if (args.action === 'open') return `Open this page in your browser:\n${args.url}`
@@ -118,14 +138,25 @@ export default function AgentWorkspace() {
         break
       case 'auth_ok': setStatus('connected'); retryRef.current = 0; break
       case 'models': setModelCatalog(Array.isArray(m.items) ? m.items : []); break
-      case 'browser_catalog':
+      case 'browser_catalog': {
         setBrowserCatalog(m.catalog || null)
-        setBrowserConfig(m.config || null)
+        const saved = readSavedBrowserConfig()
+        setBrowserConfig(saved || m.config || null)
+        if (saved && wsRef.current?.readyState === 1) {
+          setBrowserConfigStatus('Restoring settings saved in this browser…')
+          wsRef.current.send(JSON.stringify({ type: 'browser_config', config: saved }))
+        }
         break
-      case 'browser_config_saved':
+      }
+      case 'browser_config_saved': {
         setBrowserConfig(m.config || null)
-        setBrowserConfigStatus('Saved for this connection')
+        const key = browserConfigStorageKey()
+        if (key && m.config) {
+          try { localStorage.setItem(key, JSON.stringify(m.config)) } catch {}
+        }
+        setBrowserConfigStatus('Saved on this browser for this signed-in account')
         break
+      }
       case 'browser_config_error':
         if (m.config) setBrowserConfig(m.config)
         setBrowserConfigStatus(String(m.text || 'Configuration rejected'))
@@ -236,10 +267,14 @@ export default function AgentWorkspace() {
     const next = { ...browserConfig, [key]: value }
     if (key === 'country' && browserConfig.mode === 'auto') {
       const country = browserCatalog?.countries?.find((item) => item.code === value)
-      if (country?.default_timezone) next.timezone = country.default_timezone
-      const preferred = value === 'BD' ? 'bn_BD' : `en_${value}`
-      if (browserCatalog?.locales?.includes(preferred)) next.locale = preferred
-      else if (!browserCatalog?.locales?.includes(next.locale)) next.locale = 'en'
+      if (country) {
+        next.timezone = country.default_timezone || next.timezone
+        next.locale = country.default_locale || next.locale
+        next.currency = country.default_currency || next.currency
+        next.geolocation_enabled = country.default_geolocation_enabled === true
+        next.latitude = Number(country.default_latitude ?? 0)
+        next.longitude = Number(country.default_longitude ?? 0)
+      }
     }
     setBrowserConfig(next)
     setBrowserConfigStatus('Saving…')
@@ -305,6 +340,11 @@ export default function AgentWorkspace() {
                 {browserCatalog.languages.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
               </select>
             </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Default currency
+              <select value={browserConfig.currency || 'USD'} onChange={(e) => updateBrowserConfig('currency', e.target.value)} style={smallBtn}>
+                {(browserCatalog.currencies || ['USD', 'BDT']).map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Locale
               <select value={browserConfig.locale} onChange={(e) => updateBrowserConfig('locale', e.target.value)} style={smallBtn}>
                 {browserCatalog.locales.map((item) => <option key={item} value={item}>{item.replace('_', '-')}</option>)}
@@ -315,14 +355,26 @@ export default function AgentWorkspace() {
                 {(browserCatalog.timezones || ['UTC']).map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
             </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Browser GPS simulation
+              <select value={browserConfig.geolocation_enabled ? 'enabled' : 'disabled'} onChange={(e) => updateBrowserConfig('geolocation_enabled', e.target.value === 'enabled')} style={smallBtn}>
+                <option value="enabled">Enabled · browser location only</option><option value="disabled">Disabled · choose a location first</option>
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Latitude
+              <input type="number" min="-90" max="90" step="0.000001" value={browserConfig.latitude} onChange={(e) => updateBrowserConfig('latitude', Number(e.target.value))} style={smallBtn} disabled={!browserConfig.geolocation_enabled} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Longitude
+              <input type="number" min="-180" max="180" step="0.000001" value={browserConfig.longitude} onChange={(e) => updateBrowserConfig('longitude', Number(e.target.value))} style={smallBtn} disabled={!browserConfig.geolocation_enabled} />
+            </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>IP route
               <select value={browserConfig.ip_route} onChange={(e) => updateBrowserConfig('ip_route', e.target.value)} style={smallBtn}>
                 {browserCatalog.ip_routes.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.label}{item.available ? '' : ' · not configured'}</option>)}
               </select>
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Device / worker
-              <select value="shopnoltd-pc-1" disabled style={smallBtn}>
-                {browserCatalog.device_targets.map((item) => <option key={item.id} value={item.id}>{item.label}{item.available ? '' : ' · offline / unregistered'}</option>)}
+              <select value="" disabled style={smallBtn}>
+                <option value="">No verified cloud browser worker registered</option>
+                {browserCatalog.device_targets.filter((item) => item.available && item.id !== 'shopnoltd-pc-1' && item.id !== 'realme-35').map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Operating system
