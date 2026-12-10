@@ -72,6 +72,40 @@ class BrowserConfigTests(unittest.TestCase):
         self.assertEqual(config["country"], "US")
         self.assertEqual(config["timezone"], "Asia/Dhaka")
 
+    def test_country_defaults_are_coherent_for_us_and_bangladesh(self):
+        us = normalize_config({"country": "US"})
+        self.assertEqual(us["locale"], "en_US")
+        self.assertEqual(us["currency"], "USD")
+        self.assertEqual(us["timezone"], "America/New_York")
+        self.assertAlmostEqual(us["latitude"], 40.7128)
+        self.assertAlmostEqual(us["longitude"], -74.0060)
+
+        bangladesh = normalize_config({"country": "BD"})
+        self.assertEqual(bangladesh["locale"], "bn_BD")
+        self.assertEqual(bangladesh["currency"], "BDT")
+        self.assertEqual(bangladesh["timezone"], "Asia/Dhaka")
+        self.assertTrue(bangladesh["geolocation_enabled"])
+        self.assertAlmostEqual(bangladesh["latitude"], 23.8103)
+        self.assertAlmostEqual(bangladesh["longitude"], 90.4125)
+
+    def test_country_without_curated_coordinates_does_not_reuse_new_york_gps(self):
+        config = normalize_config({"country": "GB"})
+        self.assertFalse(config["geolocation_enabled"])
+        self.assertEqual(config["latitude"], 0.0)
+        self.assertEqual(config["longitude"], 0.0)
+
+    def test_explicit_manual_overrides_are_preserved(self):
+        config = normalize_config({
+            "country": "BD", "locale": "en_US", "timezone": "Asia/Kolkata",
+            "currency": "USD", "geolocation_enabled": True,
+            "latitude": 22.5726, "longitude": 88.3639,
+        })
+        self.assertEqual(config["locale"], "en_US")
+        self.assertEqual(config["timezone"], "Asia/Kolkata")
+        self.assertEqual(config["currency"], "USD")
+        self.assertAlmostEqual(config["latitude"], 22.5726)
+        self.assertAlmostEqual(config["longitude"], 88.3639)
+
     def test_catalog_exposes_complete_iana_timezone_set(self):
         catalog = build_catalog()
         self.assertIn("Asia/Dhaka", catalog["timezones"])
