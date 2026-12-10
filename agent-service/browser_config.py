@@ -66,15 +66,18 @@ def _country_defaults(code: str) -> dict:
                 currency = candidate
                 break
 
-    language_rows = _TERRITORY_LANGUAGES.get(code, [])
-    language_rows = sorted(
-        language_rows,
-        key=lambda item: (
-            item.get("official_status") not in {"official", "de_facto_official"},
-            -(item.get("population_percent") or 0),
-        ),
-    )
-    language = language_rows[0].get("language") if language_rows else "en"
+    language_map = _TERRITORY_LANGUAGES.get(code, {})
+    if isinstance(language_map, dict):
+        language_rows = sorted(
+            language_map.items(),
+            key=lambda item: (
+                item[1].get("official_status") not in {"official", "de_facto_official"},
+                -(item[1].get("population_percent") or 0),
+            ),
+        )
+        language = language_rows[0][0] if language_rows else "en"
+    else:
+        language = "en"
     preferred_locale = f"{language}_{code}"
     locale = preferred_locale if preferred_locale in locale_identifiers() else (
         language if language in _LANGUAGES else _DEFAULT_LOCALE
