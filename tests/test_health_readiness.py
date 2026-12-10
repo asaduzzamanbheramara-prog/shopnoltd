@@ -1,6 +1,8 @@
 import json
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
 
 
 class HealthReadinessTests(unittest.TestCase):
@@ -63,6 +65,28 @@ class HealthReadinessTests(unittest.TestCase):
         combined = json.dumps(live) + ready.body.decode("utf-8")
         for forbidden in ("DATABASE_URL", "postgresql://", "password", "hostname"):
             self.assertNotIn(forbidden, combined.lower())
+
+
+    def test_http_health_route_returns_200_when_database_is_unavailable(self):
+        with patch.object(self.main, "state_store") as store:
+            store.enabled = False
+            store.health.return_value = "unavailable"
+            with TestClient(self.main.app) as client:
+                response = client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "alive")
+
+    def test_http_readyz_route_returns_503_when_database_is_unavailable(self):
+        with patch.object(self.main, "state_store") as store:
+            store.enabled = False
+            store.health.return_value = "unavailable"
+            with TestClient(self.main.app) as client:
+                response = client.get("/readyz")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "not_ready")
+        self.assertEqual(response.json()["persistence"], "unavailable")
 
 
 if __name__ == "__main__":
