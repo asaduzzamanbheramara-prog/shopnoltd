@@ -69,18 +69,21 @@ class HealthReadinessTests(unittest.TestCase):
 
     def test_http_health_route_returns_200_when_database_is_unavailable(self):
         with patch.object(self.main, "state_store") as store:
-            store.enabled = False
+            store.enabled = True
             store.health.return_value = "unavailable"
+            store.load.side_effect = AssertionError("health must bypass persistence middleware")
             with TestClient(self.main.app) as client:
                 response = client.get("/health")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "alive")
+        store.load.assert_not_called()
 
     def test_http_readyz_route_returns_503_when_database_is_unavailable(self):
         with patch.object(self.main, "state_store") as store:
-            store.enabled = False
+            store.enabled = True
             store.health.return_value = "unavailable"
+            store.load.side_effect = AssertionError("readyz must bypass persistence middleware")
             with TestClient(self.main.app) as client:
                 response = client.get("/readyz")
 
