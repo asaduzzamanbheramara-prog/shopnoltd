@@ -24,20 +24,6 @@ class PostgresStateStore:
     def _connect(self):
         return psycopg2.connect(self.database_url, connect_timeout=8)
 
-    def initialize(self) -> None:
-        if not self.enabled:
-            return
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS shopnoltd_api_state (
-                    state_key TEXT PRIMARY KEY,
-                    state_value JSONB NOT NULL,
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """
-            )
-
     def acquire_write_lock(self):
         """Serialize API state mutations across all Render instances.
 
@@ -98,9 +84,11 @@ class PostgresStateStore:
             return "memory"
         try:
             with self._connect() as conn, conn.cursor() as cur:
-                cur.execute("SELECT 1")
-                cur.fetchone()
-            return "postgres"
+                cur.execute(
+                    "SELECT to_regclass('public.shopnoltd_api_state') IS NOT NULL"
+                )
+                schema_ready = cur.fetchone()[0]
+            return "postgres" if schema_ready else "unavailable"
         except Exception:
             return "unavailable"
 

@@ -42,24 +42,14 @@ state_store = PostgresStateStore()
 state_request_lock = asyncio.Lock()
 
 
-@app.on_event("startup")
-def load_persistent_state():
-    """Load the standalone API state when DATABASE_URL is configured."""
-    if not state_store.enabled:
-        return
-    state_store.initialize()
-    loaded = state_store.load(STATE_KEYS)
-    wallets_db.update(loaded.get("wallets", {}))
-    transactions_db.update(loaded.get("transactions", {}))
-    users_db.update(loaded.get("users", {}))
-    payment_methods_db.update(loaded.get("payment_methods", {}))
-    audit_log_db.extend(loaded.get("audit_log", []))
-    exchange_orders_db.update(loaded.get("exchange_orders", {}))
-
-
 @app.middleware("http")
 async def persist_state_after_request(request: Request, call_next):
     """Refresh durable state per request and serialize every mutation safely."""
+    # Probe endpoints must remain available even when the persistence schema is
+    # missing or PostgreSQL is unavailable. They perform no state operations.
+    if request.url.path in {"/health", "/readyz"}:
+        return await call_next(request)
+
     is_mutation = request.method not in {"GET", "HEAD", "OPTIONS"}
     if is_mutation and not state_store.enabled:
         return JSONResponse(
@@ -386,16 +376,36 @@ def root():
 
 @app.get("/health")
 def health():
-    persistence = state_store.health()
+    """Liveness probe: report process health without depending on PostgreSQL."""
     return {
-        "status": "healthy" if persistence == "postgres" else "degraded",
+        "status": "alive",
         "service": "shopnoltd-platform",
-        "persistence": persistence,
+        "persistence_configured": state_store.enabled,
         "wallets": len(wallets_db),
         "transactions": len(transactions_db),
         "users": len(users_db),
         "exchange_orders": len(exchange_orders_db),
         "audit_logs": len(audit_log_db),
+    }
+
+
+@app.get("/readyz")
+def readyz():
+    """Readiness probe: require a working durable PostgreSQL connection."""
+    persistence = state_store.health()
+    if persistence != "postgres":
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "service": "shopnoltd-platform",
+                "persistence": persistence,
+            },
+        )
+    return {
+        "status": "ready",
+        "service": "shopnoltd-platform",
+        "persistence": "postgres",
     }
 
 
