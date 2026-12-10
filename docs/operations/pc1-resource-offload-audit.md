@@ -71,3 +71,25 @@ Code Server and Ollama deployments are declared with zero replicas in the inspec
 ## Exit criteria
 
 The migration is complete only when the replacement worker/database/storage is proven healthy in the cloud, user-facing routes and auth work, data parity and rollback are verified, and the corresponding local workload is safely retired. Record before/after PC-1 RAM and disk measurements to quantify actual relief.
+
+
+## Verified runtime dependency chain (repository source audit)
+
+The following additional dependencies were confirmed from the current default-branch Kubernetes manifests and the existing cloud-migration Phase 1 document. These are source declarations, not live-cluster observations:
+
+- **Agent Browser:** one Browserless Chromium replica; memory request 384 MiB and limit 1 GiB. Its `/dev/shm` is a memory-backed emptyDir with a declared 256 MiB size limit, so its memory pressure is not represented by the container memory limit alone. Its temporary `/tmp` volume has a 512 MiB size limit.
+- **Agent Service:** one replica because UI sockets and run locks are in-memory. It connects to Browserless at the cluster-only `agent-browser.shopno-apps.svc.cluster.local:3000`, LiteLLM at `litellm-proxy.shopno-ai.svc.cluster.local:4000/v1`, and AI model catalog at `ai-platform.shopno-platform.svc.cluster.local`. It also depends on Keycloak and an MCP public resource URL. Its workspace is an ephemeral volume with a 1 GiB size limit.
+- **Cloudflare Tunnel:** the repository config sends the public API, auth and many application hostnames through the local ingress at `127.0.0.1:30849`. The main web portal has a Render static-site origin, but selected dynamic paths still route to local ingress. Moving only the dashboard or static site therefore does not remove the PC-1 tunnel/ingress dependency.
+- **Cloudflare Tunnel resources:** the declared request is 32 MiB and limit 128 MiB. Although small, it is a critical network dependency for the hostnames routed through it; do not scale it down or remove it as a RAM optimization without a replacement route and rollback.
+- **Agent Browser / Agent Service cutover:** a cloud browser endpoint alone is insufficient. The cloud Agent Service must resolve and authenticate to browser, model catalog, LiteLLM, Keycloak and MCP endpoints; CDP compatibility, WebSocket connectivity, per-user context isolation, and session cleanup must pass before route changes.
+
+### Migration order refinement
+
+1. Inventory and prove cloud equivalents for LiteLLM, AI model catalog, Keycloak and MCP before moving Agent Service.
+2. Prove a private cloud Browserless/CDP endpoint and cloud-to-browser WebSocket connectivity; do not expose unauthenticated Chromium publicly.
+3. Validate two simultaneous users, separate browser contexts, cleanup, reconnects, and browser memory under the actual free-tier limit.
+4. Move Agent Service only after every dependency is cloud-reachable and its in-memory single-replica behavior is preserved.
+5. Migrate Cloudflare hostname/path routing in small reversible groups only after the replacement origin passes health, auth, API, and WebSocket tests.
+6. Retain the PC-1 tunnel, ingress and workloads as rollback until traffic parity and stability are proven.
+
+No live routing, service, replica, secret, DNS or deployment change was made during this source audit.
