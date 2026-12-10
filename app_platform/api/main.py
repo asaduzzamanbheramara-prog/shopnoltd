@@ -386,16 +386,36 @@ def root():
 
 @app.get("/health")
 def health():
-    persistence = state_store.health()
+    """Liveness probe: report process health without depending on PostgreSQL."""
     return {
-        "status": "healthy" if persistence == "postgres" else "degraded",
+        "status": "alive",
         "service": "shopnoltd-platform",
-        "persistence": persistence,
+        "persistence_configured": state_store.enabled,
         "wallets": len(wallets_db),
         "transactions": len(transactions_db),
         "users": len(users_db),
         "exchange_orders": len(exchange_orders_db),
         "audit_logs": len(audit_log_db),
+    }
+
+
+@app.get("/readyz")
+def readyz():
+    """Readiness probe: require a working durable PostgreSQL connection."""
+    persistence = state_store.health()
+    if persistence != "postgres":
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "service": "shopnoltd-platform",
+                "persistence": persistence,
+            },
+        )
+    return {
+        "status": "ready",
+        "service": "shopnoltd-platform",
+        "persistence": "postgres",
     }
 
 
