@@ -42,13 +42,26 @@ def _country_defaults(code: str) -> dict:
     zones = list(dict.fromkeys(z for z in _TERRITORY_ZONES.get(code, []) if z in _TIMEZONES))
     timezone = _DEFAULT_TIMEZONE if code == "US" else (zones[0] if zones else "UTC")
 
-    today = date.today()
+    today_key = (date.today().year, date.today().month, date.today().day)
+
+    def cldr_date_key(value):
+        if value is None:
+            return None
+        if isinstance(value, (tuple, list)):
+            parts = tuple(int(part) for part in value)
+            return (parts + (1, 1, 1))[:3]
+        if isinstance(value, date):
+            return (value.year, value.month, value.day)
+        return None
+
     currency = _DEFAULT_CURRENCY
     for item in _TERRITORY_CURRENCIES.get(code, []):
         if len(item) < 4:
             continue
         candidate, starts, ends, tender = item[:4]
-        if tender and (starts is None or starts <= today) and (ends is None or ends >= today):
+        start_key = cldr_date_key(starts)
+        end_key = cldr_date_key(ends)
+        if tender and (start_key is None or start_key <= today_key) and (end_key is None or end_key >= today_key):
             if candidate in _SUPPORTED_CURRENCIES:
                 currency = candidate
                 break
