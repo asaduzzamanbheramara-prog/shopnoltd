@@ -104,6 +104,17 @@ export default function AutomationCenter() {
         {controls.map(item => <ActionCard key={item.title} item={item} />)}
       </section>
 
+
+      <section aria-label="Browser extension download" style={{ ...panel, marginTop: 18, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', gap: 16 }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MonitorPlay size={20} /><h2 style={{ margin: 0, fontSize: 20 }}>Shopnoltd Browser Session Connector</h2></div>
+          <p style={{ ...muted, marginBottom: 8 }}>Install the Chrome / Edge extension to pair this browser profile with your Shopnoltd device record and report connection presence. It does not read or control tabs, pages, files or the host computer.</p>
+          <p style={{ ...muted, marginTop: 0 }}>Version 0.1.1 · Free · Chromium Manifest V3 · One-time pairing from the Devices page</p>
+          <Link to="/devices" style={{ color: '#0369a1', fontWeight: 700, fontSize: 13 }}>Open Devices to create a pairing code →</Link>
+        </div>
+        <a href="/browser-session-connector-0.1.1.zip" download="Shopnoltd-Browser-Session-Connector-0.1.1.zip" style={{ display: 'inline-flex', justifyContent: 'center', alignItems: 'center', gap: 8, padding: '12px 18px', borderRadius: 10, background: '#0369a1', color: 'white', fontWeight: 800, textDecoration: 'none', whiteSpace: 'nowrap' }}>↓ Download ZIP</a>
+      </section>
+
       <section id="auto-country" style={{ ...panel, marginTop: 18, scrollMarginTop: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Globe2 size={20} /><h2 style={{ margin: 0, fontSize: 20 }}>Auto Country</h2></div>
         <p style={muted}>Country selection is intended for permitted regional QA, availability checks and user-authorized sessions. It must be backed by a verified worker with a matching region before traffic is routed.</p>
