@@ -28,10 +28,13 @@ data:
           noTLSVerify: false
       - hostname: domain.shopnoltd.dpdns.org
         service: http://127.0.0.1:30849
-      # The web portal uses the unified /api/v1 facade in K3s.
-      # The standalone Render API remains available on its onrender.com origin.
+      # API uses TLS to the local ingress NodePort with explicit SNI/Host.
+      # This prevents Nginx from selecting its default TLS virtual host.
       - hostname: api.shopnoltd.dpdns.org
-        service: http://127.0.0.1:30849
+        service: https://127.0.0.1:31098
+        originRequest:
+          httpHostHeader: api.shopnoltd.dpdns.org
+          originServerName: api.shopnoltd.dpdns.org
       - hostname: auth.shopnoltd.dpdns.org
         service: http://127.0.0.1:30849
       - hostname: billing.shopnoltd.dpdns.org
