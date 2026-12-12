@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           cd backup-source/backup
-          for file in timestamp.txt latest.dump.enc latest.dump.enc.sha256 latest.all-databases.tar.gz.enc latest.all-databases.tar.gz.enc.sha256 latest.kubernetes-secrets.json.enc latest.kubernetes-secrets.json.enc.sha256; do
+          for file in timestamp.txt latest.dump.enc latest.dump.enc.sha256 latest.dump.enc.hmac latest.all-databases.tar.gz.enc latest.all-databases.tar.gz.enc.sha256 latest.all-databases.tar.gz.enc.hmac latest.kubernetes-secrets.json.enc latest.kubernetes-secrets.json.enc.sha256 latest.kubernetes-secrets.json.enc.hmac; do
             test -s "$file" || { echo "::error::Required backup file missing: $file"; exit 1; }
           done
           timestamp="$(tr -d '\r\n' < timestamp.txt)"
@@ -85,6 +85,32 @@ jobs:
             actual="$(sha256sum "$file" | awk '{print $1}')"
             [[ "$expected" =~ ^[[:xdigit:]]{64}$ && "$expected" == "$actual" ]] || { echo "::error::Checksum mismatch: $file"; exit 1; }
           done
+          python3 - <<'PY'
+          import hashlib, hmac, os
+          from pathlib import Path
+
+          password = os.environ.get("BACKUP_ENCRYPTION_KEY", "")
+          if not password:
+              raise SystemExit("BACKUP_ENCRYPTION_KEY is required for HMAC verification")
+          context = b"Shopnoltd authenticated backup integrity v1\\0"
+          for name in (
+              "latest.dump.enc",
+              "latest.all-databases.tar.gz.enc",
+              "latest.kubernetes-secrets.json.enc",
+          ):
+              ciphertext = Path(name).read_bytes()
+              if len(ciphertext) < 16 or ciphertext[:8] != b"Salted__":
+                  raise SystemExit(f"Malformed OpenSSL ciphertext: {name}")
+              salt = ciphertext[8:16]
+              key = hashlib.pbkdf2_hmac(
+                  "sha256", password.encode(), context + salt, 600_000, dklen=32
+              )
+              expected = Path(name + ".hmac").read_text(encoding="ascii").strip()
+              actual = hmac.new(key, ciphertext, hashlib.sha256).hexdigest()
+              if not hmac.compare_digest(expected, actual):
+                  raise SystemExit(f"HMAC verification failed: {name}")
+              print(f"PASS: authenticated HMAC-SHA256 verified for {name}")
+          PY
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.dump.enc -out "$RUNNER_TEMP/shopnoltd.dump" -pass env:BACKUP_ENCRYPTION_KEY
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.all-databases.tar.gz.enc -out "$RUNNER_TEMP/shopnoltd-all-databases.tar.gz" -pass env:BACKUP_ENCRYPTION_KEY
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.kubernetes-secrets.json.enc -out "$RUNNER_TEMP/shopnoltd-secrets.json" -pass env:BACKUP_ENCRYPTION_KEY
