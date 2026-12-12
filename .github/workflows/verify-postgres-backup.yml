@@ -92,7 +92,7 @@ jobs:
           password = os.environ.get("BACKUP_ENCRYPTION_KEY", "")
           if not password:
               raise SystemExit("BACKUP_ENCRYPTION_KEY is required for HMAC verification")
-          context = b"Shopnoltd authenticated backup integrity v1\\0"
+          context = b"Shopnoltd authenticated backup integrity v1\0"
           for name in (
               "latest.dump.enc",
               "latest.all-databases.tar.gz.enc",
