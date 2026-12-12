@@ -28,6 +28,19 @@ The Agent Service previously required Playwright `chromium.connect_over_cdp()` a
 
 The existing root `Dockerfile` builds the Platform API, not Agent Service. Agent Service has its own `agent-service/Dockerfile`; a separate Render service would need that directory as its Docker context and Dockerfile path.
 
+## Database ownership and Neon cutover gate
+
+The repository's database-control-plane inventory identifies independent database layers across payment, billing, exchange, domain, auth, OAuth, tenant-router, gateway, API, mail, meeting, event, audit, worker, AI, mobile, and social/blog service families. The cross-service service matrix assigns different ownership and write boundaries to these domains. This is evidence that a single project/branch name must not be treated as proof that every service shares one database.
+
+The Neon project `shopnoltdapp` and its production branch are identified in the audited deployment inventory, but the Render API's `DATABASE_URL` value was intentionally not read. No source mapping or live connection evidence in this audit establishes that Render API, Agent Service, or all service-specific databases point to that Neon branch. Therefore:
+- Treat Neon as a candidate cloud PostgreSQL target, not as a verified universal/canonical database for all services.
+- Build a service-to-database ownership map from each service's non-secret configuration key names, migration history, schema owner, and deployment wiring. Never print or copy credential values.
+- Verify each service independently using a read-only identity/connectivity check, then document its schema, migration head, backup/restore path, tenant boundaries, and retention requirements.
+- Do not merge schemas, repoint multiple `DATABASE_URL` values, run migrations, or copy payment/auth/audit data until owners, compatibility, backup/restore, and rollback are proven.
+- Keep payment ledgers, wallets, transactions, webhooks, identity credentials, OAuth tokens, audit/event history, and tenant-routing state behind their service-owned APIs and existing safety boundaries.
+
+Relevant repository contracts: `docs/database-control-plane-inventory.md` and `docs/database-control-plane-service-matrix.md`. These are architecture inventories/contracts, not evidence of live database connectivity or a completed migration.
+
 ## Safety rules
 
 1. Do not power off, disconnect, resize, unregister, or delete PC-1, WSL, K3s, Kubernetes volumes, databases, secrets, or backups during migration.
