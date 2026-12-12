@@ -21,6 +21,7 @@ async def lifespan(app: FastAPI):
     async def _check_database():
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+    log.info("foundation-service.startup_dependency_retry_enabled", max_attempts=60, initial_delay_seconds=1, max_delay_seconds=10)
     await wait_for_dependencies("foundation-service", _check_database, redis_client)
     log.info("foundation-service.started", env=settings.env)
     yield
