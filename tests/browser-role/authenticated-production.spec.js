@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { createHmac } from 'node:crypto'
 
 const baseURL = process.env.SHOPNOLTD_BASE_URL || 'https://shopnoltd.dpdns.org'
+const apiBaseURL = process.env.SHOPNOLTD_API_BASE_URL || 'https://api.shopnoltd.dpdns.org'
 const adminUser = process.env.SHOPNOLTD_ADMIN_USERNAME
 const adminPassword = process.env.SHOPNOLTD_ADMIN_PASSWORD
 const userUser = process.env.SHOPNOLTD_USER_USERNAME
@@ -137,7 +138,7 @@ test('admin can inspect database schema inventory while protected row reads stay
   test.setTimeout(120000)
   await login(page, adminUser, adminPassword, adminTotpSecret, 'admin')
   const token = await page.evaluate(() => localStorage.getItem('shopno_token'))
-  const response = await page.request.get(`${baseURL}/api/v1/admin/database/live-catalog`, {
+  const response = await page.request.get(`${apiBaseURL}/api/v1/admin/database/live-catalog`, {
     headers: { Authorization: `Bearer ${token}` },
     timeout: 90000,
   })

@@ -33,6 +33,7 @@ on:
           - ai-platform
           - android-cloud-controller
           - android-cloud-gateway
+          - foundation-service
 
 permissions:
   contents: write
