@@ -116,7 +116,8 @@ jobs:
             local output_file="$2"
             shift 2
             local attempt rc=1
-            for attempt in 1 2 3; do
+            local delays=(0 10 20 40 60 90)
+            for attempt in 1 2 3 4 5; do
               rm -f "$output_file"
               echo "Exporting $label (attempt $attempt/3)"
               if "$@" > "$output_file" && test -s "$output_file"; then
@@ -125,10 +126,13 @@ jobs:
               else
                 rc=$?
                 echo "::warning::$label export attempt $attempt failed (exit $rc)"
-                sleep $((attempt * 5))
+                if (( attempt < 5 )); then
+                  echo "Waiting ${delays[$attempt]} seconds before retrying the Kubernetes exec stream."
+                  sleep "${delays[$attempt]}"
+                fi
               fi
             done
-            echo "::error::$label export failed after 3 attempts"
+            echo "::error::$label export failed after 5 attempts"
             return "$rc"
           }
 
