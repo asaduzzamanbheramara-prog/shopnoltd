@@ -202,7 +202,7 @@ jobs:
           # AI Platform is intentionally scaled to zero on the free-tier PC-1 cluster.
           # Do not treat its disabled endpoint as a production availability failure.
           - name: billing
-            url: https://billing.shopnoltd.dpdns.org/health
+            url: https://billing.shopnoltd.dpdns.org/healthz
             mode: health
           - name: payment-ui
             url: https://payment.shopnoltd.dpdns.org

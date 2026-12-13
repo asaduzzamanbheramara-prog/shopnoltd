@@ -12,7 +12,7 @@ declare -A SITES=(
   [chatwoot]="https://chatwoot.shopnoltd.dpdns.org/"
   [enketo]="https://enketo.shopnoltd.dpdns.org/"
   [n8n]="https://n8n.shopnoltd.dpdns.org/"
-  [billing]="https://billing.shopnoltd.dpdns.org/health"
+  [billing]="https://billing.shopnoltd.dpdns.org/healthz"
 )
 
 echo "================ HTTP STATUS + REDIRECTS ================"
