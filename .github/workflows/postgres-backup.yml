@@ -89,9 +89,22 @@ jobs:
           print("PASS: separate private GitHub backup repository verified.")
           PY
           test -f "${KUBECONFIG:-$HOME/.kube/config}" || { echo "::error::KUBECONFIG is missing."; exit 1; }
-          kubectl cluster-info >/dev/null
-          kubectl -n "$POSTGRES_NAMESPACE" get deployment "$POSTGRES_DEPLOYMENT" >/dev/null
-          kubectl auth can-i list secrets --all-namespaces | grep -qx yes
+          retry_cluster_check() {
+            local attempt rc=1
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              else
+                rc=$?
+              fi
+              echo "::warning::Kubernetes preflight check failed (attempt ${attempt}/3, exit ${rc})." >&2
+              if (( attempt < 3 )); then sleep "$((attempt * 5))"; fi
+            done
+            return "$rc"
+          }
+          retry_cluster_check kubectl cluster-info >/dev/null
+          retry_cluster_check kubectl -n "$POSTGRES_NAMESPACE" get deployment "$POSTGRES_DEPLOYMENT" >/dev/null
+          retry_cluster_check bash -o pipefail -c 'kubectl auth can-i list secrets --all-namespaces | grep -qx yes'
           bash ./ops/backup/check-postgres-storage.sh
           echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
 

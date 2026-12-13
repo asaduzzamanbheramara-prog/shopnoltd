@@ -8,7 +8,25 @@ POSTGRES_NAMESPACE="${POSTGRES_NAMESPACE:-shopno-data}"
 POSTGRES_DEPLOYMENT="${POSTGRES_DEPLOYMENT:-postgres}"
 MAX_USED_PERCENT="${MAX_USED_PERCENT:-80}"
 
-pod="$(kubectl -n "$POSTGRES_NAMESPACE" get pods \
+# Retry transient K3s API/TLS and exec-stream failures without skipping any
+# capacity or usage validation. Each check remains mandatory.
+kubectl_with_retry() {
+  local attempt rc=1
+  for attempt in 1 2 3; do
+    if kubectl "$@"; then
+      return 0
+    else
+      rc=$?
+    fi
+    echo "::warning::Kubernetes storage check command failed (attempt ${attempt}/3, exit ${rc})." >&2
+    if (( attempt < 3 )); then
+      sleep "$((attempt * 5))"
+    fi
+  done
+  return "$rc"
+}
+
+pod="$(kubectl_with_retry -n "$POSTGRES_NAMESPACE" get pods \
   -l app.kubernetes.io/name=postgres \
   -o jsonpath='{.items[0].metadata.name}')"
 
@@ -17,10 +35,10 @@ if [[ -z "$pod" ]]; then
   exit 1
 fi
 
-capacity="$(kubectl -n "$POSTGRES_NAMESPACE" get pvc postgres-data \
+capacity="$(kubectl_with_retry -n "$POSTGRES_NAMESPACE" get pvc postgres-data \
   -o jsonpath='{.status.capacity.storage}')"
 
-usage_line="$(kubectl -n "$POSTGRES_NAMESPACE" exec "$pod" -- \
+usage_line="$(kubectl_with_retry -n "$POSTGRES_NAMESPACE" exec --container=postgres "$pod" -- \
   sh -c 'df -P /var/lib/postgresql/data | tail -n 1')"
 
 used_percent="$(awk '{gsub(/%/,"",$5); print $5}' <<<"$usage_line")"
