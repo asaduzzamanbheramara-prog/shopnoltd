@@ -372,7 +372,7 @@ jobs:
           - { name: admin-portal, url: 'https://admin-portal.shopnoltd.dpdns.org' }
           - { name: devices, url: 'https://devices.shopnoltd.dpdns.org' }
           - { name: argocd, url: 'https://argocd.shopnoltd.dpdns.org' }
-          - { name: billing, url: 'https://billing.shopnoltd.dpdns.org/health' }
+          - { name: billing, url: 'https://billing.shopnoltd.dpdns.org/healthz' }
           - { name: payment, url: 'https://payment.shopnoltd.dpdns.org/healthz' }
           - { name: exchange, url: 'https://exchange.shopnoltd.dpdns.org/healthz' }
           - { name: domain, url: 'https://domain.shopnoltd.dpdns.org/healthz' }
