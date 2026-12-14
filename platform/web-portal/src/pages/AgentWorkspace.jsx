@@ -312,8 +312,17 @@ export default function AgentWorkspace() {
   }
 
   return (
-    <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', background: '#fff' }}>
-      <style>{`.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}`}</style>
+    <div className="shopno-agent-shell" style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', background: '#f8fafc', color: '#111827' }}>
+      <style>{`.shopno-agent-sidebar{width:228px;flex:0 0 228px;background:#f8fafc;border-right:1px solid #e5e7eb;display:flex;flex-direction:column;padding:14px 10px;gap:8px}.shopno-agent-sidebtn{display:flex;align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;border-radius:9px;background:transparent;color:#334155;text-align:left;font:600 13px system-ui;cursor:pointer}.shopno-agent-sidebtn[aria-current=true]{background:#e8edf5;color:#0f172a}.shopno-agent-main{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column;background:#fff}.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}@media(max-width:760px){.shopno-agent-sidebar{width:54px;flex-basis:54px;padding:10px 6px}.shopno-agent-sidebtn{justify-content:center;padding:11px 5px}.shopno-agent-sidebtn span{display:none}.shopno-agent-brand{display:none}}`}</style>
+      <aside className="shopno-agent-sidebar" aria-label="Workspace navigation">
+        <div className="shopno-agent-brand" style={{display:'flex',alignItems:'center',gap:9,padding:'5px 8px 16px',fontWeight:800,fontSize:15}}><span style={{width:30,height:30,borderRadius:9,display:'grid',placeItems:'center',background:'#111827',color:'#fff'}}><Bot size={18}/></span>Shopno Agent</div>
+        <button type="button" className="shopno-agent-sidebtn" onClick={()=>{setItems([]);setPlan([]);setGoal('');setWorkspaceMode('agent')}}><Plus size={16}/><span>New task</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-current={workspaceMode==='agent'} onClick={()=>setWorkspaceMode('agent')}><Globe size={16}/><span>Agent browser</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-current={workspaceMode==='code'} onClick={()=>setWorkspaceMode('code')}><Code2 size={16}/><span>Code workspace</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-current={workspaceMode==='terminal'} onClick={()=>setWorkspaceMode('terminal')}><Terminal size={16}/><span>Command runner</span></button>
+        <div style={{marginTop:'auto',padding:'10px 9px',fontSize:11,lineHeight:1.5,color:'#64748b'}}>Secure workspace<br/>Per-user session</div>
+      </aside>
+      <div className="shopno-agent-main">
       <div className="shopno-agent-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 18px', borderBottom: '1px solid #e5e7eb', flexWrap: 'wrap' }}>
         <span style={{ width: 9, height: 9, borderRadius: 99, background: connected ? '#10a37f' : status === 'connecting' ? '#f59e0b' : '#ef4444' }} />
         <span style={{ fontSize: 13, color: '#4b5563', marginRight: 'auto' }}>{STATUS_LABEL[status] || status}</span>
@@ -448,6 +457,7 @@ export default function AgentWorkspace() {
           <button type="submit" disabled={!connected || running || !goal.trim()} aria-label="Send goal" title="Send" style={{ position: 'absolute', right: 9, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: !connected || running || !goal.trim() ? '#d1d5db' : '#111827', color: '#fff', cursor: 'pointer' }}><Send size={17} /></button>
         </form>
         <div style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Enter to send · Auto uses active free-tier models first and switches on quota or provider failures · Opening pages, clicking and typing always ask first</div>
+      </div>
       </div>
     </div>
   )
