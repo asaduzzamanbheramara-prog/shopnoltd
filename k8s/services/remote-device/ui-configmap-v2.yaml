@@ -25,7 +25,7 @@ data:
         .chips{display:flex;gap:6px;flex-wrap:wrap}.chip{background:#eef2ff;padding:4px 8px;border-radius:999px;font-size:12px}.vpn{background:#dcfce7}.profile{margin-top:12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
         .token{margin-top:12px;padding:10px;background:#f3f4f6;font-family:monospace;font-size:11px;word-break:break-all;border-radius:8px}
         .fullscreen-mode{background:#0b1220;color:#e5e7eb;min-height:100vh}.fullscreen-mode header{padding:14px 24px}.fullscreen-mode main{max-width:none;margin:12px auto;padding:0 16px}.fullscreen-mode .card{background:#111c2e;color:#e5e7eb;border:1px solid #29364a}.fullscreen-mode .row{border-color:#29364a}.fullscreen-mode .muted{color:#aab6c8}.fullscreen-mode .toolbar{position:sticky;top:0;z-index:10;background:#0b1220;padding:10px 0}.fullscreen-mode .grid{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}.fullscreen-mode input,.fullscreen-mode select{background:#182438;color:#e5e7eb;border-color:#40516b}
-    .screens{margin-top:28px}.screens h2{margin:0 0 6px}.screens-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:16px}.screen-tile{background:#fff;border-radius:12px;padding:14px;box-shadow:0 3px 15px rgba(0,0,0,.08);min-width:0}.screen-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.screen-frame{width:100%;height:420px;border:0;border-radius:8px;background:#0b1220}.screen-empty{display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:8px;background:#f3f4f6;color:#667085;font-size:13px;text-align:center;padding:10px}.automation-panel{margin-top:12px;padding:12px;border:1px solid #d8e0ec;border-radius:9px;background:#f8fafc}.automation-panel label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.automation-panel select{max-width:100%;width:100%;margin-bottom:8px}.automation-output{white-space:pre-wrap;overflow:auto;max-height:260px;background:#0b1220;color:#dbeafe;padding:10px;border-radius:8px;font:12px ui-monospace,monospace}.live-note{margin:8px 0 14px;padding:10px 12px;border-left:4px solid #2563eb;background:#eff6ff;border-radius:6px;font-size:13px}
+    .screens{margin-top:28px}.screens h2{margin:0 0 6px}.screens-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:16px}.screen-tile{background:#fff;border-radius:12px;padding:14px;box-shadow:0 3px 15px rgba(0,0,0,.08);min-width:0}.screen-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.screen-frame{width:100%;height:420px;border:0;border-radius:8px;background:#0b1220}.screen-empty{display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:8px;background:#f3f4f6;color:#667085;font-size:13px;text-align:center;padding:10px}.automation-panel{margin-top:12px;padding:12px;border:1px solid #d8e0ec;border-radius:9px;background:#f8fafc}.automation-panel label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.automation-panel select{max-width:100%;width:100%;margin-bottom:8px}.automation-output{white-space:pre-wrap;overflow:auto;max-height:260px;background:#0b1220;color:#dbeafe;padding:10px;border-radius:8px;font:12px ui-monospace,monospace}.live-note{margin:8px 0 14px;padding:10px 12px;border-left:4px solid #2563eb;background:#eff6ff;border-radius:6px;font-size:13px}.connect-wizard{margin:14px 0;padding:14px;border:1px solid #b9c7da;border-radius:12px;background:#fff}.connect-wizard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.connect-wizard-item{border:1px solid #e2e8f0;border-radius:9px;padding:12px}.connect-wizard-item button{margin-top:8px}.connect-wizard-item small{display:block;color:#667085;margin-top:5px}
       </style>
     </head>
     <body>
@@ -35,7 +35,7 @@ data:
         <input id="name" placeholder="Device name">
         <select id="platform"><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option><option value="android">Android phone/tablet</option><option value="android_tv">Android TV / Google TV (profile only)</option><option value="tizen_tv">Samsung Tizen TV (profile only)</option><option value="webos_tv">LG webOS TV (profile only)</option><option value="roku_tv">Roku TV (profile only)</option><option value="ios">iPhone/iPad (profile only)</option><option value="browser">Browser profile</option><option value="render_service">Render cloud service</option><option value="other">Other</option></select>
         <input id="filter" placeholder="Filter name, platform, IP, VPN IP" oninput="render()">
-        <button id="fullscreen-toggle" onclick="toggleFullscreen()">⛶ Full-Screen Console</button><button onclick="addDevice()">Add device</button><button onclick="loadDevices()">Refresh</button><button onclick="logout()">Sign out</button>
+        <button id="fullscreen-toggle" onclick="toggleFullscreen()">⛶ Full-Screen Console</button><button onclick="addCurrentDevice()">Connect this device</button><button onclick="addDevice()">Add device</button><button onclick="connectAllDevices()">Connect all devices</button><button onclick="loadDevices()">Refresh</button><button onclick="logout()">Sign out</button>
       </div>
       <div class="card" id="client-detection"><b>Detected browser profile:</b> <span id="client-profile">Checking…</span><small class="muted">Browser detection is advisory; installed agents report authoritative OS version and architecture. Unsupported platforms remain profile-only until a native integration is verified.</small></div><div id="enrollment-result"></div>
       <div id="summary" class="summary"></div>
@@ -233,6 +233,41 @@ data:
         sessionStorage.removeItem("pending_device_share");
         document.getElementById("enrollment-result").innerHTML="<div class='card'><b>Invitation could not be accepted</b><p>"+esc(e.message)+"</p></div>";
       }
+    }
+    function platformConnectInfo(d){
+      const p=String(d.platform||"other").toLowerCase();
+      if(d.executor_enabled&&d.status==="online")return {state:"Connected",detail:"Executor enrolled; approved diagnostics available.",action:"Review device"};
+      if(p==="browser")return {state:d.browser_session_status==="connected"?"Browser paired":"Browser pairing required",detail:"Current extension reports session presence only; tab control is not implemented.",action:"Pair browser"};
+      if(["windows","linux","macos"].includes(p))return {state:d.executor_enabled?"Executor enrolled":"Setup required",detail:"Native executor pairing is available. Live desktop screen separately requires MeshCentral agent linkage.",action:"Prepare desktop setup"};
+      if(p==="android")return {state:"Limited Android support",detail:"Termux heartbeat and diagnostics only; phone live screen/input are not implemented.",action:"Prepare Android setup"};
+      if(p==="ios")return {state:"Native integration required",detail:"iOS background agent and live screen require an Apple-approved app; not available yet.",action:"View requirements"};
+      if(["android_tv","tizen_tv","webos_tv","roku_tv"].includes(p))return {state:"TV integration required",detail:"Requires a signed vendor-specific app or approved integration.",action:"View requirements"};
+      if(p==="render_service")return {state:"Cloud service profile",detail:"Connect through scoped service APIs, metrics and logs—not a desktop screen.",action:"View requirements"};
+      return {state:"Connector required",detail:"A verified platform connector is not available yet.",action:"View requirements"};
+    }
+    function connectAllDevices(){
+      const panel=document.getElementById("enrollment-result");
+      if(!devices.length){panel.innerHTML="<div class='connect-wizard'><b>No devices registered</b><p>Add this device or create a device profile first.</p></div>";return}
+      const rows=devices.map(d=>{
+        const info=platformConnectInfo(d),id=encodeURIComponent(d.id);
+        return "<div class='connect-wizard-item'><b>"+esc(d.name)+"</b><div class='status'>"+esc(info.state)+"</div><p>"+esc(info.detail)+"</p><small>"+esc(d.platform||"unknown platform")+"</small><br><button onclick='connectDevice(&quot;"+id+"&quot;)'>"+esc(info.action)+"</button></div>";
+      }).join("");
+      panel.innerHTML="<section class='connect-wizard'><h2>Universal connection setup</h2><p>Shopnoltd detected "+devices.length+" registered device profile(s). Choose Prepare on each device; pairing credentials are single-use and shown only for that device. Operating-system approval remains required. Unsupported platforms are clearly identified instead of receiving an incompatible installer.</p><div class='connect-wizard-grid'>"+rows+"</div></section>";
+      panel.scrollIntoView({behavior:"smooth",block:"start"});
+    }
+    async function addCurrentDevice(){
+      const platformMap={"Windows":"windows","Linux":"linux","macOS":"macos","Android":"android","iOS/iPadOS":"ios"};
+      const platform=platformMap[window.shopnoltdDetectedClientOS]||"browser";
+      const browser=window.shopnoltdDetectedBrowser||"Browser";
+      const os=window.shopnoltdDetectedClientOS||"Unknown OS";
+      const name=(os+" · "+browser+" · "+(navigator.platform||"device")).slice(0,100);
+      try{
+        const d=await(await api("/api/devices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,platform})})).json();
+        await loadDevices();
+        const panel=document.getElementById("enrollment-result");
+        panel.innerHTML="<div class='connect-wizard'><b>Device profile created: "+esc(d.name||name)+"</b><p>Detected "+esc(os)+" and "+esc(browser)+". Continue with the platform-approved setup below.</p><button onclick='connectDevice(&quot;"+encodeURIComponent(d.id)+"&quot;)'>Prepare connection</button></div>";
+        panel.scrollIntoView({behavior:"smooth",block:"start"});
+      }catch(e){alert(e.message)}
     }
     async function addDevice(){
       const name=document.getElementById("name").value.trim(),platform=document.getElementById("platform").value;
