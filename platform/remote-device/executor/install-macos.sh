@@ -37,7 +37,7 @@ mv "$AGENT_TMP" "$BASE/agent.py"
 chmod 0700 "$BASE/agent.py"
 
 python3 - "$CONFIG_FILE" "$DEVICE_ID" "$GATEWAY_URL" <<'PY'
-import getpass, json, os, socket, sys, urllib.request
+import getpass, json, os, socket, sys, urllib.error, urllib.request
 from pathlib import Path
 path, device_id, gateway_url = sys.argv[1:]
 secret = getpass.getpass("Paste the one-time Shopnoltd pairing code (input hidden): ").strip()
