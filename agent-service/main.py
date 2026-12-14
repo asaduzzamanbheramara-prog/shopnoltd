@@ -759,6 +759,17 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
         await sink.send_json({"type": "done"})
 
 
+def browser_connection_status(user: str) -> dict:
+    """Report browser transport separately from the authenticated Agent UI socket."""
+    extension_connected = user in extensions
+    isolated_browser = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    return {
+        "extension_connected": extension_connected,
+        "browser_backend": "isolated" if isolated_browser else "extension",
+        "browser_transport_available": isolated_browser or extension_connected,
+    }
+
+
 @app.websocket("/ws/ui")
 async def ui_socket(ws: WebSocket):
     claims = await authenticate(ws, "ui")
@@ -777,6 +788,9 @@ async def ui_socket(ws: WebSocket):
         while True:
             msg = await ws.receive_json()
             if not isinstance(msg, dict):
+                continue
+            if msg.get("type") == "status":
+                await ws.send_json({"type": "agent_status", **browser_connection_status(user)})
                 continue
             if msg.get("type") == "auth":
                 try:
