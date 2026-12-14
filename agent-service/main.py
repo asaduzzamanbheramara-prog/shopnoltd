@@ -392,7 +392,13 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
     res.pop("id", None)
     img = res.pop("image", None)
     if img:
-        await ui.send_json({"type": "screenshot", "image": img})
+        await ui.send_json({
+            "type": "screenshot",
+            "image": img,
+            "url": str(res.get("url") or ""),
+            "title": str(res.get("title") or ""),
+            "captured_at": time.time(),
+        })
         res["note"] = "screenshot captured and shown to the user"
     if isinstance(res.get("text"), str):
         res["text"] = "<untrusted_web_content>\n" + res["text"][:7000] + "\n</untrusted_web_content>"
