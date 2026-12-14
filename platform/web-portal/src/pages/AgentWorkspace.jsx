@@ -203,6 +203,139 @@ console.log("2 + 2 =", 2 + 2);`)
   )
 }
 
+
+const DEVICE_API = 'https://devices.shopnoltd.dpdns.org'
+const DEVICE_OPERATIONS = [
+  { value: 'memory.status', label: 'Memory status' },
+  { value: 'disk.status', label: 'Disk status' },
+  { value: 'system.info', label: 'System information' },
+  { value: 'shopnoltd.health', label: 'Shopnoltd health checks' },
+  { value: 'remote-device.status', label: 'Remote-device health' },
+]
+
+async function deviceApi(path, options = {}) {
+  let token = localStorage.getItem('shopno_token')
+  if (!token) throw new Error('Please sign in to Shopnoltd first.')
+  const send = (value) => fetch(DEVICE_API + path, {
+    ...options,
+    headers: {
+      Accept: 'application/json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+      Authorization: 'Bearer ' + value,
+    },
+  })
+  let response = await send(token)
+  if (response.status === 401) {
+    const refreshed = await tryRefresh()
+    if (refreshed) response = await send(refreshed)
+  }
+  const raw = await response.text()
+  let data = null
+  try { data = raw ? JSON.parse(raw) : null } catch { data = raw }
+  if (!response.ok) throw new Error(data?.detail || data?.message || ('Device service returned ' + response.status))
+  return data
+}
+
+function RemoteDiagnostics() {
+  const [devices, setDevices] = useState([])
+  const [deviceId, setDeviceId] = useState('')
+  const [operation, setOperation] = useState('memory.status')
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [output, setOutput] = useState('Choose an enrolled, online device and run an approved diagnostic.')
+  const [jobState, setJobState] = useState('idle')
+
+  const loadDevices = useCallback(async () => {
+    setLoading(true)
+    try {
+      const result = await deviceApi('/api/devices')
+      const eligible = (Array.isArray(result) ? result : []).filter((item) =>
+        item && item.executor_enabled === true && item.status === 'online' &&
+        ['windows', 'linux', 'macos'].includes(String(item.platform || '').toLowerCase())
+      )
+      setDevices(eligible)
+      setDeviceId((current) => eligible.some((item) => item.id === current) ? current : (eligible[0]?.id || ''))
+      setNotice(eligible.length ? '' : 'No enrolled Windows/Linux/macOS executor is currently online. Pair the host from Devices first.')
+    } catch (error) {
+      setNotice(error.message || 'Could not load authorized devices.')
+      setDevices([])
+      setDeviceId('')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { loadDevices() }, [loadDevices])
+
+  async function runDiagnostic() {
+    if (!deviceId || busy) return
+    setBusy(true)
+    setJobState('queued')
+    setOutput('Submitting approved read-only diagnostic…')
+    setNotice('')
+    try {
+      const created = await deviceApi('/api/devices/' + encodeURIComponent(deviceId) + '/automation/jobs', {
+        method: 'POST',
+        body: JSON.stringify({ operation }),
+      })
+      if (!created?.job_id) throw new Error('Device gateway did not return a job ID.')
+      setJobState(created.status || 'queued')
+      setOutput('Job ' + created.job_id + ' queued. Waiting for the connected device…')
+      for (let attempt = 0; attempt < 25; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        const current = await deviceApi('/api/devices/' + encodeURIComponent(deviceId) + '/automation/jobs/' + encodeURIComponent(created.job_id))
+        setJobState(current.status || 'running')
+        if (current.status === 'completed') {
+          setOutput(JSON.stringify(current.result ?? current, null, 2))
+          return
+        }
+        if (current.status === 'failed' || current.status === 'error') {
+          setOutput(JSON.stringify(current.result ?? current, null, 2))
+          throw new Error('The device reported a failed diagnostic job.')
+        }
+      }
+      setOutput('The job is still queued/running. Job ID: ' + created.job_id + '\nRefresh and run again later to check a new snapshot.')
+      setJobState('pending')
+    } catch (error) {
+      setNotice(error.message || 'Diagnostic job failed.')
+      setJobState('error')
+      setOutput('No command was run if the device gateway rejected the request.\n' + (error.message || String(error)))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section style={{ maxWidth: 980, margin: '14px auto 0', border: '1px solid #dbe3ee', borderRadius: 14, overflow: 'hidden', background: '#fff', color: '#172033' }}>
+      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '12px 15px', borderBottom: '1px solid #e5e7eb' }}>
+        <div>
+          <div style={{ fontWeight: 750, fontSize: 14 }}>Live host diagnostics</div>
+          <div style={{ color: '#64748b', fontSize: 11, marginTop: 3 }}>Authenticated device job queue · read-only allowlist · live result polling</div>
+        </div>
+        <button type="button" onClick={loadDevices} disabled={loading || busy} style={smallBtn}>{loading ? 'Refreshing…' : 'Refresh devices'}</button>
+      </header>
+      <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', padding: 13, alignItems: 'center' }}>
+        <select aria-label="Connected device" value={deviceId} onChange={(event) => setDeviceId(event.target.value)} disabled={busy || !devices.length} style={{ flex: '1 1 210px', minWidth: 0, padding: 10, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }}>
+          {!devices.length && <option value="">No online executor</option>}
+          {devices.map((item) => <option key={item.id} value={item.id}>{item.name || item.hostname || item.platform} · {item.platform}</option>)}
+        </select>
+        <select aria-label="Approved diagnostic operation" value={operation} onChange={(event) => setOperation(event.target.value)} disabled={busy} style={{ flex: '1 1 190px', minWidth: 0, padding: 10, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }}>
+          {DEVICE_OPERATIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+        <button type="button" onClick={runDiagnostic} disabled={busy || !deviceId} style={{ ...smallBtn, background: busy ? '#64748b' : '#0f766e', color: '#fff', borderColor: 'transparent' }}>{busy ? 'Running…' : '▶ Run diagnostic'}</button>
+      </div>
+      {notice && <div role="status" style={{ padding: '0 14px 10px', color: '#9a3412', fontSize: 12, lineHeight: 1.5 }}>{notice}</div>}
+      <div style={{ padding: '0 14px 14px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: '#64748b', fontSize: 11, marginBottom: 6 }}><span>JOB OUTPUT</span><span>{jobState}</span></div>
+        <pre aria-live="polite" style={{ margin: 0, padding: 12, minHeight: 70, maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', borderRadius: 9, background: '#0b1220', color: '#bbf7d0', font: '12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace' }}>{output}</pre>
+      </div>
+      <div style={{ padding: '8px 14px', background: '#f8fafc', color: '#64748b', fontSize: 11, lineHeight: 1.5 }}>Only these five server-approved read-only operations are available. This does not expose arbitrary PowerShell/Bash, write access, file deletion, or production changes. Remote code/shell execution remains disabled until a separate per-user sandbox is built and reviewed.</div>
+    </section>
+  )
+}
+
 function ResourceOptimizer() {
  const rows = [
  ['PC-1 heavy backend / workers','Existing Render service','Move only stateless workloads after environment, capacity, health, and WebSocket checks.'],
@@ -551,7 +684,7 @@ export default function AgentWorkspace() {
       <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
         {workspaceMode === 'resources' && <ResourceOptimizer />}
         {workspaceMode !== 'resources' && <>
-        {(workspaceMode === 'code' || workspaceMode === 'terminal') && <div style={{ padding: '8px 0 20px' }}><LiveCodeRunner terminal={workspaceMode === 'terminal'} /></div>}
+        {(workspaceMode === 'code' || workspaceMode === 'terminal') && <div style={{ padding: '8px 0 20px' }}><LiveCodeRunner terminal={workspaceMode === 'terminal'} />{workspaceMode === 'terminal' && <RemoteDiagnostics />}</div>}
         {workspaceMode !== 'agent' && <div style={{fontSize:12,color:'#64748b',margin:'0 auto 12px',maxWidth:820}}>You are in {workspaceMode === 'code' ? 'Code workspace' : 'Command runner'} mode. Task execution remains subject to the connected Agent backend capabilities and approval policy.</div>}
         {!items.length && (
           <div style={{ textAlign: 'center', padding: '40px 10px', color: '#6b7280' }}>
