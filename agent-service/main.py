@@ -325,10 +325,42 @@ async def _get_browser_session(user: str) -> dict:
         raise
 
 
+async def _stream_browser_preview(user: str, ui: WebSocket, page) -> None:
+    """Stream low-bandwidth screenshots while this user's isolated browser session is active."""
+    while user in browser_sessions:
+        try:
+            image = await asyncio.wait_for(
+                page.screenshot(type="jpeg", quality=45, full_page=False),
+                timeout=8,
+            )
+            await ui.send_json({
+                "type": "screenshot",
+                "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
+                "url": page.url,
+                "title": await page.title(),
+                "captured_at": time.time(),
+                "stream": True,
+            })
+        except asyncio.CancelledError:
+            raise
+        except (WebSocketDisconnect, RuntimeError):
+            return
+        except Exception:
+            if page.is_closed():
+                return
+            await asyncio.sleep(1.5)
+            continue
+        await asyncio.sleep(1.5)
+
+
 async def close_browser_session(user: str) -> None:
     session = browser_sessions.pop(user, None)
     if not session:
         return
+    stream_task = session.get("stream_task")
+    if stream_task and not stream_task.done():
+        stream_task.cancel()
+        await asyncio.gather(stream_task, return_exceptions=True)
     try:
         await session["context"].close()
     except Exception:
@@ -372,6 +404,9 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         return await _extension_browser_action(user, ui, args)
     session = await _get_browser_session(user)
     page = session["page"]
+    stream_task = session.get("stream_task")
+    if not stream_task or stream_task.done():
+        session["stream_task"] = asyncio.create_task(_stream_browser_preview(user, ui, page))
     action = args["action"]
     result = {}
     if action == "open":
@@ -396,6 +431,20 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         image = await page.screenshot(type="jpeg", quality=60, full_page=False)
         await ui.send_json({"type": "screenshot", "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")})
         result = {"captured": True, "url": page.url, "note": "screenshot shown to the user"}
+    if action != "screenshot":
+        try:
+            image = await page.screenshot(type="jpeg", quality=55, full_page=False)
+            await ui.send_json({
+                "type": "screenshot",
+                "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
+                "url": page.url,
+                "title": await page.title(),
+                "captured_at": time.time(),
+            })
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        except Exception:
+            pass
     if isinstance(result.get("text"), str):
         result["text"] = "<untrusted_web_content>\n" + result["text"][:7000] + "\n</untrusted_web_content>"
     return json.dumps(result)[:8000]
