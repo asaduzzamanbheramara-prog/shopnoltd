@@ -120,44 +120,41 @@ export default function Devices({ admin = false }) {
   // Never touch unrelated registrations such as PC-2, Realme 35 or cloud services.
   async function connectAllMyDevices() {
     if (adminView || connectAllBusy) return
-    setConnectAllBusy(true); setError(''); setNotice('Checking your approved devices…'); setTokenResult(''); setEnrollmentDevice(null)
+    setConnectAllBusy(true); setError(''); setNotice('Checking all registered devices…'); setTokenResult(''); setEnrollmentDevice(null)
     try {
       const result = await request('/api/devices')
       const current = Array.isArray(result) ? result : []
       const profileText = d => String(d.name || '') + ' ' + String(d.hostname || '')
-      const pc1 = current.find(d => String(d.platform || '').toLowerCase() === 'windows' && !/render/i.test(profileText(d)) && /(pc[\s-]*1|^shopnoltd$)/i.test(profileText(d).trim()))
-      const browser = current.find(d => String(d.platform || '').toLowerCase() === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
-      let linux = current.find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
+      const platformOf = d => String(d.platform || '').toLowerCase()
+      const pc1 = current.find(d => platformOf(d) === 'windows' && !/render/i.test(profileText(d)) && /(pc[\\s-]*1|^shopnoltd$)/i.test(profileText(d).trim()))
+      const pc2 = current.find(d => platformOf(d) === 'windows' && /pc[\\s-]*2/i.test(profileText(d)))
+      const linux = current.find(d => platformOf(d) === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
+      const android = current.find(d => platformOf(d) === 'android' && /(realme|android)/i.test(profileText(d)))
+      const browser = current.find(d => platformOf(d) === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
+      const render = current.find(d => platformOf(d) === 'render_service' || /render/i.test(profileText(d)))
       const status = []
-      if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1 Windows: already online; reused without changes.')
-      else if (pc1) status.push('PC-1 Windows: registered but not online.')
-      else status.push('PC-1 Windows: matching account-owned profile not found; unrelated Windows devices were left untouched.')
-      if (browser?.browser_session_status === 'connected') status.push('ChatGPT Browser Agent: presence session connected; no new pairing code generated.')
-      else if (browser) status.push('ChatGPT Browser Agent: not connected. Use Pair Browser Extension on its card; this is presence-only, not tab control.')
-      else status.push('ChatGPT Browser Agent: matching browser profile not found; no profile was created.')
-      if (linux?.executor_enabled && linux.status === 'online') status.push('Ubuntu / WSL2: executor already online; reused without changes.')
-      else if (linux) status.push('Ubuntu / WSL2: profile found but executor is offline.')
-      else status.push('Ubuntu / WSL2: no account-owned Linux profile found. Add one as “Ubuntu / WSL2 — Shopnoltd” using the Linux / WSL platform, then run Auto Connect from its card.')
-      // Create the missing Ubuntu profile only when both of this account's known PC-1 and browser-agent profiles exist.
-      // This is an explicit user click; it never enrolls PC-2, Realme 35, Render, or arbitrary devices.
-      if (!linux && pc1 && browser) {
-        const created = await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: 'Ubuntu / WSL2 — Shopnoltd', platform: 'linux' }) })
-        linux = created?.id ? created : null
-        if (!linux) {
-          const refreshed = await request('/api/devices')
-          linux = (Array.isArray(refreshed) ? refreshed : []).find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
-        }
-        if (linux) status.push('Ubuntu / WSL2: account-owned device profile created after matching your existing PC-1 and browser-agent profiles.')
+      if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1: online; existing connection preserved.')
+      else if (pc1) status.push('PC-1: registered; native Windows enrollment still required.')
+      else status.push('PC-1: matching registered profile not found.')
+      for (const [label, device] of [['Ubuntu / WSL2', linux], ['PC-2 Windows', pc2], ['Realme 35 Android', android]]) {
+        if (!device) status.push(label + ': registered profile not found.')
+        else if (device.executor_enabled && device.status === 'online') status.push(label + ': online.')
+        else status.push(label + ': waiting for enrollment on that target device.')
       }
-      // Only prepare one native enrollment at a time so a one-time secret is never hidden or overwritten.
-      const nextNative = [pc1, linux].find(d => d && !d.executor_enabled)
+      if (browser?.browser_session_status === 'connected') status.push('ChatGPT Browser Agent: presence session connected; extension still grants presence only, not tab control.')
+      else if (browser) status.push('ChatGPT Browser Agent: select Pair Browser Extension on its card to complete the extension handshake.')
+      else status.push('ChatGPT Browser Agent: browser profile not found.')
+      if (render) status.push('Render: cloud service detected; do not install a Windows/Linux host agent into the Render service. It needs its dedicated cloud integration.')
+      const nextNative = [linux, pc2, android, pc1].find(d => d && !(d.executor_enabled && d.status === 'online'))
       if (nextNative) {
-        const platform = String(nextNative.platform || '').toLowerCase()
-        const paired = await request('/api/devices/' + encodeURIComponent(nextNative.id) + '/pairing', { method: 'POST', body: JSON.stringify({ platform }) })
+        const targetPlatform = platformOf(nextNative)
+        const paired = await request('/api/devices/' + encodeURIComponent(nextNative.id) + '/pairing', { method: 'POST', body: JSON.stringify({ platform: targetPlatform }) })
         if (!paired?.pairing_secret) throw new Error('The device service did not return a one-time pairing code. No installer was run.')
         setTokenResult(paired.pairing_secret)
-        setEnrollmentDevice({ id: nextNative.id, name: nextNative.name, platform })
-        status.push('One-time setup code prepared for ' + (nextNative.name || platform) + '. Run its displayed command on that device to finish; no software was silently installed.')
+        setEnrollmentDevice({ id: nextNative.id, name: nextNative.name, platform: targetPlatform })
+        status.push('One-time setup code prepared for ' + (nextNative.name || targetPlatform) + '. Run the displayed setup command on that target device; after it reports online, press Connect All again for the next device.')
+      } else {
+        status.push('All registered native host profiles are already online. Unsupported profile-only devices still require their dedicated integrations.')
       }
       setNotice(status.join(' '))
       await load({ quiet: true })
@@ -184,8 +181,8 @@ export default function Devices({ admin = false }) {
 
   async function createPairing(device) {
     const platform = String(device.platform || '').toLowerCase()
-    const expectedClient = { windows: 'Windows', linux: 'Linux', macos: 'macOS', android: 'Android', termux: 'Android' }[platform]
-    if (expectedClient && clientProfile.os !== 'Unknown' && clientProfile.os !== expectedClient) { setError(`This browser is running on ${clientProfile.os}, but this device profile is ${platform}. Create a separate ${clientProfile.os} profile for this physical device. No pairing grant was generated.`); return }
+    // The authenticated gateway binds pairing to the registered target platform.
+    // Browser OS is advisory and must not block pairing from a different host (e.g. Windows Chrome -> WSL/Linux).
     if (!['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)) {
       setError(platform === 'ios' ? 'iOS does not permit this background native-agent workflow.' : 'Browser and this device type do not support a native Shopnoltd executor.')
       return
