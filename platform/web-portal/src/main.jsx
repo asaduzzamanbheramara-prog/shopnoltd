@@ -96,7 +96,7 @@ function InstallPrompt() {
   return <button type="button" onClick={async () => { await prompt.prompt(); setPrompt(null) }} style={{ color: 'white', background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '5px 12px', cursor: 'pointer', whiteSpace: 'nowrap' }}>Install Shopnoltd</button>
 }
 
-const PUBLIC_LINKS = [['Connect Device', '/devices'], ['About', '/about'], ['Services', '/services'], ['Pricing', '/pricing'], ['Advertise', '/ads'], ['Profiles', '/profiles'], ['Interior', '/profile/interior-business'], ['VPN', '/vpn'], ['Create Website', '/create-website'], ['Discover', '/discover'], ['Feed', '/feed'], ['Work', '/work'], ['Automation', '/automation'], ['Blog', '/blog'], ['AI', '/ai'], ['Phone', '/phone'], ['Domains', '/domain-registration'], ['Downloads', '/downloads'], ['Affiliate & Tools', '/affiliate'], ['Offers', '/offers'], ['Android Cloud', '/android-cloud'], ['Contact', '/contact']]
+const PUBLIC_LINKS = [['Connect Device', 'https://devices.shopnoltd.dpdns.org/'], ['About', '/about'], ['Services', '/services'], ['Pricing', '/pricing'], ['Advertise', '/ads'], ['Profiles', '/profiles'], ['Interior', '/profile/interior-business'], ['VPN', '/vpn'], ['Create Website', '/create-website'], ['Discover', '/discover'], ['Feed', '/feed'], ['Work', '/work'], ['Automation', '/automation'], ['Blog', '/blog'], ['AI', '/ai'], ['Phone', '/phone'], ['Domains', '/domain-registration'], ['Downloads', '/downloads'], ['Affiliate & Tools', '/affiliate'], ['Offers', '/offers'], ['Android Cloud', '/android-cloud'], ['Contact', '/contact']]
 const STANDALONE_APP_PATHS = new Set(['/android-cloud'])
 
 function Nav() {
@@ -149,8 +149,8 @@ function Nav() {
       fontWeight: location.pathname === path ? 700 : 400,
       borderBottom: isMobile ? '1px solid rgba(255,255,255,.18)' : 'none',
     }
-    return STANDALONE_APP_PATHS.has(path)
-      ? <a key={path} href={path} style={style}>{label}</a>
+    return /^https:\/\//i.test(path) || STANDALONE_APP_PATHS.has(path)
+      ? <a key={path} href={path} style={style} target={/^https:\/\//i.test(path) ? '_blank' : undefined} rel={/^https:\/\//i.test(path) ? 'noopener noreferrer' : undefined}>{label}</a>
       : <Link key={path} to={path} style={style}>{label}</Link>
   }
 
