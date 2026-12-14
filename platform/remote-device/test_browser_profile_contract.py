@@ -41,17 +41,22 @@ class BrowserProfileContractTests(unittest.TestCase):
 
     def test_connect_all_is_scoped_and_does_not_create_or_touch_unrelated_devices(self):
         self.assertIn("async function connectAllMyDevices()", DEVICES_UI)
-        self.assertIn("toLowerCase() === 'windows'", DEVICES_UI)
-        self.assertIn("toLowerCase() === 'browser'", DEVICES_UI)
-        self.assertIn("toLowerCase() === 'linux'", DEVICES_UI)
+        self.assertIn("const platformOf = d => String(d.platform || '').toLowerCase()", DEVICES_UI)
+        self.assertIn("const pc1 = current.find(", DEVICES_UI)
+        self.assertIn("const pc2 = current.find(", DEVICES_UI)
+        self.assertIn("const linux = current.find(", DEVICES_UI)
+        self.assertIn("const android = current.find(", DEVICES_UI)
+        self.assertIn("const browser = current.find(", DEVICES_UI)
+        self.assertIn("const render = current.find(", DEVICES_UI)
         self.assertIn("PC-1 Windows", DEVICES_UI)
+        self.assertIn("PC-2 Windows", DEVICES_UI)
         self.assertIn("Ubuntu / WSL2", DEVICES_UI)
+        self.assertIn("Realme 35 Android", DEVICES_UI)
         self.assertIn("ChatGPT Browser Agent", DEVICES_UI)
-        self.assertIn("const nextNative = [pc1, linux].find(d => d && !d.executor_enabled)", DEVICES_UI)
-        self.assertIn("let linux = current.find(", DEVICES_UI)
+        self.assertIn("const nextNative = [linux, pc2, android, pc1].find(d => d && !(d.executor_enabled && d.status === 'online'))", DEVICES_UI)
         self.assertIn("One-time setup code prepared", DEVICES_UI)
-        self.assertIn("if (!linux && pc1 && browser)", DEVICES_UI)
-        self.assertIn("name: 'Ubuntu / WSL2 — Shopnoltd', platform: 'linux'", DEVICES_UI)
+        self.assertIn("Render: cloud service detected", DEVICES_UI)
+        self.assertNotIn("request('/api/devices', { method: 'POST'", DEVICES_UI[DEVICES_UI.index("async function connectAllMyDevices()"):DEVICES_UI.index("async function addDevice(event)")])
 
     def test_browser_profiles_are_blocked_from_meshcentral_routes(self):
         message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
