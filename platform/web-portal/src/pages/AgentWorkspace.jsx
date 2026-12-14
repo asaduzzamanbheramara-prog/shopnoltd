@@ -209,6 +209,11 @@ const DEVICE_OPERATIONS = [
   { value: 'memory.status', label: 'Memory status' },
   { value: 'disk.status', label: 'Disk status' },
   { value: 'system.info', label: 'System information' },
+  { value: 'windows.info', label: 'Windows host details', platforms: ['windows'] },
+  { value: 'wsl.info', label: 'WSL status', platforms: ['windows'] },
+  { value: 'k3s.info', label: 'K3s node status', platforms: ['windows'] },
+  { value: 'k8s.pods', label: 'Kubernetes pod status', platforms: ['windows'] },
+  { value: 'k8s.services', label: 'Kubernetes service status', platforms: ['windows'] },
   { value: 'shopnoltd.health', label: 'Shopnoltd health checks' },
   { value: 'remote-device.status', label: 'Remote-device health' },
 ]
@@ -246,6 +251,16 @@ function RemoteDiagnostics() {
   const [notice, setNotice] = useState('')
   const [output, setOutput] = useState('Choose an enrolled, online device and run an approved diagnostic.')
   const [jobState, setJobState] = useState('idle')
+  const selectedDevice = devices.find((item) => item.id === deviceId)
+  const availableOperations = DEVICE_OPERATIONS.filter((item) =>
+    !item.platforms || item.platforms.includes(String(selectedDevice?.platform || '').toLowerCase())
+  )
+
+  useEffect(() => {
+    if (!availableOperations.some((item) => item.value === operation)) {
+      setOperation(availableOperations[0]?.value || 'memory.status')
+    }
+  }, [availableOperations, operation])
 
   const loadDevices = useCallback(async () => {
     setLoading(true)
@@ -322,7 +337,7 @@ function RemoteDiagnostics() {
           {devices.map((item) => <option key={item.id} value={item.id}>{item.name || item.hostname || item.platform} · {item.platform}</option>)}
         </select>
         <select aria-label="Approved diagnostic operation" value={operation} onChange={(event) => setOperation(event.target.value)} disabled={busy} style={{ flex: '1 1 190px', minWidth: 0, padding: 10, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }}>
-          {DEVICE_OPERATIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          {availableOperations.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select>
         <button type="button" onClick={runDiagnostic} disabled={busy || !deviceId} style={{ ...smallBtn, background: busy ? '#64748b' : '#0f766e', color: '#fff', borderColor: 'transparent' }}>{busy ? 'Running…' : '▶ Run diagnostic'}</button>
       </div>
@@ -331,7 +346,7 @@ function RemoteDiagnostics() {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: '#64748b', fontSize: 11, marginBottom: 6 }}><span>JOB OUTPUT</span><span>{jobState}</span></div>
         <pre aria-live="polite" style={{ margin: 0, padding: 12, minHeight: 70, maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', borderRadius: 9, background: '#0b1220', color: '#bbf7d0', font: '12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace' }}>{output}</pre>
       </div>
-      <div style={{ padding: '8px 14px', background: '#f8fafc', color: '#64748b', fontSize: 11, lineHeight: 1.5 }}>Only these five server-approved read-only operations are available. This does not expose arbitrary PowerShell/Bash, write access, file deletion, or production changes. Remote code/shell execution remains disabled until a separate per-user sandbox is built and reviewed.</div>
+      <div style={{ padding: '8px 14px', background: '#f8fafc', color: '#64748b', fontSize: 11, lineHeight: 1.5 }}>Only fixed server-approved read-only operations are available. Windows devices can report Windows, WSL, K3s nodes, Kubernetes pods and services; other supported hosts see only platform-compatible checks. This does not expose arbitrary PowerShell/Bash, write access, file deletion, or production changes. Remote code/shell execution remains disabled until a separate per-user sandbox is built and reviewed.</div>
     </section>
   )
 }
