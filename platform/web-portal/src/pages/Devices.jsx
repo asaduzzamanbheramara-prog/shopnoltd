@@ -138,6 +138,17 @@ export default function Devices({ admin = false }) {
       if (linux?.executor_enabled && linux.status === 'online') status.push('Ubuntu / WSL2: executor already online; reused without changes.')
       else if (linux) status.push('Ubuntu / WSL2: profile found but executor is offline.')
       else status.push('Ubuntu / WSL2: no account-owned Linux profile found. Add one as “Ubuntu / WSL2 — Shopnoltd” using the Linux / WSL platform, then run Auto Connect from its card.')
+      // Create the missing Ubuntu profile only when both of this account's known PC-1 and browser-agent profiles exist.
+      // This is an explicit user click; it never enrolls PC-2, Realme 35, Render, or arbitrary devices.
+      if (!linux && pc1 && browser) {
+        const created = await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: 'Ubuntu / WSL2 — Shopnoltd', platform: 'linux' }) })
+        linux = created?.id ? created : null
+        if (!linux) {
+          const refreshed = await request('/api/devices')
+          linux = (Array.isArray(refreshed) ? refreshed : []).find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
+        }
+        if (linux) status.push('Ubuntu / WSL2: account-owned device profile created after matching your existing PC-1 and browser-agent profiles.')
+      }
       // Only prepare one native enrollment at a time so a one-time secret is never hidden or overwritten.
       const nextNative = [pc1, linux].find(d => d && !d.executor_enabled)
       if (nextNative) {
