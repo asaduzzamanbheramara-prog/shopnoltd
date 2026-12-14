@@ -240,9 +240,12 @@ export default function Devices({ admin = false }) {
           window.postMessage({ type: 'SHOPNOLTD_BROWSER_PAIR_REQUEST', requestId, deviceId: device.id, pairingSecret: result.pairing_secret, sessionMode }, window.location.origin)
         })
         if (paired.ok) {
+          // Verify server-side state; never trust a page message alone as proof of pairing.
+          const confirmed = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session')
+          if (confirmed?.device_id !== device.id || confirmed?.status !== 'connected') throw new Error('The extension replied, but the server has not confirmed a connected browser session. Refresh and retry if needed.')
           setTokenResult('')
           setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
-          setNotice('Browser Extension paired securely in this profile. Presence heartbeat is starting; tab/page control is not enabled.')
+          setNotice('Browser Extension paired and confirmed by Shopnoltd. Presence only is active; tab/page control is not enabled.')
           await load({ quiet: true })
           return
         }
