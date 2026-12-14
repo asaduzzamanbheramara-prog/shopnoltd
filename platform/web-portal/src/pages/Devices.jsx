@@ -43,12 +43,16 @@ async function request(path, options = {}) {
   return data
 }
 
-function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowserPair, onBrowserRevoke, onConnect }) {
+function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowserPair, onBrowserRevoke, onConnect, onRunDiagnostic }) {
   const [busy, setBusy] = useState(false)
+  const [diagnosticBusy, setDiagnosticBusy] = useState(false)
+  const [diagnosticOperation, setDiagnosticOperation] = useState('system.info')
+  const [diagnosticResult, setDiagnosticResult] = useState(null)
   const platform = String(device.platform || '').toLowerCase()
   const mobile = ['android', 'ios', 'termux'].includes(platform)
   const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
   const browserProfileOnly = platform === 'browser'
+  const desktopExecutorOnline = ['windows', 'linux', 'macos'].includes(platform) && device.executor_enabled && device.status === 'online'
   return <article style={card}>
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <Monitor size={22} color="#0369a1" />
@@ -70,9 +74,16 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles use a separate extension presence session; no host or tab control is granted.' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
-      {device.meshcentral_node_id && !mobile && !browserProfileOnly && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Connect</button>}
+      {device.meshcentral_node_id && !mobile && !browserProfileOnly && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Live Screen / Remote Control</button>}
+      {desktopExecutorOnline && <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <select aria-label={'Approved diagnostic for ' + (device.name || 'device')} value={diagnosticOperation} onChange={event => setDiagnosticOperation(event.target.value)} style={{ ...input, padding: '8px 9px' }}>
+          <option value="system.info">System information</option><option value="memory.status">Memory status</option><option value="disk.status">Disk status</option><option value="shopnoltd.health">Shopnoltd health</option><option value="remote-device.status">Remote service health</option>
+        </select>
+        <button type="button" style={{ ...button, background: '#0f766e' }} disabled={diagnosticBusy} onClick={async () => { setDiagnosticBusy(true); setDiagnosticResult(null); try { setDiagnosticResult(await onRunDiagnostic(device, diagnosticOperation)) } catch (error) { setDiagnosticResult({ status: 'error', error: error.message }) } finally { setDiagnosticBusy(false) } }}>{diagnosticBusy ? 'Running…' : 'Run approved automation'}</button>
+      </div>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
     </div>
+    {diagnosticResult && <pre role="status" style={{ marginTop: 12, padding: 12, borderRadius: 8, background: '#0f172a', color: '#e2e8f0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12, maxHeight: 280, overflow: 'auto' }}>{JSON.stringify(diagnosticResult, null, 2)}</pre>}
   </article>
 }
 
@@ -252,6 +263,7 @@ export default function Devices({ admin = false }) {
   }
 
   async function connectDevice(device) {
+    if (!window.confirm('Open the separately installed MeshCentral remote session for ' + (device.name || 'this device') + '? Screen viewing/control is available only if its remote agent and permissions are active.')) return
     const popup = window.open('about:blank', '_blank')
     if (popup) popup.opener = null
     try {
@@ -263,6 +275,23 @@ export default function Devices({ admin = false }) {
       if (popup) popup.close()
       setError(e.message)
     }
+  }
+
+  async function runApprovedDiagnostic(device, operation) {
+    const allowed = ['system.info', 'memory.status', 'disk.status', 'shopnoltd.health', 'remote-device.status']
+    if (!allowed.includes(operation)) throw new Error('This operation is not in the read-only automation allowlist.')
+    const created = await request('/api/devices/' + encodeURIComponent(device.id) + '/automation/jobs', {
+      method: 'POST', body: JSON.stringify({ operation })
+    })
+    if (!created?.job_id || created.device_id !== device.id) throw new Error('The gateway did not return a valid automation job.')
+    let latest = created
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      if (['completed', 'failed', 'cancelled'].includes(latest.status)) return latest
+      await new Promise(resolve => window.setTimeout(resolve, 1200))
+      latest = await request('/api/devices/' + encodeURIComponent(device.id) + '/automation/jobs/' + encodeURIComponent(created.job_id))
+      if (latest?.device_id !== device.id || latest?.id !== created.job_id) throw new Error('Automation job identity could not be verified.')
+    }
+    return { ...latest, notice: 'Still running; refresh and retry the status check later. No additional job was submitted.' }
   }
 
   async function copy(value) {
@@ -343,7 +372,7 @@ export default function Devices({ admin = false }) {
     </form>}
 
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 12px', color: '#475569' }}><ShieldCheck size={17}/><b>{devices.length} {adminView ? 'registered devices across Shopnoltd' : 'devices available to your account'}</b></div>
-    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onBrowserPair={createBrowserPairing} onBrowserRevoke={revokeBrowserSession} onConnect={connectDevice}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
+    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onBrowserPair={createBrowserPairing} onBrowserRevoke={revokeBrowserSession} onConnect={connectDevice} onRunDiagnostic={runApprovedDiagnostic}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
     <p style={{ color: '#64748b', fontSize: 12, lineHeight: 1.6 }}>Security: ownership is assigned by the authenticated gateway, not by browser-supplied user IDs. Remote control is available only after a device agent is enrolled and linked. Android Termux enrollment is experimental and limited to heartbeat, network inventory and approved diagnostics; it does not provide screen control. iOS native-agent support is not yet available. Desktop remote screen access requires a separately authorized MeshCentral agent.</p>
   </main>
 }
