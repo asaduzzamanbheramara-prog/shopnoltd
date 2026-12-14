@@ -126,8 +126,8 @@ export default function Devices({ admin = false }) {
       const current = Array.isArray(result) ? result : []
       const profileText = d => String(d.name || '') + ' ' + String(d.hostname || '')
       const platformOf = d => String(d.platform || '').toLowerCase()
-      const pc1 = current.find(d => platformOf(d) === 'windows' && !/render/i.test(profileText(d)) && /(pc\\s*[- ]?\\s*1|^shopnoltd(?:\\s+shopnoltd)?$)/i.test(profileText(d).trim()))
-      const pc2 = current.find(d => platformOf(d) === 'windows' && /pc\\s*[- ]?\\s*2/i.test(profileText(d)))
+      const pc1 = current.find(d => platformOf(d) === 'windows' && !/render/i.test(profileText(d)) && /(pc\s*[- ]?\s*1|^shopnoltd(?:\s+shopnoltd)?$)/i.test(profileText(d).trim()))
+      const pc2 = current.find(d => platformOf(d) === 'windows' && /pc\s*[- ]?\s*2/i.test(profileText(d)))
       const linux = current.find(d => platformOf(d) === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
       const android = current.find(d => platformOf(d) === 'android' && /(realme|android)/i.test(profileText(d)))
       const browser = current.find(d => platformOf(d) === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
