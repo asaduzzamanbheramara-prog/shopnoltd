@@ -134,18 +134,19 @@ function BrowserCompatibility() {
     const agent = navigator.userAgent
     // Identify branded Chromium forks before Chrome: many also expose
     // Chromium through User-Agent Client Hints.
-    const browser = /EdgA?\\//.test(agent) ? 'Microsoft Edge'
-      : /OPR\\//.test(agent) ? 'Opera'
-      : /SamsungBrowser\\//.test(agent) ? 'Samsung Internet'
-      : /YaBrowser\\//.test(agent) ? 'Yandex Browser'
-      : /Vivaldi\\//.test(agent) ? 'Vivaldi'
-      : /Brave\\//.test(agent) ? 'Brave'
-      : /DuckDuckGo\\//.test(agent) ? 'DuckDuckGo'
-      : /Firefox\\//.test(agent) ? 'Firefox'
-      : /CriOS\\//.test(agent) ? 'Chrome on iOS'
-      : /FxiOS\\//.test(agent) ? 'Firefox on iOS'
-      : /Chrome\\//.test(agent) ? 'Chrome / Chromium'
-      : /Safari\\//.test(agent) ? 'Safari'
+    const has = token => agent.includes(token)
+    const browser = has('Edg/') || has('EdgA/') ? 'Microsoft Edge'
+      : has('OPR/') ? 'Opera'
+      : has('SamsungBrowser/') ? 'Samsung Internet'
+      : has('YaBrowser/') ? 'Yandex Browser'
+      : has('Vivaldi/') ? 'Vivaldi'
+      : has('Brave/') ? 'Brave'
+      : has('DuckDuckGo/') ? 'DuckDuckGo'
+      : has('Firefox/') ? 'Firefox'
+      : has('CriOS/') ? 'Chrome on iOS'
+      : has('FxiOS/') ? 'Firefox on iOS'
+      : has('Chrome/') ? 'Chrome / Chromium'
+      : has('Safari/') ? 'Safari'
       : ua?.brands?.filter(x => !/Not.A.Brand/i.test(x.brand)).map(x => x.brand + ' ' + x.version).join(', ')
       || 'Other / privacy-masked'
     setProfile({
