@@ -38,7 +38,7 @@ class BrowserConnectionStatusTests(unittest.TestCase):
         with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
             self.assertEqual(
                 main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "isolated", "browser_ready": True},
+                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
             )
 
 
