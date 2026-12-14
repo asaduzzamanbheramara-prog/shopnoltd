@@ -118,7 +118,9 @@ function ApprovalCard({ item, onRespond }) {
 
 
 function LiveCodeRunner({ terminal = false }) {
-  const [source, setSource] = useState("const items = [\"Shopno\", \"Agent\", \"Workspace\"];\\nconsole.log(items.join(\" · \"));\\nconsole.log(\"2 + 2 =\", 2 + 2);")
+  const [source, setSource] = useState(`const items = ["Shopno", "Agent", "Workspace"];
+console.log(items.join(" · "));
+console.log("2 + 2 =", 2 + 2);`)
   const [output, setOutput] = useState("Ready. Run JavaScript in an isolated browser sandbox.")
   const [busy, setBusy] = useState(false)
   const timerRef = useRef(null)
