@@ -67,6 +67,39 @@ class BrowserConnectionStatusTests(unittest.TestCase):
                     {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": False},
                 )
 
+class ExtensionBrowserActionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_extension_screenshot_preserves_page_metadata(self):
+        from starlette.websockets import WebSocketState
+        extension = mock.AsyncMock()
+        extension.client_state = WebSocketState.CONNECTED
+        ui = mock.AsyncMock()
+        response = {
+            "id": "response-id",
+            "image": "data:image/jpeg;base64,ZmFrZQ==",
+            "url": "https://example.com/page",
+            "title": "Example page",
+            "clicked": True,
+        }
+        with mock.patch.dict(main.extensions, {"user-a": extension}):
+            with mock.patch.object(main.asyncio, "wait_for", new=mock.AsyncMock(return_value=response)):
+                result = await main._extension_browser_action("user-a", ui, {"action": "click", "selector": "#go"})
+        self.assertIn('"clicked": true', result)
+        sent = ui.send_json.await_args.args[0]
+        self.assertEqual(sent["type"], "screenshot")
+        self.assertEqual(sent["url"], "https://example.com/page")
+        self.assertEqual(sent["title"], "Example page")
+        self.assertIn("captured_at", sent)
+
+    async def test_disconnected_extension_is_not_used(self):
+        from starlette.websockets import WebSocketState
+        extension = mock.AsyncMock()
+        extension.client_state = WebSocketState.DISCONNECTED
+        with mock.patch.dict(main.extensions, {"user-a": extension}):
+            result = await main._extension_browser_action("user-a", mock.AsyncMock(), {"action": "screenshot"})
+        self.assertIn("No live approved browser extension", result)
+        extension.send_json.assert_not_awaited()
+
+
 class BrowserTransportFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_unreachable_cdp_uses_authenticated_live_extension(self):
         from starlette.websockets import WebSocketState
