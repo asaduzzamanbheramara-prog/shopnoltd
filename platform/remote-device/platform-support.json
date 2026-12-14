@@ -51,7 +51,8 @@
         "heartbeat": "candidate_requires_validation",
         "inventory": "candidate_requires_validation",
         "approved_diagnostics": "candidate_requires_validation",
-        "screen_control": "meshcentral_separate_agent"
+        "screen_control": "meshcentral_separate_agent",
+        "approved_automation": "read_only_diagnostics_via_enrolled_executor"
       }
     },
     {
@@ -99,7 +100,8 @@
         "heartbeat": "candidate_requires_validation",
         "inventory": "candidate_requires_validation",
         "approved_diagnostics": "candidate_requires_validation",
-        "screen_control": "meshcentral_separate_agent"
+        "screen_control": "meshcentral_separate_agent",
+        "approved_automation": "read_only_diagnostics_via_enrolled_executor"
       }
     },
     {
@@ -129,7 +131,8 @@
         "heartbeat": "candidate_requires_validation",
         "inventory": "candidate_requires_validation",
         "approved_diagnostics": "candidate_requires_validation",
-        "screen_control": "meshcentral_separate_agent"
+        "screen_control": "meshcentral_separate_agent",
+        "approved_automation": "read_only_diagnostics_via_enrolled_executor"
       }
     },
     {
@@ -327,7 +330,8 @@
         "tab_metadata": "not_implemented",
         "tab_control": "not_implemented",
         "page_interaction": "not_implemented",
-        "live_screen": "not_implemented"
+        "live_screen": "not_implemented",
+        "approved_automation": "not_implemented"
       },
       "browser_engines": [
         {
