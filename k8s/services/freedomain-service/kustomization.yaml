@@ -11,7 +11,6 @@ resources:
 - service.yaml
 - networkpolicy.yaml
 - poddisruptionbudget.yaml
-- backfill-job.yaml
 
 labels:
 - includeSelectors: true
