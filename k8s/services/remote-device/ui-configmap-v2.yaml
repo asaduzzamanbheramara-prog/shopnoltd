@@ -25,7 +25,7 @@ data:
         .chips{display:flex;gap:6px;flex-wrap:wrap}.chip{background:#eef2ff;padding:4px 8px;border-radius:999px;font-size:12px}.vpn{background:#dcfce7}.profile{margin-top:12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
         .token{margin-top:12px;padding:10px;background:#f3f4f6;font-family:monospace;font-size:11px;word-break:break-all;border-radius:8px}
         .fullscreen-mode{background:#0b1220;color:#e5e7eb;min-height:100vh}.fullscreen-mode header{padding:14px 24px}.fullscreen-mode main{max-width:none;margin:12px auto;padding:0 16px}.fullscreen-mode .card{background:#111c2e;color:#e5e7eb;border:1px solid #29364a}.fullscreen-mode .row{border-color:#29364a}.fullscreen-mode .muted{color:#aab6c8}.fullscreen-mode .toolbar{position:sticky;top:0;z-index:10;background:#0b1220;padding:10px 0}.fullscreen-mode .grid{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}.fullscreen-mode input,.fullscreen-mode select{background:#182438;color:#e5e7eb;border-color:#40516b}
-    .screens{margin-top:28px}.screens h2{margin:0 0 6px}.screens-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:16px}.screen-tile{background:#fff;border-radius:12px;padding:14px;box-shadow:0 3px 15px rgba(0,0,0,.08);min-width:0}.screen-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.screen-frame{width:100%;height:420px;border:0;border-radius:8px;background:#0b1220}.screen-empty{display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:8px;background:#f3f4f6;color:#667085;font-size:13px;text-align:center;padding:10px}
+    .screens{margin-top:28px}.screens h2{margin:0 0 6px}.screens-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:16px}.screen-tile{background:#fff;border-radius:12px;padding:14px;box-shadow:0 3px 15px rgba(0,0,0,.08);min-width:0}.screen-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.screen-frame{width:100%;height:420px;border:0;border-radius:8px;background:#0b1220}.screen-empty{display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:8px;background:#f3f4f6;color:#667085;font-size:13px;text-align:center;padding:10px}.automation-panel{margin-top:12px;padding:12px;border:1px solid #d8e0ec;border-radius:9px;background:#f8fafc}.automation-panel label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.automation-panel select{max-width:100%;width:100%;margin-bottom:8px}.automation-output{white-space:pre-wrap;overflow:auto;max-height:260px;background:#0b1220;color:#dbeafe;padding:10px;border-radius:8px;font:12px ui-monospace,monospace}.live-note{margin:8px 0 14px;padding:10px 12px;border-left:4px solid #2563eb;background:#eff6ff;border-radius:6px;font-size:13px}
       </style>
     </head>
     <body>
@@ -40,7 +40,7 @@ data:
       <div class="card" id="client-detection"><b>Detected browser profile:</b> <span id="client-profile">Checking…</span><small class="muted">Browser detection is advisory; installed agents report authoritative OS version and architecture. Unsupported platforms remain profile-only until a native integration is verified.</small></div><div id="enrollment-result"></div>
       <div id="summary" class="summary"></div>
       <div id="devices" class="grid"></div>
-      <section class="screens"><h2>Device screens</h2><div class="muted">Live desktop control for linked Windows, Linux and macOS devices. Android Termux currently supports heartbeat, inventory and approved diagnostics only; phone screen capture and remote input are not implemented. iOS screen sharing is not supported.</div><div id="screens" class="screens-grid"></div></section>
+      <section class="screens"><h2>Live Operating Screen &amp; Automation</h2><div class="live-note"><b>Live screen:</b> linked Windows/Linux/macOS devices open through the authenticated MeshCentral remote-desktop session. <b>Automation:</b> enrolled Shopnoltd executors can run only the approved read-only diagnostics listed below. No arbitrary shell, keyboard injection, payment action or unattended data change is exposed here.</div><div id="screens" class="screens-grid"></div></section>
     </main>
     <script>
     const KEYCLOAK_URL="https://auth.shopnoltd.dpdns.org",REALM="shopnoltd",CLIENT_ID="shopnoltd-web",REDIRECT_URI=window.location.origin+"/";
@@ -267,7 +267,14 @@ data:
       if(key===screensKey){list.forEach(d=>{const el=document.querySelector("#tile-"+CSS.escape(encodeURIComponent(d.id))+" .status");if(el){el.textContent=d.status;el.className="status "+d.status}});return}
       screensKey=key;
       if(!list.length){root.innerHTML='<div class="screen-empty">No linked desktop devices yet. Install the MeshCentral agent on a Windows, Linux or macOS device, then link its node ID.</div>';return}
-      root.innerHTML=list.map(d=>{const id=encodeURIComponent(d.id);return `<div class="screen-tile" id="tile-${id}"><div class="screen-head"><b>${esc(d.name)}</b><span class="status ${esc(d.status)}">${esc(d.status)}</span></div><div id="slot-${id}"><div class="screen-empty">Screen not started</div></div><div class="actions"><button onclick="showScreen(&quot;${id}&quot;)">Show screen</button><button onclick="fullScreen(&quot;${id}&quot;)">⛶ Full screen</button><button onclick="connect(&quot;${id}&quot;)">Open in new tab</button><button class="danger" onclick="hideScreen(&quot;${id}&quot;)">Stop</button></div></div>`}).join("")
+      root.innerHTML=list.map(function(d){
+        const id=encodeURIComponent(d.id);
+        let automation='<div class="automation-panel"><b>Automation not enrolled</b><p class="muted">Enroll the Shopnoltd Executor on this device to enable approved diagnostics. MeshCentral screen access and Shopnoltd automation enrollment are separate connections.</p></div>';
+        if(d.executor_enabled){
+          automation='<div class="automation-panel"><b>Approved live automation</b><p class="muted">Run a read-only task on this device. The device agent must be online to collect the result.</p><label for="automation-op-'+id+'">Operation</label><select id="automation-op-'+id+'"><option value="system.info">System information</option><option value="disk.status">Disk status</option><option value="memory.status">Memory status</option><option value="shopnoltd.health">Shopnoltd health checks</option><option value="remote-device.status">Remote-device service checks</option></select><div class="actions"><button onclick="runDeviceAutomation(&quot;'+id+'&quot;)">Run approved task</button></div><pre class="automation-output" id="automation-result-'+id+'" aria-live="polite">Ready. Choose an operation and run it.</pre></div>';
+        }
+        return '<div class="screen-tile" id="tile-'+id+'"><div class="screen-head"><b>'+esc(d.name)+'</b><span class="status '+esc(d.status)+'">'+esc(d.status)+'</span></div><div id="slot-'+id+'"><div class="screen-empty">Live screen is stopped. Select Show screen to open the authorized remote desktop session.</div></div><div class="actions"><button onclick="showScreen(&quot;'+id+'&quot;)">Show live screen</button><button onclick="fullScreen(&quot;'+id+'&quot;)">⛶ Full screen</button><button onclick="connect(&quot;'+id+'&quot;)">Open in new tab</button><button class="danger" onclick="hideScreen(&quot;'+id+'&quot;)">Stop screen</button></div>'+automation+'</div>';
+      }).join("");
     }
     async function showScreen(id){
       const slot=document.getElementById("slot-"+id);if(!slot)return;
@@ -280,6 +287,30 @@ data:
       }catch(e){slot.innerHTML='<div class="screen-empty">'+esc(e.message)+'</div>'}
     }
     function hideScreen(id){const slot=document.getElementById("slot-"+id);if(slot)slot.innerHTML='<div class="screen-empty">Screen not started</div>'}
+    async function runDeviceAutomation(id){
+      const deviceId=decodeURIComponent(id);
+      const select=document.getElementById("automation-op-"+id);
+      const output=document.getElementById("automation-result-"+id);
+      if(!select||!output)return;
+      const operation=select.value;
+      if(!confirm("Run the read-only task '"+operation+"' on this device?"))return;
+      const endpoint="/api/devices/"+encodeURIComponent(deviceId)+"/automation/jobs";
+      output.textContent="Submitting approved task…";
+      try{
+        const created=await(await api(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation})})).json();
+        if(!created.job_id)throw Error("Automation service did not return a job ID.");
+        output.textContent="Task queued ("+created.job_id+"). Waiting for the device executor…";
+        const jobUrl=endpoint+"/"+encodeURIComponent(created.job_id);
+        for(let attempt=0;attempt<30;attempt++){
+          await new Promise(resolve=>setTimeout(resolve,1000));
+          const job=await(await api(jobUrl)).json();
+          if(job.status==="completed"){output.textContent=JSON.stringify(job.result??job,null,2).slice(0,12000);return}
+          if(job.status==="failed"||job.status==="cancelled"){output.textContent="Task "+job.status+": "+JSON.stringify(job.result??job,null,2).slice(0,6000);return}
+        }
+        output.textContent="Task is still queued/running. Refresh this device later to check again.";
+      }catch(e){output.textContent="Task could not run: "+e.message}
+    }
+
     async function fullScreen(id){
       let slot=document.getElementById("slot-"+id);if(!slot)return;
       if(!slot.querySelector("iframe")){await showScreen(id);slot=document.getElementById("slot-"+id)}
