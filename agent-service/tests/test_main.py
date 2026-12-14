@@ -44,15 +44,27 @@ class BrowserConnectionStatusTests(unittest.TestCase):
         browser.is_connected.return_value = True
         session = {"browser": browser}
         with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
-            main.browser_sessions.pop("user-a", None)
-            self.assertEqual(
-                main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": False},
-            )
+            with mock.patch.dict(main.browser_sessions, {}, clear=False):
+                main.browser_sessions.pop("user-a", None)
+                self.assertEqual(
+                    main.browser_connection_status("user-a"),
+                    {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": False},
+                )
+                with mock.patch.dict(main.browser_sessions, {"user-a": session}):
+                    self.assertEqual(
+                        main.browser_connection_status("user-a"),
+                        {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
+                    )
+
+    def test_local_browser_reports_disconnected_when_session_browser_is_closed(self):
+        browser = mock.Mock()
+        browser.is_connected.return_value = False
+        session = {"browser": browser}
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
             with mock.patch.dict(main.browser_sessions, {"user-a": session}):
                 self.assertEqual(
                     main.browser_connection_status("user-a"),
-                    {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
+                    {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": False},
                 )
 
 class BrowserArgumentTests(unittest.TestCase):
