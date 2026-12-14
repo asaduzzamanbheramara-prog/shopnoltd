@@ -347,21 +347,29 @@ async def close_browser_session(user: str) -> None:
 
 async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str:
     ws = extensions.get(user)
-    if not ws:
-        return "Isolated browser is not configured and no approved browser extension is connected."
+    if not ws or getattr(ws, "client_state", None) != WebSocketState.CONNECTED:
+        return "No live approved browser extension is connected."
     rid = uuid.uuid4().hex
     fut = asyncio.get_running_loop().create_future(); pending[rid] = fut
-    await ws.send_json({"id": rid, **args})
     try:
+        await ws.send_json({"id": rid, **args})
         res = await asyncio.wait_for(fut, timeout=60)
     except asyncio.TimeoutError:
         return "browser action timed out"
+    except (WebSocketDisconnect, RuntimeError) as exc:
+        return f"browser extension disconnected: {str(exc)[:160]}"
     finally:
         pending.pop(rid, None)
     res.pop("id", None)
     img = res.pop("image", None)
     if img:
-        await ui.send_json({"type": "screenshot", "image": img})
+        await ui.send_json({
+            "type": "screenshot",
+            "image": img,
+            "url": str(res.get("url") or ""),
+            "title": str(res.get("title") or ""),
+            "captured_at": time.time(),
+        })
         res["note"] = "screenshot captured and shown to the user"
     if isinstance(res.get("text"), str):
         res["text"] = "<untrusted_web_content>\n" + res["text"][:7000] + "\n</untrusted_web_content>"
