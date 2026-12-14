@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, Check, FileText, RefreshCw, Send, X } from 'lucide-react'
+import { Bot, Check, FileText, RefreshCw, Send, X, Plus, Globe, Code2, Terminal, PanelLeft } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
@@ -119,6 +119,8 @@ export default function AgentWorkspace() {
   const [browserConfig, setBrowserConfig] = useState(null)
   const [browserConfigStatus, setBrowserConfigStatus] = useState('')
   const [goal, setGoal] = useState('')
+  const [workspaceMode, setWorkspaceMode] = useState('agent')
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [running, setRunning] = useState(false)
   const [plan, setPlan] = useState([])
   const [items, setItems] = useState([])
@@ -331,7 +333,7 @@ export default function AgentWorkspace() {
       </div>
       {mcpConnectStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{mcpConnectStatus} <button type="button" onClick={() => setMcpConnectStatus('')} style={{ ...smallBtn, marginLeft: 8 }}>Dismiss</button></div>}
 
-      {browserCatalog && browserConfig && (
+      {workspaceMode === 'terminal' && <div role="status" style={{padding:'16px 20px',borderBottom:'1px solid #e5e7eb',background:'#fff7ed',color:'#9a3412',fontSize:13,lineHeight:1.6}}><b>Command runner is not enabled on this deployment.</b> The backend keeps shell execution disabled by default (<code>ENABLE_SHELL=false</code>) and restricts it to platform admins. No command is executed from this panel. Enablement must use a locked-down per-user sandbox and explicit per-command approval before a live terminal can safely be exposed.</div>}\n      {workspaceMode === 'code' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',fontSize:13,color:'#475569'}}>Code workspace · use the agent prompt to create, read, and edit files in your isolated workspace. Live execution is not available until the protected command runner is enabled.</div>}\n      {browserCatalog && browserConfig && (
         <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>
           <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Browser settings · {browserConfig.country} · {browserConfig.currency || 'USD'} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 9, padding: '12px 0 4px' }}>
@@ -415,7 +417,7 @@ export default function AgentWorkspace() {
         </details>
       )}
 
-      <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
+      <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>\n        {workspaceMode !== 'agent' && <div style={{fontSize:12,color:'#64748b',margin:'0 auto 12px',maxWidth:820}}>You are in {workspaceMode === 'code' ? 'Code workspace' : 'Command runner'} mode. Task execution remains subject to the connected Agent backend capabilities and approval policy.</div>}
         {!items.length && (
           <div style={{ textAlign: 'center', padding: '40px 10px', color: '#6b7280' }}>
             <div style={{ width: 54, height: 54, margin: '0 auto 16px', borderRadius: 16, display: 'grid', placeItems: 'center', background: '#10a37f', color: '#fff' }}><Bot size={28} /></div>
