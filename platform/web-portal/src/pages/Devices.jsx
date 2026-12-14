@@ -80,6 +80,8 @@ export default function Devices({ admin = false }) {
   const platformAdmin = isPlatformAdmin()
   const adminView = admin && platformAdmin
   const [devices, setDevices] = useState([])
+  const [platformCatalog, setPlatformCatalog] = useState([])
+  const [operatorContract, setOperatorContract] = useState(null)
   const [name, setName] = useState('')
   const [platform, setPlatform] = useState('windows')
   const [clientProfile, setClientProfile] = useState({ os: 'Unknown', osVersion: 'Not reported', browser: 'Unknown', browserVersion: 'Not reported', architecture: 'Browser cannot reliably report this' })
@@ -94,8 +96,10 @@ export default function Devices({ admin = false }) {
     if (!quiet) setLoading(true)
     setError('')
     try {
-      const result = await request('/api/devices')
+      const [result, catalog] = await Promise.all([request('/api/devices'), request('/api/platforms')])
       setDevices(Array.isArray(result) ? result : [])
+      setPlatformCatalog(Array.isArray(catalog?.platforms) ? catalog.platforms : [])
+      setOperatorContract(catalog?.operator_contract || null)
     } catch (e) { setError(e.message) } finally { if (!quiet) setLoading(false) }
   }, [])
 
@@ -269,6 +273,21 @@ export default function Devices({ admin = false }) {
     </div>
 
     <section style={{ ...card, background: '#f8fafc' }} aria-label="Detected client compatibility"><b>Detected this browser</b><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 8, fontSize: 13 }}><span>OS: {clientProfile.os}</span><span>Browser: {clientProfile.browser} {clientProfile.browserVersion}</span><span>OS version: {clientProfile.osVersion}</span><span>Architecture: {clientProfile.architecture}</span></div><p style={{ margin: '8px 0 0', color: '#64748b', fontSize: 12 }}>Browser detection is advisory only. The installed agent reports the authoritative OS version and CPU architecture. TV, iOS, browser and Render profiles do not get native host installers until their dedicated integrations exist.</p></section>
+    <section style={card} aria-label="Universal platform capabilities">
+      <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>Universal Platform Compatibility</h2>
+      <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: 13 }}>One Shopnoltd account across device families. Availability below comes from the authenticated platform manifest; a registered or online device does not imply remote-control capability.</p>
+      {platformCatalog.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 9 }}>
+        {platformCatalog.map(item => <div key={item.id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 11 }}>
+          <b>{item.label || item.id}</b>
+          <div style={{ color: '#64748b', fontSize: 12, marginTop: 4 }}>{item.family || 'platform'} · {item.installer?.status || 'capability status not reported'}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
+            {Object.entries(item.capabilities || {}).map(([key, value]) => <span key={key} title={key + ': ' + value} style={{ background: value === 'supported_verified' ? '#dcfce7' : value === 'experimental' ? '#fef3c7' : '#f1f5f9', borderRadius: 6, padding: '3px 6px', fontSize: 11 }}>{key.replace(/_/g, ' ')}: {value}</span>)}
+          </div>
+          {item.browser_engines?.length > 0 && <div style={{ color: '#475569', fontSize: 12, marginTop: 8 }}>Browsers: {item.browser_engines.flatMap(engine => engine.browsers || []).join(', ')}</div>}
+        </div>)}
+      </div> : <p style={{ color: '#64748b', fontSize: 13 }}>Platform capability manifest unavailable. Device inventory remains available; compatibility is not assumed.</p>}
+      {operatorContract && <p style={{ color: '#64748b', fontSize: 11, margin: '12px 0 0' }}>Operator contract v{operatorContract.version || '—'} · least privilege · explicit consent · per-device revocation · audited actions</p>}
+    </section>
     {error && <div role="alert" style={{ ...card, borderColor: '#fecaca', color: '#991b1b' }}>{error}</div>}
     {notice && <div role="status" style={{ ...card, borderColor: '#bbf7d0', color: '#166534' }}>{notice}</div>}
     {tokenResult && <div style={{ ...card, borderColor: '#93c5fd' }}>
