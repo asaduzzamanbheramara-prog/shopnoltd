@@ -25,6 +25,7 @@ import httpx
 from manus import create_manus_task, manus_configured
 from playwright.async_api import async_playwright
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
 from fastapi.responses import RedirectResponse
 from browser_config import build_catalog, normalize_config
 from jose import JWTError, jwt
@@ -760,13 +761,24 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
 
 
 def browser_connection_status(user: str) -> dict:
-    """Report browser transport separately from the authenticated Agent UI socket."""
-    extension_connected = user in extensions
-    isolated_browser = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    """Report a live browser transport, not merely a configured backend."""
+    extension_socket = extensions.get(user)
+    extension_connected = bool(
+        extension_socket
+        and getattr(extension_socket, "client_state", None) == WebSocketState.CONNECTED
+    )
+    isolated_configured = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    session = browser_sessions.get(user)
+    isolated_connected = False
+    if session:
+        try:
+            isolated_connected = bool(session["browser"].is_connected())
+        except Exception:
+            isolated_connected = False
     return {
         "extension_connected": extension_connected,
-        "browser_backend": "isolated" if isolated_browser else "extension",
-        "browser_transport_available": isolated_browser or extension_connected,
+        "browser_backend": "isolated" if isolated_configured else "extension",
+        "browser_transport_available": isolated_connected or extension_connected,
     }
 
 
