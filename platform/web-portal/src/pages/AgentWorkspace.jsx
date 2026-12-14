@@ -116,6 +116,79 @@ function ApprovalCard({ item, onRespond }) {
   )
 }
 
+
+function LiveCodeRunner({ terminal = false }) {
+  const [source, setSource] = useState("const items = [\"Shopno\", \"Agent\", \"Workspace\"];\\nconsole.log(items.join(\" · \"));\\nconsole.log(\"2 + 2 =\", 2 + 2);")
+  const [output, setOutput] = useState("Ready. Run JavaScript in an isolated browser sandbox.")
+  const [busy, setBusy] = useState(false)
+  const timerRef = useRef(null)
+  const frameRef = useRef(null)
+
+  useEffect(() => () => {
+    clearTimeout(timerRef.current)
+    frameRef.current?.remove()
+  }, [])
+
+  function run() {
+    clearTimeout(timerRef.current)
+    frameRef.current?.remove()
+    setBusy(true)
+    setOutput("Running in isolated browser sandbox…")
+    const frame = document.createElement("iframe")
+    frame.setAttribute("sandbox", "allow-scripts")
+    frame.setAttribute("aria-hidden", "true")
+    frame.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;top:-10px;border:0;opacity:0"
+    frameRef.current = frame
+    const safeSource = JSON.stringify(source.slice(0, 12000)).replace(/</g, "\\u003c")
+    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><script>
+      const lines = [];
+      const clean = value => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return String(value); } };
+      ["log","info","warn","error","debug"].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(" ")); });
+      addEventListener("error", event => { lines.push("Error: " + event.message); });
+      addEventListener("unhandledrejection", event => { lines.push("Rejected: " + String(event.reason)); });
+      const report = () => parent.postMessage({ type: "shopno-runner-output", lines: lines.join("\\n").slice(0, 8000) || "Code finished with no console output." }, "*");
+      const runner = document.createElement("script");
+      runner.textContent = ${safeSource} + "\\n//# sourceURL=shopno-user-code.js";
+      runner.onload = report;
+      document.addEventListener("DOMContentLoaded", () => { document.body.appendChild(runner); setTimeout(report, 0); });
+    <\/script>`
+    const onMessage = (event) => {
+      if (event.source !== frame.contentWindow || event.data?.type !== "shopno-runner-output") return
+      setOutput(String(event.data.lines || "").slice(0, 8000))
+      setBusy(false)
+      clearTimeout(timerRef.current)
+      window.removeEventListener("message", onMessage)
+      frame.remove()
+      if (frameRef.current === frame) frameRef.current = null
+    }
+    window.addEventListener("message", onMessage)
+    document.body.appendChild(frame)
+    timerRef.current = setTimeout(() => {
+      window.removeEventListener("message", onMessage)
+      frame.remove()
+      if (frameRef.current === frame) frameRef.current = null
+      setOutput("Execution stopped: time limit reached (2 seconds).")
+      setBusy(false)
+    }, 2000)
+  }
+
+  return (
+    <section style={{ maxWidth: 980, margin: "0 auto", border: "1px solid #263244", borderRadius: 14, overflow: "hidden", background: "#0b1220", color: "#e5edf8", boxShadow: "0 12px 34px rgba(15,23,42,.12)" }}>
+      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 16px", borderBottom: "1px solid #263244" }}>
+        <div><div style={{ fontWeight: 700, fontSize: 14 }}>{terminal ? "Live code console" : "Live code runner"}</div><div style={{ color: "#94a3b8", fontSize: 11, marginTop: 3 }}>JavaScript · isolated browser sandbox · 2s limit · no network access</div></div>
+        <button type="button" onClick={run} disabled={busy} style={{ ...smallBtn, background: busy ? "#475569" : "#10a37f", color: "#fff", borderColor: "transparent" }}>{busy ? "Running…" : "▶ Run code"}</button>
+      </header>
+      <label style={{ display: "block", padding: "12px 14px 6px", color: "#94a3b8", fontSize: 11 }}>main.js</label>
+      <textarea aria-label="JavaScript code" spellCheck="false" value={source} onChange={event => setSource(event.target.value)} disabled={busy} style={{ display: "block", width: "100%", minHeight: 190, boxSizing: "border-box", resize: "vertical", border: 0, outline: 0, padding: "10px 16px 16px", background: "#0b1220", color: "#dbeafe", font: "13px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace" }} />
+      <div style={{ borderTop: "1px solid #263244", padding: "10px 16px 14px" }}>
+        <div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 7 }}>OUTPUT</div>
+        <pre aria-live="polite" style={{ margin: 0, minHeight: 44, maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#bbf7d0", font: "12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace" }}>{output}</pre>
+      </div>
+      <div style={{ padding: "8px 16px", background: "#111c2e", color: "#94a3b8", fontSize: 11 }}>This runs JavaScript locally in your browser only. It cannot access Shopnoltd server files, your OS shell, secrets, or external network services.</div>
+    </section>
+  )
+}
+
 export default function AgentWorkspace() {
   const [status, setStatus] = useState('connecting')
   const [mcpConnectStatus, setMcpConnectStatus] = useState('')
@@ -347,8 +420,8 @@ export default function AgentWorkspace() {
       </div>
       {mcpConnectStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{mcpConnectStatus} <button type="button" onClick={() => setMcpConnectStatus('')} style={{ ...smallBtn, marginLeft: 8 }}>Dismiss</button></div>}
 
-      {workspaceMode === 'terminal' && <div role="status" style={{padding:'16px 20px',borderBottom:'1px solid #e5e7eb',background:'#fff7ed',color:'#9a3412',fontSize:13,lineHeight:1.6}}><b>Command runner is not enabled on this deployment.</b> The backend keeps shell execution disabled by default (<code>ENABLE_SHELL=false</code>) and restricts it to platform admins. No command is executed from this panel. Enablement must use a locked-down per-user sandbox and explicit per-command approval before a live terminal can safely be exposed.</div>}
-      {workspaceMode === 'code' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',fontSize:13,color:'#475569'}}>Code workspace · use the agent prompt to create, read, and edit files in your isolated workspace. Live execution is not available until the protected command runner is enabled.</div>}
+      {workspaceMode === 'terminal' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',background:'#fff7ed',color:'#9a3412',fontSize:13,lineHeight:1.6}}><b>OS shell is still disabled.</b> This console runs JavaScript locally in a browser sandbox; it does not execute Linux/Windows commands on Shopnoltd servers or connected devices. A real remote shell requires a separately isolated per-user execution worker and explicit approval for each command.</div>}
+      {workspaceMode === 'code' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',fontSize:13,color:'#475569'}}>Create and edit workspace files with the Agent, then test JavaScript instantly in the isolated runner below.</div>}
       {browserCatalog && browserConfig && (
         <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>
           <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Browser settings · {browserConfig.country} · {browserConfig.currency || 'USD'} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
@@ -434,6 +507,7 @@ export default function AgentWorkspace() {
       )}
 
       <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
+        {(workspaceMode === 'code' || workspaceMode === 'terminal') && <div style={{ padding: '8px 0 20px' }}><LiveCodeRunner terminal={workspaceMode === 'terminal'} /></div>}
         {workspaceMode !== 'agent' && <div style={{fontSize:12,color:'#64748b',margin:'0 auto 12px',maxWidth:820}}>You are in {workspaceMode === 'code' ? 'Code workspace' : 'Command runner'} mode. Task execution remains subject to the connected Agent backend capabilities and approval policy.</div>}
         {!items.length && (
           <div style={{ textAlign: 'center', padding: '40px 10px', color: '#6b7280' }}>
