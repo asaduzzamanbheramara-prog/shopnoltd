@@ -52,8 +52,19 @@ request = urllib.request.Request(gateway_url.rstrip("/") + "/api/pairing/consume
 try:
     with urllib.request.urlopen(request, timeout=20) as response:
         result = json.loads(response.read().decode("utf-8"))
+except urllib.error.HTTPError as exc:
+    response_body = exc.read(2048).decode("utf-8", errors="replace")
+    try:
+        error_payload = json.loads(response_body)
+        detail = error_payload.get("detail") if isinstance(error_payload, dict) else None
+    except (ValueError, TypeError):
+        detail = None
+    reason = str(detail or "The pairing service rejected this code.")
+    raise SystemExit(f"Pairing rejected (HTTP {exc.code}): {reason}") from None
+except urllib.error.URLError as exc:
+    raise SystemExit(f"Pairing service could not be reached: {exc.reason}") from None
 except Exception as exc:
-    raise SystemExit("Pairing failed: " + str(exc)) from exc
+    raise SystemExit(f"Pairing failed: {type(exc).__name__}") from None
 token = result.get("enrollment_token")
 if not isinstance(token, str) or len(token) < 10:
     raise SystemExit("Pairing service did not return an enrollment grant.")
