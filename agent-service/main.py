@@ -371,7 +371,15 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
 async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
     if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
         return await _extension_browser_action(user, ui, args)
-    session = await _get_browser_session(user)
+    try:
+        session = await _get_browser_session(user)
+    except Exception as exc:
+        # A configured CDP URL is not proof that the remote browser is reachable.
+        # Fall back only to this user's authenticated, live extension socket.
+        ws = extensions.get(user)
+        if BROWSER_MODE == "cdp" and ws and getattr(ws, "client_state", None) == WebSocketState.CONNECTED:
+            return await _extension_browser_action(user, ui, args)
+        raise RuntimeError(f"isolated browser unavailable: {str(exc)[:200]}") from exc
     page = session["page"]
     action = args["action"]
     result = {}
@@ -775,9 +783,12 @@ def browser_connection_status(user: str) -> dict:
             isolated_connected = bool(session["browser"].is_connected())
         except Exception:
             isolated_connected = False
+    # In CDP mode, a live extension is the actual fallback when no isolated
+    # browser session is active. Report the transport the next action will use.
+    use_extension = extension_connected and not isolated_connected and BROWSER_MODE == "cdp"
     return {
         "extension_connected": extension_connected,
-        "browser_backend": "isolated" if isolated_configured else "extension",
+        "browser_backend": "extension" if use_extension or not isolated_configured else "isolated",
         "browser_transport_available": isolated_connected or extension_connected,
     }
 
