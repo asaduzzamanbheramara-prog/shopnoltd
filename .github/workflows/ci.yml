@@ -17,11 +17,26 @@ jobs:
           node --check browser-extension/background.js
           node --check browser-extension/popup.js
           node -e "const m=JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json','utf8')); if(m.manifest_version!==3 || !m.permissions.includes('activeTab') || !m.permissions.includes('scripting') || !m.permissions.includes('storage')) process.exit(1)"
-      - name: Assert Agent endpoint and reconnect contract
+      - name: Assert Agent endpoint, reconnect and extension allowlist contract
         run: |
           grep -Fq 'wss://agent.shopnoltd.dpdns.org/ws/ext' browser-extension/background.js
           grep -Fq 'function scheduleReconnect()' browser-extension/background.js
           grep -Fq 'chrome.storage.session' browser-extension/background.js
+          grep -Fq '@app.websocket("/ws/ext")' agent-service/main.py
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const manifest = JSON.parse(fs.readFileSync('browser-extension/manifest.json', 'utf8'));
+          const deployment = fs.readFileSync('k8s/services/agent-service/deployment.yaml', 'utf8');
+          if (!manifest.key) throw new Error('Published extension manifest key is missing');
+          const digest = crypto.createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest().subarray(0, 16);
+          const extensionId = [...digest].map(byte => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 15))).join('');
+          const configured = deployment.match(/- name: EXTENSION_IDS\\s+value: ([a-p]{32})/);
+          if (!configured || configured[1] !== extensionId) {
+            throw new Error(`Extension allowlist mismatch: manifest=${extensionId}, deployment=${configured?.[1] || 'missing'}`);
+          }
+          console.log(`Extension ID ${extensionId} matches the Agent service allowlist.`);
+          NODE
   test-render-api-keycloak-security:
     name: Test Render API Keycloak security
     runs-on: ubuntu-latest
