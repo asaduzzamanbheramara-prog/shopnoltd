@@ -135,7 +135,7 @@ $pairingBody = @{
 } | ConvertTo-Json -Compress
 $pairingCode = $null
 $PairingSecret = $null
-$pairing = Invoke-RestMethod -Uri ($GatewayUrl.TrimEnd('/') + '/api/pairing/consume') -Method Post -ContentType 'application/json' -Body $pairingBody
+$pairing = Invoke-RestMethod -Uri ($GatewayUrl.TrimEnd('/') + '/api/pairing/consume') -Method Post -ContentType 'application/json' -UserAgent 'Shopnoltd-Device-Installer/2.1' -Body $pairingBody
 $pairingBody = $null
 if (-not $pairing.enrollment_token) { throw 'Pairing service did not return an enrollment grant.' }
 $config = [ordered]@{
