@@ -72,7 +72,7 @@ payload = json.dumps({
 request = urllib.request.Request(
     gateway_url.rstrip("/") + "/api/pairing/consume",
     data=payload,
-    headers={"Content-Type": "application/json", "Accept": "application/json"},
+    headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Shopnoltd-Device-Installer/2.1"},
     method="POST",
 )
 try:

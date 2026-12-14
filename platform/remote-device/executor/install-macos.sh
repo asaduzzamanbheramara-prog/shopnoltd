@@ -47,7 +47,7 @@ payload = json.dumps({"device_id": device_id, "pairing_secret": secret,
                       "hostname": socket.gethostname(), "platform": "macos",
                       "agent_version": "2.1"}).encode()
 request = urllib.request.Request(gateway_url.rstrip("/") + "/api/pairing/consume",
-    data=payload, headers={"Content-Type":"application/json","Accept":"application/json"},
+    data=payload, headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"Shopnoltd-Device-Installer/2.1"},
     method="POST")
 try:
     with urllib.request.urlopen(request, timeout=20) as response:
