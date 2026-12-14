@@ -88,6 +88,7 @@ export default function Devices({ admin = false }) {
   const [notice, setNotice] = useState('')
   const [tokenResult, setTokenResult] = useState('')
   const [enrollmentDevice, setEnrollmentDevice] = useState(null)
+  const [connectAllBusy, setConnectAllBusy] = useState(false)
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true)
@@ -114,6 +115,55 @@ export default function Devices({ admin = false }) {
     const refresh = window.setInterval(() => { load({ quiet: true }) }, 15000)
     return () => window.clearInterval(refresh)
   }, [load])
+
+  // Inspect only recognizable PC-1, Ubuntu/WSL2 and browser-agent profiles owned by this account.
+  // Never touch unrelated registrations such as PC-2, Realme 35 or cloud services.
+  async function connectAllMyDevices() {
+    if (adminView || connectAllBusy) return
+    setConnectAllBusy(true); setError(''); setNotice('Checking your approved devices…'); setTokenResult(''); setEnrollmentDevice(null)
+    try {
+      const result = await request('/api/devices')
+      const current = Array.isArray(result) ? result : []
+      const profileText = d => String(d.name || '') + ' ' + String(d.hostname || '')
+      const pc1 = current.find(d => String(d.platform || '').toLowerCase() === 'windows' && !/render/i.test(profileText(d)) && /(pc[\s-]*1|^shopnoltd$)/i.test(profileText(d).trim()))
+      const browser = current.find(d => String(d.platform || '').toLowerCase() === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
+      const linux = current.find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
+      const status = []
+      if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1 Windows: already online; reused without changes.')
+      else if (pc1) status.push('PC-1 Windows: registered but not online.')
+      else status.push('PC-1 Windows: matching account-owned profile not found; unrelated Windows devices were left untouched.')
+      if (browser?.browser_session_status === 'connected') status.push('ChatGPT Browser Agent: presence session connected; no new pairing code generated.')
+      else if (browser) status.push('ChatGPT Browser Agent: not connected. Use Pair Browser Extension on its card; this is presence-only, not tab control.')
+      else status.push('ChatGPT Browser Agent: matching browser profile not found; no profile was created.')
+      if (linux?.executor_enabled && linux.status === 'online') status.push('Ubuntu / WSL2: executor already online; reused without changes.')
+      else if (linux) status.push('Ubuntu / WSL2: profile found but executor is offline.')
+      else status.push('Ubuntu / WSL2: no account-owned Linux profile found. Add one as “Ubuntu / WSL2 — Shopnoltd” using the Linux / WSL platform, then run Auto Connect from its card.')
+      // Create the missing Ubuntu profile only when both of this account's known PC-1 and browser-agent profiles exist.
+      // This is an explicit user click; it never enrolls PC-2, Realme 35, Render, or arbitrary devices.
+      if (!linux && pc1 && browser) {
+        const created = await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: 'Ubuntu / WSL2 — Shopnoltd', platform: 'linux' }) })
+        linux = created?.id ? created : null
+        if (!linux) {
+          const refreshed = await request('/api/devices')
+          linux = (Array.isArray(refreshed) ? refreshed : []).find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
+        }
+        if (linux) status.push('Ubuntu / WSL2: account-owned device profile created after matching your existing PC-1 and browser-agent profiles.')
+      }
+      // Only prepare one native enrollment at a time so a one-time secret is never hidden or overwritten.
+      const nextNative = [pc1, linux].find(d => d && !d.executor_enabled)
+      if (nextNative) {
+        const platform = String(nextNative.platform || '').toLowerCase()
+        const paired = await request('/api/devices/' + encodeURIComponent(nextNative.id) + '/pairing', { method: 'POST', body: JSON.stringify({ platform }) })
+        if (!paired?.pairing_secret) throw new Error('The device service did not return a one-time pairing code. No installer was run.')
+        setTokenResult(paired.pairing_secret)
+        setEnrollmentDevice({ id: nextNative.id, name: nextNative.name, platform })
+        status.push('One-time setup code prepared for ' + (nextNative.name || platform) + '. Run its displayed command on that device to finish; no software was silently installed.')
+      }
+      setNotice(status.join(' '))
+      await load({ quiet: true })
+    } catch (e) { setError('Connect All stopped safely: ' + e.message) }
+    finally { setConnectAllBusy(false) }
+  }
 
   async function addDevice(event) {
     event.preventDefault(); setError(''); setNotice(''); setTokenResult(''); setEnrollmentDevice(null)
@@ -210,6 +260,7 @@ export default function Devices({ admin = false }) {
         <p style={{ margin: '6px 0 0', color: '#64748b' }}>{adminView ? 'Platform-wide device registry. Device actions are audited by the gateway.' : 'Connect and manage devices registered to your Shopnoltd account.'}</p>
       </div>
       <button type="button" style={button} onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button>
+      {!adminView && <button type="button" style={{ ...button, background: "#0369a1" }} onClick={connectAllMyDevices} disabled={connectAllBusy || loading}><ShieldCheck size={15}/>{connectAllBusy ? "Checking connections…" : "Connect All My Devices"}</button>}
       <Link to="/account">Account settings</Link>
     </div>
 

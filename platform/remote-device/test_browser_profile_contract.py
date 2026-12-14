@@ -39,6 +39,19 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("platform === 'browser' ? 'Register Profile' : 'Connect Device'", DEVICES_UI)
         self.assertIn("device.meshcentral_node_id && !mobile && !browserProfileOnly", DEVICES_UI)
 
+    def test_connect_all_is_scoped_and_does_not_create_or_touch_unrelated_devices(self):
+        self.assertIn("async function connectAllMyDevices()", DEVICES_UI)
+        self.assertIn("toLowerCase() === 'windows'", DEVICES_UI)
+        self.assertIn("toLowerCase() === 'browser'", DEVICES_UI)
+        self.assertIn("toLowerCase() === 'linux'", DEVICES_UI)
+        self.assertIn("PC-1 Windows", DEVICES_UI)
+        self.assertIn("Ubuntu / WSL2", DEVICES_UI)
+        self.assertIn("ChatGPT Browser Agent", DEVICES_UI)
+        self.assertIn("const nextNative = [pc1, linux].find(d => d && !d.executor_enabled)", DEVICES_UI)
+        self.assertIn("One-time setup code prepared", DEVICES_UI)
+        self.assertIn("if (!linux && pc1 && browser)", DEVICES_UI)
+        self.assertIn("name: 'Ubuntu / WSL2 — Shopnoltd', platform: 'linux'", DEVICES_UI)
+
     def test_browser_profiles_are_blocked_from_meshcentral_routes(self):
         message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
         self.assertGreaterEqual(GATEWAY.count(message), 3)
