@@ -22,6 +22,11 @@ jobs:
           grep -Fq 'wss://agent.shopnoltd.dpdns.org/ws/ext' browser-extension/background.js
           grep -Fq 'function scheduleReconnect()' browser-extension/background.js
           grep -Fq 'chrome.storage.session' browser-extension/background.js
+          grep -Fq 'function waitVisible' browser-extension/background.js
+          grep -Fq 'if (!tab.active' browser-extension/background.js
+          ! grep -Fq 'chrome.tabs.update(tabId, { active: true })' browser-extension/background.js
+          grep -Fq '_stream_browser_preview' agent-service/main.py
+          grep -Fq 'aria-label="Live browser preview"' platform/web-portal/src/pages/AgentWorkspace.jsx
           grep -Fq '@app.websocket("/ws/ext")' agent-service/main.py
           node <<'NODE'
           const fs = require('node:fs');
