@@ -38,7 +38,6 @@ jobs:
           set -euo pipefail
           cd platform/remote-device/browser-extension
           node --check background.js
-          node --check content-bridge.js
           node --check popup.js
       - name: Validate browser extension pairing contract
         run: python3 platform/remote-device/test_browser_profile_contract.py
@@ -55,17 +54,17 @@ jobs:
           root = Path("platform/remote-device/browser-extension")
           manifest = json.loads((root / "manifest.json").read_text())
           assert manifest["manifest_version"] == 3
-          assert manifest["version"] == "0.2.0"
+          assert manifest["version"] == "0.2.1"
           assert set(manifest["permissions"]) == {"storage", "alarms"}
           assert manifest["host_permissions"] == ["https://devices.shopnoltd.dpdns.org/*"]
-          assert manifest["content_scripts"][0]["matches"] == ["https://devices.shopnoltd.dpdns.org/*"]
+          assert "content_scripts" not in manifest
           files = [
-              "manifest.json", "background.js", "content-bridge.js",
+              "manifest.json", "background.js",
               "popup.html", "popup.js",
               "icons/icon16.png", "icons/icon32.png",
               "icons/icon48.png", "icons/icon128.png",
           ]
-          output = Path("dist/shopnoltd-browser-session-connector-0.2.0.zip")
+          output = Path("dist/shopnoltd-browser-session-connector-0.2.1.zip")
           with ZipFile(output, "w", ZIP_DEFLATED) as archive:
               for name in files:
                   source = root / name
@@ -81,7 +80,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: shopnoltd-browser-session-connector-0.2.0
-          path: dist/shopnoltd-browser-session-connector-0.2.0.zip
+          path: dist/shopnoltd-browser-session-connector-0.2.1.zip
           if-no-files-found: error
           retention-days: 14
 
