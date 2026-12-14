@@ -58,6 +58,11 @@ class UniversalDeviceOperatorContractTests(unittest.TestCase):
         self.assertIn("Universal Platform Compatibility", ui)
         self.assertIn("item.capabilities", ui)
         self.assertIn("capability manifest unavailable", ui)
+        self.assertIn("Live Screen / Remote Control", ui)
+        self.assertIn("Run approved automation", ui)
+        self.assertIn("async function runApprovedDiagnostic", ui)
+        self.assertIn("/automation/jobs", ui)
+        self.assertIn("screen_control", DOC)
 
     def test_docs_cover_supported_and_unimplemented_targets(self):
         for target in ("Windows", "Ubuntu/WSL2", "macOS", "Android", "iOS/iPadOS",
