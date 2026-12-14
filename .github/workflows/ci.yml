@@ -4,6 +4,24 @@ on:
     branches: [main]
   pull_request:
 jobs:
+  test-agent-browser-extension:
+    name: Validate Shopno Agent browser extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate extension scripts and manifest
+        run: |
+          node --check browser-extension/background.js
+          node --check browser-extension/popup.js
+          node -e "const m=JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json','utf8')); if(m.manifest_version!==3 || !m.permissions.includes('activeTab') || !m.permissions.includes('scripting') || !m.permissions.includes('storage')) process.exit(1)"
+      - name: Assert Agent endpoint and reconnect contract
+        run: |
+          grep -Fq 'wss://agent.shopnoltd.dpdns.org/ws/ext' browser-extension/background.js
+          grep -Fq 'function scheduleReconnect()' browser-extension/background.js
+          grep -Fq 'chrome.storage.session' browser-extension/background.js
   test-render-api-keycloak-security:
     name: Test Render API Keycloak security
     runs-on: ubuntu-latest
