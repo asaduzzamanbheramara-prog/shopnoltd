@@ -1,8 +1,10 @@
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { tryRefresh } from '../lib/tokenRefresh'
 import {
   Activity, ArrowUpRight, Bot, BriefcaseBusiness, Building2, Cloud,
   Globe2, HardDrive, Mail, Megaphone, MonitorPlay, Network,
-  RadioTower, Share2, ShieldCheck, Smartphone, Store, Workflow,
+  RadioTower, Share2, ShieldCheck, Smartphone, Store, Workflow, RefreshCw, Play, Terminal,
 } from 'lucide-react'
 
 const panel = {
@@ -91,6 +93,140 @@ function ActionCard({ item }) {
   )
 }
 
+
+const DEVICE_API = 'https://devices.shopnoltd.dpdns.org'
+const DIAGNOSTIC_OPERATIONS = [
+  ['system.info', 'System information'],
+  ['disk.status', 'Disk usage'],
+  ['memory.status', 'Memory usage'],
+  ['shopnoltd.health', 'Shopnoltd health checks'],
+  ['remote-device.status', 'Remote-device health'],
+]
+
+async function deviceRequest(path, options = {}) {
+  let token = localStorage.getItem('shopno_token')
+  if (!token) throw new Error('প্রথমে Shopnoltd-এ sign in করুন।')
+  const send = value => fetch(DEVICE_API + path, {
+    ...options,
+    headers: {
+      Accept: 'application/json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+      Authorization: 'Bearer ' + value,
+    },
+  })
+  let response = await send(token)
+  if (response.status === 401) {
+    const refreshed = await tryRefresh()
+    if (refreshed) response = await send(refreshed)
+  }
+  const raw = await response.text()
+  let data = null
+  try { data = raw ? JSON.parse(raw) : null } catch { data = raw }
+  if (!response.ok) throw new Error(data?.detail || data?.message || ('Device API ' + response.status))
+  return data
+}
+
+function ComputerDiagnostics() {
+  const [devices, setDevices] = useState([])
+  const [selected, setSelected] = useState('')
+  const [operation, setOperation] = useState('system.info')
+  const [job, setJob] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+
+  const loadDevices = useCallback(async () => {
+    setRefreshing(true)
+    setError('')
+    try {
+      const rows = await deviceRequest('/api/devices')
+      const eligible = (Array.isArray(rows) ? rows : []).filter(d =>
+        d.executor_enabled && d.status === 'online' &&
+        ['windows', 'linux', 'macos'].includes(String(d.platform || '').toLowerCase())
+      )
+      setDevices(eligible)
+      setSelected(current => eligible.some(d => d.id === current) ? current : (eligible[0]?.id || ''))
+      setNotice(eligible.length ? '' : 'কোনো enrolled ও online Windows/Linux/macOS executor পাওয়া যায়নি। Devices থেকে agent pair করুন।')
+    } catch (e) { setError(e.message) }
+    finally { setRefreshing(false) }
+  }, [])
+
+  useEffect(() => { loadDevices() }, [loadDevices])
+
+  async function runDiagnostic() {
+    if (!selected || busy) return
+    setBusy(true); setError(''); setNotice('অনুমোদিত read-only diagnostic job পাঠানো হচ্ছে…'); setJob(null)
+    try {
+      const created = await deviceRequest('/api/devices/' + encodeURIComponent(selected) + '/automation/jobs', {
+        method: 'POST',
+        body: JSON.stringify({ operation }),
+      })
+      if (!created?.job_id) throw new Error('API job ID ফেরত দেয়নি।')
+      setJob({ status: created.status || 'queued', operation, result: null })
+      setNotice('Device agent-এর ফলাফলের অপেক্ষায়…')
+      let latest = null
+      for (let attempt = 0; attempt < 25; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 1200))
+        latest = await deviceRequest('/api/devices/' + encodeURIComponent(selected) + '/automation/jobs/' + encodeURIComponent(created.job_id))
+        setJob(latest)
+        if (['completed', 'failed', 'cancelled', 'expired'].includes(String(latest.status || '').toLowerCase())) break
+      }
+      if (latest && latest.status === 'completed') setNotice('Diagnostic সম্পন্ন হয়েছে।')
+      else if (latest) setNotice('Job status: ' + (latest.status || 'unknown'))
+    } catch (e) { setError(e.message); setNotice('') }
+    finally { setBusy(false) }
+  }
+
+  const selectedDevice = devices.find(d => d.id === selected)
+  return (
+    <section aria-label="Shopnoltd computer diagnostics" style={{ ...panel, marginTop: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <Terminal size={20} color="#15803d" />
+        <h3 style={{ margin: 0, fontSize: 18 }}>Live read-only diagnostics</h3>
+        <span style={{ ...pill(devices.length ? 'ready' : 'planned'), marginLeft: 'auto' }}>
+          {devices.length ? devices.length + ' enrolled device(s) online' : 'No eligible agent online'}
+        </span>
+      </div>
+      <p style={muted}>Shopnoltd-এর authenticated API দিয়ে নিজের account-এর enrolled device-এ সীমিত read-only checks চালান। কোনো arbitrary shell command, file edit বা process termination এখানে চালানো হয় না।</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+        <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
+          Device
+          <select value={selected} onChange={e => setSelected(e.target.value)} disabled={!devices.length || busy} style={{ padding: 10, border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, background: 'var(--surface, #fff)', color: 'inherit' }}>
+            {devices.map(d => <option key={d.id} value={d.id}>{d.name || d.hostname || d.platform} · {d.platform}</option>)}
+          </select>
+        </label>
+        <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
+          Read-only operation
+          <select value={operation} onChange={e => setOperation(e.target.value)} disabled={busy} style={{ padding: 10, border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, background: 'var(--surface, #fff)', color: 'inherit' }}>
+            {DIAGNOSTIC_OPERATIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      {selectedDevice && <p style={{ ...muted, marginBottom: 0 }}>Selected: {selectedDevice.name || selectedDevice.hostname} · {selectedDevice.platform}</p>}
+      <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', marginTop: 12 }}>
+        <button type="button" onClick={runDiagnostic} disabled={!selected || busy} style={{ border: 0, borderRadius: 8, padding: '10px 14px', background: !selected || busy ? '#94a3b8' : '#15803d', color: '#fff', fontWeight: 750, cursor: !selected || busy ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          <Play size={15} /> {busy ? 'Running…' : 'Run diagnostic'}
+        </button>
+        <button type="button" onClick={loadDevices} disabled={refreshing || busy} style={{ border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, padding: '10px 14px', background: 'transparent', color: 'inherit', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          <RefreshCw size={15} /> Refresh devices
+        </button>
+      </div>
+      {notice && <p role="status" style={{ ...muted, marginBottom: 0 }}>{notice}</p>}
+      {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
+      {job && <div style={{ marginTop: 12, border: '1px solid var(--border, #dbe3ed)', borderRadius: 10, padding: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <strong>{job.operation || operation}</strong><span style={pill(job.status === 'completed' ? 'ready' : 'neutral')}>{job.status || 'queued'}</span>
+        </div>
+        {job.result && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 340, overflow: 'auto', padding: 12, borderRadius: 8, background: 'var(--surface-muted, #f8fafc)', fontSize: 12, marginBottom: 0 }}>{JSON.stringify(job.result, null, 2)}</pre>}
+      </div>}
+      <p style={{ ...muted, marginBottom: 0, marginTop: 12 }}>Files, interactive terminal, process changes এবং screen/input control এখনো এই interface-এ enabled নয়। এগুলোর জন্য পৃথক অনুমতি, সীমাবদ্ধতা ও audit controls প্রয়োজন।</p>
+    </section>
+  )
+}
+
+
 export default function AutomationCenter() {
   return (
     <main style={{ maxWidth: 1180, margin: '0 auto', padding: '28px 18px 56px', color: 'var(--text-primary, #172033)' }}>
@@ -162,7 +298,8 @@ export default function AutomationCenter() {
               <span style={{ ...pill('planned'), marginTop: 8 }}>Agent/API integration required</span>
             </div>)}
           </div>
-          <p style={muted}>এই workspace-এর live controls চালু হবে Shopnoltd-এর নিজস্ব authenticated API ও enrolled device agents দিয়ে। এখনকার UI কোনো terminal command চালায় না বা remote screen access-এর ভান করে না।</p>
+          <p style={muted}>Shopnoltd API ও enrolled device agents দিয়ে নিচে সীমিত live diagnostics চালানো যায়। Terminal, file operations ও remote screen/input আলাদা নিরাপত্তা-পরীক্ষা না হওয়া পর্যন্ত বন্ধ থাকবে।</p>
+          <ComputerDiagnostics />
           <Link to="/devices" style={{ display: 'inline-flex', marginTop: 4, fontWeight: 700 }}>Connect and manage Shopnoltd computers →</Link>
         </div>
       </section>
