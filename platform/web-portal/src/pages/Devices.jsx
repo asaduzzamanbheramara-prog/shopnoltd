@@ -116,8 +116,8 @@ export default function Devices({ admin = false }) {
     return () => window.clearInterval(refresh)
   }, [load])
 
-  // Inspect only recognizable PC-1, Ubuntu/WSL2 and browser-agent profiles owned by this account.
-  // Never touch unrelated registrations such as PC-2, Realme 35 or cloud services.
+  // Inspect only the known PC-1, PC-2, Ubuntu/WSL2, Realme 35 and browser-agent profiles owned by this account.
+  // Leave unrelated registrations and cloud services untouched.
   async function connectAllMyDevices() {
     if (adminView || connectAllBusy) return
     setConnectAllBusy(true); setError(''); setNotice('Checking all registered devices…'); setTokenResult(''); setEnrollmentDevice(null)
@@ -133,9 +133,9 @@ export default function Devices({ admin = false }) {
       const browser = current.find(d => platformOf(d) === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
       const render = current.find(d => platformOf(d) === 'render_service' || /render/i.test(profileText(d)))
       const status = []
-      if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1: online; existing connection preserved.')
-      else if (pc1) status.push('PC-1: registered; native Windows enrollment still required.')
-      else status.push('PC-1: matching registered profile not found.')
+      if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1 Windows: online; existing connection preserved.')
+      else if (pc1) status.push('PC-1 Windows: registered; native Windows enrollment still required.')
+      else status.push('PC-1 Windows: matching registered profile not found.')
       for (const [label, device] of [['Ubuntu / WSL2', linux], ['PC-2 Windows', pc2], ['Realme 35 Android', android]]) {
         if (!device) status.push(label + ': registered profile not found.')
         else if (device.executor_enabled && device.status === 'online') status.push(label + ': online.')
