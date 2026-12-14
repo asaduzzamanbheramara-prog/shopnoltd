@@ -21,26 +21,39 @@ class AgentRouteTests(unittest.TestCase):
 
 
 class BrowserConnectionStatusTests(unittest.TestCase):
-    def test_extension_fallback_requires_a_connected_extension(self):
+    def test_extension_fallback_requires_a_connected_extension_socket(self):
+        from starlette.websockets import WebSocketState
+        connected = mock.Mock()
+        connected.client_state = WebSocketState.CONNECTED
+        disconnected = mock.Mock()
+        disconnected.client_state = WebSocketState.DISCONNECTED
         with mock.patch.object(main, "BROWSER_MODE", "cdp"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
-            main.extensions.pop("user-a", None)
-            self.assertEqual(
-                main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False},
-            )
-            with mock.patch.dict(main.extensions, {"user-a": object()}):
+            with mock.patch.dict(main.extensions, {"user-a": disconnected}):
+                self.assertEqual(
+                    main.browser_connection_status("user-a"),
+                    {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False},
+                )
+            with mock.patch.dict(main.extensions, {"user-a": connected}):
                 self.assertEqual(
                     main.browser_connection_status("user-a"),
                     {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
                 )
 
-    def test_local_browser_does_not_require_extension(self):
+    def test_local_browser_is_not_ready_until_a_live_session_exists(self):
+        browser = mock.Mock()
+        browser.is_connected.return_value = True
+        session = {"browser": browser}
         with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            main.browser_sessions.pop("user-a", None)
             self.assertEqual(
                 main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
+                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": False},
             )
-
+            with mock.patch.dict(main.browser_sessions, {"user-a": session}):
+                self.assertEqual(
+                    main.browser_connection_status("user-a"),
+                    {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
+                )
 
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
