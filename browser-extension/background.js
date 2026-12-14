@@ -139,7 +139,14 @@ async function capturePreview(tabId) {
   // Never steal focus to capture another tab. Preview only the agent tab if it is
   // already the user's active tab and site access is still granted.
   if (!tab.active || !(await siteAllowed(tab.url))) return null;
-  return chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 45 });
+  // A browser may deny visible-tab capture even when page scripting is allowed
+  // (for example, a temporary activeTab grant is unavailable). Preview is
+  // optional: never turn a successful navigation/click/type into a failed action.
+  try {
+    return await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 45 });
+  } catch {
+    return null;
+  }
 }
 
 async function waitVisible(tabId, selector, ms = 15000) {
