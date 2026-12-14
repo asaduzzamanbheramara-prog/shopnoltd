@@ -96,9 +96,60 @@ export default function AutomationCenter() {
     <main style={{ maxWidth: 1180, margin: '0 auto', padding: '28px 18px 56px', color: 'var(--text-primary, #172033)' }}>
       <header style={{ marginBottom: 22 }}>
         <p style={{ ...muted, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase' }}>Shopnoltd · Control Center</p>
-        <h1 style={{ fontSize: 'clamp(28px, 4vw, 42px)', margin: '7px 0' }}>Automation Center</h1>
-        <p style={{ ...muted, maxWidth: 820 }}>One place to open your country, IP, device and browser workspaces and reach the existing Shopnoltd automation modules. Each feature shows its actual readiness; a catalogue entry is not proof that a provider action or remote device is live.</p>
+        <h1 style={{ fontSize: 'clamp(28px, 4vw, 42px)', margin: '7px 0' }}>Shopnoltd AI Operator</h1>
+        <p style={{ ...muted, maxWidth: 820 }}>একটি Control Center থেকে Shopnoltd website, connected computers, browser sessions, cloud services এবং development operations পরিচালনার প্রবেশদ্বার। প্রতিটি সংযোগের প্রকৃত readiness আলাদা করে দেখানো হবে—শুধু link বা catalogue entry কোনো live control-এর প্রমাণ নয়।</p>
       </header>
+
+
+      <section aria-label="Unified operator workspaces" style={{ marginBottom: 20 }}>
+        <div style={{ ...panel, marginBottom: 12, background: 'linear-gradient(135deg, var(--surface, #fff), #eff6ff)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <Bot size={22} color="#1d4ed8" />
+            <h2 style={{ margin: 0, fontSize: 21 }}>Unified Operator Workspaces</h2>
+            <span style={{ ...pill('planned'), marginLeft: 'auto' }}>Unified interface · connector-dependent execution</span>
+          </div>
+          <p style={{ ...muted, marginBottom: 0 }}>Website operations, desktop operations and cloud/developer operations are separate secured capabilities presented in one workspace. Actions run only through their authorized connector; sensitive or state-changing actions require approval.</p>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(235px, 1fr))', gap: 12 }}>
+          <div style={panel}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}><Globe2 size={20} color="#1d4ed8" /><h3 style={{ margin: 0 }}>Website AI</h3></div>
+            <p style={muted}>Shopnoltd website, dashboard, account services and authorized admin workflows.</p>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <Link to="/dashboard" style={{ fontWeight: 700 }}>Open dashboard →</Link>
+              <Link to="/admin" style={{ fontWeight: 700 }}>Admin console →</Link>
+            </div>
+          </div>
+          <div style={panel}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}><Smartphone size={20} color="#1d4ed8" /><h3 style={{ margin: 0 }}>Computer AI</h3></div>
+            <p style={muted}>Device inventory and approved diagnostics use Shopnoltd Executor. Interactive desktop screen/input requires a separately enrolled remote-desktop agent.</p>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <Link to="/devices" style={{ fontWeight: 700 }}>Device Center →</Link>
+              <a href="https://remote.shopnoltd.dpdns.org/" target="_blank" rel="noopener noreferrer" style={{ fontWeight: 700 }}>Remote Desktop →</a>
+            </div>
+          </div>
+          <div style={panel}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}><Cloud size={20} color="#1d4ed8" /><h3 style={{ margin: 0 }}>Cloud AI</h3></div>
+            <p style={muted}>Inspect approved Render services, Neon data services and Cloudflare routing through connected provider integrations.</p>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <Link to="/admin/infrastructure" style={{ fontWeight: 700 }}>Infrastructure →</Link>
+              <Link to="/platforms" style={{ fontWeight: 700 }}>Connectors →</Link>
+            </div>
+          </div>
+          <div style={panel}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}><Workflow size={20} color="#1d4ed8" /><h3 style={{ margin: 0 }}>Developer AI</h3></div>
+            <p style={muted}>Repository, CI/CD, deployment and workflow operations through GitHub and approved developer connectors.</p>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <Link to="/platforms" style={{ fontWeight: 700 }}>Developer connectors →</Link>
+              <a href="https://github.com/asaduzzamanbheramara-prog/shopnoltd" target="_blank" rel="noopener noreferrer" style={{ fontWeight: 700 }}>Shopnoltd GitHub →</a>
+            </div>
+          </div>
+        </div>
+        <div style={{ ...panel, marginTop: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MonitorPlay size={19} /><strong>Desktop Commander · terminal / files / processes</strong><span style={{ ...pill('neutral'), marginLeft: 'auto' }}>Separate authorized connector</span></div>
+          <p style={muted}>Desktop Commander device sessions are not silently embedded into this website. Open its authorized workspace to use the connected Windows/Linux hosts. Live screen, mouse and keyboard control is provided separately by the enrolled remote-desktop service.</p>
+          <a href="https://mcp.desktopcommander.app/" target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', marginTop: 4, fontWeight: 700 }}>Open Desktop Commander →</a>
+        </div>
+      </section>
 
       <section aria-label="Automation controls" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
         {controls.map(item => <ActionCard key={item.title} item={item} />)}
