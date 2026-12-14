@@ -118,60 +118,62 @@ function ApprovalCard({ item, onRespond }) {
 
 
 function LiveCodeRunner({ terminal = false }) {
-  const [source, setSource] = useState(`const items = ["Shopno", "Agent", "Workspace"];
+  const [source, setSource] = useState(\`const items = ["Shopno", "Agent", "Workspace"];
 console.log(items.join(" · "));
-console.log("2 + 2 =", 2 + 2);`)
+console.log("2 + 2 =", 2 + 2);\`)
   const [output, setOutput] = useState("Ready. Run JavaScript in an isolated browser sandbox.")
   const [busy, setBusy] = useState(false)
   const timerRef = useRef(null)
   const frameRef = useRef(null)
+  const messageHandlerRef = useRef(null)
 
-  useEffect(() => () => {
+  const cleanup = useCallback(() => {
     clearTimeout(timerRef.current)
+    if (messageHandlerRef.current) {
+      window.removeEventListener("message", messageHandlerRef.current)
+      messageHandlerRef.current = null
+    }
     frameRef.current?.remove()
+    frameRef.current = null
   }, [])
 
+  useEffect(() => () => cleanup(), [cleanup])
+
   function run() {
-    clearTimeout(timerRef.current)
-    frameRef.current?.remove()
+    cleanup()
     setBusy(true)
     setOutput("Running in isolated browser sandbox…")
     const frame = document.createElement("iframe")
     frame.setAttribute("sandbox", "allow-scripts")
     frame.setAttribute("aria-hidden", "true")
+    frame.title = "Isolated JavaScript execution sandbox"
     frame.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;top:-10px;border:0;opacity:0"
     frameRef.current = frame
-    const safeSource = JSON.stringify(source.slice(0, 12000)).replace(/</g, "\\u003c")
-    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><script>
+    const safeSource = JSON.stringify(source.slice(0, 12000)).replace(/</g, "\\\\u003c")
+    frame.srcdoc = \`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><script>
       const lines = [];
       const clean = value => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return String(value); } };
       ["log","info","warn","error","debug"].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(" ")); });
-      addEventListener("error", event => { lines.push("Error: " + event.message); });
-      addEventListener("unhandledrejection", event => { lines.push("Rejected: " + String(event.reason)); });
-      const report = () => parent.postMessage({ type: "shopno-runner-output", lines: lines.join("\\n").slice(0, 8000) || "Code finished with no console output." }, "*");
+      const report = () => parent.postMessage({ type: "shopno-runner-output", lines: lines.join("\\\\n").slice(0, 8000) || "Code finished with no console output." }, "*");
+      const userCode = \${safeSource};
       const runner = document.createElement("script");
-      runner.textContent = ${safeSource} + "\\n//# sourceURL=shopno-user-code.js";
-      runner.onload = report;
-      runner.onerror = report;
-      document.addEventListener("DOMContentLoaded", () => { document.body.appendChild(runner); setTimeout(report, 0); });
-    <\/script>`
+      runner.textContent = "Promise.resolve().then(async () => { try { await (async () => {\\\\n" + userCode + "\\\\n})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => { report(); });\\\\n//# sourceURL=shopno-user-code.js";
+      runner.onerror = () => { console.error("Could not compile or execute this JavaScript."); report(); };
+      document.addEventListener("DOMContentLoaded", () => document.body.appendChild(runner));
+    <\\/script>\`
     const onMessage = (event) => {
       if (event.source !== frame.contentWindow || event.data?.type !== "shopno-runner-output") return
       setOutput(String(event.data.lines || "").slice(0, 8000))
       setBusy(false)
-      clearTimeout(timerRef.current)
-      window.removeEventListener("message", onMessage)
-      frame.remove()
-      if (frameRef.current === frame) frameRef.current = null
+      cleanup()
     }
+    messageHandlerRef.current = onMessage
     window.addEventListener("message", onMessage)
     document.body.appendChild(frame)
     timerRef.current = setTimeout(() => {
-      window.removeEventListener("message", onMessage)
-      frame.remove()
-      if (frameRef.current === frame) frameRef.current = null
-      setOutput("Execution stopped: time limit reached (2 seconds).")
+      setOutput("Execution stopped: 2-second limit reached. The isolated frame was terminated.")
       setBusy(false)
+      cleanup()
     }, 2000)
   }
 
@@ -187,7 +189,7 @@ console.log("2 + 2 =", 2 + 2);`)
         <div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 7 }}>OUTPUT</div>
         <pre aria-live="polite" style={{ margin: 0, minHeight: 44, maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#bbf7d0", font: "12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace" }}>{output}</pre>
       </div>
-      <div style={{ padding: "8px 16px", background: "#111c2e", color: "#94a3b8", fontSize: 11 }}>This runs JavaScript locally in your browser only. It cannot access Shopnoltd server files, your OS shell, secrets, or external network services.</div>
+      <div style={{ padding: "8px 16px", background: "#111c2e", color: "#94a3b8", fontSize: 11 }}>Runs JavaScript locally in this browser only. No Shopnoltd server files, OS shell, secrets, or external network access.</div>
     </section>
   )
 }
@@ -397,10 +399,10 @@ export default function AgentWorkspace() {
       <style>{`.shopno-agent-sidebar{width:228px;flex:0 0 228px;background:#f8fafc;border-right:1px solid #e5e7eb;display:flex;flex-direction:column;padding:14px 10px;gap:8px}.shopno-agent-sidebtn{display:flex;align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;border-radius:9px;background:transparent;color:#334155;text-align:left;font:600 13px system-ui;cursor:pointer}.shopno-agent-sidebtn[aria-current=true]{background:#e8edf5;color:#0f172a}.shopno-agent-main{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column;background:#fff}.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}@media(max-width:760px){.shopno-agent-sidebar{width:54px;flex-basis:54px;padding:10px 6px}.shopno-agent-sidebtn{justify-content:center;padding:11px 5px}.shopno-agent-sidebtn span{display:none}.shopno-agent-brand{display:none}}`}</style>
       <aside className="shopno-agent-sidebar" aria-label="Workspace navigation">
         <div className="shopno-agent-brand" style={{display:'flex',alignItems:'center',gap:9,padding:'5px 8px 16px',fontWeight:800,fontSize:15}}><span style={{width:30,height:30,borderRadius:9,display:'grid',placeItems:'center',background:'#111827',color:'#fff'}}><Bot size={18}/></span>Shopno Agent</div>
-        <button type="button" className="shopno-agent-sidebtn" onClick={()=>{setItems([]);setPlan([]);setGoal('');setWorkspaceMode('agent')}}><Plus size={16}/><span>New task</span></button>
-        <button type="button" className="shopno-agent-sidebtn" aria-current={workspaceMode==='agent'} onClick={()=>setWorkspaceMode('agent')}><Globe size={16}/><span>Agent browser</span></button>
-        <button type="button" className="shopno-agent-sidebtn" aria-current={workspaceMode==='code'} onClick={()=>setWorkspaceMode('code')}><Code2 size={16}/><span>Code workspace</span></button>
-        <button type="button" className="shopno-agent-sidebtn" aria-current={workspaceMode==='terminal'} onClick={()=>setWorkspaceMode('terminal')}><Terminal size={16}/><span>Command runner</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="New task" title="New task" onClick={()=>{setItems([]);setPlan([]);setGoal('');setWorkspaceMode('agent')}}><Plus size={16}/><span>New task</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="Agent browser" title="Agent browser" aria-current={workspaceMode==='agent'} onClick={()=>setWorkspaceMode('agent')}><Globe size={16}/><span>Agent browser</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="Code workspace" title="Code workspace" aria-current={workspaceMode==='code'} onClick={()=>setWorkspaceMode('code')}><Code2 size={16}/><span>Code workspace</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="Command runner" title="Command runner" aria-current={workspaceMode==='terminal'} onClick={()=>setWorkspaceMode('terminal')}><Terminal size={16}/><span>Command runner</span></button>
         <div style={{marginTop:'auto',padding:'10px 9px',fontSize:11,lineHeight:1.5,color:'#64748b'}}>Secure workspace<br/>Per-user session</div>
       </aside>
       <div className="shopno-agent-main">
