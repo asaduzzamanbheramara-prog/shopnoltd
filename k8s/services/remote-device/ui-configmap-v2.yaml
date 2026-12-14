@@ -25,12 +25,18 @@ data:
         .chips{display:flex;gap:6px;flex-wrap:wrap}.chip{background:#eef2ff;padding:4px 8px;border-radius:999px;font-size:12px}.vpn{background:#dcfce7}.profile{margin-top:12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
         .token{margin-top:12px;padding:10px;background:#f3f4f6;font-family:monospace;font-size:11px;word-break:break-all;border-radius:8px}
         .fullscreen-mode{background:#0b1220;color:#e5e7eb;min-height:100vh}.fullscreen-mode header{padding:14px 24px}.fullscreen-mode main{max-width:none;margin:12px auto;padding:0 16px}.fullscreen-mode .card{background:#111c2e;color:#e5e7eb;border:1px solid #29364a}.fullscreen-mode .row{border-color:#29364a}.fullscreen-mode .muted{color:#aab6c8}.fullscreen-mode .toolbar{position:sticky;top:0;z-index:10;background:#0b1220;padding:10px 0}.fullscreen-mode .grid{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}.fullscreen-mode input,.fullscreen-mode select{background:#182438;color:#e5e7eb;border-color:#40516b}
-    .screens{margin-top:28px}.screens h2{margin:0 0 6px}.screens-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:16px}.screen-tile{background:#fff;border-radius:12px;padding:14px;box-shadow:0 3px 15px rgba(0,0,0,.08);min-width:0}.screen-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.screen-frame{width:100%;height:420px;border:0;border-radius:8px;background:#0b1220}.screen-empty{display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:8px;background:#f3f4f6;color:#667085;font-size:13px;text-align:center;padding:10px}.automation-panel{margin-top:12px;padding:12px;border:1px solid #d8e0ec;border-radius:9px;background:#f8fafc}.automation-panel label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.automation-panel select{max-width:100%;width:100%;margin-bottom:8px}.automation-output{white-space:pre-wrap;overflow:auto;max-height:260px;background:#0b1220;color:#dbeafe;padding:10px;border-radius:8px;font:12px ui-monospace,monospace}.live-note{margin:8px 0 14px;padding:10px 12px;border-left:4px solid #2563eb;background:#eff6ff;border-radius:6px;font-size:13px}.connect-wizard{margin:14px 0;padding:14px;border:1px solid #b9c7da;border-radius:12px;background:#fff}.connect-wizard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.connect-wizard-item{border:1px solid #e2e8f0;border-radius:9px;padding:12px}.connect-wizard-item button{margin-top:8px}.connect-wizard-item small{display:block;color:#667085;margin-top:5px}
+    .public-entry{margin:14px 0;padding:16px;border:1px solid #bfdbfe;border-radius:12px;background:#eff6ff}.guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}.guide-card{background:#fff;border:1px solid #dbe3ee;border-radius:9px;padding:12px}.guide-card h3{margin:0 0 6px;font-size:15px}.guide-card p{font-size:13px;margin:6px 0}.safe-note{padding:10px;background:#fff7ed;border-left:4px solid #f59e0b;border-radius:6px;font-size:13px}\n    .screens{margin-top:28px}.screens h2{margin:0 0 6px}.screens-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:16px}.screen-tile{background:#fff;border-radius:12px;padding:14px;box-shadow:0 3px 15px rgba(0,0,0,.08);min-width:0}.screen-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.screen-frame{width:100%;height:420px;border:0;border-radius:8px;background:#0b1220}.screen-empty{display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:8px;background:#f3f4f6;color:#667085;font-size:13px;text-align:center;padding:10px}.automation-panel{margin-top:12px;padding:12px;border:1px solid #d8e0ec;border-radius:9px;background:#f8fafc}.automation-panel label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.automation-panel select{max-width:100%;width:100%;margin-bottom:8px}.automation-output{white-space:pre-wrap;overflow:auto;max-height:260px;background:#0b1220;color:#dbeafe;padding:10px;border-radius:8px;font:12px ui-monospace,monospace}.live-note{margin:8px 0 14px;padding:10px 12px;border-left:4px solid #2563eb;background:#eff6ff;border-radius:6px;font-size:13px}.connect-wizard{margin:14px 0;padding:14px;border:1px solid #b9c7da;border-radius:12px;background:#fff}.connect-wizard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.connect-wizard-item{border:1px solid #e2e8f0;border-radius:9px;padding:12px}.connect-wizard-item button{margin-top:8px}.connect-wizard-item small{display:block;color:#667085;margin-top:5px}
       </style>
     </head>
     <body>
     <header><h1>Shopnoltd Cloud Devices</h1><div>Authenticated device profiles for desktop, mobile, TV, browser and cloud-service platforms. Installer availability is shown per platform.</div></header>
     <main>
+      <section class="public-entry" aria-labelledby="public-entry-title">
+        <h2 id="public-entry-title">Connect your device to Shopnoltd</h2>
+        <p>Customers open this page from the Shopnoltd website, sign in with their own account, register a device they own, and follow its platform-specific setup. Device profiles and permissions belong to the signed-in customer.</p>
+        <div class="actions"><a href="https://shopnoltd.dpdns.org/" target="_blank" rel="noopener noreferrer"><button type="button">Back to Shopnoltd website</button></a><button type="button" onclick="copyDevicePageLink()">Copy this connection link</button><button type="button" onclick="showPlatformGuide()">View all platform guides</button></div>
+        <small>Customer-facing link: https://devices.shopnoltd.dpdns.org/ — each customer signs in separately. Never share your account or pairing code.</small>
+      </section>
       <div class="toolbar">
         <input id="name" placeholder="Device name">
         <select id="platform"><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option><option value="android">Android phone/tablet</option><option value="android_tv">Android TV / Google TV (profile only)</option><option value="tizen_tv">Samsung Tizen TV (profile only)</option><option value="webos_tv">LG webOS TV (profile only)</option><option value="roku_tv">Roku TV (profile only)</option><option value="ios">iPhone/iPad (profile only)</option><option value="browser">Browser profile</option><option value="render_service">Render cloud service</option><option value="other">Other</option></select>
@@ -164,19 +170,36 @@ data:
         try{await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'DELETE'})}catch(_){}
       }
     }
+    function copyDevicePageLink(){const link="https://devices.shopnoltd.dpdns.org/";if(navigator.clipboard?.writeText){navigator.clipboard.writeText(link).then(()=>alert("Shopnoltd device connection link copied.")).catch(()=>prompt("Copy this link:",link))}else prompt("Copy this link:",link)}
+    function showPlatformGuide(){
+      const guides=[
+        ["Windows 10/11","Choose Prepare desktop setup, download the Shopnoltd setup package, verify its publisher/signature, run it and approve the normal Windows permission prompt."],
+        ["Ubuntu / Linux / WSL2","Run the generated setup command in the target machine's terminal. Python 3 and supported service-manager requirements apply; WSL2 differs from a full Linux host."],
+        ["macOS","Run the per-user installer in Terminal and approve only the macOS permissions required for each enabled feature."],
+        ["Android phone / tablet","Current Termux connector provides heartbeat and diagnostics only. It does not capture the phone screen or provide touch input; a native Android app is required for those features."],
+        ["iPhone / iPad","Profile registration only. A future signed iOS app must use Apple's user-started Screen Broadcast. Unattended background screen and remote-touch control are not available to ordinary apps."],
+        ["Android TV / Google TV","Profile registration only; a signed TV app or explicitly authorized ADB integration is not implemented yet."],
+        ["Samsung Tizen / LG webOS / Roku TV","Profile registration only; each needs its own signed vendor-specific app and model validation."],
+        ["Chrome / Edge / Firefox / Safari","Browser profile pairing is separate from native device pairing. Current extension reports session presence only; it does not read or control tabs."],
+        ["Render / cloud service","Use scoped service APIs, health checks, logs and metrics—not a desktop installer or screen session."],
+        ["Other devices","Inventory profile only until a platform connector is implemented, security-reviewed and verified."]
+      ];
+      document.getElementById("enrollment-result").innerHTML="<section class='connect-wizard'><h2>Platform connection guides</h2><p>Choose the matching platform. Shopnoltd only offers a pairing or installer flow when that connector is available.</p><div class='guide-grid'>"+guides.map(g=>"<article class='guide-card'><h3>"+esc(g[0])+"</h3><p>"+esc(g[1])+"</p></article>").join("")+"</div><p class='safe-note'><b>Security:</b> Never disable Smart App Control or antivirus to install Shopnoltd. If Windows blocks a file, stop and verify its source, publisher and signature. Never share one-time pairing codes.</p></section>";
+      document.getElementById("enrollment-result").scrollIntoView({behavior:"smooth",block:"start"});
+    }
     function showConnectionGuide(device){
       const platform=String(device.platform||"other").toLowerCase();
       const guides={
-        ios:"iPhone/iPad requires an Apple-approved native Shopnoltd app. Browser pairing cannot install a background agent or provide screen control.",
-        android_tv:"Android TV / Google TV requires a signed TV app or explicitly approved ADB integration. Not implemented yet.",
-        tizen_tv:"Samsung Tizen TV requires a signed Samsung TV app and model-specific validation. Not implemented yet.",
-        webos_tv:"LG webOS TV requires a signed webOS app and model-specific validation. Not implemented yet.",
-        roku_tv:"Roku TV requires a Roku channel/app integration. Not implemented yet.",
-        render_service:"Cloud services need a scoped service API or server-side agent; a desktop installer is not appropriate.",
-        other:"This device can be registered, but its native connector must be implemented and tested before enrollment."
+        ios:"iPhone/iPad profile created. Native iOS integration is not available yet. A future signed Shopnoltd app will use Apple's user-started Screen Broadcast; background remote control and unattended touch input are not supported.",
+        android_tv:"Android TV / Google TV profile created. A signed TV app or explicitly authorized ADB integration must be built and validated for this model.",
+        tizen_tv:"Samsung Tizen TV profile created. A signed Samsung TV app and model-specific validation are required; no installer is available yet.",
+        webos_tv:"LG webOS TV profile created. A signed webOS app and model-specific validation are required; no installer is available yet.",
+        roku_tv:"Roku TV profile created. A Roku channel/app integration is required; no installer is available yet.",
+        render_service:"Cloud-service profile created. Connect through scoped service APIs, health checks, logs and metrics—not a desktop installer or screen session.",
+        other:"Profile created for inventory. A platform connector must be implemented, security-reviewed and tested before enrollment or remote access."
       };
-      const message=guides[platform]||"A platform-specific connector is required. Shopnoltd will not run an incompatible installer.";
-      document.getElementById("enrollment-result").innerHTML="<div class='card'><b>Connection guide · "+esc(device.name)+"</b><p>"+esc(message)+"</p><small>Profile registered. No pairing secret was created and unsupported capabilities are not claimed.</small></div>";
+      const message=guides[platform]||"A verified platform-specific connector is not available. Shopnoltd will not run an incompatible installer.";
+      document.getElementById("enrollment-result").innerHTML="<div class='card'><b>Connection guide · "+esc(device.name)+"</b><p>"+esc(message)+"</p><small>Profile registered only. No pairing secret was created and unsupported capabilities are not claimed.</small><div class='actions'><button onclick='showPlatformGuide()'>View all platform guides</button></div></div>";
     }
     function connectDevice(id){
       const deviceId=decodeURIComponent(id||"");
