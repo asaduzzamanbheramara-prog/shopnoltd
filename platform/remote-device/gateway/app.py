@@ -343,6 +343,35 @@ def api_healthz():
     }
 
 
+@app.get("/api/platforms")
+async def list_platform_capabilities(request: Request):
+    # Platform compatibility is account-visible metadata, but never public:
+    # require the same verified Shopnoltd OIDC identity as device inventory.
+    await verify_user(request)
+
+    manifest_path = os.path.join(
+        os.path.dirname(__file__),
+        "..",
+        "platform-support.json",
+    )
+
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as manifest_file:
+            manifest = json.load(manifest_file)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="platform capability manifest unavailable",
+        ) from exc
+
+    return {
+        "schema_version": manifest.get("schema_version"),
+        "manifest_version": manifest.get("manifest_version"),
+        "operator_contract": manifest.get("operator_contract", {}),
+        "platforms": manifest.get("platforms", []),
+    }
+
+
 @app.get("/api/connect/{device_id}")
 async def connect(device_id: str, request: Request):
     identity = await verify_user(request)
