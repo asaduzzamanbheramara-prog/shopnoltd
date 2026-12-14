@@ -131,8 +131,23 @@ function BrowserCompatibility() {
   const [profile, setProfile] = useState(null)
   useEffect(() => {
     const ua = navigator.userAgentData
-    const browser = ua?.brands?.filter(x => !/Not.A.Brand/i.test(x.brand)).map(x => x.brand + ' ' + x.version).join(', ')
-      || (/Edg\//.test(navigator.userAgent) ? 'Microsoft Edge' : /Firefox\//.test(navigator.userAgent) ? 'Firefox' : /Chrome\//.test(navigator.userAgent) ? 'Chrome / Chromium' : /Safari\//.test(navigator.userAgent) ? 'Safari' : 'Other / privacy-masked')
+    const agent = navigator.userAgent
+    // Identify branded Chromium forks before Chrome: many also expose
+    // Chromium through User-Agent Client Hints.
+    const browser = /EdgA?\\//.test(agent) ? 'Microsoft Edge'
+      : /OPR\\//.test(agent) ? 'Opera'
+      : /SamsungBrowser\\//.test(agent) ? 'Samsung Internet'
+      : /YaBrowser\\//.test(agent) ? 'Yandex Browser'
+      : /Vivaldi\\//.test(agent) ? 'Vivaldi'
+      : /Brave\\//.test(agent) ? 'Brave'
+      : /DuckDuckGo\\//.test(agent) ? 'DuckDuckGo'
+      : /Firefox\\//.test(agent) ? 'Firefox'
+      : /CriOS\\//.test(agent) ? 'Chrome on iOS'
+      : /FxiOS\\//.test(agent) ? 'Firefox on iOS'
+      : /Chrome\\//.test(agent) ? 'Chrome / Chromium'
+      : /Safari\\//.test(agent) ? 'Safari'
+      : ua?.brands?.filter(x => !/Not.A.Brand/i.test(x.brand)).map(x => x.brand + ' ' + x.version).join(', ')
+      || 'Other / privacy-masked'
     setProfile({
       browser,
       os: ua?.platform || navigator.userAgentData?.platform || navigator.platform || 'Not exposed by browser',
