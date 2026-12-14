@@ -139,7 +139,7 @@ export default function Devices({ admin = false }) {
       else if (linux) status.push('Ubuntu / WSL2: profile found but executor is offline.')
       else status.push('Ubuntu / WSL2: no account-owned Linux profile found. Add one as “Ubuntu / WSL2 — Shopnoltd” using the Linux / WSL platform, then run Auto Connect from its card.')
       // Only prepare one native enrollment at a time so a one-time secret is never hidden or overwritten.
-      const nextNative = [pc1, linux].find(d => d && !(d.executor_enabled && d.status === 'online'))
+      const nextNative = [pc1, linux].find(d => d && !d.executor_enabled)
       if (nextNative) {
         const platform = String(nextNative.platform || '').toLowerCase()
         const paired = await request('/api/devices/' + encodeURIComponent(nextNative.id) + '/pairing', { method: 'POST', body: JSON.stringify({ platform }) })
