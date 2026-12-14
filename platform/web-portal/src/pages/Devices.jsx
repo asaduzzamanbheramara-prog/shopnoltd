@@ -125,7 +125,7 @@ export default function Devices({ admin = false }) {
       const result = await request('/api/devices')
       const current = Array.isArray(result) ? result : []
       const profileText = d => String(d.name || '') + ' ' + String(d.hostname || '')
-      const pc1 = current.find(d => String(d.platform || '').toLowerCase() === 'windows' && !/render/i.test(profileText(d)) && /(pc[\\s-]*1|^shopnoltd$)/i.test(profileText(d).trim()))
+      const pc1 = current.find(d => String(d.platform || '').toLowerCase() === 'windows' && !/render/i.test(profileText(d)) && /(pc[\s-]*1|^shopnoltd$)/i.test(profileText(d).trim()))
       const browser = current.find(d => String(d.platform || '').toLowerCase() === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
       const linux = current.find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
       const status = []
