@@ -127,6 +127,55 @@ async function deviceRequest(path, options = {}) {
   return data
 }
 
+function BrowserCompatibility() {
+  const [profile, setProfile] = useState(null)
+  useEffect(() => {
+    const ua = navigator.userAgentData
+    const browser = ua?.brands?.filter(x => !/Not.A.Brand/i.test(x.brand)).map(x => x.brand + ' ' + x.version).join(', ')
+      || (/Edg\//.test(navigator.userAgent) ? 'Microsoft Edge' : /Firefox\//.test(navigator.userAgent) ? 'Firefox' : /Chrome\//.test(navigator.userAgent) ? 'Chrome / Chromium' : /Safari\//.test(navigator.userAgent) ? 'Safari' : 'Other / privacy-masked')
+    setProfile({
+      browser,
+      os: ua?.platform || navigator.userAgentData?.platform || navigator.platform || 'Not exposed by browser',
+      language: navigator.language || 'Unknown',
+      touch: navigator.maxTouchPoints > 0,
+      secure: window.isSecureContext,
+      serviceWorker: 'serviceWorker' in navigator,
+      websocket: 'WebSocket' in window,
+      webrtc: 'RTCPeerConnection' in window,
+      clipboard: Boolean(navigator.clipboard?.readText),
+      screen: window.screen ? window.screen.width + ' × ' + window.screen.height : 'Unavailable',
+    })
+  }, [])
+  if (!profile) return null
+  const items = [
+    ['Secure context (HTTPS)', profile.secure],
+    ['Service Worker', profile.serviceWorker],
+    ['WebSocket', profile.websocket],
+    ['WebRTC', profile.webrtc],
+    ['Clipboard API (permission required)', profile.clipboard],
+    ['Touch input', profile.touch],
+  ]
+  return (
+    <section aria-label="Browser compatibility" style={{ ...panel, marginTop: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <Globe2 size={20} color="#1d4ed8" />
+        <h3 style={{ margin: 0, fontSize: 18 }}>This browser · compatibility check</h3>
+        <span style={{ ...pill('ready'), marginLeft: 'auto' }}>Local check</span>
+      </div>
+      <p style={muted}>কোনো extension বা privileged access ছাড়াই বর্তমান browser-এর প্রকাশিত capability পরীক্ষা করা হয়েছে। এটি browser tab control বা remote access নয়।</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+        <div><strong>Browser</strong><div style={muted}>{profile.browser}</div></div>
+        <div><strong>Platform</strong><div style={muted}>{profile.os}</div></div>
+        <div><strong>Language</strong><div style={muted}>{profile.language}</div></div>
+        <div><strong>Screen</strong><div style={muted}>{profile.screen}</div></div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 7, marginTop: 12 }}>
+        {items.map(([label, ok]) => <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: 8, border: '1px solid var(--border, #dbe3ed)', borderRadius: 8, fontSize: 12 }}><span>{label}</span><strong style={{ color: ok ? '#15803d' : '#64748b' }}>{ok ? 'Available' : 'Unavailable'}</strong></div>)}
+      </div>
+    </section>
+  )
+}
+
 function ComputerDiagnostics() {
   const [devices, setDevices] = useState([])
   const [selected, setSelected] = useState('')
@@ -144,11 +193,11 @@ function ComputerDiagnostics() {
       const rows = await deviceRequest('/api/devices')
       const eligible = (Array.isArray(rows) ? rows : []).filter(d =>
         d.executor_enabled && d.status === 'online' &&
-        ['windows', 'linux', 'macos'].includes(String(d.platform || '').toLowerCase())
+        ['windows', 'linux', 'macos', 'android'].includes(String(d.platform || '').toLowerCase())
       )
       setDevices(eligible)
       setSelected(current => eligible.some(d => d.id === current) ? current : (eligible[0]?.id || ''))
-      setNotice(eligible.length ? '' : 'কোনো enrolled ও online Windows/Linux/macOS executor পাওয়া যায়নি। Devices থেকে agent pair করুন।')
+      setNotice(eligible.length ? '' : 'কোনো enrolled ও online Windows/Linux/macOS/Android executor পাওয়া যায়নি। Devices থেকে agent pair করুন।')
     } catch (e) { setError(e.message) }
     finally { setRefreshing(false) }
   }, [])
@@ -299,7 +348,8 @@ export default function AutomationCenter() {
             </div>)}
           </div>
           <p style={muted}>Shopnoltd API ও enrolled device agents দিয়ে নিচে সীমিত live diagnostics চালানো যায়। Terminal, file operations ও remote screen/input আলাদা নিরাপত্তা-পরীক্ষা না হওয়া পর্যন্ত বন্ধ থাকবে।</p>
-          <ComputerDiagnostics />
+          <BrowserCompatibility />
+        <ComputerDiagnostics />
           <Link to="/devices" style={{ display: 'inline-flex', marginTop: 4, fontWeight: 700 }}>Connect and manage Shopnoltd computers →</Link>
         </div>
       </section>
