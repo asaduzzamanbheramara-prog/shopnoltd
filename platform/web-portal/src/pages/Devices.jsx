@@ -155,7 +155,7 @@ export default function Devices({ admin = false }) {
       const linux = current.find(d => platformOf(d) === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
       const android = current.find(d => platformOf(d) === 'android' && /(realme|android)/i.test(profileText(d)))
       const browserProfiles = current.filter(d => platformOf(d) === 'browser')
-      // A browser profile can be named by the user (for example "Shopnoltd Chrome"),
+      // Known profile labels include ChatGPT Browser Agent; user-named browser profiles are also supported.\n      // A browser profile can be named by the user (for example "Shopnoltd Chrome"),
       // so do not require the words "ChatGPT" or "Browser Agent" to discover it.
       // Prefer an already-connected profile, then a recognizable browser-agent label.
       // If neither is available, select only when exactly one browser profile exists;
@@ -233,16 +233,18 @@ export default function Devices({ admin = false }) {
   }
 
   async function createBrowserPairing(device) {
-    const choice = window.prompt('Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Renewable while active (12-hour idle expiry; revocable)', '2')
+    const choice = window.prompt('Browser session duration:\\n1 = 12 hours (fixed expiry)\\n2 = Renewable while active (12-hour idle expiry; revocable)', '2')
     if (choice === null) return
     if (!['1', '2'].includes(choice.trim())) return setError('Choose 1 or 2 for the browser session duration.')
     const sessionMode = choice.trim() === '2' ? 'renewable' : 'fixed'
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({ session_mode: sessionMode }) })
       if (result?.ok !== true || result.device_id !== device.id || typeof result.pairing_secret !== 'string' || result.pairing_secret.length < 32) throw new Error('The server did not return a valid one-time browser pairing grant.')
+      // Never pass a pairing secret through window.postMessage: any same-origin
+      // page script can observe it. The user enters it only in the extension popup.
       setTokenResult(result.pairing_secret)
       setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
-      setNotice('One-time code created. For security, enter it manually in the Shopnoltd Browser Extension popup; the website never sends the secret to page scripts or a content bridge.')
+      setNotice('Pairing code created. Enter it in the Shopnoltd Browser Session Connector popup. The server has not confirmed a connected browser session until its first authenticated heartbeat.')
     } catch (e) { setError(e.message) }
   }
   async function revokeBrowserSession(device) {
