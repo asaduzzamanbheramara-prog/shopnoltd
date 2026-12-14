@@ -4,11 +4,16 @@
 //  - Every command re-checks that you granted this extension access to the tab's site.
 //  - Only http(s) URLs. Password fields are never typed into. Typed text is not logged.
 //  - Every action is logged to chrome.storage.local ("log", last 200).
-const AGENT_WS = "wss://shopnoltd-dashboard.onrender.com/ws/ext";  // change to your deployed URL
+const AGENT_WS = "wss://agent.shopnoltd.dpdns.org/ws/ext";
 const MAX_LOG = 200;
 let ws = null;
 let authed = false;
 let keepAlive = null;
+let reconnectTimer = null;
+let reconnectAttempt = 0;
+let authToken = null;
+let manualDisconnect = false;
+let connectionGeneration = 0;
 
 // ---------- agent tab registry (survives service-worker restarts) ----------
 async function agentTabs() {
@@ -34,16 +39,44 @@ async function log(entry) {
 }
 
 // ---------- connection ----------
+function scheduleReconnect() {
+  if (manualDisconnect || !authToken || reconnectTimer) return;
+  const delay = Math.min(30000, 1000 * (2 ** Math.min(reconnectAttempt, 5)));
+  reconnectAttempt += 1;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connect(authToken);
+  }, delay);
+}
+
 function connect(token) {
-  if (ws) ws.close();
+  if (typeof token === "string" && token.trim()) {
+    authToken = token.trim();
+    // Session storage survives MV3 service-worker restarts but clears with the
+    // browser session. It is not exposed to content scripts.
+    chrome.storage.session.set({ agentAuthToken: authToken });
+  }
+  if (!authToken) return;
+  manualDisconnect = false;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  const generation = ++connectionGeneration;
+  const previous = ws;
+  ws = null;
+  if (previous) previous.close();
   authed = false;
   if (keepAlive) clearInterval(keepAlive);
-  ws = new WebSocket(AGENT_WS);  // token is sent as the first message, never in the URL
-  ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token }));
-  ws.onmessage = async (e) => {
+
+  const socket = new WebSocket(AGENT_WS);
+  ws = socket;
+  socket.onopen = () => {
+    if (ws === socket) socket.send(JSON.stringify({ type: "auth", token: authToken }));
+  };
+  socket.onmessage = async (e) => {
+    if (ws !== socket) return;
     let cmd;
     try { cmd = JSON.parse(e.data); } catch { return; }
-    if (cmd.type === "auth_ok") { authed = true; return; }
+    if (cmd.type === "auth_ok") { authed = true; reconnectAttempt = 0; return; }
     if (!authed || !cmd.id) return;
     let out;
     try { out = { id: cmd.id, ok: true, ...(await run(cmd)) }; }
@@ -51,10 +84,30 @@ function connect(token) {
       await log({ action: cmd.action, ok: false, error: String(err).slice(0, 200) });
       out = { id: cmd.id, ok: false, error: String(err) };
     }
-    ws && ws.readyState === 1 && ws.send(JSON.stringify(out));
+    if (ws === socket && socket.readyState === 1) socket.send(JSON.stringify(out));
   };
-  ws.onclose = () => { ws = null; authed = false; if (keepAlive) clearInterval(keepAlive); };
-  keepAlive = setInterval(() => ws && ws.readyState === 1 && ws.send(JSON.stringify({ ping: 1 })), 20000);
+  socket.onclose = (event) => {
+    if (generation !== connectionGeneration) return;
+    ws = null;
+    authed = false;
+    if (keepAlive) clearInterval(keepAlive);
+    keepAlive = null;
+    if (event.code === 4401 || event.code === 4403) {
+      authToken = null;
+      chrome.storage.session.remove("agentAuthToken");
+      return;
+    }
+    scheduleReconnect();
+  };
+  socket.onerror = () => {};
+  keepAlive = setInterval(() => {
+    if (ws === socket && socket.readyState === 1) socket.send(JSON.stringify({ ping: 1 }));
+  }, 20000);
+}
+
+async function restoreConnection() {
+  const saved = await chrome.storage.session.get("agentAuthToken");
+  if (saved.agentAuthToken && !manualDisconnect) connect(saved.agentAuthToken);
 }
 
 // ---------- helpers ----------
@@ -156,7 +209,20 @@ async function run(cmd) {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   if (m.type === "connect") { connect(m.token); reply({ status: "connecting" }); }
-  else if (m.type === "disconnect") { ws && ws.close(); reply({ status: "disconnected" }); }
+  else if (m.type === "disconnect") {
+    manualDisconnect = true;
+    authToken = null;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    chrome.storage.session.remove("agentAuthToken");
+    const socket = ws;
+    ws = null;
+    authed = false;
+    if (keepAlive) clearInterval(keepAlive);
+    keepAlive = null;
+    if (socket) socket.close();
+    reply({ status: "disconnected" });
+  }
   else if (m.type === "status") reply({ status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected") });
   else if (m.type === "attach") {   // popup: let the agent work in the tab you are looking at
     chrome.tabs.query({ active: true, currentWindow: true }).then(async ([t]) => {
@@ -168,3 +234,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   else if (m.type === "log") chrome.storage.local.get("log").then((r) => reply({ log: r.log || [] })), true;
   return true;
 });
+
+
+// Restore the authenticated connection after a Manifest V3 worker restart.
+chrome.runtime.onStartup.addListener(restoreConnection);
+restoreConnection();
