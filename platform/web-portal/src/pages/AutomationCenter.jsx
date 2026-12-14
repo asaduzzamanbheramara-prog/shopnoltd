@@ -1,8 +1,10 @@
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { tryRefresh } from '../lib/tokenRefresh'
 import {
   Activity, ArrowUpRight, Bot, BriefcaseBusiness, Building2, Cloud,
   Globe2, HardDrive, Mail, Megaphone, MonitorPlay, Network,
-  RadioTower, Share2, ShieldCheck, Smartphone, Store, Workflow,
+  RadioTower, Share2, ShieldCheck, Smartphone, Store, Workflow, RefreshCw, Play, Terminal,
 } from 'lucide-react'
 
 const panel = {
@@ -91,6 +93,205 @@ function ActionCard({ item }) {
   )
 }
 
+
+const DEVICE_API = 'https://devices.shopnoltd.dpdns.org'
+const DIAGNOSTIC_OPERATIONS = [
+  ['system.info', 'System information'],
+  ['disk.status', 'Disk usage'],
+  ['memory.status', 'Memory usage'],
+  ['shopnoltd.health', 'Shopnoltd health checks'],
+  ['remote-device.status', 'Remote-device health'],
+]
+
+async function deviceRequest(path, options = {}) {
+  let token = localStorage.getItem('shopno_token')
+  if (!token) throw new Error('প্রথমে Shopnoltd-এ sign in করুন।')
+  const send = value => fetch(DEVICE_API + path, {
+    ...options,
+    headers: {
+      Accept: 'application/json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+      Authorization: 'Bearer ' + value,
+    },
+  })
+  let response = await send(token)
+  if (response.status === 401) {
+    const refreshed = await tryRefresh()
+    if (refreshed) response = await send(refreshed)
+  }
+  const raw = await response.text()
+  let data = null
+  try { data = raw ? JSON.parse(raw) : null } catch { data = raw }
+  if (!response.ok) throw new Error(data?.detail || data?.message || ('Device API ' + response.status))
+  return data
+}
+
+function BrowserCompatibility() {
+  const [profile, setProfile] = useState(null)
+  useEffect(() => {
+    const ua = navigator.userAgentData
+    const agent = navigator.userAgent
+    // Identify branded Chromium forks before Chrome: many also expose
+    // Chromium through User-Agent Client Hints.
+    const has = token => agent.includes(token)
+    const browser = has('Edg/') || has('EdgA/') ? 'Microsoft Edge'
+      : has('OPR/') ? 'Opera'
+      : has('SamsungBrowser/') ? 'Samsung Internet'
+      : has('YaBrowser/') ? 'Yandex Browser'
+      : has('Vivaldi/') ? 'Vivaldi'
+      : has('Brave/') ? 'Brave'
+      : has('DuckDuckGo/') ? 'DuckDuckGo'
+      : has('Firefox/') ? 'Firefox'
+      : has('CriOS/') ? 'Chrome on iOS'
+      : has('FxiOS/') ? 'Firefox on iOS'
+      : has('Chrome/') ? 'Chrome / Chromium'
+      : has('Safari/') ? 'Safari'
+      : ua?.brands?.filter(x => !/Not.A.Brand/i.test(x.brand)).map(x => x.brand + ' ' + x.version).join(', ')
+      || 'Other / privacy-masked'
+    setProfile({
+      browser,
+      os: ua?.platform || navigator.userAgentData?.platform || navigator.platform || 'Not exposed by browser',
+      language: navigator.language || 'Unknown',
+      touch: navigator.maxTouchPoints > 0,
+      secure: window.isSecureContext,
+      serviceWorker: 'serviceWorker' in navigator,
+      websocket: 'WebSocket' in window,
+      webrtc: 'RTCPeerConnection' in window,
+      clipboard: Boolean(navigator.clipboard?.readText),
+      screen: window.screen ? window.screen.width + ' × ' + window.screen.height : 'Unavailable',
+    })
+  }, [])
+  if (!profile) return null
+  const items = [
+    ['Secure context (HTTPS)', profile.secure],
+    ['Service Worker', profile.serviceWorker],
+    ['WebSocket', profile.websocket],
+    ['WebRTC', profile.webrtc],
+    ['Clipboard API (permission required)', profile.clipboard],
+    ['Touch input', profile.touch],
+  ]
+  return (
+    <section aria-label="Browser compatibility" style={{ ...panel, marginTop: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <Globe2 size={20} color="#1d4ed8" />
+        <h3 style={{ margin: 0, fontSize: 18 }}>This browser · compatibility check</h3>
+        <span style={{ ...pill('ready'), marginLeft: 'auto' }}>Local check</span>
+      </div>
+      <p style={muted}>কোনো extension বা privileged access ছাড়াই বর্তমান browser-এর প্রকাশিত capability পরীক্ষা করা হয়েছে। এটি browser tab control বা remote access নয়।</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+        <div><strong>Browser</strong><div style={muted}>{profile.browser}</div></div>
+        <div><strong>Platform</strong><div style={muted}>{profile.os}</div></div>
+        <div><strong>Language</strong><div style={muted}>{profile.language}</div></div>
+        <div><strong>Screen</strong><div style={muted}>{profile.screen}</div></div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 7, marginTop: 12 }}>
+        {items.map(([label, ok]) => <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: 8, border: '1px solid var(--border, #dbe3ed)', borderRadius: 8, fontSize: 12 }}><span>{label}</span><strong style={{ color: ok ? '#15803d' : '#64748b' }}>{ok ? 'Available' : 'Unavailable'}</strong></div>)}
+      </div>
+    </section>
+  )
+}
+
+function ComputerDiagnostics() {
+  const [devices, setDevices] = useState([])
+  const [selected, setSelected] = useState('')
+  const [operation, setOperation] = useState('system.info')
+  const [job, setJob] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+
+  const loadDevices = useCallback(async () => {
+    setRefreshing(true)
+    setError('')
+    try {
+      const rows = await deviceRequest('/api/devices')
+      const eligible = (Array.isArray(rows) ? rows : []).filter(d =>
+        d.executor_enabled && d.status === 'online' &&
+        ['windows', 'linux', 'macos', 'android'].includes(String(d.platform || '').toLowerCase())
+      )
+      setDevices(eligible)
+      setSelected(current => eligible.some(d => d.id === current) ? current : (eligible[0]?.id || ''))
+      setNotice(eligible.length ? '' : 'কোনো enrolled ও online Windows/Linux/macOS/Android executor পাওয়া যায়নি। Devices থেকে agent pair করুন।')
+    } catch (e) { setError(e.message) }
+    finally { setRefreshing(false) }
+  }, [])
+
+  useEffect(() => { loadDevices() }, [loadDevices])
+
+  async function runDiagnostic() {
+    if (!selected || busy) return
+    setBusy(true); setError(''); setNotice('অনুমোদিত read-only diagnostic job পাঠানো হচ্ছে…'); setJob(null)
+    try {
+      const created = await deviceRequest('/api/devices/' + encodeURIComponent(selected) + '/automation/jobs', {
+        method: 'POST',
+        body: JSON.stringify({ operation }),
+      })
+      if (!created?.job_id) throw new Error('API job ID ফেরত দেয়নি।')
+      setJob({ status: created.status || 'queued', operation, result: null })
+      setNotice('Device agent-এর ফলাফলের অপেক্ষায়…')
+      let latest = null
+      for (let attempt = 0; attempt < 25; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 1200))
+        latest = await deviceRequest('/api/devices/' + encodeURIComponent(selected) + '/automation/jobs/' + encodeURIComponent(created.job_id))
+        setJob(latest)
+        if (['completed', 'failed', 'cancelled', 'expired'].includes(String(latest.status || '').toLowerCase())) break
+      }
+      if (latest && latest.status === 'completed') setNotice('Diagnostic সম্পন্ন হয়েছে।')
+      else if (latest) setNotice('Job status: ' + (latest.status || 'unknown'))
+    } catch (e) { setError(e.message); setNotice('') }
+    finally { setBusy(false) }
+  }
+
+  const selectedDevice = devices.find(d => d.id === selected)
+  return (
+    <section aria-label="Shopnoltd computer diagnostics" style={{ ...panel, marginTop: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <Terminal size={20} color="#15803d" />
+        <h3 style={{ margin: 0, fontSize: 18 }}>Live read-only diagnostics</h3>
+        <span style={{ ...pill(devices.length ? 'ready' : 'planned'), marginLeft: 'auto' }}>
+          {devices.length ? devices.length + ' enrolled device(s) online' : 'No eligible agent online'}
+        </span>
+      </div>
+      <p style={muted}>Shopnoltd-এর authenticated API দিয়ে নিজের account-এর enrolled device-এ সীমিত read-only checks চালান। কোনো arbitrary shell command, file edit বা process termination এখানে চালানো হয় না।</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+        <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
+          Device
+          <select value={selected} onChange={e => setSelected(e.target.value)} disabled={!devices.length || busy} style={{ padding: 10, border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, background: 'var(--surface, #fff)', color: 'inherit' }}>
+            {devices.map(d => <option key={d.id} value={d.id}>{d.name || d.hostname || d.platform} · {d.platform}</option>)}
+          </select>
+        </label>
+        <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
+          Read-only operation
+          <select value={operation} onChange={e => setOperation(e.target.value)} disabled={busy} style={{ padding: 10, border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, background: 'var(--surface, #fff)', color: 'inherit' }}>
+            {DIAGNOSTIC_OPERATIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      {selectedDevice && <p style={{ ...muted, marginBottom: 0 }}>Selected: {selectedDevice.name || selectedDevice.hostname} · {selectedDevice.platform}</p>}
+      <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', marginTop: 12 }}>
+        <button type="button" onClick={runDiagnostic} disabled={!selected || busy} style={{ border: 0, borderRadius: 8, padding: '10px 14px', background: !selected || busy ? '#94a3b8' : '#15803d', color: '#fff', fontWeight: 750, cursor: !selected || busy ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          <Play size={15} /> {busy ? 'Running…' : 'Run diagnostic'}
+        </button>
+        <button type="button" onClick={loadDevices} disabled={refreshing || busy} style={{ border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, padding: '10px 14px', background: 'transparent', color: 'inherit', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          <RefreshCw size={15} /> Refresh devices
+        </button>
+      </div>
+      {notice && <p role="status" style={{ ...muted, marginBottom: 0 }}>{notice}</p>}
+      {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
+      {job && <div style={{ marginTop: 12, border: '1px solid var(--border, #dbe3ed)', borderRadius: 10, padding: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <strong>{job.operation || operation}</strong><span style={pill(job.status === 'completed' ? 'ready' : 'neutral')}>{job.status || 'queued'}</span>
+        </div>
+        {job.result && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 340, overflow: 'auto', padding: 12, borderRadius: 8, background: 'var(--surface-muted, #f8fafc)', fontSize: 12, marginBottom: 0 }}>{JSON.stringify(job.result, null, 2)}</pre>}
+      </div>}
+      <p style={{ ...muted, marginBottom: 0, marginTop: 12 }}>Files, interactive terminal, process changes এবং screen/input control এখনো এই interface-এ enabled নয়। এগুলোর জন্য পৃথক অনুমতি, সীমাবদ্ধতা ও audit controls প্রয়োজন।</p>
+    </section>
+  )
+}
+
+
 export default function AutomationCenter() {
   return (
     <main style={{ maxWidth: 1180, margin: '0 auto', padding: '28px 18px 56px', color: 'var(--text-primary, #172033)' }}>
@@ -144,10 +345,28 @@ export default function AutomationCenter() {
             </div>
           </div>
         </div>
-        <div style={{ ...panel, marginTop: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MonitorPlay size={19} /><strong>Desktop Commander · terminal / files / processes</strong><span style={{ ...pill('neutral'), marginLeft: 'auto' }}>Separate authorized connector</span></div>
-          <p style={muted}>Desktop Commander device sessions are not silently embedded into this website. Open its authorized workspace to use the connected Windows/Linux hosts. Live screen, mouse and keyboard control is provided separately by the enrolled remote-desktop service.</p>
-          <a href="https://mcp.desktopcommander.app/" target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', marginTop: 4, fontWeight: 700 }}>Open Desktop Commander →</a>
+        <div style={{ ...panel, marginTop: 12, background: 'linear-gradient(135deg, var(--surface, #fff), #f0fdf4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <MonitorPlay size={20} color="#15803d" />
+            <strong>Shopnoltd Computer Workspace</strong>
+            <span style={{ ...pill('planned'), marginLeft: 'auto' }}>Shopnoltd-owned interface</span>
+          </div>
+          <p style={muted}>Windows ও Ubuntu/Linux কম্পিউটারের terminal, files, processes এবং remote desktop—সব Shopnoltd website-এর ভেতরেই থাকবে। Desktop Commander কোনো customer-facing website বা external destination নয়; প্রয়োজন হলে এটি শুধু internal connector/implementation reference হিসেবে ব্যবহৃত হবে।</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, margin: '12px 0' }}>
+            {[
+              ['Terminal', 'Command sessions'],
+              ['Files', 'Browse and transfer'],
+              ['Processes', 'Inspect and manage'],
+              ['Live Desktop', 'Screen, mouse and keyboard'],
+            ].map(([title, detail]) => <div key={title} style={{ ...panel, padding: 12, background: 'var(--surface, #fff)' }}>
+              <strong>{title}</strong><span style={{ ...muted, display: 'block', marginTop: 4 }}>{detail}</span>
+              <span style={{ ...pill('planned'), marginTop: 8 }}>Agent/API integration required</span>
+            </div>)}
+          </div>
+          <p style={muted}>Shopnoltd API ও enrolled device agents দিয়ে নিচে সীমিত live diagnostics চালানো যায়। Terminal, file operations ও remote screen/input আলাদা নিরাপত্তা-পরীক্ষা না হওয়া পর্যন্ত বন্ধ থাকবে।</p>
+          <BrowserCompatibility />
+        <ComputerDiagnostics />
+          <Link to="/devices" style={{ display: 'inline-flex', marginTop: 4, fontWeight: 700 }}>Connect and manage Shopnoltd computers →</Link>
         </div>
       </section>
 
