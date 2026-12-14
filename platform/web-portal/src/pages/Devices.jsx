@@ -96,10 +96,17 @@ export default function Devices({ admin = false }) {
     if (!quiet) setLoading(true)
     setError('')
     try {
-      const [result, catalog] = await Promise.all([request('/api/devices'), request('/api/platforms')])
+      const result = await request('/api/devices')
       setDevices(Array.isArray(result) ? result : [])
-      setPlatformCatalog(Array.isArray(catalog?.platforms) ? catalog.platforms : [])
-      setOperatorContract(catalog?.operator_contract || null)
+      // Keep existing device inventory usable during a staggered frontend/backend rollout.
+      try {
+        const catalog = await request('/api/platforms')
+        setPlatformCatalog(Array.isArray(catalog?.platforms) ? catalog.platforms : [])
+        setOperatorContract(catalog?.operator_contract || null)
+      } catch {
+        setPlatformCatalog([])
+        setOperatorContract(null)
+      }
     } catch (e) { setError(e.message) } finally { if (!quiet) setLoading(false) }
   }, [])
 
