@@ -150,16 +150,25 @@ console.log("2 + 2 =", 2 + 2);`)
     frame.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;top:-10px;border:0;opacity:0"
     frameRef.current = frame
     const safeSource = JSON.stringify(source.slice(0, 12000)).replace(/</g, "\\u003c")
-    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><script>
-      const lines = [];
-      const clean = value => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return String(value); } };
-      ["log","info","warn","error","debug"].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(" ")); });
-      const report = () => parent.postMessage({ type: "shopno-runner-output", lines: lines.join("\\n").slice(0, 8000) || "Code finished with no console output." }, "*");
+    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><script>
       const userCode = ${safeSource};
-      const runner = document.createElement("script");
-      runner.textContent = "Promise.resolve().then(async () => { try { await (async () => {\\n" + userCode + "\\n})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => { report(); });\\n//# sourceURL=shopno-user-code.js";
-      runner.onerror = () => { console.error("Could not compile or execute this JavaScript."); report(); };
-      document.addEventListener("DOMContentLoaded", () => document.body.appendChild(runner));
+      const workerSource = [
+        "const lines = [];",
+        "const clean = value => { try { return typeof value === 'string' ? value : JSON.stringify(value); } catch { return String(value); } };",
+        "['log','info','warn','error','debug'].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(' ')); });",
+        "Promise.resolve().then(async () => { try { await (async () => {",
+        userCode,
+        "})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => postMessage({ type: 'shopno-runner-output', lines: lines.join('\\n').slice(0, 8000) || 'Code finished with no console output.' }));"
+      ].join("\\n");
+      const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
+      try {
+        const worker = new Worker(workerUrl);
+        worker.onmessage = event => { parent.postMessage(event.data, "*"); worker.terminate(); URL.revokeObjectURL(workerUrl); };
+        worker.onerror = () => { parent.postMessage({ type: "shopno-runner-output", lines: "JavaScript worker failed to run this code." }, "*"); worker.terminate(); URL.revokeObjectURL(workerUrl); };
+      } catch (error) {
+        URL.revokeObjectURL(workerUrl);
+        parent.postMessage({ type: "shopno-runner-output", lines: "Isolated worker unavailable in this browser." }, "*");
+      }
     </script>`
     const onMessage = (event) => {
       if (event.source !== frame.contentWindow || event.data?.type !== "shopno-runner-output") return
