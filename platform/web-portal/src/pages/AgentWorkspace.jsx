@@ -115,6 +115,7 @@ export default function AgentWorkspace() {
   const [extensionConnected, setExtensionConnected] = useState(false)
   const [browserBackend, setBrowserBackend] = useState('extension')
   const [browserTransportAvailable, setBrowserTransportAvailable] = useState(false)
+  const [browserPreview, setBrowserPreview] = useState(null)
   const [mcpConnectStatus, setMcpConnectStatus] = useState('')
   const [model, setModel] = useState('auto')
   const [modelCatalog, setModelCatalog] = useState([])
@@ -198,7 +199,14 @@ export default function AgentWorkspace() {
         break
       case 'file': push({ kind: 'file', path: String(m.path || '') }); break
       case 'screenshot':
-        if (typeof m.image === 'string' && m.image.startsWith('data:image/jpeg;base64,')) push({ kind: 'shot', image: m.image })
+        if (typeof m.image === 'string' && m.image.startsWith('data:image/jpeg;base64,')) {
+          setBrowserPreview({
+            image: m.image,
+            url: String(m.url || ''),
+            title: String(m.title || ''),
+            capturedAt: Number(m.captured_at || Date.now() / 1000)
+          })
+        }
         break
       case 'approval': push({ kind: 'approval', approvalId: m.id, tool: m.tool, args: m.args, state: 'pending' }); break
       case 'error': push({ kind: 'error', text: String(m.text || 'Something went wrong.') }); break
@@ -349,6 +357,16 @@ export default function AgentWorkspace() {
         <a href={CHATGPT_MCP_URL} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: '#2563eb' }}>MCP endpoint</a>
       </div>
       {mcpConnectStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{mcpConnectStatus} <button type="button" onClick={() => setMcpConnectStatus('')} style={{ ...smallBtn, marginLeft: 8 }}>Dismiss</button></div>}
+      {browserPreview && (
+        <section aria-label="Live browser preview" style={{ padding: '10px 18px', borderBottom: '1px solid #e5e7eb', background: '#f8fafc' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 7, fontSize: 12, color: '#475569' }}>
+            <strong style={{ color: '#0f172a' }}>{browserPreview.title || 'Browser preview'}</strong>
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{browserPreview.url}</span>
+            <span style={{ marginLeft: 'auto' }}>Updated {new Date(browserPreview.capturedAt * 1000).toLocaleTimeString()}</span>
+          </div>
+          <img src={browserPreview.image} alt="Current Shopnoltd Agent browser view" style={{ display: 'block', width: '100%', maxHeight: 300, objectFit: 'contain', border: '1px solid #cbd5e1', borderRadius: 10, background: '#fff' }} />
+        </section>
+      )}
 
       {browserCatalog && browserConfig && (
         <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>
