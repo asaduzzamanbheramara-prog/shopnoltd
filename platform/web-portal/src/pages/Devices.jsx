@@ -227,32 +227,9 @@ export default function Devices({ admin = false }) {
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({ session_mode: sessionMode }) })
       if (result?.ok !== true || result.device_id !== device.id || typeof result.pairing_secret !== 'string' || result.pairing_secret.length < 32) throw new Error('The server did not return a valid one-time browser pairing grant.')
-      const requestId = window.crypto?.randomUUID?.()
-      if (requestId) {
-        const paired = await new Promise(resolve => {
-          const finish = value => { window.clearTimeout(timer); window.removeEventListener('message', onResult); resolve(value) }
-          const timer = window.setTimeout(() => finish({ ok: false }), 1800)
-          const onResult = event => {
-            if (event.source !== window || event.origin !== window.location.origin || event.data?.type !== 'SHOPNOLTD_BROWSER_PAIR_RESULT' || event.data?.requestId !== requestId) return
-            finish({ ok: event.data.ok === true, message: event.data.message || '' })
-          }
-          window.addEventListener('message', onResult)
-          window.postMessage({ type: 'SHOPNOLTD_BROWSER_PAIR_REQUEST', requestId, deviceId: device.id, pairingSecret: result.pairing_secret, sessionMode }, window.location.origin)
-        })
-        if (paired.ok) {
-          // Verify server-side state; never trust a page message alone as proof of pairing.
-          const confirmed = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session')
-          if (confirmed?.device_id !== device.id || confirmed?.status !== 'connected') throw new Error('The extension replied, but the server has not confirmed a connected browser session. Refresh and retry if needed.')
-          setTokenResult('')
-          setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
-          setNotice('Browser Extension paired and confirmed by Shopnoltd. Presence only is active; tab/page control is not enabled.')
-          await load({ quiet: true })
-          return
-        }
-      }
       setTokenResult(result.pairing_secret)
       setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
-      setNotice('Automatic pairing was unavailable. Use the one-time code below in the extension popup; it expires in 10 minutes.')
+      setNotice('One-time code created. For security, enter it manually in the Shopnoltd Browser Extension popup; the website never sends the secret to page scripts or a content bridge.')
     } catch (e) { setError(e.message) }
   }
   async function revokeBrowserSession(device) {
