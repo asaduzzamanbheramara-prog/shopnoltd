@@ -67,6 +67,8 @@ The dashboard renders actions from the device's advertised capabilities. It must
 
 Capabilities are independent. A device may be online for inventory but unavailable for screen view or control.
 
+Capability identifiers are explicit: `screen_control` is available only through a separately installed and authorized interactive desktop transport; it is not implied by device registration, heartbeat, browser presence, or approved diagnostics.
+
 ## Security invariants
 
 - Derive account ownership from the verified OIDC identity on every request; never trust a client-supplied owner ID.
