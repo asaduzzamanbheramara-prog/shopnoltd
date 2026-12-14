@@ -756,7 +756,7 @@ def browser_connection_status(user: str) -> dict:
     return {
         "extension_connected": extension_connected,
         "browser_backend": "isolated" if isolated_browser else "extension",
-        "browser_ready": isolated_browser or extension_connected,
+        "browser_transport_available": isolated_browser or extension_connected,
     }
 
 
