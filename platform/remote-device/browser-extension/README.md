@@ -9,11 +9,10 @@ It does not read page content, inspect tabs, capture screenshots, click controls
 - `storage`: stores the paired device ID, short-lived session token, and expiry locally in the browser profile.
 - `alarms`: schedules a presence heartbeat once per minute.
 - Host access: only `https://devices.shopnoltd.dpdns.org/*`.
-- Content bridge: injected only into the top-level Shopnoltd Devices origin to hand off a 10-minute single-use pairing grant. It does not inspect page content or interact with tabs.
 
 The extension sends the device ID and one-time pairing code to the Shopnoltd browser-session pairing endpoint. After successful pairing, it stores the returned session token locally and sends it as a bearer token to the heartbeat endpoint. The one-time code is cleared from the popup after the request. The token is not written to logs.
 
-The pairing bridge is limited to the exact Shopnoltd Devices origin and top-level frame. The extension background revalidates sender origin, validates the device/grant/session mode, consumes the code once over HTTPS, and stores the returned session token in extension-local storage. A user can disconnect locally from the popup. To invalidate the server-side session as well, use **Revoke Browser Session** in the Shopnoltd Devices dashboard.
+The extension has no content script and cannot read or receive secrets from Shopnoltd pages. The user manually enters the device ID and one-time code in the extension popup. The popup consumes the code over HTTPS and stores the returned session token in extension-local storage. A user can disconnect locally from the popup. To invalidate the server-side session as well, use **Revoke Browser Session** in the Shopnoltd Devices dashboard.
 
 ## Install and test in Microsoft Edge
 
@@ -21,8 +20,8 @@ The pairing bridge is limited to the exact Shopnoltd Devices origin and top-leve
 2. Register a device with platform **Browser profile**.
 3. In Edge, open `edge://extensions` and enable **Developer mode**.
 4. Choose **Load unpacked** and select this directory, then reload the Shopnoltd Devices page.
-5. On the intended browser-profile card, choose **Pair Browser Extension** and approve the session duration. The short-lived, single-use grant is handed directly to the extension in this profile.
-6. Confirm the card reports **Browser connected**. If the extension is unavailable, use the one-time code fallback in the popup.
+5. On the intended browser-profile card, choose **Pair Browser Extension**, approve the session duration, and copy the one-time code.
+6. Open the extension popup, enter the device ID and code, and choose **Pair browser profile**. Confirm the card reports **Browser connected**.
 7. Test an invalid/expired code, a network interruption, local disconnect, and server-side revocation.
 
 The pairing code expires after 10 minutes and can be consumed once. Session lifetime and renewal behavior are supplied by the server.
