@@ -19,7 +19,7 @@ A version range marked `candidate_requires_validation` is a test target, **not a
 | LG webOS TV | No installer | Not implemented |
 | Roku TV | No installer | Not implemented |
 | iOS / iPadOS | No native agent | Not implemented |
-| Browser | Authenticated browser profile + optional presence-only extension | 12-hour fixed session or renewable session while heartbeats continue (12-hour idle expiry); no tab, page, host, or remote-control access; candidate pending CI and browser E2E validation |
+| Browser | Chromium (Chrome, Edge, Brave, Opera, Vivaldi), Gecko (Firefox), WebKit (Safari) adapter targets | Presence-only candidate; each engine needs its own extension build, permission review, and browser E2E validation; no tab, page, screen, host, or remote-control access today |
 | Render | No device agent | Must use a separate Render service integration, never a Windows host installer |
 
 ## Installer and enrollment requirements
