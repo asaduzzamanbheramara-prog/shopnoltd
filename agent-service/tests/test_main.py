@@ -67,6 +67,19 @@ class BrowserConnectionStatusTests(unittest.TestCase):
                     {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": False},
                 )
 
+    def test_local_mode_does_not_claim_extension_fallback_is_usable(self):
+        from starlette.websockets import WebSocketState
+        extension = mock.Mock()
+        extension.client_state = WebSocketState.CONNECTED
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            with mock.patch.dict(main.extensions, {"user-a": extension}):
+                with mock.patch.dict(main.browser_sessions, {}, clear=False):
+                    main.browser_sessions.pop("user-a", None)
+                    self.assertEqual(
+                        main.browser_connection_status("user-a"),
+                        {"extension_connected": True, "browser_backend": "isolated", "browser_transport_available": False},
+                    )
+
 class ExtensionBrowserActionTests(unittest.IsolatedAsyncioTestCase):
     async def test_extension_screenshot_preserves_page_metadata(self):
         from starlette.websockets import WebSocketState
