@@ -48,6 +48,7 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("Ubuntu / WSL2", DEVICES_UI)
         self.assertIn("ChatGPT Browser Agent", DEVICES_UI)
         self.assertIn("const nextNative = [pc1, linux].find(d => d && !d.executor_enabled)", DEVICES_UI)
+        self.assertIn("let linux = current.find(", DEVICES_UI)
         self.assertIn("One-time setup code prepared", DEVICES_UI)
         self.assertIn("if (!linux && pc1 && browser)", DEVICES_UI)
         self.assertIn("name: 'Ubuntu / WSL2 — Shopnoltd', platform: 'linux'", DEVICES_UI)
