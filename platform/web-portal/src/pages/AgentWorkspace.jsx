@@ -340,7 +340,7 @@ export default function AgentWorkspace() {
         <span style={{ width: 9, height: 9, borderRadius: 99, background: connected ? '#10a37f' : status === 'connecting' ? '#f59e0b' : '#ef4444' }} />
         <span style={{ fontSize: 13, color: '#4b5563', marginRight: 'auto' }}>{STATUS_LABEL[status] || status}</span>
         <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : '#fffbeb' }}>
-          {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser configured' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
+          {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser connected' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
         </span>
         <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
           <select className="shopno-agent-model-select" value={model} onChange={(event) => setModel(event.target.value)} disabled={running} aria-label="Agent model" style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontWeight: 600, width: 'min(58vw, 280px)', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
