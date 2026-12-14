@@ -575,16 +575,16 @@ export default function AgentWorkspace() {
           {plan.length > 0 && <div style={{ position: 'sticky', bottom: 0 }}><PlanCard plan={plan} /></div>}
           {running && <div style={{ color: '#6b7280', fontSize: 13 }}>Working…</div>}
         </div>
+        </>}
       </div>
 
-      <div style={{ padding: '10px max(18px, calc((100% - 820px) / 2)) 16px', borderTop: '1px solid #f3f4f6' }}>
+      {workspaceMode !== 'resources' && <div style={{ padding: '10px max(18px, calc((100% - 820px) / 2)) 16px', borderTop: '1px solid #f3f4f6' }}>
         <form onSubmit={(event) => { event.preventDefault(); send() }} style={{ position: 'relative', border: '1px solid #d1d5db', borderRadius: 16, boxShadow: '0 2px 8px rgba(0,0,0,.06)', background: '#fff' }}>
           <textarea value={goal} onChange={(event) => setGoal(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() } }} rows={2} maxLength={4000} placeholder={connected ? 'Describe what the agent should do…' : 'Waiting for connection…'} disabled={!connected || running} style={{ display: 'block', width: '100%', boxSizing: 'border-box', border: 0, outline: 0, resize: 'none', borderRadius: 16, padding: '14px 56px 14px 16px', font: 'inherit', lineHeight: 1.45 }} />
           <button type="submit" disabled={!connected || running || !goal.trim()} aria-label="Send goal" title="Send" style={{ position: 'absolute', right: 9, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: !connected || running || !goal.trim() ? '#d1d5db' : '#111827', color: '#fff', cursor: 'pointer' }}><Send size={17} /></button>
         </form>
         <div style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Enter to send · Auto uses active free-tier models first and switches on quota or provider failures · Opening pages, clicking and typing always ask first</div>
-        </>}
-      </div>
+      </div>}
       </div>
     </div>
   )
