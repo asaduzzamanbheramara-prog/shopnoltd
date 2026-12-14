@@ -791,13 +791,16 @@ def browser_connection_status(user: str) -> dict:
             isolated_connected = bool(session["browser"].is_connected())
         except Exception:
             isolated_connected = False
-    # In CDP mode, a live extension is the actual fallback when no isolated
-    # browser session is active. Report the transport the next action will use.
-    use_extension = extension_connected and not isolated_connected and BROWSER_MODE == "cdp"
+    # Extension actions are a fallback only in CDP mode. In local mode,
+    # an unrelated connected extension must not make the isolated transport
+    # appear ready because browser_action will not route actions to it.
+    extension_fallback = extension_connected and BROWSER_MODE == "cdp"
+    use_extension = extension_fallback and not isolated_connected
+    transport_available = isolated_connected or extension_fallback
     return {
         "extension_connected": extension_connected,
         "browser_backend": "extension" if use_extension or not isolated_configured else "isolated",
-        "browser_transport_available": isolated_connected or extension_connected,
+        "browser_transport_available": transport_available,
     }
 
 
