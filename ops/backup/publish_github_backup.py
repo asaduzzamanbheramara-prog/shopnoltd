@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 
 API = "https://api.github.com"
+MAX_GITHUB_FILE_BYTES = 92 * 1024 * 1024  # Leave margin below GitHub's 100 MB per-file limit.
 FILES = (
     "latest.dump.enc",
     "latest.dump.enc.sha256",
@@ -89,8 +90,8 @@ def main() -> int:
         path = workdir / filename
         if not path.is_file() or path.stat().st_size == 0:
             raise SystemExit(f"Required encrypted backup artifact is missing or empty: {filename}")
-        if path.stat().st_size > 90 * 1024 * 1024:
-            raise SystemExit(f"{filename} exceeds the safe GitHub file-size limit (90 MiB).")
+        if path.stat().st_size > MAX_GITHUB_FILE_BYTES:
+            raise SystemExit(f"{filename} exceeds the safe GitHub file-size limit (92 MiB).")
 
     with tempfile.TemporaryDirectory(prefix="shopnoltd-backup-publish-") as temp:
         root = pathlib.Path(temp)
