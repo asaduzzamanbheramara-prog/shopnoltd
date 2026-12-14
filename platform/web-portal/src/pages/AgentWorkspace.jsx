@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, Check, FileText, RefreshCw, Send, X, Plus, Globe, Code2, Terminal } from 'lucide-react'
+import { Bot, Check, FileText, RefreshCw, Send, X, Plus, Globe, Code2, Terminal, HardDrive, ArrowLeftRight, ShieldCheck } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
@@ -201,6 +201,33 @@ console.log("2 + 2 =", 2 + 2);`)
       <div style={{ padding: "8px 16px", background: "#111c2e", color: "#94a3b8", fontSize: 11 }}>Runs JavaScript locally in this browser only. No Shopnoltd server files, OS shell, secrets, or external network access.</div>
     </section>
   )
+}
+
+function ResourceOptimizer() {
+ const rows = [
+ ['PC-1 heavy backend / workers','Existing Render service','Move only stateless workloads after environment, capacity, health, and WebSocket checks.'],
+ ['PC-1 PostgreSQL workload','Existing Neon PostgreSQL','Verify schema, row counts, indexes, backups, connection limits, and DSNs before switching.'],
+ ['Static frontend build / serving','Cloudflare Pages','Verify custom-domain routes, auth callbacks, API paths, and latest deployment.'],
+ ['Lightweight request routing','Cloudflare Workers','Only stateless short-running handlers; Workers are not a Chromium or Linux host.'],
+ ['Local uploads / generated files','Separate object storage','No target assumed: check existing quota, encryption, access, retention, and restore coverage.'],
+ ['Unneeded K3s workloads','Retire after migration','Audit dependencies, PVC contents, backups, ingress/DNS references, and rollback before shutdown.']
+ ];
+ const stages = ['Read-only inventory of RAM, swap, disk, PVCs, containers, and top consumers.','Map each workload to an existing target and verify real capacity and limits.','Confirm encrypted backups and a restore test for every stateful component.','Deploy the replacement and pass health, auth, API, and data-parity checks.','Shift traffic gradually, monitor errors/resources, and retain rollback.','Only after explicit approval, stop the old workload; never delete user/payment data as cleanup.'];
+ return <div style={{maxWidth:1040,margin:'0 auto',padding:'18px 0 32px'}}>
+  <div style={{display:'flex',alignItems:'center',gap:10}}><HardDrive size={22}/><h2 style={{margin:0,fontSize:20}}>RAM &amp; Storage Optimizer</h2></div>
+  <p style={{color:'#64748b',fontSize:13,lineHeight:1.6}}>Reduce PC-1 pressure by replacing eligible workloads with existing Shopnoltd services—not by blindly deleting files or adding local runtimes.</p>
+  <div role="status" style={{border:'1px solid #f3d29b',background:'#fffbeb',borderRadius:12,padding:13,color:'#92400e',fontSize:13,lineHeight:1.55,marginBottom:14}}><b>Live scan is not connected yet.</b> No verified current PC-1/K3s metrics feed is available in this view, so it will not invent RAM, disk, or migration status. A read-only host inventory is required before selecting a workload.</div>
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10,marginBottom:16}}>
+   <div style={card}><small>Primary host</small><br/><b>PC-1 · Windows / WSL2 / K3s</b><p style={{fontSize:12,color:'#64748b'}}>Known pressure target; fresh readings required.</p></div>
+   <div style={card}><small>Replacement policy</small><br/><b>Reuse existing services first</b><p style={{fontSize:12,color:'#64748b'}}>No new paid service or heavyweight local runtime.</p></div>
+   <div style={card}><small>Execution state</small><br/><b>Plan only · no changes executed</b><p style={{fontSize:12,color:'#64748b'}}>No workload stopped and no data moved or deleted.</p></div>
+  </div>
+  <h3 style={{fontSize:15}}><ArrowLeftRight size={16} style={{verticalAlign:'middle',marginRight:6}}/>Replacement map</h3>
+  <div style={{display:'grid',gap:9}}>{rows.map(([from,to,why])=><article key={from} style={card}><div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto minmax(0,1fr)',alignItems:'center',gap:9}}><div><small>SOURCE</small><br/><b style={{fontSize:13}}>{from}</b></div><ArrowLeftRight size={17}/><div><small>REPLACEMENT</small><br/><b style={{fontSize:13}}>{to}</b></div></div><p style={{fontSize:12,color:'#475569',lineHeight:1.55,marginBottom:0}}>{why}</p></article>)}</div>
+  <h3 style={{fontSize:15,marginTop:20}}><ShieldCheck size={16} style={{verticalAlign:'middle',marginRight:6}}/>Safe migration gate</h3>
+  <ol style={{paddingLeft:22,color:'#334155',fontSize:13,lineHeight:1.8}}>{stages.map(x=><li key={x}>{x}</li>)}</ol>
+  <p style={{borderTop:'1px solid #e5e7eb',paddingTop:12,color:'#64748b',fontSize:12,lineHeight:1.6}}>Main domain stays <b>shopnoltd.dpdns.org</b>. Render, Neon, Cloudflare, and GitHub are reused only after target health is verified. Production cutover, data changes, and shutdowns need separate approval.</p>
+ </div>
 }
 
 export default function AgentWorkspace() {
@@ -412,6 +439,7 @@ export default function AgentWorkspace() {
         <button type="button" className="shopno-agent-sidebtn" aria-label="Agent browser" title="Agent browser" aria-current={workspaceMode==='agent'} onClick={()=>setWorkspaceMode('agent')}><Globe size={16}/><span>Agent browser</span></button>
         <button type="button" className="shopno-agent-sidebtn" aria-label="Code workspace" title="Code workspace" aria-current={workspaceMode==='code'} onClick={()=>setWorkspaceMode('code')}><Code2 size={16}/><span>Code workspace</span></button>
         <button type="button" className="shopno-agent-sidebtn" aria-label="Command runner" title="Command runner" aria-current={workspaceMode==='terminal'} onClick={()=>setWorkspaceMode('terminal')}><Terminal size={16}/><span>Command runner</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="RAM and storage optimizer" title="RAM &amp; Storage Optimizer" aria-current={workspaceMode==='resources'} onClick={()=>setWorkspaceMode('resources')}><HardDrive size={16}/><span>RAM &amp; Storage</span></button>
         <div style={{marginTop:'auto',padding:'10px 9px',fontSize:11,lineHeight:1.5,color:'#64748b'}}>Secure workspace<br/>Per-user session</div>
       </aside>
       <div className="shopno-agent-main">
@@ -521,6 +549,8 @@ export default function AgentWorkspace() {
       )}
 
       <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
+        {workspaceMode === 'resources' && <ResourceOptimizer />}
+        {workspaceMode !== 'resources' && <>
         {(workspaceMode === 'code' || workspaceMode === 'terminal') && <div style={{ padding: '8px 0 20px' }}><LiveCodeRunner terminal={workspaceMode === 'terminal'} /></div>}
         {workspaceMode !== 'agent' && <div style={{fontSize:12,color:'#64748b',margin:'0 auto 12px',maxWidth:820}}>You are in {workspaceMode === 'code' ? 'Code workspace' : 'Command runner'} mode. Task execution remains subject to the connected Agent backend capabilities and approval policy.</div>}
         {!items.length && (
@@ -553,6 +583,7 @@ export default function AgentWorkspace() {
           <button type="submit" disabled={!connected || running || !goal.trim()} aria-label="Send goal" title="Send" style={{ position: 'absolute', right: 9, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: !connected || running || !goal.trim() ? '#d1d5db' : '#111827', color: '#fff', cursor: 'pointer' }}><Send size={17} /></button>
         </form>
         <div style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Enter to send · Auto uses active free-tier models first and switches on quota or provider failures · Opening pages, clicking and typing always ask first</div>
+        </>}
       </div>
       </div>
     </div>
