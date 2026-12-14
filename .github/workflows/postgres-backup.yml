@@ -151,7 +151,7 @@ jobs:
 
           run_export_with_retry "primary PostgreSQL database" "$raw_db" \
             kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
-            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"'
+            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --compress=9 --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"'
 
           # Back up every connectable, non-template database plus global roles.
           mkdir -p "$BACKUP_WORKDIR/all-databases"
@@ -167,7 +167,7 @@ jobs:
             [[ "$database" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::Unsafe database name in inventory."; exit 1; }
             run_export_with_retry "database $database" "$BACKUP_WORKDIR/all-databases/$database.dump" \
               kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
-              sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --username="$POSTGRES_USER" --dbname="$1"' \
+              sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --compress=9 --username="$POSTGRES_USER" --dbname="$1"' \
               sh "$database"
           done < "$BACKUP_WORKDIR/database-list.txt"
 
