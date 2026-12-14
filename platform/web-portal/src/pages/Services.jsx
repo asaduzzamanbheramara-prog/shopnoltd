@@ -23,14 +23,14 @@ function ServiceCard({ service, admin = false }) {
 }
 
 function Section({ title, description, items, admin = false }) {
-  return <section style={{ marginTop: 42 }}><h2 style={{ marginBottom: 6 }}>{title}</h2><p style={{ color: '#64748b', lineHeight: 1.6, marginTop: 0 }}>{description}</p><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,240px),1fr))', gap: 18, marginTop: 18 }}>{items.map(service => <ServiceCard key={service.name} service={service} admin={admin} />)}</div></section>
+  return <section style={{ marginTop: 42 }}><h2 style={{ marginBottom: 6 }}>{title}</h2><p style={{ color: '#64748b', lineHeight: 1.6, marginTop: 0 }}>{description}</p><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,240px),1fr))', gap: 18, marginTop: 18 }}>{[...items].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base', numeric: true })).map(service => <ServiceCard key={service.name} service={service} admin={admin} />)}</div></section>
 }
 
 export default function Services() {
   const isAdmin = !!localStorage.getItem('shopno_token') && isPlatformAdmin()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All')
-  const categories = useMemo(() => ['All', ...new Set(ALL.map(item => item.category))], [])
+  const categories = useMemo(() => ['All', ...[...new Set(ALL.map(item => item.category))].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true }))], [])
   const filtered = useMemo(() => ALL.filter(item => (category === 'All' || item.category === category) && `${item.name} ${item.description} ${item.category}`.toLowerCase().includes(query.toLowerCase())), [category, query])
   const services = filtered.filter(item => SERVICES.some(x => x.name === item.name))
   const businessApps = filtered.filter(item => BUSINESS_SERVICES.some(x => x.name === item.name))
