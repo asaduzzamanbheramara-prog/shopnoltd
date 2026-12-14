@@ -160,9 +160,10 @@ export default function Devices({ admin = false }) {
         else if (device.executor_enabled && device.status === 'online') status.push(label + ': online.')
         else status.push(label + ': waiting for enrollment on that target device.')
       }
-      if (browser?.browser_session_status === 'connected') status.push('ChatGPT Browser Agent: presence session connected; extension still grants presence only, not tab control.')
-      else if (browser) status.push('ChatGPT Browser Agent: select Pair Browser Extension on its card to complete the extension handshake.')
-      else status.push('ChatGPT Browser Agent: browser profile not found.')
+      if (browser?.browser_session_status === 'connected') status.push('Browser profile: presence session connected; extension still grants presence only, not tab control.')
+      else if (browser) status.push('Browser profile: select Pair Browser Extension on its card to complete the extension handshake.')
+      else if (browserProfiles.length > 1) status.push('Browser profiles: multiple profiles found; choose the intended profile manually. Connect All did not guess or pair one.')
+      else status.push('Browser profile: no registered profile found.')
       if (render) status.push('Render: cloud service detected; do not install a Windows/Linux host agent into the Render service. It needs its dedicated cloud integration.')
       const nextNative = [linux, pc2, android, pc1].find(d => d && !(d.executor_enabled && d.status === 'online'))
       if (nextNative) {
