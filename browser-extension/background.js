@@ -134,6 +134,14 @@ async function inPage(tabId, fn, args) {
   return r.result;
 }
 
+async function capturePreview(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  // Never steal focus to capture another tab. Preview only the agent tab if it is
+  // already the user's active tab and site access is still granted.
+  if (!tab.active || !(await siteAllowed(tab.url))) return null;
+  return chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 45 });
+}
+
 async function run(cmd) {
   if (cmd.action === "open") {
     if (!isHttp(cmd.url)) throw new Error("only http(s) URLs");
@@ -141,8 +149,9 @@ async function run(cmd) {
     await addAgentTab(t.id);
     await waitLoad(t.id);
     const t2 = await chrome.tabs.get(t.id);
+    const image = await capturePreview(t.id);
     await log({ action: "open", host: new URL(t2.url || cmd.url).host, ok: true });
-    return { tabId: t.id, url: t2.url };
+    return { tabId: t.id, url: t2.url, title: t2.title || "", image };
   }
 
   const { last } = await chrome.storage.session.get("last");
@@ -158,15 +167,17 @@ async function run(cmd) {
   switch (cmd.action) {
     case "get_text": {
       const text = await inPage(tabId, () => document.body.innerText.slice(0, 20000), []);
+      const image = await capturePreview(tabId);
       await log({ action: "get_text", host, ok: true });
-      return { url: tab.url, text };
+      return { url: tab.url, title: tab.title || "", text, image };
     }
     case "click": {
       const clicked = await inPage(tabId, (sel) => {
         const el = document.querySelector(sel); if (!el) return false; el.click(); return true;
       }, [String(cmd.selector).slice(0, 500)]);
+      const image = await capturePreview(tabId);
       await log({ action: "click", host, selector: String(cmd.selector).slice(0, 100), ok: clicked });
-      return { clicked };
+      return { clicked, url: tab.url, title: tab.title || "", image };
     }
     case "type": {
       const r = await inPage(tabId, (sel, txt) => {
@@ -188,17 +199,20 @@ async function run(cmd) {
       }, [String(cmd.selector).slice(0, 500), String(cmd.text).slice(0, 5000)]);
       await log({ action: "type", host, selector: String(cmd.selector).slice(0, 100), chars: String(cmd.text).length, ok: r === "ok" });
       if (r !== "ok") throw new Error("type failed: " + r);
-      return { typed: true };
+      const image = await capturePreview(tabId);
+      return { typed: true, url: tab.url, title: tab.title || "", image };
     }
-    case "scroll":
+    case "scroll": {
       await inPage(tabId, () => window.scrollBy(0, window.innerHeight * 0.8), []);
+      const image = await capturePreview(tabId);
       await log({ action: "scroll", host, ok: true });
-      return { scrolled: true };
+      return { scrolled: true, url: tab.url, title: tab.title || "", image };
+    }
     case "screenshot": {
-      await chrome.tabs.update(tabId, { active: true });   // captureVisibleTab shoots the active tab
-      const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+      const image = await capturePreview(tabId);
+      if (!image) throw new Error("activate the approved Agent tab to capture its preview");
       await log({ action: "screenshot", host, ok: true });
-      return { image };
+      return { image, url: tab.url, title: tab.title || "" };
     }
     default:
       throw new Error("unknown action");
