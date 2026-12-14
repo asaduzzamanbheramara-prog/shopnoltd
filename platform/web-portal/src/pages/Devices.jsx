@@ -66,7 +66,8 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       <div><dt style={{ color: '#64748b' }}>Device ID</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.id}</dd></div>
       {admin && <div><dt style={{ color: '#64748b' }}>Owner subject</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.owner_id || 'Unavailable'}</dd></div>}
       <div><dt style={{ color: '#64748b' }}>Hostname</dt><dd style={{ margin: '3px 0' }}>{device.hostname || 'Not reported'}</dd></div>
-      <div><dt style={{ color: '#64748b' }}>MeshCentral</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not available for browser profiles' : mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'Linked' : 'Not linked'}</dd></div>
+      <div><dt style={{ color: '#64748b' }}>Live screen</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not implemented for browser profiles' : mobile ? 'Not implemented for this mobile agent' : device.meshcentral_node_id ? 'MeshCentral linked; open session to verify live stream' : 'Unavailable · MeshCentral agent not linked'}</dd></div>
+      <div><dt style={{ color: '#64748b' }}>Automation</dt><dd style={{ margin: '3px 0' }}>{desktopExecutorOnline ? 'Read-only diagnostics available' : 'Not ready · enrolled online desktop agent required'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {!admin && !device.shared_access && browserProfileOnly && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device) } finally { setBusy(false) } }}>Pair Browser Extension</button>}
@@ -336,7 +337,7 @@ export default function Devices({ admin = false }) {
       <button type="button" style={{ ...button, marginTop: 10, marginLeft: 8, background: '#475569' }} onClick={() => { setTokenResult(''); setEnrollmentDevice(null) }}>Hide</button>
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'browser' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Browser Extension · Presence-only MVP</h3>
-        <p style={{ color: '#64748b', fontSize: 13 }}>If the extension is installed in this browser profile, Shopnoltd hands the single-use pairing grant to it automatically. Otherwise install the updated Browser Session Connector, reload this Devices page, and use the one-time code in the extension popup. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
+        <p style={{ color: '#64748b', fontSize: 13 }}>Install the updated Browser Session Connector in this browser profile, then enter the device ID and one-time code in its popup. The website does not pass pairing secrets to page scripts. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
         <p style={{ color: '#64748b', fontSize: 12 }}>{enrollmentDevice?.sessionMode === 'renewable' ? 'Unlimited mode: the extension renews the 12-hour rolling lease while it is running and sending heartbeats. If the browser stays offline for 12 hours, the session expires. You can revoke it here at any time.' : 'Fixed mode: the session expires after 12 hours. You can revoke it here at any time.'} This is a connection/presence test, not remote browser control.</p>
       </div>}
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'windows' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
