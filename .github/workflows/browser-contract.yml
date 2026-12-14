@@ -79,7 +79,7 @@ jobs:
       - name: Upload browser extension package
         uses: actions/upload-artifact@v4
         with:
-          name: shopnoltd-browser-session-connector-0.2.0
+          name: shopnoltd-browser-session-connector-0.2.1
           path: dist/shopnoltd-browser-session-connector-0.2.1.zip
           if-no-files-found: error
           retention-days: 14
