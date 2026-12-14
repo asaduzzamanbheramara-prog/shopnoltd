@@ -883,6 +883,11 @@ async def executor_job_result(
 
 READ_ONLY_DEVICE_OPERATIONS = {
     "system.info",
+    "windows.info",
+    "wsl.info",
+    "k3s.info",
+    "k8s.pods",
+    "k8s.services",
     "disk.status",
     "memory.status",
     "shopnoltd.health",
