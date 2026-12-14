@@ -349,7 +349,8 @@ function ResourceOptimizer() {
  return <div style={{maxWidth:1040,margin:'0 auto',padding:'18px 0 32px'}}>
   <div style={{display:'flex',alignItems:'center',gap:10}}><HardDrive size={22}/><h2 style={{margin:0,fontSize:20}}>RAM &amp; Storage Optimizer</h2></div>
   <p style={{color:'#64748b',fontSize:13,lineHeight:1.6}}>Reduce PC-1 pressure by replacing eligible workloads with existing Shopnoltd services—not by blindly deleting files or adding local runtimes.</p>
-  <div role="status" style={{border:'1px solid #f3d29b',background:'#fffbeb',borderRadius:12,padding:13,color:'#92400e',fontSize:13,lineHeight:1.55,marginBottom:14}}><b>Live scan is not connected yet.</b> No verified current PC-1/K3s metrics feed is available in this view, so it will not invent RAM, disk, or migration status. A read-only host inventory is required before selecting a workload.</div>
+  <div role="status" style={{border:'1px solid #f3d29b',background:'#fffbeb',borderRadius:12,padding:13,color:'#92400e',fontSize:13,lineHeight:1.55,marginBottom:14}}><b>Live host scan is available below.</b> Run the read-only memory and disk checks against an enrolled, online Windows/Linux host. K3s pod-level readings remain separate and are never guessed or copied from an older snapshot.</div>
+  <RemoteDiagnostics />
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10,marginBottom:16}}>
    <div style={card}><small>Primary host</small><br/><b>PC-1 · Windows / WSL2 / K3s</b><p style={{fontSize:12,color:'#64748b'}}>Known pressure target; fresh readings required.</p></div>
    <div style={card}><small>Replacement policy</small><br/><b>Reuse existing services first</b><p style={{fontSize:12,color:'#64748b'}}>No new paid service or heavyweight local runtime.</p></div>
