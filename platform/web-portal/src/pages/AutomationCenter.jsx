@@ -144,10 +144,26 @@ export default function AutomationCenter() {
             </div>
           </div>
         </div>
-        <div style={{ ...panel, marginTop: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MonitorPlay size={19} /><strong>Desktop Commander · terminal / files / processes</strong><span style={{ ...pill('neutral'), marginLeft: 'auto' }}>Separate authorized connector</span></div>
-          <p style={muted}>Desktop Commander device sessions are not silently embedded into this website. Open its authorized workspace to use the connected Windows/Linux hosts. Live screen, mouse and keyboard control is provided separately by the enrolled remote-desktop service.</p>
-          <a href="https://mcp.desktopcommander.app/" target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', marginTop: 4, fontWeight: 700 }}>Open Desktop Commander →</a>
+        <div style={{ ...panel, marginTop: 12, background: 'linear-gradient(135deg, var(--surface, #fff), #f0fdf4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <MonitorPlay size={20} color="#15803d" />
+            <strong>Shopnoltd Computer Workspace</strong>
+            <span style={{ ...pill('planned'), marginLeft: 'auto' }}>Shopnoltd-owned interface</span>
+          </div>
+          <p style={muted}>Windows ও Ubuntu/Linux কম্পিউটারের terminal, files, processes এবং remote desktop—সব Shopnoltd website-এর ভেতরেই থাকবে। Desktop Commander কোনো customer-facing website বা external destination নয়; প্রয়োজন হলে এটি শুধু internal connector/implementation reference হিসেবে ব্যবহৃত হবে।</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, margin: '12px 0' }}>
+            {[
+              ['Terminal', 'Command sessions'],
+              ['Files', 'Browse and transfer'],
+              ['Processes', 'Inspect and manage'],
+              ['Live Desktop', 'Screen, mouse and keyboard'],
+            ].map(([title, detail]) => <div key={title} style={{ ...panel, padding: 12, background: 'var(--surface, #fff)' }}>
+              <strong>{title}</strong><span style={{ ...muted, display: 'block', marginTop: 4 }}>{detail}</span>
+              <span style={{ ...pill('planned'), marginTop: 8 }}>Agent/API integration required</span>
+            </div>)}
+          </div>
+          <p style={muted}>এই workspace-এর live controls চালু হবে Shopnoltd-এর নিজস্ব authenticated API ও enrolled device agents দিয়ে। এখনকার UI কোনো terminal command চালায় না বা remote screen access-এর ভান করে না।</p>
+          <Link to="/devices" style={{ display: 'inline-flex', marginTop: 4, fontWeight: 700 }}>Connect and manage Shopnoltd computers →</Link>
         </div>
       </section>
 
