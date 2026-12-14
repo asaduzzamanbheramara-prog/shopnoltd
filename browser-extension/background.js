@@ -142,6 +142,19 @@ async function capturePreview(tabId) {
   return chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 45 });
 }
 
+async function waitVisible(tabId, selector, ms = 15000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const visible = await inPage(tabId, (sel) => {
+      const element = document.querySelector(sel);
+      return !!element && !!(element.offsetWidth || element.offsetHeight || element.getClientRects().length);
+    }, [selector]);
+    if (visible) return true;
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  return false;
+}
+
 async function run(cmd) {
   if (cmd.action === "open") {
     if (!isHttp(cmd.url)) throw new Error("only http(s) URLs");
@@ -207,6 +220,14 @@ async function run(cmd) {
       const image = await capturePreview(tabId);
       await log({ action: "scroll", host, ok: true });
       return { scrolled: true, url: tab.url, title: tab.title || "", image };
+    }
+    case "wait_for": {
+      const selector = String(cmd.selector).slice(0, 500);
+      const visible = await waitVisible(tabId, selector);
+      if (!visible) throw new Error("wait_for timed out: selector not visible");
+      const image = await capturePreview(tabId);
+      await log({ action: "wait_for", host, selector: selector.slice(0, 100), ok: true });
+      return { visible: true, url: tab.url, title: tab.title || "", image };
     }
     case "screenshot": {
       const image = await capturePreview(tabId);
