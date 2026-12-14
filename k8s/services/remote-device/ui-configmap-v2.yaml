@@ -64,7 +64,7 @@ data:
       const device=devices.find(d=>d.id===deviceId);
       if(!device){alert('Device not found. Refresh and try again.');return}
       const platform=String(device.platform||'').toLowerCase();
-       const detected=window.shopnoltdDetectedClientOS||"";const expected={windows:"Windows",linux:"Linux",macos:"macOS",android:"Android"}[platform];if(expected&&detected&&expected!==detected){document.getElementById("enrollment-result").innerHTML="<div class='card'><b>Device platform mismatch</b><p>This browser is running on "+esc(detected)+", but this device profile is "+esc(platform)+". Create a separate "+esc(detected)+" profile for this physical device. No installer or pairing grant was generated.</p></div>";return}
+       // Browser OS is advisory. The registry binds the one-time pairing grant to the selected target device platform.
       if(!/^[A-Za-z0-9_-]{10,100}$/.test(deviceId)){alert('Device ID format is invalid.');return}
       if(!['windows','linux','macos','android'].includes(platform)){alert(platform==='ios'?'iPhone/iPad background agent is not supported.':'Browser and this profile do not support a native agent.');return}
       const panel=document.getElementById('enrollment-result');
