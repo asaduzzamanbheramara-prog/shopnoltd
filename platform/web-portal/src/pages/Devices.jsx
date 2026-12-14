@@ -53,6 +53,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
   const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
   const browserProfileOnly = platform === 'browser'
   const desktopExecutorOnline = ['windows', 'linux', 'macos'].includes(platform) && device.executor_enabled && device.status === 'online'
+  const canRunDiagnostics = desktopExecutorOnline && (!device.shared_access || admin)
   return <article style={card}>
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <Monitor size={22} color="#0369a1" />
@@ -67,7 +68,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       {admin && <div><dt style={{ color: '#64748b' }}>Owner subject</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.owner_id || 'Unavailable'}</dd></div>}
       <div><dt style={{ color: '#64748b' }}>Hostname</dt><dd style={{ margin: '3px 0' }}>{device.hostname || 'Not reported'}</dd></div>
       <div><dt style={{ color: '#64748b' }}>Live screen</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not implemented for browser profiles' : mobile ? 'Not implemented for this mobile agent' : device.meshcentral_node_id ? 'MeshCentral linked; open session to verify live stream' : 'Unavailable · MeshCentral agent not linked'}</dd></div>
-      <div><dt style={{ color: '#64748b' }}>Automation</dt><dd style={{ margin: '3px 0' }}>{desktopExecutorOnline ? 'Read-only diagnostics available' : 'Not ready · enrolled online desktop agent required'}</dd></div>
+      <div><dt style={{ color: '#64748b' }}>Automation</dt><dd style={{ margin: '3px 0' }}>{canRunDiagnostics ? 'Read-only diagnostics available' : 'Not ready · owner/admin and enrolled online desktop agent required'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {!admin && !device.shared_access && browserProfileOnly && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device) } finally { setBusy(false) } }}>Pair Browser Extension</button>}
@@ -76,7 +77,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles use a separate extension presence session; no host or tab control is granted.' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
       {device.meshcentral_node_id && !mobile && !browserProfileOnly && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Open Live Screen (MeshCentral)</button>}
-      {desktopExecutorOnline && <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      {canRunDiagnostics && <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         <select aria-label={'Approved diagnostic for ' + (device.name || 'device')} value={diagnosticOperation} onChange={event => setDiagnosticOperation(event.target.value)} style={{ ...input, padding: '8px 9px' }}>
           <option value="system.info">System information</option><option value="memory.status">Memory status</option><option value="disk.status">Disk status</option><option value="shopnoltd.health">Shopnoltd health</option><option value="remote-device.status">Remote service health</option>
         </select>
