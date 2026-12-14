@@ -88,6 +88,7 @@ export default function Devices({ admin = false }) {
   const [notice, setNotice] = useState('')
   const [tokenResult, setTokenResult] = useState('')
   const [enrollmentDevice, setEnrollmentDevice] = useState(null)
+  const [connectAllBusy, setConnectAllBusy] = useState(false)
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true)
@@ -114,6 +115,45 @@ export default function Devices({ admin = false }) {
     const refresh = window.setInterval(() => { load({ quiet: true }) }, 15000)
     return () => window.clearInterval(refresh)
   }, [load])
+
+  // Orchestrate only the user's explicitly approved PC-1, Ubuntu/WSL2 and browser profile.
+  // Never infer that every registered device is in scope: PC-2 and Realme 35 are excluded.
+  async function connectAllMyDevices() {
+    if (adminView || connectAllBusy) return
+    setConnectAllBusy(true); setError(''); setNotice('Checking your approved devices…'); setTokenResult(''); setEnrollmentDevice(null)
+    try {
+      const result = await request('/api/devices')
+      let current = Array.isArray(result) ? result : []
+      const pc1 = current.find(d => d.id === 'CpFjFFVVlsqE0vAvJ9TRJYKU')
+      const browser = current.find(d => d.id === 'xp7kxt5u9kBwHsp4dJ0G0nxk')
+      let linux = current.find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(String(d.name || '') + ' ' + String(d.hostname || '')))
+      const status = []
+      if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1 Windows: already online; reused without changes.')
+      else if (pc1) status.push('PC-1 Windows: registered but executor is not online; use its Auto Connect action below.')
+      else status.push('PC-1 Windows: the expected account-owned device record was not found; no replacement record was created.')
+      if (browser?.browser_session_status === 'connected') status.push('ChatGPT Browser Agent: presence session already connected; no new pairing code generated.')
+      else if (browser) status.push('ChatGPT Browser Agent: session is not connected. Use Pair Browser Extension; this grants presence only, not tab control.')
+      else status.push('ChatGPT Browser Agent: expected browser profile was not found; no replacement record was created.')
+      if (!linux) {
+        const created = await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: 'Ubuntu / WSL2 — Shopnoltd', platform: 'linux' }) })
+        const refreshed = await request('/api/devices')
+        current = Array.isArray(refreshed) ? refreshed : []
+        linux = current.find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(String(d.name || '') + ' ' + String(d.hostname || '')))
+        if (!linux && created?.id) linux = created
+      }
+      if (linux?.id && !(linux.executor_enabled && linux.status === 'online')) {
+        const paired = await request('/api/devices/' + encodeURIComponent(linux.id) + '/pairing', { method: 'POST', body: JSON.stringify({ platform: 'linux' }) })
+        if (!paired?.pairing_secret) throw new Error('Ubuntu/WSL2 pairing endpoint did not return a one-time code. No installer was run.')
+        setTokenResult(paired.pairing_secret)
+        setEnrollmentDevice({ id: linux.id, name: linux.name || 'Ubuntu / WSL2 — Shopnoltd', platform: 'linux' })
+        status.push('Ubuntu / WSL2: one-time enrollment code prepared. Run the displayed command inside Ubuntu to finish; this page cannot silently install a Linux service.')
+      } else if (linux) status.push('Ubuntu / WSL2: executor already online; reused without changes.')
+      else status.push('Ubuntu / WSL2: could not create or locate its device profile.')
+      setNotice(status.join(' '))
+      await load({ quiet: true })
+    } catch (e) { setError('Connect All stopped safely: ' + e.message) }
+    finally { setConnectAllBusy(false) }
+  }
 
   async function addDevice(event) {
     event.preventDefault(); setError(''); setNotice(''); setTokenResult(''); setEnrollmentDevice(null)
@@ -210,6 +250,7 @@ export default function Devices({ admin = false }) {
         <p style={{ margin: '6px 0 0', color: '#64748b' }}>{adminView ? 'Platform-wide device registry. Device actions are audited by the gateway.' : 'Connect and manage devices registered to your Shopnoltd account.'}</p>
       </div>
       <button type="button" style={button} onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button>
+      {!adminView && <button type="button" style={{ ...button, background: "#0369a1" }} onClick={connectAllMyDevices} disabled={connectAllBusy || loading}><ShieldCheck size={15}/>{connectAllBusy ? "Checking connections…" : "Connect All My Devices"}</button>}
       <Link to="/account">Account settings</Link>
     </div>
 
