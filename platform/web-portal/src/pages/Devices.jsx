@@ -127,7 +127,7 @@ export default function Devices({ admin = false }) {
       const profileText = d => String(d.name || '') + ' ' + String(d.hostname || '')
       const pc1 = current.find(d => String(d.platform || '').toLowerCase() === 'windows' && !/render/i.test(profileText(d)) && /(pc[\s-]*1|^shopnoltd$)/i.test(profileText(d).trim()))
       const browser = current.find(d => String(d.platform || '').toLowerCase() === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
-      const linux = current.find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
+      let linux = current.find(d => String(d.platform || '').toLowerCase() === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
       const status = []
       if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1 Windows: already online; reused without changes.')
       else if (pc1) status.push('PC-1 Windows: registered but not online.')
