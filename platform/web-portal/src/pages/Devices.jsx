@@ -130,7 +130,14 @@ export default function Devices({ admin = false }) {
       const pc2 = current.find(d => platformOf(d) === 'windows' && /pc\s*[- ]?\s*2/i.test(profileText(d)))
       const linux = current.find(d => platformOf(d) === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
       const android = current.find(d => platformOf(d) === 'android' && /(realme|android)/i.test(profileText(d)))
-      const browser = current.find(d => platformOf(d) === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
+      const browserProfiles = current.filter(d => platformOf(d) === 'browser')
+      // A browser profile can be named by the user (for example "Shopnoltd Chrome"),
+      // so do not require the words "ChatGPT" or "Browser Agent" to discover it.
+      // Prefer an already-connected profile, then a recognizable browser-agent label,
+      // then the first account-owned browser profile returned by the authenticated API.
+      const browser = browserProfiles.find(d => d.browser_session_status === 'connected')
+        || browserProfiles.find(d => /(chatgpt|browser agent|shopnoltd browser|chrome browser|edge browser)/i.test(profileText(d)))
+        || browserProfiles[0]
       const render = current.find(d => platformOf(d) === 'render_service' || /render/i.test(profileText(d)))
       const status = []
       if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1 Windows: online; existing connection preserved.')
