@@ -26,12 +26,12 @@ class BrowserConnectionStatusTests(unittest.TestCase):
             main.extensions.pop("user-a", None)
             self.assertEqual(
                 main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "extension", "browser_ready": False},
+                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False},
             )
             with mock.patch.dict(main.extensions, {"user-a": object()}):
                 self.assertEqual(
                     main.browser_connection_status("user-a"),
-                    {"extension_connected": True, "browser_backend": "extension", "browser_ready": True},
+                    {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
                 )
 
     def test_isolated_browser_backend_does_not_require_extension(self):
