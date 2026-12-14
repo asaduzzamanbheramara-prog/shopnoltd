@@ -220,18 +220,38 @@ export default function Devices({ admin = false }) {
   }
 
   async function createBrowserPairing(device) {
-    const choice = window.prompt('Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Unlimited while the extension is active (auto-renews; expires 12 hours after the last heartbeat; can be revoked any time)', '2')
+    const choice = window.prompt('Browser session duration:\\n1 = 12 hours (fixed expiry)\\n2 = Renewable while active (12-hour idle expiry; revocable)', '2')
     if (choice === null) return
     if (!['1', '2'].includes(choice.trim())) return setError('Choose 1 or 2 for the browser session duration.')
     const sessionMode = choice.trim() === '2' ? 'renewable' : 'fixed'
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({ session_mode: sessionMode }) })
-      setTokenResult(result.pairing_secret || '')
+      if (result?.ok !== true || result.device_id !== device.id || typeof result.pairing_secret !== 'string' || result.pairing_secret.length < 32) throw new Error('The server did not return a valid one-time browser pairing grant.')
+      const requestId = window.crypto?.randomUUID?.()
+      if (requestId) {
+        const paired = await new Promise(resolve => {
+          const finish = value => { window.clearTimeout(timer); window.removeEventListener('message', onResult); resolve(value) }
+          const timer = window.setTimeout(() => finish({ ok: false }), 1800)
+          const onResult = event => {
+            if (event.source !== window || event.origin !== window.location.origin || event.data?.type !== 'SHOPNOLTD_BROWSER_PAIR_RESULT' || event.data?.requestId !== requestId) return
+            finish({ ok: event.data.ok === true, message: event.data.message || '' })
+          }
+          window.addEventListener('message', onResult)
+          window.postMessage({ type: 'SHOPNOLTD_BROWSER_PAIR_REQUEST', requestId, deviceId: device.id, pairingSecret: result.pairing_secret, sessionMode }, window.location.origin)
+        })
+        if (paired.ok) {
+          setTokenResult('')
+          setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
+          setNotice('Browser Extension paired securely in this profile. Presence heartbeat is starting; tab/page control is not enabled.')
+          await load({ quiet: true })
+          return
+        }
+      }
+      setTokenResult(result.pairing_secret)
       setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
-      setNotice(sessionMode === 'renewable' ? 'Unlimited renewable Browser Extension session selected. It stays active while heartbeats continue and can be revoked any time.' : '12-hour Browser Extension session selected. Pairing code expires in 10 minutes and can be used once.')
+      setNotice('Automatic pairing was unavailable. Use the one-time code below in the extension popup; it expires in 10 minutes.')
     } catch (e) { setError(e.message) }
   }
-
   async function revokeBrowserSession(device) {
     if (!window.confirm('Disconnect and revoke this browser session?')) return
     try { await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session', { method: 'DELETE' }); setNotice('Browser session revoked.'); await load() }
@@ -307,7 +327,7 @@ export default function Devices({ admin = false }) {
       <button type="button" style={{ ...button, marginTop: 10, marginLeft: 8, background: '#475569' }} onClick={() => { setTokenResult(''); setEnrollmentDevice(null) }}>Hide</button>
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'browser' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Browser Extension · Presence-only MVP</h3>
-        <p style={{ color: '#64748b', fontSize: 13 }}>Install the Shopnoltd Browser Session Connector extension from the repository's browser-extension folder using your browser's developer-mode Load unpacked option. Enter the Device ID and this one-time code in the extension popup. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
+        <p style={{ color: '#64748b', fontSize: 13 }}>If the extension is installed in this browser profile, Shopnoltd hands the single-use pairing grant to it automatically. Otherwise install the updated Browser Session Connector, reload this Devices page, and use the one-time code in the extension popup. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
         <p style={{ color: '#64748b', fontSize: 12 }}>{enrollmentDevice?.sessionMode === 'renewable' ? 'Unlimited mode: the extension renews the 12-hour rolling lease while it is running and sending heartbeats. If the browser stays offline for 12 hours, the session expires. You can revoke it here at any time.' : 'Fixed mode: the session expires after 12 hours. You can revoke it here at any time.'} This is a connection/presence test, not remote browser control.</p>
       </div>}
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'windows' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
