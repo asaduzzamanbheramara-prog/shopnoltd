@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/ui-source: 98ca54f3015b1cb0835cf55a966e09b81c2c583c
+        checksum/ui-source: live-device-automation-20261214
       labels:
         app: remote-device-ui
     spec:

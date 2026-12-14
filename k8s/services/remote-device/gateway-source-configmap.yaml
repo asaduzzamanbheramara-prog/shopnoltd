@@ -563,6 +563,8 @@ data:
         device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
         if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
             raise HTTPException(status_code=404, detail="device not found")
+        if str(device.get("platform") or "").strip().lower() == "browser":
+            raise HTTPException(status_code=409, detail="Browser profiles cannot use MeshCentral; browser-session integration is not implemented.")
         if str(device.get("platform") or "").strip().lower() in {"android", "ios", "termux"}:
             raise HTTPException(status_code=409, detail="MeshCentral remote desktop is not supported for this mobile platform.")
         try:
@@ -883,6 +885,93 @@ data:
 
 
     # ------------------------------------------------------------
+    # Owner-scoped live device diagnostics / automation
+    # ------------------------------------------------------------
+
+    READ_ONLY_DEVICE_OPERATIONS = {
+        "system.info",
+        "disk.status",
+        "memory.status",
+        "shopnoltd.health",
+        "remote-device.status",
+    }
+
+
+    async def owned_executor_device(device_id: str, request: Request) -> tuple[dict, dict]:
+        identity = await verify_user(request)
+        devices = await registry_control_request(
+            "GET",
+            "/api/devices",
+            parse_json=True,
+        )
+        device = next(
+            (item for item in devices if isinstance(item, dict) and item.get("id") == device_id),
+            None,
+        )
+        if device is None or (
+            not identity["is_platform_admin"]
+            and device.get("owner_id") != identity["subject"]
+        ):
+            raise HTTPException(status_code=404, detail="device not found")
+        if not device.get("executor_enabled"):
+            raise HTTPException(
+                status_code=409,
+                detail="device executor is not enrolled; connect the device agent first",
+            )
+        if str(device.get("platform") or "").strip().lower() not in {"windows", "linux", "macos"}:
+            raise HTTPException(
+                status_code=409,
+                detail="approved live diagnostics are currently available for enrolled Windows, Linux and macOS executors",
+            )
+        return identity, device
+
+
+    @app.post("/api/devices/{device_id}/automation/jobs")
+    async def create_device_automation_job(device_id: str, request: Request):
+        identity, device = await owned_executor_device(device_id, request)
+        try:
+            payload = await request.json()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid JSON body") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="JSON object required")
+        operation = payload.get("operation")
+        if operation not in READ_ONLY_DEVICE_OPERATIONS:
+            raise HTTPException(
+                status_code=400,
+                detail="operation is not in the approved read-only device automation allowlist",
+            )
+        job = await registry_control_request(
+            "POST",
+            "/api/control/jobs",
+            json.dumps(
+                {
+                    "device_id": device_id,
+                    "operation": operation,
+                    "created_by": identity["subject"],
+                },
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode(),
+            parse_json=True,
+        )
+        return job
+
+
+    @app.get("/api/devices/{device_id}/automation/jobs/{job_id}")
+    async def get_device_automation_job(device_id: str, job_id: str, request: Request):
+        await owned_executor_device(device_id, request)
+        job = await registry_control_request(
+            "GET",
+            f"/api/control/jobs/{job_id}",
+            parse_json=True,
+        )
+        if not isinstance(job, dict) or job.get("device_id") != device_id:
+            raise HTTPException(status_code=404, detail="automation job not found")
+        return job
+
+
+    # ------------------------------------------------------------
     # Admin control plane
     # ------------------------------------------------------------
 
@@ -944,4 +1033,3 @@ data:
         )
 
         return response
-
