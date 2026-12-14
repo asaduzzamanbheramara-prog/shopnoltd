@@ -32,7 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: freedomain-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/freedomain-service:291d5de4dc0580db61f3eb79acf7d2f20db0eb9a
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/freedomain-service:c5e746d2091ddc17d6dc1e37de7f2d58ea5b2495
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
