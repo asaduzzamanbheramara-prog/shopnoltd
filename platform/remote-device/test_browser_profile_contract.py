@@ -41,9 +41,9 @@ class BrowserProfileContractTests(unittest.TestCase):
 
     def test_connect_all_is_scoped_and_does_not_create_or_touch_unrelated_devices(self):
         self.assertIn("async function connectAllMyDevices()", DEVICES_UI)
-        self.assertIn("platform === 'windows'", DEVICES_UI)
-        self.assertIn("platform === 'browser'", DEVICES_UI)
-        self.assertIn("platform === 'linux'", DEVICES_UI)
+        self.assertIn("toLowerCase() === 'windows'", DEVICES_UI)
+        self.assertIn("toLowerCase() === 'browser'", DEVICES_UI)
+        self.assertIn("toLowerCase() === 'linux'", DEVICES_UI)
         self.assertIn("PC-1 Windows", DEVICES_UI)
         self.assertIn("Ubuntu / WSL2", DEVICES_UI)
         self.assertIn("ChatGPT Browser Agent", DEVICES_UI)
