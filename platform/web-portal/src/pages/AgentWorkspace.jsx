@@ -150,6 +150,7 @@ function LiveCodeRunner({ terminal = false }) {
       const runner = document.createElement("script");
       runner.textContent = ${safeSource} + "\\n//# sourceURL=shopno-user-code.js";
       runner.onload = report;
+      runner.onerror = report;
       document.addEventListener("DOMContentLoaded", () => { document.body.appendChild(runner); setTimeout(report, 0); });
     <\/script>`
     const onMessage = (event) => {
