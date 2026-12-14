@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 MANIFEST = json.loads((ROOT / "platform-support.json").read_text(encoding="utf-8"))
 DOC = (ROOT / "UNIVERSAL-DEVICE-OPERATOR.md").read_text(encoding="utf-8")
+GATEWAY = (ROOT / "gateway" / "app.py").read_text(encoding="utf-8")
 
 
 class UniversalDeviceOperatorContractTests(unittest.TestCase):
@@ -40,6 +41,16 @@ class UniversalDeviceOperatorContractTests(unittest.TestCase):
         self.assertIn("must not infer that a device can be controlled merely because its heartbeat is online", DOC)
         self.assertIn("Capabilities are independent", DOC)
         self.assertIn("No arbitrary shell endpoint", DOC)
+
+    def test_capability_registry_endpoint_is_authenticated_and_manifest_backed(self):
+        route = GATEWAY.split('@app.get("/api/platforms")', 1)[1].split(
+            '@app.get("/api/connect/{device_id}")', 1
+        )[0]
+        self.assertIn("await verify_user(request)", route)
+        self.assertIn('"platform-support.json"', route)
+        self.assertIn('"operator_contract"', route)
+        self.assertIn('"platforms"', route)
+        self.assertIn("platform capability manifest unavailable", route)
 
     def test_docs_cover_supported_and_unimplemented_targets(self):
         for target in ("Windows", "Ubuntu/WSL2", "macOS", "Android", "iOS/iPadOS",
