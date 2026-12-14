@@ -52,6 +52,13 @@ class UniversalDeviceOperatorContractTests(unittest.TestCase):
         self.assertIn('"platforms"', route)
         self.assertIn("platform capability manifest unavailable", route)
 
+    def test_devices_dashboard_loads_authenticated_platform_capabilities(self):
+        ui = (ROOT.parent / "web-portal" / "src" / "pages" / "Devices.jsx").read_text(encoding="utf-8")
+        self.assertIn("request('/api/platforms')", ui)
+        self.assertIn("Universal Platform Compatibility", ui)
+        self.assertIn("item.capabilities", ui)
+        self.assertIn("capability manifest unavailable", ui)
+
     def test_docs_cover_supported_and_unimplemented_targets(self):
         for target in ("Windows", "Ubuntu/WSL2", "macOS", "Android", "iOS/iPadOS",
                        "Android/Google TV", "Samsung Tizen", "LG webOS", "Roku",
