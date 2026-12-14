@@ -233,7 +233,7 @@ export default function Devices({ admin = false }) {
   }
 
   async function createBrowserPairing(device) {
-    const choice = window.prompt('Browser session duration:\\n1 = 12 hours (fixed expiry)\\n2 = Renewable while active (12-hour idle expiry; revocable)', '2')
+    const choice = window.prompt('Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Renewable while active (12-hour idle expiry; revocable)', '2')
     if (choice === null) return
     if (!['1', '2'].includes(choice.trim())) return setError('Choose 1 or 2 for the browser session duration.')
     const sessionMode = choice.trim() === '2' ? 'renewable' : 'fixed'
@@ -244,7 +244,7 @@ export default function Devices({ admin = false }) {
       // page script can observe it. The user enters it only in the extension popup.
       setTokenResult(result.pairing_secret)
       setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
-      setNotice('Pairing code created. Enter it in the Shopnoltd Browser Session Connector popup. The server has not confirmed a connected browser session until its first authenticated heartbeat.')
+      setNotice('Pairing code created. Please enter it manually in the Shopnoltd Browser Extension popup. The server has not confirmed a connected browser session until its first authenticated heartbeat.')
     } catch (e) { setError(e.message) }
   }
   async function revokeBrowserSession(device) {
