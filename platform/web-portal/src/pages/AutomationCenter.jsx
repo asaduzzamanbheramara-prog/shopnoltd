@@ -213,7 +213,15 @@ function ComputerDiagnostics() {
         ['windows', 'linux', 'macos', 'android'].includes(String(d.platform || '').toLowerCase())
       )
       setDevices(eligible)
-      setSelected(current => eligible.some(d => d.id === current) ? current : (eligible[0]?.id || ''))
+      setSelected(current => {
+        if (eligible.some(d => d.id === current)) return current
+        // Prefer a desktop host for host.diagnostics; Android is not a Windows/WSL host.
+        const preferred = eligible.find(d => String(d.platform || '').toLowerCase() === 'windows')
+          || eligible.find(d => String(d.platform || '').toLowerCase() === 'linux')
+          || eligible.find(d => String(d.platform || '').toLowerCase() === 'macos')
+          || eligible[0]
+        return preferred?.id || ''
+      })
       setNotice(eligible.length ? '' : 'কোনো enrolled ও online Windows/Linux/macOS/Android executor পাওয়া যায়নি। Devices থেকে agent pair করুন।')
     } catch (e) { setError(e.message) }
     finally { setRefreshing(false) }
@@ -246,6 +254,11 @@ function ComputerDiagnostics() {
   }
 
   const selectedDevice = devices.find(d => d.id === selected)
+  const selectedPlatform = String(selectedDevice?.platform || '').toLowerCase()
+  const supportsHostAudit = ['windows', 'linux', 'macos'].includes(selectedPlatform)
+  useEffect(() => {
+    if (!supportsHostAudit && operation === 'host.diagnostics') setOperation('system.info')
+  }, [supportsHostAudit, operation])
   return (
     <section aria-label="Shopnoltd computer diagnostics" style={{ ...panel, marginTop: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -266,11 +279,12 @@ function ComputerDiagnostics() {
         <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
           Read-only operation
           <select value={operation} onChange={e => setOperation(e.target.value)} disabled={busy} style={{ padding: 10, border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, background: 'var(--surface, #fff)', color: 'inherit' }}>
-            {DIAGNOSTIC_OPERATIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {DIAGNOSTIC_OPERATIONS.map(([value, label]) => <option key={value} value={value} disabled={value === 'host.diagnostics' && !supportsHostAudit}>{value === 'host.diagnostics' && !supportsHostAudit ? label + ' — desktop host only' : label}</option>)}
           </select>
         </label>
       </div>
       {selectedDevice && <p style={{ ...muted, marginBottom: 0 }}>Selected: {selectedDevice.name || selectedDevice.hostname} · {selectedDevice.platform}</p>}
+      {selectedDevice && !supportsHostAudit && <p role="status" style={{ ...muted, marginBottom: 0 }}>Windows + Ubuntu host resource audit Android device-এ চলে না। Windows অথবা Ubuntu/Linux enrolled device নির্বাচন করুন।</p>}
       <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', marginTop: 12 }}>
         <button type="button" onClick={runDiagnostic} disabled={!selected || busy} style={{ border: 0, borderRadius: 8, padding: '10px 14px', background: !selected || busy ? '#94a3b8' : '#15803d', color: '#fff', fontWeight: 750, cursor: !selected || busy ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
           <Play size={15} /> {busy ? 'Running…' : 'Run diagnostic'}
