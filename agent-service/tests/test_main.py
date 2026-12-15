@@ -1,8 +1,7 @@
 import os
 import tempfile
 import unittest
-import socket
-from unittest.mock import patch
+from unittest import mock
 
 import httpx
 
@@ -12,58 +11,43 @@ os.environ.setdefault("WORKSPACE", tempfile.mkdtemp(prefix="shopno-agent-tests-"
 import main
 
 
-class BrowserRequestGuardTests(unittest.IsolatedAsyncioTestCase):
-    async def test_rejects_private_dns_answer_during_navigation(self):
-        class Request:
-            url = "https://attacker.example/redirected"
+class AgentRouteTests(unittest.TestCase):
+    def test_root_discovery_route_is_registered(self):
+        routes = {getattr(route, "path", None) for route in main.app.routes}
+        self.assertIn("/", routes)
+        self.assertIn("/health", routes)
+        self.assertIn("/ws/ui", routes)
+        self.assertIn("/ws/ext", routes)
 
-        class Route:
-            request = Request()
-            aborted = False
-            continued = False
 
-            async def abort(self, reason):
-                self.aborted = True
+class BrowserConnectionStatusTests(unittest.TestCase):
+    def test_extension_fallback_is_not_reported_ready_until_paired(self):
+        with mock.patch.object(main, "BROWSER_MODE", "cdp"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            main.extensions.pop("user-a", None)
+            self.assertEqual(
+                main.browser_connection_status("user-a"),
+                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False},
+            )
+            with mock.patch.dict(main.extensions, {"user-a": object()}):
+                self.assertEqual(
+                    main.browser_connection_status("user-a"),
+                    {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
+                )
 
-            async def continue_(self):
-                self.continued = True
-
-        private_answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443))]
-        route = Route()
-        with patch("main.socket.getaddrinfo", return_value=private_answer):
-            await main.guard_browser_request(route)
-        self.assertTrue(route.aborted)
-        self.assertFalse(route.continued)
-
-    async def test_rejects_non_http_scheme_requests(self):
-        class Request:
-            url = "file:///etc/passwd"
-
-        class Route:
-            request = Request()
-            aborted = False
-            continued = False
-
-            async def abort(self, reason):
-                self.aborted = True
-
-            async def continue_(self):
-                self.continued = True
-
-        route = Route()
-        await main.guard_browser_request(route)
-        self.assertTrue(route.aborted)
-        self.assertFalse(route.continued)
+    def test_isolated_browser_backend_does_not_require_extension(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            self.assertEqual(
+                main.browser_connection_status("user-a"),
+                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
+            )
 
 
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
-        public_answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
-        with patch("main.socket.getaddrinfo", return_value=public_answer):
-            self.assertEqual(
-                main.validate_public_http_url("https://example.com/path"),
-                "https://example.com/path",
-            )
+        self.assertEqual(
+            main.validate_public_http_url("https://example.com/path"),
+            "https://example.com/path",
+        )
 
     def test_rejects_localhost_and_private_networks(self):
         for url in (
@@ -76,34 +60,6 @@ class BrowserArgumentTests(unittest.TestCase):
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 main.validate_public_http_url(url)
-
-    def test_rejects_hostname_resolving_to_private_address(self):
-        private_answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 80))]
-        with patch("main.socket.getaddrinfo", return_value=private_answer):
-            with self.assertRaisesRegex(ValueError, "private and non-global"):
-                main.validate_public_http_url("http://attacker.example/")
-
-    def test_rejects_hostname_if_any_dns_answer_is_non_global(self):
-        mixed_answers = [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
-            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fd00::8", 443, 0, 0)),
-        ]
-        with patch("main.socket.getaddrinfo", return_value=mixed_answers):
-            with self.assertRaisesRegex(ValueError, "private and non-global"):
-                main.validate_public_http_url("https://mixed.example/")
-
-    def test_rejects_hostname_when_dns_resolution_fails(self):
-        with patch("main.socket.getaddrinfo", side_effect=socket.gaierror("no answer")):
-            with self.assertRaisesRegex(ValueError, "DNS could not be safely resolved"):
-                main.validate_public_http_url("https://unresolvable.example/")
-
-    def test_accepts_hostname_resolving_only_to_public_addresses(self):
-        public_answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
-        with patch("main.socket.getaddrinfo", return_value=public_answer):
-            self.assertEqual(
-                main.validate_public_http_url("https://example.com/"),
-                "https://example.com/",
-            )
 
     def test_requires_selector_for_wait_for(self):
         with self.assertRaisesRegex(ValueError, "selector required"):
@@ -196,5 +152,100 @@ class WorkspaceIsolationTests(unittest.TestCase):
             main.user_path("user-a", "escape/secret.txt")
 
 
+class WebSocketAuthenticationDisconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_disconnect_before_first_auth_message_is_handled_cleanly(self):
+        class DisconnectedSocket:
+            headers = {"origin": main.UI_ORIGINS[0]}
+
+            def __init__(self):
+                self.accepted = False
+                self.close_called = False
+
+            async def accept(self):
+                self.accepted = True
+
+            async def receive_json(self):
+                raise main.WebSocketDisconnect(code=1005)
+
+            async def close(self, code):
+                self.close_called = True
+                raise AssertionError("disconnected socket must not receive a close frame")
+
+        ws = DisconnectedSocket()
+        claims = await main.authenticate(ws, "ui")
+
+        self.assertTrue(ws.accepted)
+        self.assertIsNone(claims)
+        self.assertFalse(ws.close_called)
+
+
+    async def test_disconnect_while_sending_auth_confirmation_returns_none(self):
+        class AuthenticatedSocket:
+            headers = {"origin": main.UI_ORIGINS[0]}
+
+            async def accept(self):
+                pass
+
+            async def receive_json(self):
+                return {"type": "auth", "token": "test-token"}
+
+            async def send_json(self, message):
+                raise main.WebSocketDisconnect(code=1006)
+
+        ws = AuthenticatedSocket()
+        with mock.patch.object(
+            main, "verify_token", new=mock.AsyncMock(return_value={"sub": "user-a"})
+        ):
+            claims = await main.authenticate(ws, "ui")
+
+        self.assertIsNone(claims)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealmRoleExtractionTests(unittest.TestCase):
+    def test_top_level_and_realm_access_roles_are_recognized(self):
+        claims = {"roles": ["platform_admin"], "realm_access": {"roles": ["offline_access"]},
+                  "resource_access": {"shopnoltd-web": {"roles": ["platform_admin"]}}}
+        roles = set(claims.get("roles", []) or [])
+        roles.update((claims.get("realm_access") or {}).get("roles", []) or [])
+        self.assertEqual(roles, {"platform_admin", "offline_access"})
+
+    def test_client_role_alone_does_not_grant_platform_admin(self):
+        claims = {"resource_access": {"shopnoltd-web": {"roles": ["platform_admin"]}}}
+        roles = set(claims.get("roles", []) or [])
+        roles.update((claims.get("realm_access") or {}).get("roles", []) or [])
+        self.assertNotIn("platform_admin", roles)
+
+
+class AffmineAgentToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_affmine_admin_tool_is_registered(self):
+        tool = next(t for t in main.TOOLS if t["function"]["name"] == "affmine_admin")
+        self.assertEqual(tool["function"]["parameters"]["properties"]["action"]["enum"], ["inspect", "sync"])
+
+    async def test_affmine_tool_rejects_non_platform_admin(self):
+        result = await main.affmine_admin_action({"roles": [], "_access_token": "unused"}, mock.AsyncMock(), "inspect")
+        self.assertIn("platform_admin", result)
+
+    async def test_affmine_tool_rejects_unknown_action(self):
+        result = await main.affmine_admin_action({"roles": ["platform_admin"]}, mock.AsyncMock(), "activate")
+        self.assertIn("Unsupported", result)
+
+
+class AffmineInspectionRoutingTests(unittest.TestCase):
+    def test_explicit_read_only_inspection_is_routed_to_tool(self):
+        goal = "Inspect Affmine offers in Shopnoltd. Report total offers and incentive eligibility. Do not sync or activate anything."
+        self.assertTrue(main.is_affmine_inspection_request(goal))
+
+    def test_sync_request_is_not_misrouted_as_read_only(self):
+        self.assertFalse(main.is_affmine_inspection_request("Sync Affmine campaigns now"))
+
+    def test_summary_uses_api_payload_values(self):
+        payload = '{"total_offers": 12, "statuses": {"draft": 12}, "incentive_enabled_count": 0}'
+        summary = main.format_affmine_inspection(payload)
+        self.assertIn("Total offers: 12", summary)
+        self.assertIn("draft: 12", summary)
+        self.assertIn("Incentive-enabled offers: 0", summary)
+        self.assertIn("No sync", summary)

@@ -24,20 +24,29 @@ data:
         .row{display:flex;justify-content:space-between;gap:14px;border-top:1px solid #edf0f4;padding:7px 0}.row:first-child{border-top:0}.value{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all;text-align:right}
         .chips{display:flex;gap:6px;flex-wrap:wrap}.chip{background:#eef2ff;padding:4px 8px;border-radius:999px;font-size:12px}.vpn{background:#dcfce7}.profile{margin-top:12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
         .token{margin-top:12px;padding:10px;background:#f3f4f6;font-family:monospace;font-size:11px;word-break:break-all;border-radius:8px}
+        .fullscreen-mode{background:#0b1220;color:#e5e7eb;min-height:100vh}.fullscreen-mode header{padding:14px 24px}.fullscreen-mode main{max-width:none;margin:12px auto;padding:0 16px}.fullscreen-mode .card{background:#111c2e;color:#e5e7eb;border:1px solid #29364a}.fullscreen-mode .row{border-color:#29364a}.fullscreen-mode .muted{color:#aab6c8}.fullscreen-mode .toolbar{position:sticky;top:0;z-index:10;background:#0b1220;padding:10px 0}.fullscreen-mode .grid{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}.fullscreen-mode input,.fullscreen-mode select{background:#182438;color:#e5e7eb;border-color:#40516b}
+    .public-entry{margin:14px 0;padding:16px;border:1px solid #bfdbfe;border-radius:12px;background:#eff6ff}.guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}.guide-card{background:#fff;border:1px solid #dbe3ee;border-radius:9px;padding:12px}.guide-card h3{margin:0 0 6px;font-size:15px}.guide-card p{font-size:13px;margin:6px 0}.safe-note{padding:10px;background:#fff7ed;border-left:4px solid #f59e0b;border-radius:6px;font-size:13px}\n    .screens{margin-top:28px}.screens h2{margin:0 0 6px}.screens-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr));gap:16px}.screen-tile{background:#fff;border-radius:12px;padding:14px;box-shadow:0 3px 15px rgba(0,0,0,.08);min-width:0}.screen-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.screen-frame{width:100%;height:420px;border:0;border-radius:8px;background:#0b1220}.screen-empty{display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:8px;background:#f3f4f6;color:#667085;font-size:13px;text-align:center;padding:10px}.automation-panel{margin-top:12px;padding:12px;border:1px solid #d8e0ec;border-radius:9px;background:#f8fafc}.automation-panel label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.automation-panel select{max-width:100%;width:100%;margin-bottom:8px}.automation-output{white-space:pre-wrap;overflow:auto;max-height:260px;background:#0b1220;color:#dbeafe;padding:10px;border-radius:8px;font:12px ui-monospace,monospace}.live-note{margin:8px 0 14px;padding:10px 12px;border-left:4px solid #2563eb;background:#eff6ff;border-radius:6px;font-size:13px}.connect-wizard{margin:14px 0;padding:14px;border:1px solid #b9c7da;border-radius:12px;background:#fff}.connect-wizard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.connect-wizard-item{border:1px solid #e2e8f0;border-radius:9px;padding:12px}.connect-wizard-item button{margin-top:8px}.connect-wizard-item small{display:block;color:#667085;margin-top:5px}
       </style>
     </head>
     <body>
-    <header><h1>Shopnoltd Cloud Devices</h1><div>One authenticated place for Windows, Linux, macOS, Android, iPhone/iPad and browser device profiles.</div></header>
+    <header><h1>Shopnoltd Cloud Devices</h1><div>Authenticated device profiles for desktop, mobile, TV, browser and cloud-service platforms. Installer availability is shown per platform.</div></header>
     <main>
+      <section class="public-entry" aria-labelledby="public-entry-title">
+        <h2 id="public-entry-title">Connect your device to Shopnoltd</h2>
+        <p>Customers open this page from the Shopnoltd website, sign in with their own account, register a device they own, and follow its platform-specific setup. Device profiles and permissions belong to the signed-in customer.</p>
+        <div class="actions"><a href="https://shopnoltd.dpdns.org/" target="_blank" rel="noopener noreferrer"><button type="button">Back to Shopnoltd website</button></a><button type="button" onclick="copyDevicePageLink()">Copy this connection link</button><button type="button" onclick="showPlatformGuide()">View all platform guides</button></div>
+        <small>Customer-facing link: https://devices.shopnoltd.dpdns.org/ — each customer signs in separately. Never share your account or pairing code.</small>
+      </section>
       <div class="toolbar">
         <input id="name" placeholder="Device name">
-        <select id="platform"><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option><option value="android">Android phone/tablet</option><option value="ios">iPhone/iPad</option><option value="browser">Browser</option><option value="other">Other</option></select>
+        <select id="platform"><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option><option value="android">Android phone/tablet</option><option value="android_tv">Android TV / Google TV (profile only)</option><option value="tizen_tv">Samsung Tizen TV (profile only)</option><option value="webos_tv">LG webOS TV (profile only)</option><option value="roku_tv">Roku TV (profile only)</option><option value="ios">iPhone/iPad (profile only)</option><option value="browser">Browser profile</option><option value="render_service">Render cloud service</option><option value="other">Other</option></select>
         <input id="filter" placeholder="Filter name, platform, IP, VPN IP" oninput="render()">
-        <button onclick="addDevice()">Add device</button><button onclick="loadDevices()">Refresh</button><button onclick="logout()">Sign out</button>
+        <button id="fullscreen-toggle" onclick="toggleFullscreen()">⛶ Full-Screen Console</button><button onclick="addCurrentDevice()">Connect this device</button><button onclick="addDevice()">Add device</button><button onclick="connectAllDevices()">Connect all devices</button><button onclick="loadDevices()">Refresh</button><button onclick="logout()">Sign out</button>
       </div>
-      <div id="enrollment-result"></div>
+      <div class="card" id="client-detection"><b>Detected browser profile:</b> <span id="client-profile">Checking…</span><small class="muted">Browser detection is advisory; installed agents report authoritative OS version and architecture. Unsupported platforms remain profile-only until a native integration is verified.</small></div><div id="enrollment-result"></div>
       <div id="summary" class="summary"></div>
       <div id="devices" class="grid"></div>
+      <section class="screens"><h2>Live Operating Screen &amp; Automation</h2><div class="live-note"><b>Live screen:</b> linked Windows/Linux/macOS devices open through the authenticated MeshCentral remote-desktop session. <b>Automation:</b> enrolled Shopnoltd executors can run only the approved read-only diagnostics listed below. No arbitrary shell, keyboard injection, payment action or unattended data change is exposed here.</div><div id="screens" class="screens-grid"></div></section>
     </main>
     <script>
     const KEYCLOAK_URL="https://auth.shopnoltd.dpdns.org",REALM="shopnoltd",CLIENT_ID="shopnoltd-web",REDIRECT_URI=window.location.origin+"/";
@@ -48,19 +57,327 @@ data:
     function b64(a){return btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"")}
     function rnd(n=64){const a=new Uint8Array(n);crypto.getRandomValues(a);return b64(a).slice(0,n)}
     async function challenge(v){return b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)))}
-    function showLogin(message="Sign in with your Shopnoltd administrator account."){document.getElementById("devices").innerHTML=`<div class="card"><h2>Authentication required</h2><p>${esc(message)}</p><button onclick="login()">Sign in</button></div>`}
+    function showLogin(message="Sign in with your Shopnoltd account."){document.getElementById("devices").innerHTML=`<div class="card"><h2>Authentication required</h2><p>${esc(message)}</p><button onclick="login()">Sign in</button></div>`}
     async function login(){const v=rnd(),s=rnd(32);sessionStorage.setItem("device_verifier",v);sessionStorage.setItem("device_state",s);const p=new URLSearchParams({client_id:CLIENT_ID,redirect_uri:REDIRECT_URI,response_type:"code",scope:"openid profile email",state:s,code_challenge:await challenge(v),code_challenge_method:"S256"});location.assign(`${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/auth?${p}`)}
     async function completeLogin(){const q=new URLSearchParams(location.search),code=q.get("code");if(!code)return false;const v=sessionStorage.getItem("device_verifier"),s=sessionStorage.getItem("device_state");if(!v||q.get("state")!==s)throw Error("Authentication state validation failed.");const body=new URLSearchParams({grant_type:"authorization_code",client_id:CLIENT_ID,code,redirect_uri:REDIRECT_URI,code_verifier:v});const r=await fetch(`${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token`,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body});const d=await r.json().catch(()=>({}));sessionStorage.removeItem("device_verifier");sessionStorage.removeItem("device_state");if(!r.ok||!d.access_token)throw Error(d.error_description||d.error||"Authentication failed.");localStorage.setItem("shopno_token",d.access_token);if(d.refresh_token)localStorage.setItem("shopno_refresh_token",d.refresh_token);history.replaceState({},document.title,location.pathname);return true}
-    async function api(path,opt={}){if(!token()){showLogin();throw Error("Authentication required.")}const r=await fetch(path,{...opt,headers:{Accept:"application/json",...(opt.headers||{}),Authorization:`Bearer ${token()}`}});if(r.status===401){clear();showLogin("Your session expired. Please sign in again.");throw Error("Authentication expired.")}if(r.status===403)throw Error("Administrator permission is required.");if(!r.ok){let t=await r.text(),d=t;try{d=JSON.parse(t).detail||t}catch(_){}throw Error(d||`HTTP ${r.status}`)}return r}
+    async function api(path,opt={}){if(!token()){showLogin();throw Error("Authentication required.")}const r=await fetch(path,{...opt,headers:{Accept:"application/json",...(opt.headers||{}),Authorization:`Bearer ${token()}`}});if(r.status===401){clear();showLogin("Your session expired. Please sign in again.");throw Error("Authentication expired.")}if(r.status===403){const t=await r.text();let d=t;try{d=JSON.parse(t).detail||t}catch(_){}throw Error(d||"You do not have permission to perform this action.")}if(!r.ok){let t=await r.text(),d=t;try{d=JSON.parse(t).detail||t}catch(_){}throw Error(d||`HTTP ${r.status}`)}return r}
     function ips(d){const n=d.network_profile||{};const local=n.local_ips||[],vpn=n.vpn_ips||[];return `<div class="profile"><div class="row"><span>Public IP</span><span class="value">${esc(n.public_ip||"not reported")}</span></div><div class="row"><span>Local IP</span><span class="value">${esc(local.join(", ")||"not reported")}</span></div><div class="row"><span>VPN IP</span><span class="value">${esc(vpn.join(", ")||"not reported")}</span></div>${n.vpn_provider?`<div class="row"><span>VPN</span><span class="value">${esc(n.vpn_provider)}${n.vpn_interface?` / ${esc(n.vpn_interface)}`:""}</span></div>`:""}</div>`}
-    function render(){const q=document.getElementById("filter").value.toLowerCase();const list=devices.filter(d=>JSON.stringify(d).toLowerCase().includes(q));const counts={};devices.forEach(d=>counts[d.platform]=(counts[d.platform]||0)+1);document.getElementById("summary").innerHTML=`<b>${devices.length} devices</b>`+Object.entries(counts).map(([k,v])=>`<span class="chip">${esc(k)}: ${v}</span>`).join("");const root=document.getElementById("devices");root.innerHTML=list.length?list.map(d=>{const p=d.platform_profile||{};const sp=d.system_profile||{};const mesh=!!d.meshcentral_node_id;return `<div class="card"><h2>${esc(d.name)}</h2><div class="chips"><span class="chip">${esc(p.label||d.platform)}</span><span class="status ${esc(d.status)}">${esc(d.status)}</span></div><div class="row"><span>Hostname</span><span class="value">${esc(d.hostname||"not reported")}</span></div><div class="row"><span>Agent</span><span class="value">${esc(d.agent_version||"not enrolled")}</span></div><div class="row"><span>System</span><span class="value">${esc(sp.system||sp.platform||"not reported")}</span></div>${ips(d)}<div class="row"><span>Capabilities</span><span class="value">${esc(String(p.remote_control||""))}</span></div><div class="actions">${d.status==="pending"?`<button onclick="regen('${encodeURIComponent(d.id)}')">Regenerate token</button>`:""}${d.status==="online"&&mesh?`<button onclick="connect('${encodeURIComponent(d.id)}')">Connect</button>`:""}<button class="danger" onclick="del('${encodeURIComponent(d.id)}')">Delete</button></div></div>`}).join(""):"<div class='card'><h2>No matching devices</h2><p class='muted'>Enroll an authorized device agent to populate its profile, public IP, local IPs and VPN IPs.</p></div>"}
+    function render(){const q=document.getElementById("filter").value.toLowerCase();const list=devices.filter(d=>JSON.stringify(d).toLowerCase().includes(q));const counts={};devices.forEach(d=>counts[d.platform]=(counts[d.platform]||0)+1);document.getElementById("summary").innerHTML=`<b>${devices.length} devices</b>`+Object.entries(counts).map(([k,v])=>`<span class="chip">${esc(k)}: ${v}</span>`).join("");const root=document.getElementById("devices");root.innerHTML=list.length?list.map(d=>{const p=d.platform_profile||{};const sp=d.system_profile||{};const mesh=!!d.meshcentral_node_id;const platform=String(d.platform||"").toLowerCase();const mobile=["android","ios","android_tv","tizen_tv","webos_tv","roku_tv"].includes(platform);const android=platform==="android";const browser=platform==="browser";return `<div class="card"><h2>${esc(d.name)}</h2><div class="chips"><span class="chip">${esc(p.label||d.platform)}</span><span class="status ${browser?(d.browser_session_status==="connected"?"online":d.browser_session_status==="offline"?"offline":"pending"):esc(d.status)}">${browser?"Browser "+esc(d.browser_session_status||"not paired"):esc(d.status)}</span></div><div class="row"><span>Hostname</span><span class="value">${esc(d.hostname||"not reported")}</span></div><div class="row"><span>Device ID</span><span class="value">${esc(d.id)}</span></div><div class="row"><span>Shopnoltd Executor</span><span class="value">${d.executor_enabled?`Enrolled (${esc(d.agent_version||"version unknown")})`:"Not enrolled"}</span></div><div class="row"><span>MeshCentral</span><span class="value">${browser?"Not available for browser profiles":mobile?"Unsupported on iOS":android?"Android screen view only (user consent)":mesh?"Linked":"Not linked"}</span></div>${browser?`<div class="row"><span>Browser Session</span><span class="value">${esc(d.browser_session_status||"not paired")}</span></div>`:""}<div class="row"><span>System</span><span class="value">${esc(sp.system||sp.platform||"not reported")}</span></div>${ips(d)}<div class="row"><span>Capabilities</span><span class="value">${esc(String(p.remote_control||""))}</span></div><div class="actions"><button onclick="copyDeviceId('${encodeURIComponent(d.id)}')">Copy Device ID</button>${d.shared_access?"":`<button onclick="shareDevice('${encodeURIComponent(d.id)}')">Share</button>`}${!d.shared_access&&browser?`<button onclick="pairBrowser('${encodeURIComponent(d.id)}')">Pair Browser Extension</button>${d.browser_session_status&&d.browser_session_status!=="not_paired"?`<button class="danger" onclick="revokeBrowserSession('${encodeURIComponent(d.id)}')">Revoke Browser Session</button>`:""}`:""}${!d.shared_access&&d.status==="pending"?`${!browser?`<button onclick="connectDevice('${encodeURIComponent(d.id)}')">Connect / guide</button>`:""}`:""}${d.shared_access||mobile||browser?"":mesh?"":`<a href="https://remote.shopnoltd.dpdns.org/" target="_blank" rel="noopener noreferrer">Open MeshCentral to install agent</a><small>Install the agent first, then paste its node ID here.</small><input id="mesh-${encodeURIComponent(d.id)}" placeholder="MeshCentral node ID" aria-label="MeshCentral node ID"><button data-device-id="${encodeURIComponent(d.id)}" onclick="linkMesh(this.dataset.deviceId)">Link MeshCentral</button>`}${mesh&&!mobile&&!browser?`<button onclick="connect('${encodeURIComponent(d.id)}')">Connect</button>`:""}${d.shared_access?"":`<button class="danger" onclick="del('${encodeURIComponent(d.id)}')">Delete</button>`}</div></div>`}).join(""):"<div class='card'><h2>No devices yet</h2><p class='muted'>Add your first device to this account. Only devices you own or are authorized to manage will appear here.</p></div>"}
+    function detectClientProfile(){
+      const ua=navigator.userAgent||"";
+      const brands=navigator.userAgentData?.brands?.map(x=>x.brand).join(" ")||"";
+      const os=/Android/.test(ua)?"Android":/iPhone|iPad|iPod/.test(ua)?"iOS/iPadOS":/Windows NT/.test(ua)?"Windows":/Mac OS X/.test(ua)?"macOS":/Linux/.test(ua)?"Linux":"Unknown OS";
+      const browser=/EdgA?\//.test(ua)||/EdgiOS\//.test(ua)?"Edge":/SamsungBrowser\//.test(ua)?"Samsung Internet":/CriOS\//.test(ua)?"Chrome (iOS)":/FxiOS\//.test(ua)?"Firefox (iOS)":/OPR\//.test(ua)?"Opera":/Firefox\//.test(ua)?"Firefox":/Brave/i.test(brands)?"Brave":/Chrome\//.test(ua)?"Chrome":/Safari\//.test(ua)?"Safari":"Unknown browser";
+      const bv=(ua.match(/(?:EdgA?|EdgiOS|SamsungBrowser|CriOS|FxiOS|OPR|Firefox|Chrome|Version)\/([0-9.]+)/)||[])[1]||"version unavailable";
+      const ov=(ua.match(/Android ([0-9.]+)/)||ua.match(/Windows NT ([0-9.]+)/)||ua.match(/Mac OS X ([0-9_]+)/)||[])[1]||"version unavailable";
+      window.shopnoltdDetectedClientOS=os;
+      window.shopnoltdDetectedBrowser=browser;
+      document.getElementById("client-profile").textContent=os+" "+ov.replaceAll("_",".")+" · "+browser+" "+bv+" (advisory)";
+      if(os==="Android")document.getElementById("platform").value="android";
+      else if(os==="Windows")document.getElementById("platform").value="windows";
+      else if(os==="Linux")document.getElementById("platform").value="linux";
+      else if(os==="macOS")document.getElementById("platform").value="macos";
+      else if(os==="iOS/iPadOS")document.getElementById("platform").value="ios";
+    }
+    async function copyDeviceId(id){const value=decodeURIComponent(id);try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);alert("Device ID copied.")}else{prompt("Copy Device ID:",value)}}catch(_){prompt("Copy Device ID:",value)}}
+    async function prepareAutoConnect(id){
+      const deviceId=decodeURIComponent(id);
+      const device=devices.find(d=>d.id===deviceId);
+      if(!device){alert('Device not found. Refresh and try again.');return}
+      const platform=String(device.platform||'').toLowerCase();
+       // Browser OS is advisory. The registry binds the one-time pairing grant to the selected target device platform.
+      if(!/^[A-Za-z0-9_-]{10,100}$/.test(deviceId)){alert('Device ID format is invalid.');return}
+      if(!['windows','linux','macos','android'].includes(platform)){alert(platform==='ios'?'iPhone/iPad background agent is not supported.':'Browser and this profile do not support a native agent.');return}
+      const panel=document.getElementById('enrollment-result');
+      let pairingSecret='';
+      try{
+        const response=await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform})});
+        const pairing=await response.json();
+        pairingSecret=pairing.pairing_secret||'';
+        if(!/^[A-Za-z0-9_-]{20,128}$/.test(pairingSecret))throw Error('Pairing service did not return a valid one-time credential.');
+        if(platform!=='windows'){
+          let command='',title='',instructions='';
+          const raw='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor';
+          if(platform==='linux'){
+            title='Linux / WSL (systemd)';
+            command='d="$HOME/shopnoltd-device-installer"; mkdir -p "$d" && curl -fsSL "'+raw+'/agent.py" -o "$d/agent.py" && curl -fsSL "'+raw+'/install-wsl.sh" -o "$d/install-wsl.sh" && chmod 700 "$d/install-wsl.sh" && bash "$d/install-wsl.sh" "'+deviceId+'" "https://devices.shopnoltd.dpdns.org"';
+            instructions='Run on the target Linux/WSL terminal. Requires Python 3 and systemd; pairing input is hidden.';
+          }else if(platform==='macos'){
+            title='macOS';
+            command='d="$HOME/shopnoltd-device-installer"; mkdir -p "$d" && curl -fsSL "'+raw+'/install-macos.sh" -o "$d/install-macos.sh" && chmod 700 "$d/install-macos.sh" && bash "$d/install-macos.sh" "'+deviceId+'" "https://devices.shopnoltd.dpdns.org"';
+            instructions='Run in Terminal on the target Mac. Requires Python 3. Installs a per-user LaunchAgent without sudo.';
+          }else{
+            title='Android / Termux';
+            command='curl -fsSL "'+raw+'/install-termux.sh" -o "$HOME/shopnoltd-device-install.sh" && bash "$HOME/shopnoltd-device-install.sh" "'+deviceId+'" "https://devices.shopnoltd.dpdns.org"';
+            instructions='Run inside Termux on Android. Diagnostics and heartbeat only; Termux:Boot is optional for restart after reboot.';
+          }
+          panel.innerHTML="<div class='card'><b>"+title+" guided setup</b><p>"+instructions+"</p><label>One-time pairing code (10-minute expiry)<input id='guided-pairing-code' type='password' readonly autocomplete='off' spellcheck='false' style='width:min(100%,520px);font-family:monospace'></label><div class='actions'><button id='copy-guided-code'>Copy pairing code</button><button id='copy-guided-command'>Copy setup command</button></div><pre id='guided-command' style='white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f4f6;padding:12px;border-radius:8px'></pre><small>Keep the pairing code private. The installer exchanges it over HTTPS. This executor does not provide screen control.</small></div>";
+          document.getElementById('guided-pairing-code').value=pairingSecret;
+          document.getElementById('guided-command').textContent=command;
+          document.getElementById('copy-guided-code').onclick=()=>navigator.clipboard.writeText(pairingSecret).then(()=>alert('Pairing code copied.')).catch(()=>alert('Copy the code from the field.'));
+          document.getElementById('copy-guided-command').onclick=()=>navigator.clipboard.writeText(command).then(()=>alert('Setup command copied.')).catch(()=>alert('Select and copy the command.'));
+          return;
+        }
+        const setupSource=[
+          "$ErrorActionPreference='Stop'",
+          "$deviceId='"+deviceId+"'",
+          "$pairingSecret='"+pairingSecret+"'",
+          "$gateway='https://devices.shopnoltd.dpdns.org'",
+          "$installerUrl='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/ca8d920f34cfa0cf50a4b387dc1f3a0c227acfe4/platform/remote-device/executor/install-windows.ps1'",
+          "$expectedHash='e673ea04257a230d88cca7a9d5653c6303c8ce8490e71d39f1b3db611f546b56'",
+          "if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {",
+          "  $argsLine='-NoProfile -ExecutionPolicy Bypass -File \"'+$PSCommandPath+'\"'",
+          "  Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -ArgumentList $argsLine",
+          "  exit",
+          "}",
+          "$installerPath=Join-Path $env:TEMP ('shopnoltd-installer-'+[guid]::NewGuid().ToString('N')+'.ps1')",
+          "try {",
+          "  Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -TimeoutSec 30 -OutFile $installerPath",
+          "  $actualHash=(Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()",
+          "  if ($actualHash -ne $expectedHash) { throw 'Shopnoltd installer integrity check failed.' }",
+          "  & $installerPath -DeviceId $deviceId -GatewayUrl $gateway -PairingSecret $pairingSecret",
+          "} finally {",
+          "  $pairingSecret=$null",
+          "  Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue",
+          "  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+          "}"
+        ].join('\r\n');
+        pairingSecret='';
+        const setupBase64=btoa(setupSource);
+        const commandSource=[
+          "@echo off",
+          "setlocal",
+          "set \"payload=%TEMP%\\Shopnoltd-Setup-%RANDOM%-%RANDOM%.b64\"",
+          "set \"script=%TEMP%\\Shopnoltd-Setup-%RANDOM%-%RANDOM%.ps1\"",
+          "> \"%payload%\" echo "+setupBase64,
+          "del /f /q \"%~f0\" >nul 2>&1",
+          "certutil.exe -f -decode \"%payload%\" \"%script%\" >nul",
+          "del /f /q \"%payload%\" >nul 2>&1",
+          "if errorlevel 1 (echo Shopnoltd setup could not be prepared.& pause& exit /b 1)",
+          "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%script%\"",
+          "del /f /q \"%script%\" >nul 2>&1",
+          "endlocal"
+        ].join('\r\n');
+        const blob=new Blob([commandSource],{type:'application/x-msdos-program'});
+        const url=URL.createObjectURL(blob);
+        const downloadSetup=()=>{const link=document.createElement('a');link.href=url;link.download='Shopnoltd-Device-Setup.cmd';document.body.appendChild(link);link.click();link.remove()};
+        panel.innerHTML="<div class='card'><b>Windows setup is ready</b><p>Double-click <b>Shopnoltd-Device-Setup.cmd</b> and approve the normal Windows administrator prompt. Setup connects securely to Shopnoltd over HTTPS. No pairing code, terminal command, or browser Local Network Access permission is needed.</p><button id='download-windows-setup'>Download Windows setup</button><small>The setup credential is single-use and expires automatically. If it expires, press Auto Connect again.</small></div>";
+        document.getElementById('download-windows-setup').onclick=downloadSetup;
+        downloadSetup();
+        setTimeout(()=>URL.revokeObjectURL(url),300000);
+      }catch(e){
+        pairingSecret='';panel.innerHTML="<div class='card'><b>Auto Connect could not prepare setup</b><p>"+esc(e.message)+"</p></div>";
+        try{await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'DELETE'})}catch(_){}
+      }
+    }
+    function copyDevicePageLink(){const link="https://devices.shopnoltd.dpdns.org/";if(navigator.clipboard?.writeText){navigator.clipboard.writeText(link).then(()=>alert("Shopnoltd device connection link copied.")).catch(()=>prompt("Copy this link:",link))}else prompt("Copy this link:",link)}
+    function showPlatformGuide(){
+      const guides=[
+        ["Windows 10/11","Choose Prepare desktop setup, download the Shopnoltd setup package, verify its publisher/signature, run it and approve the normal Windows permission prompt."],
+        ["Ubuntu / Linux / WSL2","Run the generated setup command in the target machine's terminal. Python 3 and supported service-manager requirements apply; WSL2 differs from a full Linux host."],
+        ["macOS","Run the per-user installer in Terminal and approve only the macOS permissions required for each enabled feature."],
+        ["Android phone / tablet","Current Termux connector provides heartbeat and diagnostics only. It does not capture the phone screen or provide touch input; a native Android app is required for those features."],
+        ["iPhone / iPad","Profile registration only. A future signed iOS app must use Apple's user-started Screen Broadcast. Unattended background screen and remote-touch control are not available to ordinary apps."],
+        ["Android TV / Google TV","Profile registration only; a signed TV app or explicitly authorized ADB integration is not implemented yet."],
+        ["Samsung Tizen / LG webOS / Roku TV","Profile registration only; each needs its own signed vendor-specific app and model validation."],
+        ["Chrome / Edge / Firefox / Safari","Browser profile pairing is separate from native device pairing. Current extension reports session presence only; it does not read or control tabs."],
+        ["Render / cloud service","Use scoped service APIs, health checks, logs and metrics—not a desktop installer or screen session."],
+        ["Other devices","Inventory profile only until a platform connector is implemented, security-reviewed and verified."]
+      ];
+      document.getElementById("enrollment-result").innerHTML="<section class='connect-wizard'><h2>Platform connection guides</h2><p>Choose the matching platform. Shopnoltd only offers a pairing or installer flow when that connector is available.</p><div class='guide-grid'>"+guides.map(g=>"<article class='guide-card'><h3>"+esc(g[0])+"</h3><p>"+esc(g[1])+"</p></article>").join("")+"</div><p class='safe-note'><b>Security:</b> Never disable Smart App Control or antivirus to install Shopnoltd. If Windows blocks a file, stop and verify its source, publisher and signature. Never share one-time pairing codes.</p></section>";
+      document.getElementById("enrollment-result").scrollIntoView({behavior:"smooth",block:"start"});
+    }
+    function showConnectionGuide(device){
+      const platform=String(device.platform||"other").toLowerCase();
+      const guides={
+        ios:"iPhone/iPad profile created. Native iOS integration is not available yet. A future signed Shopnoltd app will use Apple's user-started Screen Broadcast; background remote control and unattended touch input are not supported.",
+        android_tv:"Android TV / Google TV profile created. A signed TV app or explicitly authorized ADB integration must be built and validated for this model.",
+        tizen_tv:"Samsung Tizen TV profile created. A signed Samsung TV app and model-specific validation are required; no installer is available yet.",
+        webos_tv:"LG webOS TV profile created. A signed webOS app and model-specific validation are required; no installer is available yet.",
+        roku_tv:"Roku TV profile created. A Roku channel/app integration is required; no installer is available yet.",
+        render_service:"Cloud-service profile created. Connect through scoped service APIs, health checks, logs and metrics—not a desktop installer or screen session.",
+        other:"Profile created for inventory. A platform connector must be implemented, security-reviewed and tested before enrollment or remote access."
+      };
+      const message=guides[platform]||"A verified platform-specific connector is not available. Shopnoltd will not run an incompatible installer.";
+      document.getElementById("enrollment-result").innerHTML="<div class='card'><b>Connection guide · "+esc(device.name)+"</b><p>"+esc(message)+"</p><small>Profile registered only. No pairing secret was created and unsupported capabilities are not claimed.</small><div class='actions'><button onclick='showPlatformGuide()'>View all platform guides</button></div></div>";
+    }
+    function connectDevice(id){
+      const deviceId=decodeURIComponent(id||"");
+      const device=devices.find(d=>d.id===deviceId);
+      if(!device){alert("Device not found. Refresh and try again.");return}
+      const platform=String(device.platform||"other").toLowerCase();
+      if(platform==="browser"){pairBrowser(encodeURIComponent(deviceId));return}
+      if(["windows","linux","macos","android"].includes(platform)){prepareAutoConnect(encodeURIComponent(deviceId));return}
+      showConnectionGuide(device);
+    }
     async function loadDevices(){try{devices=await(await api("/api/devices")).json();render()}catch(e){if(!["Authentication required","Authentication expired"].includes(e.message))document.getElementById("devices").innerHTML=`<div class='card'><h2>Device service unavailable</h2><p>${esc(e.message)}</p></div>`}}
-    async function addDevice(){const name=document.getElementById("name").value.trim(),platform=document.getElementById("platform").value;if(!name)return alert("Enter a device name");try{const d=await(await api("/api/devices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,platform})})).json();document.getElementById("name").value="";document.getElementById("enrollment-result").innerHTML=`<div class='card token'><b>Enrollment token</b><br>${esc(d.enrollment_token)}<br><small>Use this one-time token only on the authorized device.</small></div>`;loadDevices()}catch(e){alert(e.message)}}
-    async function regen(id){if(!confirm("Generate a new one-time enrollment token?"))return;try{const d=await(await api(`/api/devices/${id}/enrollment-token`,{method:"POST"})).json();document.getElementById("enrollment-result").innerHTML=`<div class='card token'><b>Enrollment token</b><br>${esc(d.enrollment_token)}</div>`}catch(e){alert(e.message)}}
+    async function pairBrowser(id){
+      id=decodeURIComponent(id||"");
+      if(!id)return alert("Browser profile ID is missing.");
+      const choice=prompt("Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Unlimited while the extension is active (auto-renews; expires 12 hours after the last heartbeat; can be revoked any time)","2");
+      if(choice===null)return;
+      if(!["1","2"].includes(choice.trim()))return alert("Choose 1 or 2.");
+      const sessionMode=choice.trim()==="2"?"renewable":"fixed";
+      try{
+        const result=await(await api("/api/devices/"+encodeURIComponent(id)+"/browser-session/pairing",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_mode:sessionMode})})).json();
+        const panel=document.getElementById("enrollment-result");
+        panel.innerHTML="<div class='card'><b>Browser Extension pairing code</b><p>Session: "+(sessionMode==="renewable"?"Unlimited (auto-renewing while the extension is active; 12-hour idle expiry)":"12-hour fixed expiry")+"</p><p>Pairing code expires in 10 minutes and can be used once.</p><label>Device ID<input id='browser-pairing-device' readonly value='"+esc(id)+"' style='width:min(100%,520px)'></label><label>One-time pairing code<input id='browser-pairing-code' type='password' readonly value='"+esc(result.pairing_secret)+"' style='width:min(100%,520px);font-family:monospace'></label><div class='actions'><button id='copy-browser-pairing'>Copy pairing details</button></div><p>In Edge or Chrome, install the Shopnoltd Browser Session Connector extension, then enter this Device ID and code in its popup. It reports presence only; it cannot read or control tabs or pages.</p><a href='https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/platform/remote-device/browser-extension' target='_blank' rel='noopener noreferrer'>Open Browser Extension source</a></div>";
+        document.getElementById("copy-browser-pairing").onclick=()=>navigator.clipboard.writeText("Device ID: "+id+"\nPairing code: "+result.pairing_secret).then(()=>alert("Pairing details copied.")).catch(()=>alert("Copy the pairing code from the field."));
+      }catch(e){alert(e.message)}
+    }
+    async function revokeBrowserSession(id){
+      id=decodeURIComponent(id||"");
+      if(!id||!confirm("Revoke this Browser Extension session?"))return;
+      try{await api("/api/devices/"+encodeURIComponent(id)+"/browser-session",{method:"DELETE"});await loadDevices();alert("Browser session revoked.");}
+      catch(e){alert(e.message)}
+    }
+    async function shareDevice(id){
+      id=decodeURIComponent(id||"");
+      if(!id)return alert("Device ID is missing.");
+      const raw=prompt("Invitation validity in hours (1-168)","24");
+      if(raw===null)return;
+      const hours=Number(raw);
+      if(!Number.isInteger(hours)||hours<1||hours>168)return alert("Enter a whole number from 1 to 168.");
+      try{
+        const d=await(await api("/api/devices/"+encodeURIComponent(id)+"/shares",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expires_in_hours:hours})})).json();
+        const panel=document.getElementById("enrollment-result");
+        panel.innerHTML="<div class='card token'><b>Single-use device invitation</b><p>Expires: "+esc(d.expires_at)+"</p><input id='device-share-url' style='width:min(100%,720px)' readonly value='"+esc(d.share_url)+"'><div class='actions'><button onclick='navigator.clipboard.writeText(document.getElementById(\"device-share-url\").value).then(()=>alert(\"Copied\")).catch(()=>alert(\"Copy manually\"))'>Copy invitation</button></div></div>";
+        try{await navigator.clipboard.writeText(d.share_url)}catch(_){}
+      }catch(e){alert(e.message)}
+    }
+    async function redeemPendingShare(){
+      const pending=sessionStorage.getItem("pending_device_share");
+      if(!pending||!token())return;
+      try{
+        const d=await(await api("/api/shares/redeem",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:pending})})).json();
+        sessionStorage.removeItem("pending_device_share");
+        document.getElementById("enrollment-result").innerHTML="<div class='card'><b>Device shared successfully</b><p>"+esc(d.name)+" is now available in your device list.</p></div>";
+      }catch(e){
+        sessionStorage.removeItem("pending_device_share");
+        document.getElementById("enrollment-result").innerHTML="<div class='card'><b>Invitation could not be accepted</b><p>"+esc(e.message)+"</p></div>";
+      }
+    }
+    function platformConnectInfo(d){
+      const p=String(d.platform||"other").toLowerCase();
+      if(d.executor_enabled&&d.status==="online")return {state:"Connected",detail:"Executor enrolled; approved diagnostics available.",action:"Review device"};
+      if(p==="browser")return {state:d.browser_session_status==="connected"?"Browser paired":"Browser pairing required",detail:"Current extension reports session presence only; tab control is not implemented.",action:"Pair browser"};
+      if(["windows","linux","macos"].includes(p))return {state:d.executor_enabled?"Executor enrolled":"Setup required",detail:"Native executor pairing is available. Live desktop screen separately requires MeshCentral agent linkage.",action:"Prepare desktop setup"};
+      if(p==="android")return {state:"Limited Android support",detail:"Termux heartbeat and diagnostics only; phone live screen/input are not implemented.",action:"Prepare Android setup"};
+      if(p==="ios")return {state:"Native integration required",detail:"iOS background agent and live screen require an Apple-approved app; not available yet.",action:"View requirements"};
+      if(["android_tv","tizen_tv","webos_tv","roku_tv"].includes(p))return {state:"TV integration required",detail:"Requires a signed vendor-specific app or approved integration.",action:"View requirements"};
+      if(p==="render_service")return {state:"Cloud service profile",detail:"Connect through scoped service APIs, metrics and logs—not a desktop screen.",action:"View requirements"};
+      return {state:"Connector required",detail:"A verified platform connector is not available yet.",action:"View requirements"};
+    }
+    function connectAllDevices(){
+      const panel=document.getElementById("enrollment-result");
+      if(!devices.length){panel.innerHTML="<div class='connect-wizard'><b>No devices registered</b><p>Add this device or create a device profile first.</p></div>";return}
+      const rows=devices.map(d=>{
+        const info=platformConnectInfo(d),id=encodeURIComponent(d.id);
+        return "<div class='connect-wizard-item'><b>"+esc(d.name)+"</b><div class='status'>"+esc(info.state)+"</div><p>"+esc(info.detail)+"</p><small>"+esc(d.platform||"unknown platform")+"</small><br><button onclick='connectDevice(&quot;"+id+"&quot;)'>"+esc(info.action)+"</button></div>";
+      }).join("");
+      panel.innerHTML="<section class='connect-wizard'><h2>Universal connection setup</h2><p>Shopnoltd detected "+devices.length+" registered device profile(s). Choose Prepare on each device; pairing credentials are single-use and shown only for that device. Operating-system approval remains required. Unsupported platforms are clearly identified instead of receiving an incompatible installer.</p><div class='connect-wizard-grid'>"+rows+"</div></section>";
+      panel.scrollIntoView({behavior:"smooth",block:"start"});
+    }
+    async function addCurrentDevice(){
+      const platformMap={"Windows":"windows","Linux":"linux","macOS":"macos","Android":"android","iOS/iPadOS":"ios"};
+      const platform=platformMap[window.shopnoltdDetectedClientOS]||"browser";
+      const browser=window.shopnoltdDetectedBrowser||"Browser";
+      const os=window.shopnoltdDetectedClientOS||"Unknown OS";
+      const name=(os+" · "+browser+" · "+(navigator.platform||"device")).slice(0,100);
+      try{
+        const d=await(await api("/api/devices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,platform})})).json();
+        await loadDevices();
+        const panel=document.getElementById("enrollment-result");
+        panel.innerHTML="<div class='connect-wizard'><b>Device profile created: "+esc(d.name||name)+"</b><p>Detected "+esc(os)+" and "+esc(browser)+". Continue with the platform-approved setup below.</p><button onclick='connectDevice(&quot;"+encodeURIComponent(d.id)+"&quot;)'>Prepare connection</button></div>";
+        panel.scrollIntoView({behavior:"smooth",block:"start"});
+      }catch(e){alert(e.message)}
+    }
+    async function addDevice(){
+      const name=document.getElementById("name").value.trim(),platform=document.getElementById("platform").value;
+      if(!name)return alert("Enter a device name");
+      try{
+        const d=await(await api("/api/devices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,platform})})).json();
+        document.getElementById("name").value="";
+        await loadDevices();
+        connectDevice(encodeURIComponent(d.id));
+      }catch(e){alert(e.message)}
+    }
     async function del(id){if(!confirm("Delete this device?"))return;try{await api(`/api/devices/${id}`,{method:"DELETE"});loadDevices()}catch(e){alert(e.message)}}
+    async function linkMesh(id){
+      const input=document.getElementById("mesh-"+id);
+      const node=input?.value.trim();
+      if(!node)return alert("Paste the MeshCentral node ID from the authorized device page");
+      try{
+        await api("/api/devices/"+id+"/meshcentral-link",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({meshcentral_node_id:node})});
+        await loadDevices();
+        alert("MeshCentral device linked. Connect is now available.");
+      }catch(e){alert(e.message)}
+    }
     async function connect(id){const w=open("about:blank","_blank");try{const d=await(await api(`/api/connect/${id}`)).json();if(!d.connect_url)throw Error("No connection URL returned.");if(w)w.location=d.connect_url;else location=d.connect_url}catch(e){if(w)w.close();alert(e.message)}}
+    async function toggleFullscreen(){try{if(!document.fullscreenElement){await document.documentElement.requestFullscreen()}else{await document.exitFullscreen()}}catch(e){alert("Full-screen mode was blocked by the browser: "+e.message)}}
+    document.addEventListener("fullscreenchange",()=>{const active=!!document.fullscreenElement;document.body.classList.toggle("fullscreen-mode",active);const b=document.getElementById("fullscreen-toggle");if(b)b.textContent=active?"⤢ Exit Full Screen":"⛶ Full-Screen Console"});
+    let screensKey="";
+    function screenCapable(d){const p=String(d.platform||"").toLowerCase();return ["windows","linux","macos"].includes(p)&&!!d.meshcentral_node_id}
+    function renderScreens(){
+      const root=document.getElementById("screens");if(!root)return;
+      const list=devices.filter(screenCapable);
+      const key=list.map(d=>d.id).join(",");
+      if(key===screensKey){list.forEach(d=>{const el=document.querySelector("#tile-"+CSS.escape(encodeURIComponent(d.id))+" .status");if(el){el.textContent=d.status;el.className="status "+d.status}});return}
+      screensKey=key;
+      if(!list.length){root.innerHTML='<div class="screen-empty">No linked desktop devices yet. Install the MeshCentral agent on a Windows, Linux or macOS device, then link its node ID.</div>';return}
+      root.innerHTML=list.map(function(d){
+        const id=encodeURIComponent(d.id);
+        let automation='<div class="automation-panel"><b>Automation not enrolled</b><p class="muted">Enroll the Shopnoltd Executor on this device to enable approved diagnostics. MeshCentral screen access and Shopnoltd automation enrollment are separate connections.</p></div>';
+        if(d.executor_enabled){
+          automation='<div class="automation-panel"><b>Approved live automation</b><p class="muted">Run a read-only task on this device. The device agent must be online to collect the result.</p><label for="automation-op-'+id+'">Operation</label><select id="automation-op-'+id+'"><option value="system.info">System information</option><option value="disk.status">Disk status</option><option value="memory.status">Memory status</option><option value="shopnoltd.health">Shopnoltd health checks</option><option value="remote-device.status">Remote-device service checks</option></select><div class="actions"><button onclick="runDeviceAutomation(&quot;'+id+'&quot;)">Run approved task</button></div><pre class="automation-output" id="automation-result-'+id+'" aria-live="polite">Ready. Choose an operation and run it.</pre></div>';
+        }
+        return '<div class="screen-tile" id="tile-'+id+'"><div class="screen-head"><b>'+esc(d.name)+'</b><span class="status '+esc(d.status)+'">'+esc(d.status)+'</span></div><div id="slot-'+id+'"><div class="screen-empty">Live screen is stopped. Select Show screen to open the authorized remote desktop session.</div></div><div class="actions"><button onclick="showScreen(&quot;'+id+'&quot;)">Show live screen</button><button onclick="fullScreen(&quot;'+id+'&quot;)">⛶ Full screen</button><button onclick="connect(&quot;'+id+'&quot;)">Open in new tab</button><button class="danger" onclick="hideScreen(&quot;'+id+'&quot;)">Stop screen</button></div>'+automation+'</div>';
+      }).join("");
+    }
+    async function showScreen(id){
+      const slot=document.getElementById("slot-"+id);if(!slot)return;
+      slot.innerHTML='<div class="screen-empty">Starting screen...</div>';
+      try{
+        const d=await(await api("/api/connect/"+id)).json();
+        if(!d.connect_url)throw Error("No connection URL returned.");
+        const f=document.createElement("iframe");f.className="screen-frame";f.title="Remote desktop";f.allow="fullscreen; clipboard-read; clipboard-write";f.setAttribute("allowfullscreen","");f.referrerPolicy="no-referrer";f.src=d.connect_url;
+        slot.replaceChildren(f)
+      }catch(e){slot.innerHTML='<div class="screen-empty">'+esc(e.message)+'</div>'}
+    }
+    function hideScreen(id){const slot=document.getElementById("slot-"+id);if(slot)slot.innerHTML='<div class="screen-empty">Screen not started</div>'}
+    async function runDeviceAutomation(id){
+      const deviceId=decodeURIComponent(id);
+      const select=document.getElementById("automation-op-"+id);
+      const output=document.getElementById("automation-result-"+id);
+      if(!select||!output)return;
+      const operation=select.value;
+      if(!confirm("Run the read-only task '"+operation+"' on this device?"))return;
+      const endpoint="/api/devices/"+encodeURIComponent(deviceId)+"/automation/jobs";
+      output.textContent="Submitting approved task…";
+      try{
+        const created=await(await api(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation})})).json();
+        if(!created.job_id)throw Error("Automation service did not return a job ID.");
+        output.textContent="Task queued ("+created.job_id+"). Waiting for the device executor…";
+        const jobUrl=endpoint+"/"+encodeURIComponent(created.job_id);
+        for(let attempt=0;attempt<30;attempt++){
+          await new Promise(resolve=>setTimeout(resolve,1000));
+          const job=await(await api(jobUrl)).json();
+          if(job.status==="completed"){output.textContent=JSON.stringify(job.result??job,null,2).slice(0,12000);return}
+          if(job.status==="failed"||job.status==="cancelled"){output.textContent="Task "+job.status+": "+JSON.stringify(job.result??job,null,2).slice(0,6000);return}
+        }
+        output.textContent="Task is still queued/running. Refresh this device later to check again.";
+      }catch(e){output.textContent="Task could not run: "+e.message}
+    }
+
+    async function fullScreen(id){
+      let slot=document.getElementById("slot-"+id);if(!slot)return;
+      if(!slot.querySelector("iframe")){await showScreen(id);slot=document.getElementById("slot-"+id)}
+      const f=slot.querySelector("iframe");if(!f)return;
+      try{await f.requestFullscreen()}catch(e){alert("Full-screen was blocked by the browser: "+e.message)}
+    }
+    const baseRender=render;render=function(){baseRender();renderScreens()};
     function logout(){clear();showLogin("You have been signed out.")}
-    async function init(){try{if(await completeLogin()){await loadDevices();return}if(!token())showLogin();else await loadDevices()}catch(e){clear();showLogin(e.message)}}
+    async function init(){try{detectClientProfile();const shareToken=new URLSearchParams(location.search).get("share");if(shareToken){sessionStorage.setItem("pending_device_share",shareToken);history.replaceState({},document.title,location.pathname)}await completeLogin();if(!token()){showLogin();return}await redeemPendingShare();await loadDevices()}catch(e){clear();showLogin(e.message)}}
     init();setInterval(()=>token()&&loadDevices(),10000);
     </script>
     </body></html>

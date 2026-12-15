@@ -35,14 +35,50 @@ jobs:
       - name: Verify runner and live Web Portal before changing anything
         shell: bash
         run: |
+          set -Eeuo pipefail
+          trap 'rc=$?; printf "::error::Web Portal preflight command failed (exit=%s): %s\\n" "$rc" "$BASH_COMMAND"; exit "$rc"' ERR
+
+          if ! command -v kubectl >/dev/null 2>&1; then
+            if [ -x /usr/local/bin/k3s ]; then
+              wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+              mkdir -p "$wrapper_dir"
+              cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
           set -euo pipefail
-          command -v kubectl
-          command -v curl
-          command -v jq
-          test -s "${KUBECONFIG:-$HOME/.kube/config}"
-          kubectl --request-timeout=20s cluster-info >/dev/null
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+              chmod 0755 "$wrapper_dir/kubectl"
+              export PATH="$wrapper_dir:$PATH"
+              echo "$wrapper_dir" >> "$GITHUB_PATH"
+              echo "Using the installed K3s kubectl wrapper on the trusted runner."
+            else
+              echo "::error::Neither kubectl nor /usr/local/bin/k3s is available on the self-hosted runner."
+              exit 1
+            fi
+          fi
+
+          for binary in kubectl curl jq; do
+            if ! command -v "$binary" >/dev/null 2>&1; then
+              echo "::error::Required command is missing on the self-hosted runner: $binary"
+              exit 1
+            fi
+            printf 'Preflight tool available: %s (%s)\\n' "$binary" "$(command -v "$binary")"
+          done
+
+          kubeconfig="${KUBECONFIG:-$HOME/.kube/config}"
+          if [ ! -s "$kubeconfig" ] && [ ! -x /usr/local/bin/k3s ]; then
+            echo "::error::Kubeconfig is missing or empty for runner user $(id -un): $kubeconfig"
+            echo "No Kubernetes resource was read or changed."
+            exit 1
+          fi
+          printf 'Kubeconfig file exists and is non-empty: %s\\n' "$kubeconfig"
+
+          echo "Checking Kubernetes API connectivity..."
+          kubectl --request-timeout=20s cluster-info
+          echo "Checking active Kubernetes context..."
           kubectl config current-context
 
+          echo "Reading shopno-platform/web-portal deployment..."
           deployment="$(kubectl --request-timeout=20s -n shopno-platform get deployment web-portal -o json)"
           desired="$(jq -r '.spec.replicas // 1' <<<"$deployment")"
           ready="$(jq -r '.status.readyReplicas // 0' <<<"$deployment")"
@@ -103,18 +139,43 @@ jobs:
           fi
 
           kubectl --request-timeout=30s -n shopno-platform rollout status deployment/web-portal --timeout=300s
-          after="$(kubectl --request-timeout=20s -n shopno-platform get deployment web-portal -o json)"
+
+          # The local K3s API can briefly time out immediately after a rollout.
+          # Retry read-only verification before failing; never print full resource JSON.
+          after=""
+          for attempt in 1 2 3; do
+            if after="$(kubectl --request-timeout=45s -n shopno-platform get deployment web-portal -o json)"; then
+              break
+            fi
+            echo "Deployment status read attempt $attempt failed; retrying after 5 seconds."
+            sleep 5
+          done
+          if [ -z "$after" ]; then
+            echo "::error::Could not read Web Portal deployment status after three attempts."
+            kubectl --request-timeout=20s -n shopno-platform get deployment web-portal -o wide || true
+            exit 1
+          fi
+
           after_replicas="$(jq -r '.spec.replicas // 1' <<<"$after")"
           ready="$(jq -r '.status.readyReplicas // 0' <<<"$after")"
           available="$(jq -r '.status.availableReplicas // 0' <<<"$after")"
           image="$(jq -r '.spec.template.spec.containers[] | select(.name == "web-portal") | .image' <<<"$after")"
-          pvc_phase="$(kubectl --request-timeout=20s -n shopno-platform get pvc web-portal-data -o jsonpath='{.status.phase}')"
-          test "$after_replicas" = "$WEB_PORTAL_REPLICAS"
-          test "$ready" = "$WEB_PORTAL_REPLICAS"
-          test "$available" = "$WEB_PORTAL_REPLICAS"
-          test "$image" = "$WEB_PORTAL_IMAGE"
-          test "$pvc_phase" = "Bound"
-          echo "Deployment PASS: image=$image replicas=$ready/$after_replicas PVC=Bound."
+          pvc_phase=""
+          for attempt in 1 2 3; do
+            if pvc_phase="$(kubectl --request-timeout=30s -n shopno-platform get pvc web-portal-data -o jsonpath='{.status.phase}')"; then
+              break
+            fi
+            echo "PVC phase read attempt $attempt failed; retrying after 5 seconds."
+            sleep 5
+          done
+
+          if [ "$after_replicas" != "$WEB_PORTAL_REPLICAS" ] || [ "$ready" != "$WEB_PORTAL_REPLICAS" ] || [ "$available" != "$WEB_PORTAL_REPLICAS" ] || [ "$image" != "$WEB_PORTAL_IMAGE" ] || [ "$pvc_phase" != "Bound" ]; then
+            echo "::error::Web Portal post-rollout verification failed."
+            echo "Observed safe status fields: desired=$after_replicas ready=$ready available=$available image_match=$([ "$image" = "$WEB_PORTAL_IMAGE" ] && echo true || echo false) pvc_phase=$pvc_phase."
+            kubectl --request-timeout=20s -n shopno-platform get deployment web-portal -o wide || true
+            exit 1
+          fi
+          echo "Deployment PASS: image matches requested immutable image; replicas=$ready/$after_replicas PVC=Bound."
 
       - name: Verify public downloads and immutable release assets
         shell: bash

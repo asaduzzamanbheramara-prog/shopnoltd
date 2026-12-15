@@ -1,0 +1,120 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shopnoltd-alloy-events
+rules:
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shopnoltd-alloy-events
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopnoltd-alloy-events
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: shopno-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shopnoltd-alloy-events
+  namespace: shopno-platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopnoltd-alloy-events
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: shopno-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shopnoltd-alloy-events
+  namespace: shopno-apps
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopnoltd-alloy-events
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: shopno-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shopnoltd-alloy-events
+  namespace: shopno-data
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopnoltd-alloy-events
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: shopno-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shopnoltd-alloy-events
+  namespace: shopno-identity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopnoltd-alloy-events
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: shopno-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shopnoltd-alloy-events
+  namespace: shopno-monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopnoltd-alloy-events
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: shopno-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shopnoltd-alloy-events
+  namespace: shopno-payments
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopnoltd-alloy-events
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: shopno-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shopnoltd-alloy-events
+  namespace: shopno-tools
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopnoltd-alloy-events
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: shopno-monitoring

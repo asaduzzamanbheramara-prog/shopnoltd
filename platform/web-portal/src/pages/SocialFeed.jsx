@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { platformApi } from '../lib/platformApi'
 import { AdsterraResponsiveBanner } from '../components/AdsterraAds'
+import BlogFeedCard from '../components/BlogFeedCard'
 
 const shell = { width: '100%', maxWidth: 900, minWidth: 0, boxSizing: 'border-box', margin: '0 auto', padding: '28px clamp(12px,4vw,16px) 80px', overflowWrap: 'anywhere', fontFamily: 'system-ui, sans-serif' }
 const card = { minWidth: 0, boxSizing: 'border-box', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, marginBottom: 14, overflowWrap: 'anywhere' }
@@ -24,6 +25,7 @@ function PostCard({ post, refresh, following, toggleFollow }) {
   const [comments, setComments] = useState([])
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
+  const commentInputRef = useRef(null)
   const isFollowing = following.has(String(post.user_id))
   const mediaItems = normalizeMedia(post.media).map((item) => {
     const url = typeof item === 'string' ? item : (item?.url || item?.src || '')
@@ -94,21 +96,23 @@ function PostCard({ post, refresh, following, toggleFollow }) {
         )}
         · {post.published_at ? new Date(post.published_at).toLocaleString() : ''}
       </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}>
+        <button disabled={busy} onClick={toggleLike}>{liked ? '♥ Liked' : '♡ Like'} · {post.like_count || 0}</button>
+        <button type="button" onClick={() => commentInputRef.current?.focus()}>Comment · {post.comment_count || comments.length}</button>
+        <button onClick={doShare}>↗ Share · {post.share_count || 0}</button>
+        <button disabled={busy} onClick={toggleSave}>{saved ? '🔖 Saved' : '🔖 Save'}</button>
+        <button onClick={() => navigator.clipboard?.writeText(direct)}>🔗 Copy link</button>
+        <button onClick={() => navigate(`/post/${post.id}`)}>Open</button>
+      </div>
       <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{post.content}</div>
       {mediaItems.length > 0 && <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
         {mediaItems.map((item, index) => /video|\.(mp4|webm|ogg)(?:$|\?)/i.test(`${item.type} ${item.url}`)
           ? <video key={item.url + index} src={item.url} controls preload="metadata" style={{ width: '100%', maxHeight: 520, borderRadius: 10, background: '#0f172a' }} />
           : <img key={item.url + index} src={item.url} alt="" loading="lazy" style={{ width: '100%', maxHeight: 520, objectFit: 'contain', borderRadius: 10, background: '#f8fafc' }} />)}
       </div>}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}>
-        <button disabled={busy} onClick={toggleLike}>{liked ? '♥ Liked' : '♡ Like'} · {post.like_count || 0}</button>
-        <button onClick={doShare}>↗ Share · {post.share_count || 0}</button>
-        <button disabled={busy} onClick={toggleSave}>{saved ? '🔖 Saved' : '🔖 Save'}</button>
-        <button onClick={() => navigator.clipboard?.writeText(direct)}>🔗 Copy link</button>
-        <button onClick={() => navigate(`/post/${post.id}`)}>Open</button>
-      </div>
+
       <form onSubmit={addComment} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
-        <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Write a comment…" style={{ flex: 1, padding: 9, border: '1px solid #cbd5e1', borderRadius: 8 }} />
+        <input ref={commentInputRef} value={comment} onChange={e => setComment(e.target.value)} placeholder="Write a comment…" style={{ flex: 1, padding: 9, border: '1px solid #cbd5e1', borderRadius: 8 }} />
         <button type="submit">Comment · {post.comment_count || comments.length}</button>
       </form>
       {comments.length > 0 && <div style={{ marginTop: 12, borderTop: '1px solid #e2e8f0', paddingTop: 10 }}>
@@ -124,34 +128,79 @@ export default function SocialFeed() {
   const [mediaUrl, setMediaUrl] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [feedNotice, setFeedNotice] = useState('')
   const [following, setFollowing] = useState(new Set())
+  const loadInFlight = useRef(false)
 
-  async function load() {
-    setLoading(true)
-    setError('')
+  async function load({ silent = false } = {}) {
+    if (loadInFlight.current) return
+    loadInFlight.current = true
+    if (!silent) {
+      setLoading(true)
+      setError('')
+      setFeedNotice('')
+    }
     try {
-      // Global is the canonical discovery feed. If an older deployment still
-      // lacks that facade, fall back to the authenticated personal feed rather
-      // than rendering a confusing raw "Not Found" page/message.
-      let feed
-      try {
-        feed = await platformApi.globalFeed()
-      } catch (globalError) {
-        if (!/404|not found/i.test(globalError.message || '')) throw globalError
-        feed = await platformApi.feed()
+      // Load the public blog independently from authenticated social endpoints.
+      // A social API 401/403 must not hide published blog articles from the feed.
+      const [feedResult, articlesResult, followedResult] = await Promise.allSettled([
+        (async () => {
+          try { return await platformApi.globalFeed() }
+          catch (globalError) {
+            if (!/401|403|404|not authenticated|forbidden|not found/i.test(globalError.message || '')) throw globalError
+            return platformApi.feed()
+          }
+        })(),
+        platformApi.blog(),
+        platformApi.following(),
+      ])
+      const feed = feedResult.status === 'fulfilled' ? feedResult.value : []
+      const articles = articlesResult.status === 'fulfilled' ? articlesResult.value : []
+      const followed = followedResult.status === 'fulfilled' ? followedResult.value : []
+      const socialPosts = (Array.isArray(feed) ? feed : (feed?.items || [])).map(item => ({ ...item, feed_kind: 'social' }))
+      const blogPosts = (Array.isArray(articles) ? articles : (articles?.items || []))
+        .filter(item => item?.slug && (item.status === undefined || item.status === 'published' || item.published === true))
+        .map(item => ({ ...item, feed_kind: 'blog' }))
+      if (feedResult.status === 'rejected' && articlesResult.status === 'rejected') {
+        throw new Error(feedResult.reason?.message || articlesResult.reason?.message || 'Social feed and blog are unavailable.')
       }
-      const followed = await platformApi.following().catch(() => [])
-      setPosts(Array.isArray(feed) ? feed : (feed?.items || []))
+      if (feedResult.status === 'rejected') setFeedNotice('Community posts are temporarily unavailable. Published blog articles are still shown below.')
+      else if (articlesResult.status === 'rejected') setFeedNotice('Blog articles are temporarily unavailable. Community posts are still shown below.')
+      else setFeedNotice('')
+      const combined = [...socialPosts, ...blogPosts].sort((a, b) => {
+        const aDate = new Date(a.published_at || a.created_at || 0).getTime()
+        const bDate = new Date(b.published_at || b.created_at || 0).getTime()
+        return bDate - aDate
+      })
+      setPosts(combined)
       setFollowing(new Set((Array.isArray(followed) ? followed : []).map(String)))
     } catch (e) {
-      setPosts([])
-      setError(`Feed could not be loaded: ${e.message}`)
+      if (!silent) {
+        setPosts([])
+        setError(`Feed could not be loaded: ${e.message}`)
+      } else {
+        console.warn('Background feed refresh failed; keeping the current feed visible.', e)
+      }
     } finally {
-      setLoading(false)
+      loadInFlight.current = false
+      if (!silent) setLoading(false)
     }
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    const refreshWhenVisible = () => {
+      if (!document.hidden) load({ silent: true })
+    }
+    const timer = window.setInterval(refreshWhenVisible, 45000)
+    window.addEventListener('focus', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [])
 
   async function create() {
     const text = content.trim()
@@ -198,7 +247,7 @@ export default function SocialFeed() {
 
   return <div style={shell}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-      <div><h1 style={{ marginBottom: 4 }}>Shopnoltd Feed</h1><p style={{ color: '#64748b', marginTop: 0 }}>Create, watch, like, comment, share and follow with direct post links.</p></div>
+      <div><h1 style={{ marginBottom: 4 }}>Shopnoltd Feed</h1><p style={{ color: '#64748b', marginTop: 0 }}>Create, watch, like, comment, share and follow. Feed refreshes automatically every 45 seconds.</p></div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <Link to="/saved-posts" style={{ padding: '9px 13px', border: '1px solid #cbd5e1', borderRadius: 8, textDecoration: 'none', color: '#0f172a', fontWeight: 700 }}>🔖 Saved posts</Link>
         <Link to="/work" style={{ padding: '9px 13px', background: '#0ea5e9', color: '#fff', borderRadius: 8, textDecoration: 'none', fontWeight: 700 }}>Find Work</Link>
@@ -211,8 +260,13 @@ export default function SocialFeed() {
     </section>
     {loading && <p>Loading feed…</p>}
     {error && <div role="alert" style={{ ...card, color: '#b91c1c' }}>{error} <button onClick={load} style={{ marginLeft: 8 }}>Retry</button></div>}
+    {feedNotice && <p role="status" style={{ color: '#64748b', fontSize: 13 }}>{feedNotice}</p>}
     {!loading && !error && posts.length === 0 && <div style={card}>No posts yet. Be the first to publish.</div>}
-    {posts.map(post => <PostCard key={post.id} post={post} refresh={refresh} following={following} toggleFollow={toggleFollow} />)}
-    {!loading && posts.length > 0 && <AdsterraResponsiveBanner />}
+    {posts.map((post, index) => <React.Fragment key={post.feed_kind === 'blog' ? `blog-${post.slug}` : `social-${post.id}`}>
+      {post.feed_kind === 'blog'
+        ? <BlogFeedCard post={post} />
+        : <PostCard post={post} refresh={refresh} following={following} toggleFollow={toggleFollow} />}
+      {(index + 1) % 5 === 0 && index < posts.length - 1 && <AdsterraResponsiveBanner />}
+    </React.Fragment>)}
   </div>
 }

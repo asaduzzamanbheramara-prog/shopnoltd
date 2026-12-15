@@ -43,6 +43,12 @@ echo "=== 3 · ingress-nginx (k3s/bare-metal friendly) ==="
 INGRESS_VER="1.11.3"
 k apply -f "https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v${INGRESS_VER}/deploy/static/provider/cloud/deploy.yaml"
 
+# Keep the HTTPS NodePort stable for the hostNetwork Cloudflared origin.
+k -n ingress-nginx patch service ingress-nginx-controller --type=strategic -p='{"spec":{"ports":[{"port":80,"nodePort":30849},{"port":443,"nodePort":31098}]}}'
+
+# Give the controller enough startup/probe tolerance on the single-node WSL2 host.
+k -n ingress-nginx patch deployment ingress-nginx-controller --type=strategic -p='{"spec":{"template":{"spec":{"containers":[{"name":"controller","startupProbe":{"httpGet":{"path":"/healthz","port":10254,"scheme":"HTTP"},"initialDelaySeconds":5,"periodSeconds":10,"timeoutSeconds":5,"failureThreshold":30},"livenessProbe":{"initialDelaySeconds":30,"timeoutSeconds":5,"failureThreshold":10},"readinessProbe":{"initialDelaySeconds":15,"timeoutSeconds":5,"failureThreshold":3}}]}}}}'
+
 echo
 echo "=== 4 · metrics-server ==="
 echo "  Metrics Server is managed by ArgoCD from k8s/metrics-server."

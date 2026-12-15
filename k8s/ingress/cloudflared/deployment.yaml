@@ -6,9 +6,6 @@ metadata:
   labels:
     app.kubernetes.io/name: cloudflared
 spec:
-  # This single-node k3s deployment uses hostNetwork and binds metrics/readiness
-  # to port 2000. A second replica on the same node would contend for that port.
-  # Keep one replica until a separately validated multi-node/port design exists.
   replicas: 1
   strategy:
     type: Recreate
@@ -19,35 +16,25 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: cloudflared
+      annotations:
+        shopnoltd.io/config-revision: "cluster-network-dns-v3"
     spec:
       serviceAccountName: cloudflared
-      # Use the WSL host resolver for Cloudflare egress. In this hostNetwork
-      # pod, queries to the cluster DNS Service fail with EPERM; keep the
-      # ingress origin resolvable through its current ClusterIP below.
-      hostNetwork: true
-      dnsPolicy: Default
-      hostAliases:
-        - ip: 10.43.40.255
-          hostnames:
-            - ingress-nginx-controller.ingress-nginx.svc.cluster.local
+      hostNetwork: false
+      dnsPolicy: ClusterFirst
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
       containers:
         - name: cloudflared
-          # Security advisory remediation: use the patched Cloudflare release.
           image: cloudflare/cloudflared:2026.10.3
           imagePullPolicy: IfNotPresent
-          # Let cloudflared choose QUIC or HTTP/2 based on the node's actual
-          # outbound connectivity. Forcing HTTP/2 can break the tunnel when
-          # TCP/7844 is blocked even though UDP/7844 is available.
-          args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "0.0.0.0:2000", "run", "--dns-resolver-addrs", "172.23.128.1:53"]
+          args: ["tunnel", "--config", "/etc/cloudflared/config.yml", "--protocol", "auto", "--metrics", "0.0.0.0:2000", "run"]
           resources:
-            requests: { cpu: 50m, memory: 64Mi }
+            requests: { cpu: 50m, memory: 32Mi }
             limits:   { cpu: 200m, memory: 128Mi }
           livenessProbe:
             httpGet:
-              host: 127.0.0.1
               path: /ready
               port: 2000
             initialDelaySeconds: 20
@@ -56,7 +43,6 @@ spec:
             failureThreshold: 6
           readinessProbe:
             httpGet:
-              host: 127.0.0.1
               path: /ready
               port: 2000
             initialDelaySeconds: 10

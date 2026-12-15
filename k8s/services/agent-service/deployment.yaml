@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: agent-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-agent-service:b1d8d7078c9393f2655a05666eff587768e4d580
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-agent-service:09c66f7d3fd8a8a5fb8e5a2f18901995be91f103
           ports:
             - name: http
               containerPort: 8080
@@ -81,6 +81,16 @@ spec:
               value: https://auth.shopnoltd.dpdns.org/realms/shopnoltd
             - name: KEYCLOAK_AUDIENCE
               value: api-service
+            - name: MCP_AUDIENCE
+              value: shopno-agent-mcp
+            - name: MCP_REQUIRED_SCOPE
+              value: shopno-agent:read
+            # FastMCP is mounted at /mcp and serves Streamable HTTP at /mcp/.
+            # The slash is canonical; /mcp redirects and may downgrade to HTTP behind TLS termination.
+            - name: MCP_RESOURCE_URL
+              value: https://agent.shopnoltd.dpdns.org/mcp/
+            - name: MCP_ALLOWED_HOST
+              value: agent.shopnoltd.dpdns.org
             - name: UI_ORIGINS
               value: https://shopnoltd.dpdns.org
             - name: EXTENSION_IDS

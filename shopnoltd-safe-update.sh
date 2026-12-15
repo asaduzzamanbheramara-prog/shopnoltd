@@ -328,8 +328,7 @@ kubectl -n "$ARGO_NS" get application "$APP" \
 log "18. PUBLIC HEALTH CHECKS"
 
 HEALTH_URLS=(
-    "https://api.shopnoltd.dpdns.org/healthz"
-    "https://api.shopnoltd.dpdns.org/readyz"
+    "https://api.shopnoltd.dpdns.org/health"
     "https://remote.shopnoltd.dpdns.org/healthz"
 )
 

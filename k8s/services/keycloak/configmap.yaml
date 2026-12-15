@@ -27,6 +27,6 @@ data:
   KC_HEALTH_ENABLED: "true"
   KC_METRICS_ENABLED: "true"
   KC_PROXY_HEADERS: xforwarded
-  KC_HOSTNAME: auth.shopnoltd.dpdns.org
+  KC_HOSTNAME: https://auth.shopnoltd.dpdns.org
   KC_HOSTNAME_STRICT: "false"
   KC_BOOTSTRAP_ADMIN_USERNAME: admin

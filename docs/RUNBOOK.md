@@ -85,7 +85,7 @@ python scripts/test_stripe_webhook.py --secret "whsec_..."
 Health check endpoints:
 
 - https://api.shopnoltd.dpdns.org/health
-- https://billing.shopnoltd.dpdns.org/health
+- https://billing.shopnoltd.dpdns.org/healthz
 
 ## Backup suggestions
 

@@ -13,7 +13,7 @@ if str(REPO_ROOT / "shared" / "libraries" / "python") not in sys.path:
 from fastapi import HTTPException
 from sqlalchemy.dialects import postgresql
 
-from app.api.users import _find_email_owner, _normalize_email
+from app.api.users import _find_email_owner, _normalize_email, _require_verified_legacy_email
 
 
 class FakeResult:
@@ -89,3 +89,37 @@ def test_legacy_case_variant_duplicates_fail_closed():
         assert "administrator reconciliation" in exc.detail
     else:
         raise AssertionError("ambiguous case-insensitive email ownership must fail closed")
+
+
+
+def test_legacy_link_requires_keycloak_verified_email():
+    _require_verified_legacy_email(
+        {"email": "Legacy@Example.com", "email_verified": True},
+        "legacy@example.com",
+    )
+
+
+def test_legacy_link_rejects_unverified_email():
+    try:
+        _require_verified_legacy_email(
+            {"email": "legacy@example.com", "email_verified": False},
+            "legacy@example.com",
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 403
+        assert "verify your email" in exc.detail
+    else:
+        raise AssertionError("unverified email must not link a legacy account")
+
+
+def test_legacy_link_rejects_email_mismatch():
+    try:
+        _require_verified_legacy_email(
+            {"email": "different@example.com", "email_verified": True},
+            "legacy@example.com",
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 409
+        assert "does not match" in exc.detail
+    else:
+        raise AssertionError("a different verified email must not link the legacy account")

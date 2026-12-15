@@ -10,6 +10,8 @@ spec:
       app: remote-device-ui
   template:
     metadata:
+      annotations:
+        checksum/ui-source: live-device-automation-20261214
       labels:
         app: remote-device-ui
     spec:

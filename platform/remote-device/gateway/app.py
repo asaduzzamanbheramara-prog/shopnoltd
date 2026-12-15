@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 from jose import JWTError, jwt
 
@@ -13,10 +14,24 @@ app = FastAPI(
     version="3.2.0",
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://shopnoltd.dpdns.org", "https://devices.shopnoltd.dpdns.org"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+    max_age=600,
+)
+
 
 MESH_URL = os.getenv(
     "MESH_URL",
     "https://remote-engine.shopnoltd.dpdns.org",
+).rstrip("/")
+
+PORTAL_URL = os.getenv(
+    "PORTAL_URL",
+    "https://devices.shopnoltd.dpdns.org",
 ).rstrip("/")
 
 
@@ -169,6 +184,7 @@ async def registry_request(
     method: str,
     path: str,
     request: Request,
+    include_authorization: bool = False,
 ):
     body = await request.body()
 
@@ -186,6 +202,10 @@ async def registry_request(
 
         if value:
             headers[name] = value
+
+    if include_authorization and request.headers.get("Authorization"):
+        headers["Authorization"] = request.headers["Authorization"]
+
 
     try:
         async with httpx.AsyncClient(timeout=35.0) as client:
@@ -251,6 +271,13 @@ async def registry_control_request(
         ) from exc
 
     if parse_json:
+        if response.is_error:
+            try:
+                error_payload = response.json()
+                detail = error_payload.get("detail", error_payload) if isinstance(error_payload, dict) else error_payload
+            except ValueError:
+                detail = "registry request failed"
+            raise HTTPException(status_code=response.status_code, detail=detail)
         try:
             return response.json()
         except ValueError as exc:
@@ -345,10 +372,19 @@ async def connect(device_id: str, request: Request):
     if (
         not identity["is_platform_admin"]
         and device.get("owner_id") != identity["subject"]
+        and identity["subject"] not in (device.get("shared_user_ids") or [])
     ):
         raise HTTPException(
             status_code=404,
             detail="device not found",
+        )
+
+    if str(device.get("platform") or "").strip().lower() == "browser":
+        raise HTTPException(status_code=409, detail="Browser profiles cannot use MeshCentral; browser-session integration is not implemented.")
+    if str(device.get("platform") or "").strip().lower() in {"android", "ios", "termux"}:
+        raise HTTPException(
+            status_code=409,
+            detail="MeshCentral remote desktop is not supported for this mobile platform.",
         )
 
     node_id = device.get("meshcentral_node_id")
@@ -362,7 +398,7 @@ async def connect(device_id: str, request: Request):
     connect_url = (
         f"{MESH_URL}/?"
         + urlencode({
-            "node": node_id,
+            "gotonode": node_id,
             "viewmode": "11",
             "hide": "15",
         })
@@ -404,10 +440,19 @@ async def browser_connect(device_id: str, request: Request):
     if (
         not identity["is_platform_admin"]
         and device.get("owner_id") != identity["subject"]
+        and identity["subject"] not in (device.get("shared_user_ids") or [])
     ):
         raise HTTPException(
             status_code=404,
             detail="device not found",
+        )
+
+    if str(device.get("platform") or "").strip().lower() == "browser":
+        raise HTTPException(status_code=409, detail="Browser profiles cannot use MeshCentral; browser-session integration is not implemented.")
+    if str(device.get("platform") or "").strip().lower() in {"android", "ios", "termux"}:
+        raise HTTPException(
+            status_code=409,
+            detail="MeshCentral remote desktop is not supported for this mobile platform.",
         )
 
     node_id = device.get("meshcentral_node_id")
@@ -421,7 +466,7 @@ async def browser_connect(device_id: str, request: Request):
     connect_url = (
         f"{MESH_URL}/?"
         + urlencode({
-            "node": node_id,
+            "gotonode": node_id,
             "viewmode": "11",
             "hide": "15",
         })
@@ -447,15 +492,18 @@ async def list_devices(request: Request):
         parse_json=True,
     )
 
-    if identity["is_platform_admin"]:
-        return devices
-
-    return [
-        device
-        for device in devices
-        if isinstance(device, dict)
-        and device.get("owner_id") == identity["subject"]
-    ]
+    visible = []
+    for device in devices:
+        if not isinstance(device, dict):
+            continue
+        is_owner = device.get("owner_id") == identity["subject"]
+        is_shared = identity["subject"] in (device.get("shared_user_ids") or [])
+        if identity["is_platform_admin"] or is_owner or is_shared:
+            item = dict(device)
+            item["shared_access"] = bool(is_shared and not is_owner)
+            item.pop("shared_user_ids", None)
+            visible.append(item)
+    return visible
 
 
 @app.post("/api/devices")
@@ -490,11 +538,189 @@ async def create_device(
         sort_keys=True,
     ).encode()
 
-    return await registry_control_request(
+    created = await registry_control_request(
         "POST",
         "/api/devices",
         body,
+        parse_json=True,
     )
+    if isinstance(created, dict):
+        created.pop("enrollment_token", None)
+    return created
+
+
+@app.post("/api/devices/{device_id}/meshcentral-link")
+async def link_meshcentral_device(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="device not found")
+    if str(device.get("platform") or "").strip().lower() == "browser":
+        raise HTTPException(status_code=409, detail="Browser profiles cannot use MeshCentral; browser-session integration is not implemented.")
+    if str(device.get("platform") or "").strip().lower() in {"android", "ios", "termux"}:
+        raise HTTPException(status_code=409, detail="MeshCentral remote desktop is not supported for this mobile platform.")
+    try:
+        payload = await request.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid JSON body") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="JSON object required")
+    node_id = payload.get("meshcentral_node_id")
+    if not isinstance(node_id, str) or not node_id.strip() or len(node_id.strip()) > 500:
+        raise HTTPException(status_code=400, detail="a valid MeshCentral node ID is required")
+    link_payload = {"meshcentral_node_id": node_id.strip()}
+    mesh_id = payload.get("meshcentral_mesh_id")
+    if isinstance(mesh_id, str) and mesh_id.strip():
+        if len(mesh_id.strip()) > 500:
+            raise HTTPException(status_code=400, detail="MeshCentral mesh ID is too long")
+        link_payload["meshcentral_mesh_id"] = mesh_id.strip()
+    body = json.dumps(link_payload, separators=(",", ":"), sort_keys=True).encode()
+    return await registry_control_request("POST", f"/api/devices/{device_id}/meshcentral-link", body)
+
+
+@app.post("/api/devices/{device_id}/shares")
+async def create_device_share(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="device not found")
+    try:
+        payload = json.loads((await request.body()).decode("utf-8") or "{}")
+        hours = int(payload.get("expires_in_hours", 24)) if isinstance(payload, dict) else 24
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="invalid share request") from exc
+    if hours < 1 or hours > 168:
+        raise HTTPException(status_code=400, detail="share link expiry must be between 1 and 168 hours")
+    created = await registry_control_request(
+        "POST", f"/api/devices/{device_id}/shares",
+        json.dumps({"created_by": identity["subject"], "expires_in_hours": hours}).encode(),
+        parse_json=True,
+    )
+    share_url = PORTAL_URL + "/?share=" + created["token"]
+    return {"device_id": device_id, "share_url": share_url, "expires_at": created["expires_at"], "single_use": True}
+
+
+@app.post("/api/shares/redeem")
+async def redeem_device_share(request: Request):
+    identity = await verify_user(request)
+    try:
+        payload = json.loads((await request.body()).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="invalid JSON body") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("token"), str) or not payload["token"].strip():
+        raise HTTPException(status_code=400, detail="share token required")
+    device = await registry_control_request(
+        "POST", "/api/shares/redeem",
+        json.dumps({"token": payload["token"].strip(), "user_id": identity["subject"]}).encode(),
+        parse_json=True,
+    )
+    if isinstance(device, dict):
+        device.pop("shared_user_ids", None)
+        device["shared_access"] = True
+    return device
+
+
+@app.delete("/api/devices/{device_id}/shares/{shared_user_id}")
+async def revoke_device_share(device_id: str, shared_user_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="device not found")
+    return await registry_control_request("DELETE", f"/api/devices/{device_id}/shares/{shared_user_id}")
+
+
+@app.post("/api/devices/{device_id}/browser-session/pairing")
+async def create_browser_session_pairing(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or str(device.get("platform") or "").lower() != "browser" or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="browser profile not found")
+    body = await request.body()
+    if len(body) > 4096:
+        raise HTTPException(status_code=413, detail="browser session options too large")
+    return await registry_control_request("POST", f"/api/devices/{device_id}/browser-session/pairing", body or b"{}", parse_json=True)
+
+@app.get("/api/devices/{device_id}/browser-session")
+async def get_browser_session_status(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or str(device.get("platform") or "").lower() != "browser" or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="browser profile not found")
+    return {"device_id": device_id, "status": device.get("browser_session_status", "not_paired"), "last_seen": device.get("browser_session_last_seen")}
+
+@app.delete("/api/devices/{device_id}/browser-session")
+async def revoke_browser_session(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or str(device.get("platform") or "").lower() != "browser" or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="browser profile not found")
+    return await registry_control_request("DELETE", f"/api/devices/{device_id}/browser-session", parse_json=True)
+
+@app.post("/api/browser-session/consume")
+async def consume_browser_session(request: Request):
+    body = await request.body()
+    if len(body) > 4096:
+        raise HTTPException(status_code=413, detail="browser pairing request too large")
+    return await registry_request("POST", "/api/browser-session/consume", request)
+
+@app.post("/api/browser-session/heartbeat")
+async def browser_session_heartbeat(request: Request):
+    return await registry_request("POST", "/api/browser-session/heartbeat", request, include_authorization=True)
+
+@app.post("/api/devices/{device_id}/pairing")
+async def create_pairing_session(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="device not found")
+    if device.get("executor_enabled") is True:
+        raise HTTPException(status_code=409, detail="device is already enrolled")
+    try:
+        payload = await request.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid JSON body") from exc
+    platform = str(payload.get("platform") or device.get("platform") or "").strip().lower() if isinstance(payload, dict) else ""
+    if platform not in {"windows", "linux", "macos", "android"}:
+        raise HTTPException(status_code=400, detail="unsupported pairing platform")
+    body = json.dumps({"platform": platform, "created_by": identity["subject"]}, separators=(",", ":"), sort_keys=True).encode()
+    return await registry_control_request("POST", f"/api/devices/{device_id}/pairing", body, parse_json=True)
+
+
+@app.get("/api/devices/{device_id}/pairing")
+async def get_pairing_status(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="device not found")
+    return await registry_control_request("GET", f"/api/devices/{device_id}/pairing", parse_json=True)
+
+
+@app.delete("/api/devices/{device_id}/pairing")
+async def cancel_pairing_session(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="device not found")
+    return await registry_control_request("DELETE", f"/api/devices/{device_id}/pairing", parse_json=True)
+
+
+@app.post("/api/pairing/consume")
+async def consume_pairing_session(request: Request):
+    # The one-time pairing secret is sent only by the local bootstrapper over TLS.
+    # It is never returned to or stored by the browser after the pairing handoff.
+    body = await request.body()
+    if len(body) > 4096:
+        raise HTTPException(status_code=413, detail="pairing request too large")
+    return await registry_request("POST", "/api/pairing/consume", request)
 
 
 @app.post("/api/devices/{device_id}/enrollment-token")
@@ -649,6 +875,99 @@ async def executor_job_result(
     )
 
     return response
+
+
+# ------------------------------------------------------------
+# Owner-scoped live device diagnostics / automation
+# ------------------------------------------------------------
+
+READ_ONLY_DEVICE_OPERATIONS = {
+    "system.info",
+    "windows.info",
+    "wsl.info",
+    "k3s.info",
+    "k8s.pods",
+    "k8s.services",
+    "host.diagnostics",
+    "disk.status",
+    "memory.status",
+    "shopnoltd.health",
+    "remote-device.status",
+}
+
+
+async def owned_executor_device(device_id: str, request: Request) -> tuple[dict, dict]:
+    identity = await verify_user(request)
+    devices = await registry_control_request(
+        "GET",
+        "/api/devices",
+        parse_json=True,
+    )
+    device = next(
+        (item for item in devices if isinstance(item, dict) and item.get("id") == device_id),
+        None,
+    )
+    if device is None or (
+        not identity["is_platform_admin"]
+        and device.get("owner_id") != identity["subject"]
+    ):
+        raise HTTPException(status_code=404, detail="device not found")
+    if not device.get("executor_enabled"):
+        raise HTTPException(
+            status_code=409,
+            detail="device executor is not enrolled; connect the device agent first",
+        )
+    if str(device.get("platform") or "").strip().lower() not in {"windows", "linux", "macos"}:
+        raise HTTPException(
+            status_code=409,
+            detail="approved live diagnostics are currently available for enrolled Windows, Linux and macOS executors",
+        )
+    return identity, device
+
+
+@app.post("/api/devices/{device_id}/automation/jobs")
+async def create_device_automation_job(device_id: str, request: Request):
+    identity, device = await owned_executor_device(device_id, request)
+    try:
+        payload = await request.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid JSON body") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="JSON object required")
+    operation = payload.get("operation")
+    if operation not in READ_ONLY_DEVICE_OPERATIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="operation is not in the approved read-only device automation allowlist",
+        )
+    job = await registry_control_request(
+        "POST",
+        "/api/control/jobs",
+        json.dumps(
+            {
+                "device_id": device_id,
+                "operation": operation,
+                "created_by": identity["subject"],
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode(),
+        parse_json=True,
+    )
+    return job
+
+
+@app.get("/api/devices/{device_id}/automation/jobs/{job_id}")
+async def get_device_automation_job(device_id: str, job_id: str, request: Request):
+    await owned_executor_device(device_id, request)
+    job = await registry_control_request(
+        "GET",
+        f"/api/control/jobs/{job_id}",
+        parse_json=True,
+    )
+    if not isinstance(job, dict) or job.get("device_id") != device_id:
+        raise HTTPException(status_code=404, detail="automation job not found")
+    return job
 
 
 # ------------------------------------------------------------

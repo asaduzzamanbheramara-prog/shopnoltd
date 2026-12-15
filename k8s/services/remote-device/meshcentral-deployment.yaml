@@ -10,6 +10,8 @@ spec:
       app: meshcentral
   template:
     metadata:
+      annotations:
+        checksum/config-init: portal-framing-v2
       labels:
         app: meshcentral
     spec:
@@ -55,7 +57,7 @@ spec:
           resources:
             requests:
               cpu: 50m
-              memory: 256Mi
+              memory: 192Mi
             limits:
               cpu: 500m
               memory: 768Mi
