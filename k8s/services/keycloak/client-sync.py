@@ -216,6 +216,35 @@ def sync_mail_audience_mapper(token, client_uuid):
     sync_audience_mapper(token, client_uuid, canonical_name=MAIL_AUDIENCE_MAPPER_NAME, repair_name=MAIL_AUDIENCE_REPAIR_MAPPER_NAME, audience="mail-service")
 
 
+def remove_mcp_audience_mappers(token, client_uuid):
+    """Keep the dedicated MCP audience off general-purpose browser clients."""
+    code, mappers = request(
+        "GET",
+        f"/admin/realms/{REALM}/clients/{client_uuid}/protocol-mappers/models",
+        token=token,
+    )
+    if code != 200 or not isinstance(mappers, list):
+        raise RuntimeError(f"Unable to inspect MCP audience mappers on browser client (HTTP {code})")
+
+    for mapper in mappers:
+        if (
+            mapper.get("name") in {MCP_AUDIENCE_MAPPER_NAME, MCP_AUDIENCE_REPAIR_MAPPER_NAME}
+            and mapper.get("protocol") == "openid-connect"
+            and mapper.get("protocolMapper") == "oidc-audience-mapper"
+            and mapper.get("config", {}).get("included.custom.audience") == "shopno-agent-mcp"
+        ):
+            mapper_id = mapper.get("id")
+            if not mapper_id:
+                raise RuntimeError("Refusing to delete an MCP audience mapper without a stable Keycloak mapper ID")
+            delete_code, _ = request(
+                "DELETE",
+                f"/admin/realms/{REALM}/clients/{client_uuid}/protocol-mappers/models/{mapper_id}",
+                token=token,
+            )
+            if delete_code not in (204, 200):
+                raise RuntimeError(f"Unable to remove MCP audience from browser client (HTTP {delete_code})")
+
+
 def sync_client(token, client_id):
     config = CLIENT_CONFIG[client_id]
     required_redirect_uris = config["redirect_uris"]
@@ -241,8 +270,8 @@ def sync_client(token, client_id):
         sync_ai_audience_mapper(token, client_uuid)
         sync_storage_audience_mapper(token, client_uuid)
         sync_mail_audience_mapper(token, client_uuid)
-        sync_audience_mapper(token, client_uuid, canonical_name=MCP_AUDIENCE_MAPPER_NAME, repair_name=MCP_AUDIENCE_REPAIR_MAPPER_NAME, audience="shopno-agent-mcp")
-        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
+        remove_mcp_audience_mappers(token, client_uuid)
+        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service and mail-service JWT audiences; MCP audience isolated")
     else:
         payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}}
         code, _ = request("POST", f"/admin/realms/{REALM}/clients", token=token, body=payload)
@@ -256,9 +285,9 @@ def sync_client(token, client_id):
         sync_ai_audience_mapper(token, client_uuid)
         sync_storage_audience_mapper(token, client_uuid)
         sync_mail_audience_mapper(token, client_uuid)
-        sync_audience_mapper(token, client_uuid, canonical_name=MCP_AUDIENCE_MAPPER_NAME, repair_name=MCP_AUDIENCE_REPAIR_MAPPER_NAME, audience="shopno-agent-mcp")
+        remove_mcp_audience_mappers(token, client_uuid)
         print(f"[OK] created {client_id} client")
-        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
+        print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service and mail-service JWT audiences; MCP audience isolated")
 
 
 
