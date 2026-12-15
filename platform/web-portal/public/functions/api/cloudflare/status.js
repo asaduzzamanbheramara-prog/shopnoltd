@@ -61,7 +61,7 @@ function summarizeDns(records) {
 
 export async function onRequest({ request, env }) {
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405)
-  const supplied = request.headers.get('authorization')?.replace(/^Bearer\\s+/i, '') || ''
+  const supplied = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || ''
   if (!await sameSecret(supplied, env.SHOPNOLTD_CF_STATUS_TOKEN)) {
     return json({ error: 'unauthorized' }, 401)
   }
