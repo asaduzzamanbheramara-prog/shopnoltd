@@ -106,6 +106,36 @@ class DeviceAutomationPolicyTests(unittest.TestCase):
         self.assertNotIn("run_shell", names)
 
 
+class DeviceAutomationExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_device_list_is_scoped_to_owner(self):
+        rows = [
+            {"id": "pc-1", "owner_id": "user-a", "platform": "windows", "status": "offline", "executor_enabled": True},
+            {"id": "other-pc", "owner_id": "user-b", "platform": "windows", "status": "online", "executor_enabled": True},
+        ]
+        with mock.patch.object(main, "device_gateway_request", new=mock.AsyncMock(return_value=rows)):
+            result = await main.list_owned_devices({"sub": "user-a", "roles": []})
+        payload = __import__("json").loads(result)
+        self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["devices"][0]["id"], "pc-1")
+
+    async def test_device_diagnostic_never_submits_without_ui_approval(self):
+        request = mock.AsyncMock()
+        with mock.patch.object(main, "ask_approval", new=mock.AsyncMock(return_value=False)), \
+             mock.patch.object(main, "device_gateway_request", new=request):
+            result = await main.run_device_diagnostic(
+                {"sub": "user-a", "_access_token": "test-token"},
+                mock.AsyncMock(), "pc-1", "system.info",
+            )
+        self.assertIn("denied", result.lower())
+        request.assert_not_awaited()
+
+    async def test_device_diagnostic_rejects_arbitrary_operation(self):
+        with self.assertRaisesRegex(ValueError, "fixed read-only allowlist"):
+            await main.run_device_diagnostic(
+                {"sub": "user-a"}, mock.AsyncMock(), "pc-1", "powershell.exec",
+            )
+
+
 class ModelFailoverTests(unittest.TestCase):
     def setUp(self):
         self.previous = dict(main.model_cooldowns)
