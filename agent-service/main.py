@@ -889,7 +889,7 @@ async def ui_socket(ws: WebSocket):
                     fresh = await verify_token(refreshed_token)
                     if fresh["sub"] != user: raise ValueError("different user")
                     claims["_access_token"] = refreshed_token
-                    claims["_deadline"] = time.time() + UI_MAX_SECONDS
+                    claims["_deadline"] = socket_auth_deadline(fresh, "ui")
                     await ws.send_json({"type": "auth_ok"})
                 except Exception:
                     await ws.close(code=4401); return
