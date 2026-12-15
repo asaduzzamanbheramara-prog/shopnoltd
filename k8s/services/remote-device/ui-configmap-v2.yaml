@@ -85,12 +85,17 @@ data:
       if(!device){if(panel)panel.textContent='Device not found. Refresh and try again.';return}
       const platform=String(device.platform||'').toLowerCase();
       if(!['windows','linux'].includes(platform)){if(panel)panel.textContent='Secure Auto Connect currently supports Windows and Linux/WSL only.';return}
-      if(!token()){showLogin();return}
+      const accessToken=token();if(!accessToken){showLogin();return}
       if(!confirm('Prepare a one-time secure setup download for '+device.name+' ('+platform+')? Windows: right-click the downloaded CMD and choose Run as administrator. Linux/WSL: run the downloaded SH from your normal WSL user shell.'))return;
-      const form=document.createElement('form');form.method='POST';form.action='/api/devices/'+encodeURIComponent(deviceId)+'/setup-download';form.enctype='application/x-www-form-urlencoded';form.style.display='none';
-      const input=document.createElement('input');input.type='hidden';input.name='access_token';input.value=token();form.appendChild(input);
-      document.body.appendChild(form);form.submit();form.remove();
-      if(panel)panel.innerHTML="<div class='card'><b>Secure setup download requested</b><p>The browser receives a server-generated attachment; the pairing credential is never returned to page JavaScript. Keep the downloaded file private. Windows requires Run as administrator; Linux/WSL should run as your normal WSL user.</p></div>";
+      if(panel)panel.textContent='Preparing secure setup download…';
+      try{
+        const response=await fetch('/api/devices/'+encodeURIComponent(deviceId)+'/setup-download',{method:'POST',headers:{Authorization:'Bearer '+accessToken,Accept:'application/octet-stream'},cache:'no-store',credentials:'same-origin'});
+        if(!response.ok){const raw=await response.text();let detail=raw;try{detail=JSON.parse(raw).detail||raw}catch(_){}throw Error(detail||'Setup download failed (HTTP '+response.status+').')}
+        const artifact=await response.blob(),objectUrl=URL.createObjectURL(artifact),link=document.createElement('a');
+        link.href=objectUrl;link.download=platform==='windows'?'Shopnoltd-Windows-Setup.cmd':'Shopnoltd-Linux-WSL-Setup.sh';
+        link.style.display='none';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
+        if(panel)panel.innerHTML="<div class='card'><b>Secure setup download ready</b><p>The server returned a no-store setup attachment. The pairing secret is not placed in a JSON response, URL, form field, or page text. Keep the downloaded file private. Windows requires Run as administrator; Linux/WSL should run as your normal WSL user.</p></div>";
+      }catch(error){if(panel)panel.textContent='Secure setup failed: '+(error?.message||'Unknown error');}
     }
     function copyDevicePageLink(){const link="https://devices.shopnoltd.dpdns.org/";if(navigator.clipboard?.writeText){navigator.clipboard.writeText(link).then(()=>alert("Shopnoltd device connection link copied.")).catch(()=>prompt("Copy this link:",link))}else prompt("Copy this link:",link)}
     function showPlatformGuide(){
