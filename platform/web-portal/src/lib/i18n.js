@@ -55,19 +55,20 @@ export function sortByLocale(items,getLabel=item=>item?.name??'',locale='en') {
  return [...items].sort((a,b)=>collator.compare(getLabel(a),getLabel(b)))
 }
 
-export function formatDateTime(value, locale = getLocale(), options = {}) {
+export function formatDateTime(value, locale = getRegionalPreferences().locale, options = {}) {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', ...options }).format(date)
+  const preferences = getRegionalPreferences()
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: preferences.timezone, ...options }).format(date)
 }
 
-export function formatNumber(value, locale = getLocale(), options = {}) {
+export function formatNumber(value, locale = getRegionalPreferences().locale, options = {}) {
   const number = Number(value)
   if (!Number.isFinite(number)) return ''
   return new Intl.NumberFormat(locale, options).format(number)
 }
 
-export function formatCurrency(value, currency = 'USD', locale = getLocale(), options = {}) {
+export function formatCurrency(value, currency = getRegionalPreferences().currency, locale = getRegionalPreferences().locale, options = {}) {
   const number = Number(value)
   if (!Number.isFinite(number)) return ''
   return new Intl.NumberFormat(locale, { style: 'currency', currency, ...options }).format(number)
@@ -95,10 +96,11 @@ export function getRegionalPreferences() {
 }
 export function setRegionalPreferences({ country, timezone, currency } = {}) {
   const supported = SUPPORTED_COUNTRIES.find(item => item.code === country) || SUPPORTED_COUNTRIES[0]
+  const countryChanged = typeof country === 'string'
   const next = {
     country: supported.code,
-    timezone: typeof timezone === 'string' && timezone ? timezone : supported.timezone,
-    currency: typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : supported.currency,
+    timezone: typeof timezone === 'string' && timezone ? timezone : (countryChanged ? supported.timezone : getRegionalPreferences().timezone),
+    currency: typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : (countryChanged ? supported.currency : getRegionalPreferences().currency),
     locale: supported.code === 'US' ? 'en-US' : 'en-BD',
   }
   if (typeof window !== 'undefined') {
