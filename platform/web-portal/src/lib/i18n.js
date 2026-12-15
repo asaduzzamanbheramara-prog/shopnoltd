@@ -72,3 +72,51 @@ export function formatCurrency(value, currency = 'USD', locale = getLocale(), op
   if (!Number.isFinite(number)) return ''
   return new Intl.NumberFormat(locale, { style: 'currency', currency, ...options }).format(number)
 }
+
+
+const COUNTRY_STORAGE_KEY = 'shopno_country'
+const TIMEZONE_STORAGE_KEY = 'shopno_timezone'
+const CURRENCY_STORAGE_KEY = 'shopno_currency'
+const CHANGE_PREFERENCES_EVENT = 'shopno:regional-preferences-change'
+export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({ country: 'US', timezone: 'America/New_York', currency: 'USD', locale: 'en-US' })
+export const SUPPORTED_COUNTRIES = Object.freeze([{ code: 'US', label: 'United States', timezone: 'America/New_York', currency: 'USD' }, { code: 'BD', label: 'Bangladesh', timezone: 'Asia/Dhaka', currency: 'BDT' }])
+export function getRegionalPreferences() {
+  if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
+  try {
+    const country = window.localStorage.getItem(COUNTRY_STORAGE_KEY) || DEFAULT_REGIONAL_PREFERENCES.country
+    const supported = SUPPORTED_COUNTRIES.find(item => item.code === country) || SUPPORTED_COUNTRIES[0]
+    return {
+      country: supported.code,
+      timezone: window.localStorage.getItem(TIMEZONE_STORAGE_KEY) || supported.timezone,
+      currency: window.localStorage.getItem(CURRENCY_STORAGE_KEY) || supported.currency,
+      locale: supported.code === 'US' ? 'en-US' : 'en-BD',
+    }
+  } catch { return DEFAULT_REGIONAL_PREFERENCES }
+}
+export function setRegionalPreferences({ country, timezone, currency } = {}) {
+  const supported = SUPPORTED_COUNTRIES.find(item => item.code === country) || SUPPORTED_COUNTRIES[0]
+  const next = {
+    country: supported.code,
+    timezone: typeof timezone === 'string' && timezone ? timezone : supported.timezone,
+    currency: typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : supported.currency,
+    locale: supported.code === 'US' ? 'en-US' : 'en-BD',
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(COUNTRY_STORAGE_KEY, next.country)
+      window.localStorage.setItem(TIMEZONE_STORAGE_KEY, next.timezone)
+      window.localStorage.setItem(CURRENCY_STORAGE_KEY, next.currency)
+    } catch {}
+    window.dispatchEvent(new Event(CHANGE_PREFERENCES_EVENT))
+  }
+  return next
+}
+export function useRegionalPreferences() {
+  const [preferences, setPreferences] = useState(getRegionalPreferences)
+  useEffect(() => {
+    const update = () => setPreferences(getRegionalPreferences())
+    window.addEventListener(CHANGE_PREFERENCES_EVENT, update)
+    return () => window.removeEventListener(CHANGE_PREFERENCES_EVENT, update)
+  }, [])
+  return preferences
+}
