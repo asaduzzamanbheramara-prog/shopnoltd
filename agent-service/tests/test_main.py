@@ -26,20 +26,35 @@ class BrowserConnectionStatusTests(unittest.TestCase):
             main.extensions.pop("user-a", None)
             self.assertEqual(
                 main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False},
+                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False, "browser_runtime_status": "unavailable", "browser_runtime_error": None},
             )
             with mock.patch.dict(main.extensions, {"user-a": object()}):
                 self.assertEqual(
                     main.browser_connection_status("user-a"),
-                    {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
+                    {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True, "browser_runtime_status": "ready", "browser_runtime_error": None},
                 )
 
-    def test_isolated_browser_backend_does_not_require_extension(self):
-        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
-            self.assertEqual(
-                main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
-            )
+    def test_local_browser_is_not_reported_ready_before_runtime_verification(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "unverified", "error": None}}):
+            status = main.browser_connection_status("user-a")
+            self.assertEqual(status["browser_backend"], "isolated")
+            self.assertFalse(status["browser_transport_available"])
+            self.assertEqual(status["browser_runtime_status"], "unverified")
+
+    def test_local_browser_is_reported_ready_only_after_successful_launch(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "ready", "error": None}}):
+            status = main.browser_connection_status("user-a")
+            self.assertTrue(status["browser_transport_available"])
+            self.assertEqual(status["browser_runtime_status"], "ready")
+
+    def test_failed_local_browser_runtime_is_not_reported_ready(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "unavailable", "error": "BrowserType"}}):
+            status = main.browser_connection_status("user-a")
+            self.assertFalse(status["browser_transport_available"])
+            self.assertEqual(status["browser_runtime_error"], "BrowserType")
 
 
 class BrowserArgumentTests(unittest.TestCase):
@@ -74,6 +89,74 @@ class BrowserArgumentTests(unittest.TestCase):
     def test_rejects_unknown_browser_action(self):
         with self.assertRaisesRegex(ValueError, "unknown browser action"):
             main.clean_browser_args({"action": "download_all_secrets"})
+
+
+class DeviceAutomationPolicyTests(unittest.TestCase):
+    def test_device_operation_allowlist_is_read_only_and_fixed(self):
+        self.assertIn("system.info", main.DEVICE_READ_ONLY_OPERATIONS)
+        self.assertIn("host.diagnostics", main.DEVICE_READ_ONLY_OPERATIONS)
+        self.assertNotIn("shell", main.DEVICE_READ_ONLY_OPERATIONS)
+        self.assertNotIn("powershell", main.DEVICE_READ_ONLY_OPERATIONS)
+        self.assertNotIn("file.delete", main.DEVICE_READ_ONLY_OPERATIONS)
+
+    def test_device_tools_are_registered_without_arbitrary_shell(self):
+        names = {item["function"]["name"] for item in main.TOOLS}
+        self.assertIn("list_devices", names)
+        self.assertIn("device_diagnostic", names)
+        self.assertIn("device_job_status", names)
+        self.assertNotIn("run_shell", names)
+
+
+class DeviceAutomationExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_device_list_is_scoped_to_owner(self):
+        rows = [
+            {"id": "pc-1", "owner_id": "user-a", "platform": "windows", "status": "offline", "executor_enabled": True},
+            {"id": "other-pc", "owner_id": "user-b", "platform": "windows", "status": "online", "executor_enabled": True},
+        ]
+        with mock.patch.object(main, "device_gateway_request", new=mock.AsyncMock(return_value=rows)):
+            result = await main.list_owned_devices({"sub": "user-a", "roles": []})
+        payload = __import__("json").loads(result)
+        self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["devices"][0]["id"], "pc-1")
+
+    async def test_device_list_includes_gateway_authorized_shared_devices(self):
+        rows = [
+            {"id": "owned-pc", "owner_id": "user-a", "platform": "windows", "status": "online", "executor_enabled": True},
+            {"id": "shared-pc", "owner_id": "user-b", "shared_access": True, "platform": "windows", "status": "online", "executor_enabled": True},
+            {"id": "private-pc", "owner_id": "user-c", "platform": "windows", "status": "online", "executor_enabled": True},
+        ]
+        with mock.patch.object(main, "device_gateway_request", new=mock.AsyncMock(return_value=rows)):
+            result = await main.list_owned_devices({"sub": "user-a", "roles": []})
+        payload = __import__("json").loads(result)
+        self.assertEqual({item["id"] for item in payload["devices"]}, {"owned-pc", "shared-pc"})
+
+    async def test_device_diagnostic_never_submits_without_ui_approval(self):
+        request = mock.AsyncMock(return_value=[{"id": "pc-1", "owner_id": "user-a", "status": "online"}])
+        with mock.patch.object(main, "ask_approval", new=mock.AsyncMock(return_value=False)), \
+             mock.patch.object(main, "device_gateway_request", new=request):
+            result = await main.run_device_diagnostic(
+                {"sub": "user-a", "_access_token": "test-token"},
+                mock.AsyncMock(), "pc-1", "system.info",
+            )
+        self.assertIn("denied", result.lower())
+        request.assert_awaited_once_with({"sub": "user-a", "_access_token": "test-token"}, "GET", "/api/devices")
+
+    async def test_shared_device_is_view_only_and_never_requests_approval(self):
+        gateway = mock.AsyncMock(return_value=[{"id": "shared-pc", "owner_id": "user-b", "shared_access": True, "status": "online"}])
+        approval = mock.AsyncMock(return_value=True)
+        claims = {"sub": "user-a", "_access_token": "test-token", "roles": []}
+        with mock.patch.object(main, "device_gateway_request", new=gateway), \
+             mock.patch.object(main, "ask_approval", new=approval):
+            result = await main.run_device_diagnostic(claims, mock.AsyncMock(), "shared-pc", "system.info")
+        self.assertIn("view-only", result)
+        approval.assert_not_awaited()
+        gateway.assert_awaited_once_with(claims, "GET", "/api/devices")
+
+    async def test_device_diagnostic_rejects_arbitrary_operation(self):
+        with self.assertRaisesRegex(ValueError, "fixed read-only allowlist"):
+            await main.run_device_diagnostic(
+                {"sub": "user-a"}, mock.AsyncMock(), "pc-1", "powershell.exec",
+            )
 
 
 class ModelFailoverTests(unittest.TestCase):
@@ -249,3 +332,56 @@ class AffmineInspectionRoutingTests(unittest.TestCase):
         self.assertIn("draft: 12", summary)
         self.assertIn("Incentive-enabled offers: 0", summary)
         self.assertIn("No sync", summary)
+
+
+class PerUserBrowserRuntimeIsolationTests(unittest.TestCase):
+    def test_one_users_browser_failure_does_not_override_another_users_ready_state(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "ready", "error": None}, "user-b": {"status": "unavailable", "error": "BrowserType"}}, clear=True):
+            self.assertTrue(main.browser_connection_status("user-a")["browser_transport_available"])
+            self.assertFalse(main.browser_connection_status("user-b")["browser_transport_available"])
+            self.assertEqual(main.browser_connection_status("user-b")["browser_runtime_error"], "BrowserType")
+
+    def test_connected_extension_is_reported_as_the_active_browser_backend(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), \
+             mock.patch.dict(main.extensions, {"user-a": mock.AsyncMock()}, clear=True), \
+             mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "unavailable", "error": "BrowserType"}}, clear=True):
+            status = main.browser_connection_status("user-a")
+        self.assertTrue(status["extension_connected"])
+        self.assertTrue(status["browser_transport_available"])
+        self.assertEqual(status["browser_backend"], "extension")
+        self.assertEqual(status["browser_runtime_status"], "ready")
+
+class BrowserExtensionRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_connected_extension_receives_actions_before_isolated_chromium(self):
+        extension_action = mock.AsyncMock(return_value='{"ok": true}')
+        isolated_session = mock.AsyncMock()
+        with mock.patch.object(main, "BROWSER_MODE", "local"), \
+             mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.dict(main.extensions, {"user-a": mock.AsyncMock()}, clear=True), \
+             mock.patch.object(main, "_extension_browser_action", new=extension_action), \
+             mock.patch.object(main, "_get_browser_session", new=isolated_session):
+            result = await main.browser_action(
+                "user-a", mock.AsyncMock(), {"action": "open", "url": "https://shopnoltd.dpdns.org"}
+            )
+        self.assertIn("ok", result)
+        extension_action.assert_awaited_once()
+        isolated_session.assert_not_awaited()
+
+
+class BrowserSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_closing_session_clears_verified_readiness(self):
+        user = "browser-user"
+        context = mock.AsyncMock()
+        browser = mock.AsyncMock()
+        playwright = mock.AsyncMock()
+        main.browser_sessions[user] = {"context": context, "browser": browser, "playwright": playwright}
+        main.browser_runtime_state[user] = {"status": "ready", "error": None}
+        await main.browser_semaphore.acquire()
+        try:
+            await main.close_browser_session(user)
+            self.assertNotIn(user, main.browser_sessions)
+            self.assertEqual(main.browser_runtime_state[user]["status"], "unverified")
+        finally:
+            if user in main.browser_sessions:
+                main.browser_sessions.pop(user, None)
+                main.browser_semaphore.release()

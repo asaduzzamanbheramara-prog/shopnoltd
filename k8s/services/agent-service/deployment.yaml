@@ -81,6 +81,8 @@ spec:
               value: "1"
             - name: AI_MODEL_CATALOG_URL
               value: http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models
+            - name: DEVICE_GATEWAY_URL
+              value: https://devices.shopnoltd.dpdns.org
             - name: KEYCLOAK_ISSUER
               value: https://auth.shopnoltd.dpdns.org/realms/shopnoltd
             - name: KEYCLOAK_AUDIENCE
