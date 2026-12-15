@@ -13,6 +13,28 @@ import main
 
 
 class BrowserRequestGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejects_private_dns_answer_during_navigation(self):
+        class Request:
+            url = "https://attacker.example/redirected"
+
+        class Route:
+            request = Request()
+            aborted = False
+            continued = False
+
+            async def abort(self, reason):
+                self.aborted = True
+
+            async def continue_(self):
+                self.continued = True
+
+        private_answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443))]
+        route = Route()
+        with patch("main.socket.getaddrinfo", return_value=private_answer):
+            await main.guard_browser_request(route)
+        self.assertTrue(route.aborted)
+        self.assertFalse(route.continued)
+
     async def test_rejects_non_http_scheme_requests(self):
         class Request:
             url = "file:///etc/passwd"
@@ -60,6 +82,15 @@ class BrowserArgumentTests(unittest.TestCase):
         with patch("main.socket.getaddrinfo", return_value=private_answer):
             with self.assertRaisesRegex(ValueError, "private and non-global"):
                 main.validate_public_http_url("http://attacker.example/")
+
+    def test_rejects_hostname_if_any_dns_answer_is_non_global(self):
+        mixed_answers = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fd00::8", 443, 0, 0)),
+        ]
+        with patch("main.socket.getaddrinfo", return_value=mixed_answers):
+            with self.assertRaisesRegex(ValueError, "private and non-global"):
+                main.validate_public_http_url("https://mixed.example/")
 
     def test_rejects_hostname_when_dns_resolution_fails(self):
         with patch("main.socket.getaddrinfo", side_effect=socket.gaierror("no answer")):
