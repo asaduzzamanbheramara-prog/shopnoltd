@@ -143,7 +143,11 @@ async def authenticate(ws: WebSocket, kind: str) -> dict | None:
             # Authentication rejection is best-effort if the peer has disconnected.
             pass
         return None
-    claims["_deadline"] = time.time() + (UI_MAX_SECONDS if kind == "ui" else EXT_MAX_SECONDS)
+    socket_deadline = time.time() + (UI_MAX_SECONDS if kind == "ui" else EXT_MAX_SECONDS)
+    token_expiry = claims.get("exp")
+    if isinstance(token_expiry, (int, float)):
+        socket_deadline = min(socket_deadline, float(token_expiry))
+    claims["_deadline"] = socket_deadline
     try:
         await ws.send_json({"type": "auth_ok"})
     except (WebSocketDisconnect, RuntimeError):
