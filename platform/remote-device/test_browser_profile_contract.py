@@ -80,7 +80,7 @@ class BrowserProfileContractTests(unittest.TestCase):
             start = source.index("READ_ONLY_DEVICE_OPERATIONS = {")
             end = source.index("async def owned_executor_device", start)
             self.assertIn('"browser.discovery"', source[start:end])
-        self.assertIn('"browser.discovery"', AGENT_WORKSPACE)
+        self.assertIn("'browser.discovery'", AGENT_WORKSPACE)
         self.assertIn("DIAGNOSTIC_OPERATIONS", AUTOMATION_CENTER)
         self.assertIn("browser.discovery", AUTOMATION_CENTER)
         self.assertIn("supportsBrowserDiscovery = selectedPlatform === 'windows'", AUTOMATION_CENTER)
