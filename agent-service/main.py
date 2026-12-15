@@ -108,6 +108,17 @@ async def verify_token(token: str) -> dict:
     return claims
 
 
+def socket_auth_deadline(claims: dict, kind: str) -> float:
+    """Never keep an authenticated socket alive beyond the bearer token's expiry."""
+    now = time.time()
+    max_seconds = UI_MAX_SECONDS if kind == "ui" else EXT_MAX_SECONDS
+    deadline = now + max_seconds
+    token_expiry = claims.get("exp")
+    if isinstance(token_expiry, (int, float)):
+        deadline = min(deadline, float(token_expiry))
+    return deadline
+
+
 async def authenticate(ws: WebSocket, kind: str) -> dict | None:
     """Origin check BEFORE the handshake, then token check from the FIRST message.
 
@@ -143,11 +154,7 @@ async def authenticate(ws: WebSocket, kind: str) -> dict | None:
             # Authentication rejection is best-effort if the peer has disconnected.
             pass
         return None
-    socket_deadline = time.time() + (UI_MAX_SECONDS if kind == "ui" else EXT_MAX_SECONDS)
-    token_expiry = claims.get("exp")
-    if isinstance(token_expiry, (int, float)):
-        socket_deadline = min(socket_deadline, float(token_expiry))
-    claims["_deadline"] = socket_deadline
+    claims["_deadline"] = socket_auth_deadline(claims, kind)
     try:
         await ws.send_json({"type": "auth_ok"})
     except (WebSocketDisconnect, RuntimeError):
