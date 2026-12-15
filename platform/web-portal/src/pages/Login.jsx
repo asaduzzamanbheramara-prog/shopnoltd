@@ -80,7 +80,7 @@ export default function Login() {
       <div style={{ display: 'grid', gap: 10 }}>
         {PROVIDERS.map((provider) => (
           <button key={provider.id} onClick={() => continueLogin(provider.id, true)} style={{ width: '100%', padding: 13, border: '1px solid #cbd5e1', borderRadius: 8, background: 'white', color: '#0f172a', fontSize: 15, cursor: 'pointer' }}>
-            <strong style={{ marginRight: 8 }}>{provider.icon}</strong>{provider.label}
+            <strong style={{ marginRight: 8 }}>{provider.icon}</strong>{translate(provider.label, locale)}
           </button>
         ))}
       </div>
