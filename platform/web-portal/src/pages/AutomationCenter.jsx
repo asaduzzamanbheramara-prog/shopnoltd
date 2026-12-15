@@ -101,6 +101,7 @@ const DIAGNOSTIC_OPERATIONS = [
   ['memory.status', 'Memory usage'],
   ['shopnoltd.health', 'Shopnoltd health checks'],
   ['remote-device.status', 'Remote-device health'],
+  ['host.diagnostics', 'Windows + Ubuntu host resource audit (read-only)'],
 ]
 
 async function deviceRequest(path, options = {}) {
@@ -286,7 +287,7 @@ function ComputerDiagnostics() {
         </div>
         {job.result && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 340, overflow: 'auto', padding: 12, borderRadius: 8, background: 'var(--surface-muted, #f8fafc)', fontSize: 12, marginBottom: 0 }}>{JSON.stringify(job.result, null, 2)}</pre>}
       </div>}
-      <p style={{ ...muted, marginBottom: 0, marginTop: 12 }}>Files, interactive terminal, process changes এবং screen/input control এখনো এই interface-এ enabled নয়। এগুলোর জন্য পৃথক অনুমতি, সীমাবদ্ধতা ও audit controls প্রয়োজন।</p>
+      <p style={{ ...muted, marginBottom: 0, marginTop: 12 }}>এই host audit Windows ও Ubuntu/WSL2-এর memory, disk, top-process এবং K3s node summary read-only ভাবে দেখায়। Arbitrary terminal commands, file edits, process termination এবং screen/input control এখনো বন্ধ—এগুলোর জন্য পৃথক sandbox, অনুমতি ও audit controls প্রয়োজন।</p>
     </section>
   )
 }
