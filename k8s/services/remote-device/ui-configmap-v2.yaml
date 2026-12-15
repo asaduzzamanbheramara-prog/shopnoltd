@@ -112,6 +112,8 @@ data:
     function showConnectionGuide(device){
       const platform=String(device.platform||"other").toLowerCase();
       const guides={
+        macos:"macOS profile created. Secure native Auto Connect is not enabled yet; no installer or pairing grant will be issued until a signed, tested macOS connector is available.",
+        android:"Android profile created. Current Android/Termux support is limited and is not enrolled by this secure Windows/Linux setup flow. Phone screen capture and touch input are not implemented.",
         ios:"iPhone/iPad profile created. Native iOS integration is not available yet. A future signed Shopnoltd app will use Apple's user-started Screen Broadcast; background remote control and unattended touch input are not supported.",
         android_tv:"Android TV / Google TV profile created. A signed TV app or explicitly authorized ADB integration must be built and validated for this model.",
         tizen_tv:"Samsung Tizen TV profile created. A signed Samsung TV app and model-specific validation are required; no installer is available yet.",
@@ -129,7 +131,7 @@ data:
       if(!device){alert("Device not found. Refresh and try again.");return}
       const platform=String(device.platform||"other").toLowerCase();
       if(platform==="browser"){pairBrowser(encodeURIComponent(deviceId));return}
-      if(["windows","linux","macos","android"].includes(platform)){prepareAutoConnect(encodeURIComponent(deviceId));return}
+      if(["windows","linux"].includes(platform)){prepareAutoConnect(encodeURIComponent(deviceId));return}
       showConnectionGuide(device);
     }
     async function loadDevices(){try{devices=await(await api("/api/devices")).json();render()}catch(e){if(!["Authentication required","Authentication expired"].includes(e.message))document.getElementById("devices").innerHTML=`<div class='card'><h2>Device service unavailable</h2><p>${esc(e.message)}</p></div>`}}
@@ -183,8 +185,9 @@ data:
       const p=String(d.platform||"other").toLowerCase();
       if(d.executor_enabled&&d.status==="online")return {state:"Connected",detail:"Executor enrolled; approved diagnostics available.",action:"Review device"};
       if(p==="browser")return {state:d.browser_session_status==="connected"?"Browser paired":"Browser pairing required",detail:"Current extension reports session presence only; tab control is not implemented.",action:"Pair browser"};
-      if(["windows","linux","macos"].includes(p))return {state:d.executor_enabled?"Executor enrolled":"Setup required",detail:"Native executor pairing is available. Live desktop screen separately requires MeshCentral agent linkage.",action:"Prepare desktop setup"};
-      if(p==="android")return {state:"Limited Android support",detail:"Termux heartbeat and diagnostics only; phone live screen/input are not implemented.",action:"Prepare Android setup"};
+      if(["windows","linux"].includes(p))return {state:d.executor_enabled?"Executor enrolled":"Setup required",detail:"Secure native setup download is available. Live desktop screen separately requires MeshCentral agent linkage.",action:"Prepare desktop setup"};
+      if(p==="macos")return {state:"Profile only",detail:"Secure native Auto Connect is not enabled for macOS yet; no installer will be issued.",action:"View requirements"};
+      if(p==="android")return {state:"Limited Android support",detail:"Termux heartbeat and diagnostics are not currently enrolled through this secure setup flow; phone live screen/input are not implemented.",action:"View requirements"};
       if(p==="ios")return {state:"Native integration required",detail:"iOS background agent and live screen require an Apple-approved app; not available yet.",action:"View requirements"};
       if(["android_tv","tizen_tv","webos_tv","roku_tv"].includes(p))return {state:"TV integration required",detail:"Requires a signed vendor-specific app or approved integration.",action:"View requirements"};
       if(p==="render_service")return {state:"Cloud service profile",detail:"Connect through scoped service APIs, metrics and logs—not a desktop screen.",action:"View requirements"};
