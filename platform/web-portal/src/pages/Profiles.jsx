@@ -56,8 +56,8 @@ export default function Profiles() {
         const url = window.location.origin + '/profile-share/' + card.path.split('/').pop()
         return <article key={card.path} style={{ padding: 24, border: '1px solid #e2e8f0', borderRadius: 18, background: 'white', boxShadow: '0 3px 12px rgba(15,23,42,.06)' }}>
           <div style={{ fontSize: 38 }}>{card.icon}</div><h2>{card.title}</h2><p style={{ color: '#64748b', lineHeight: 1.65 }}>{card.text}</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, marginTop: 18 }}><Link to={card.path} style={{ padding: '10px 14px', borderRadius: 9, background: '#0284c7', color: 'white', textDecoration: 'none', fontWeight: 800 }}{translate('Open profile', locale)}</Link><a href={card.pdf} download style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #0284c7', color: '#0369a1', textDecoration: 'none', fontWeight: 800 }}>{translate('Download PDF', locale)}</a><button type="button" onClick={() => shareProfile(url, card.title)} style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #0284c7', background: 'white', color: '#0369a1', fontWeight: 800, cursor: 'pointer' }}>↗ Share</button></div>
-          <div style={{ marginTop: 20, paddingTop: 18, borderTop: '1px solid #e2e8f0', textAlign: 'center' }}><img src={qrUrl(url)} alt={'QR code for ' + card.title} width="180" height="180" loading="lazy" style={{ maxWidth: '100%', height: 'auto', borderRadius: 10 }} /><div style={{ color: '#64748b', fontSize: 13, marginTop: 8 }}>{translate('Scan to open this profile', locale)}</div></div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, marginTop: 18 }}><Link to={card.path} style={{ padding: '10px 14px', borderRadius: 9, background: '#0284c7', color: 'white', textDecoration: 'none', fontWeight: 800 }}>{translate('Open profile', locale)}</Link><a href={card.pdf} download style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #0284c7', color: '#0369a1', textDecoration: 'none', fontWeight: 800 }}>{translate('Download PDF', locale)}</a><button type="button" onClick={() => shareProfile(url, card.title)} style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #0284c7', background: 'white', color: '#0369a1', fontWeight: 800, cursor: 'pointer' }}>{translate('Share', locale)} ↗</button></div>
+          <div style={{ marginTop: 20, paddingTop: 18, borderTop: '1px solid #e2e8f0', textAlign: 'center' }}><img src={qrUrl(url)} alt={translate('QR code for', locale) + ' ' + card.title} width="180" height="180" loading="lazy" style={{ maxWidth: '100%', height: 'auto', borderRadius: 10 }} /><div style={{ color: '#64748b', fontSize: 13, marginTop: 8 }}>{translate('Scan to open this profile', locale)}</div></div>
         </article>
       })}
     </div>
@@ -77,7 +77,7 @@ export default function Profiles() {
             {profile.location && <small style={{ color: '#64748b' }}>{profile.location}</small>}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
               <Link to={'/profile-view/' + profile.slug} style={{ padding: '9px 12px', borderRadius: 8, background: '#0284c7', color: 'white', textDecoration: 'none', fontWeight: 700 }}>{translate('View profile & videos', locale)}</Link>
-              <button type="button" onClick={() => shareProfile(url, profile.display_name)} style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #0284c7', background: 'white', color: '#0369a1', fontWeight: 700, cursor: 'pointer' }}>Share</button>
+              <button type="button" onClick={() => shareProfile(url, profile.display_name)} style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid #0284c7', background: 'white', color: '#0369a1', fontWeight: 700, cursor: 'pointer' }}>{translate('Share', locale)}</button>
             </div>
           </article>
         })}
