@@ -675,22 +675,14 @@ async def browser_session_heartbeat(request: Request):
 
 @app.post("/api/devices/{device_id}/pairing")
 async def create_pairing_session(device_id: str, request: Request):
-    identity = await verify_user(request)
-    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
-    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
-    if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
-        raise HTTPException(status_code=404, detail="device not found")
-    if device.get("executor_enabled") is True:
-        raise HTTPException(status_code=409, detail="device is already enrolled")
-    try:
-        payload = await request.json()
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail="invalid JSON body") from exc
-    platform = str(payload.get("platform") or device.get("platform") or "").strip().lower() if isinstance(payload, dict) else ""
-    if platform not in {"windows", "linux", "macos", "android"}:
-        raise HTTPException(status_code=400, detail="unsupported pairing platform")
-    body = json.dumps({"platform": platform, "created_by": identity["subject"]}, separators=(",", ":"), sort_keys=True).encode()
-    return await registry_control_request("POST", f"/api/devices/{device_id}/pairing", body, parse_json=True)
+    # Security hold: never return a raw native pairing grant to browser JavaScript.
+    # Website-first setup remains disabled until a server-side, one-time artifact
+    # handoff is implemented and covered by gateway/API regression tests.
+    await verify_user(request)
+    raise HTTPException(
+        status_code=410,
+        detail="Native Auto Connect is temporarily disabled while secure setup delivery is implemented.",
+    )
 
 
 @app.get("/api/devices/{device_id}/pairing")

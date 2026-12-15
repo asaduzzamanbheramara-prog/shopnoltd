@@ -81,93 +81,9 @@ data:
     }
     async function copyDeviceId(id){const value=decodeURIComponent(id);try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);alert("Device ID copied.")}else{prompt("Copy Device ID:",value)}}catch(_){prompt("Copy Device ID:",value)}}
     async function prepareAutoConnect(id){
-      const deviceId=decodeURIComponent(id);
-      const device=devices.find(d=>d.id===deviceId);
-      if(!device){alert('Device not found. Refresh and try again.');return}
-      const platform=String(device.platform||'').toLowerCase();
-       // Browser OS is advisory. The registry binds the one-time pairing grant to the selected target device platform.
-      if(!/^[A-Za-z0-9_-]{10,100}$/.test(deviceId)){alert('Device ID format is invalid.');return}
-      if(!['windows','linux','macos','android'].includes(platform)){alert(platform==='ios'?'iPhone/iPad background agent is not supported.':'Browser and this profile do not support a native agent.');return}
       const panel=document.getElementById('enrollment-result');
-      let pairingSecret='';
-      try{
-        const response=await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform})});
-        const pairing=await response.json();
-        pairingSecret=pairing.pairing_secret||'';
-        if(!/^[A-Za-z0-9_-]{20,128}$/.test(pairingSecret))throw Error('Pairing service did not return a valid one-time credential.');
-        if(platform!=='windows'){
-          let command='',title='',instructions='';
-          const raw='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor';
-          if(platform==='linux'){
-            title='Linux / WSL (systemd)';
-            command='d="$HOME/shopnoltd-device-installer"; mkdir -p "$d" && curl -fsSL "'+raw+'/agent.py" -o "$d/agent.py" && curl -fsSL "'+raw+'/install-wsl.sh" -o "$d/install-wsl.sh" && chmod 700 "$d/install-wsl.sh" && bash "$d/install-wsl.sh" "'+deviceId+'" "https://devices.shopnoltd.dpdns.org"';
-            instructions='Run on the target Linux/WSL terminal. Requires Python 3 and systemd; pairing input is hidden.';
-          }else if(platform==='macos'){
-            title='macOS';
-            command='d="$HOME/shopnoltd-device-installer"; mkdir -p "$d" && curl -fsSL "'+raw+'/install-macos.sh" -o "$d/install-macos.sh" && chmod 700 "$d/install-macos.sh" && bash "$d/install-macos.sh" "'+deviceId+'" "https://devices.shopnoltd.dpdns.org"';
-            instructions='Run in Terminal on the target Mac. Requires Python 3. Installs a per-user LaunchAgent without sudo.';
-          }else{
-            title='Android / Termux';
-            command='curl -fsSL "'+raw+'/install-termux.sh" -o "$HOME/shopnoltd-device-install.sh" && bash "$HOME/shopnoltd-device-install.sh" "'+deviceId+'" "https://devices.shopnoltd.dpdns.org"';
-            instructions='Run inside Termux on Android. Diagnostics and heartbeat only; Termux:Boot is optional for restart after reboot.';
-          }
-          panel.innerHTML="<div class='card'><b>"+title+" guided setup</b><p>"+instructions+"</p><label>One-time pairing code (10-minute expiry)<input id='guided-pairing-code' type='password' readonly autocomplete='off' spellcheck='false' style='width:min(100%,520px);font-family:monospace'></label><div class='actions'><button id='copy-guided-code'>Copy pairing code</button><button id='copy-guided-command'>Copy setup command</button></div><pre id='guided-command' style='white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f4f6;padding:12px;border-radius:8px'></pre><small>Keep the pairing code private. The installer exchanges it over HTTPS. This executor does not provide screen control.</small></div>";
-          document.getElementById('guided-pairing-code').value=pairingSecret;
-          document.getElementById('guided-command').textContent=command;
-          document.getElementById('copy-guided-code').onclick=()=>navigator.clipboard.writeText(pairingSecret).then(()=>alert('Pairing code copied.')).catch(()=>alert('Copy the code from the field.'));
-          document.getElementById('copy-guided-command').onclick=()=>navigator.clipboard.writeText(command).then(()=>alert('Setup command copied.')).catch(()=>alert('Select and copy the command.'));
-          return;
-        }
-        const setupSource=[
-          "$ErrorActionPreference='Stop'",
-          "$deviceId='"+deviceId+"'",
-          "$pairingSecret='"+pairingSecret+"'",
-          "$gateway='https://devices.shopnoltd.dpdns.org'",
-          "$installerUrl='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/ca8d920f34cfa0cf50a4b387dc1f3a0c227acfe4/platform/remote-device/executor/install-windows.ps1'",
-          "$expectedHash='e673ea04257a230d88cca7a9d5653c6303c8ce8490e71d39f1b3db611f546b56'",
-          "if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {",
-          "  $argsLine='-NoProfile -ExecutionPolicy Bypass -File \"'+$PSCommandPath+'\"'",
-          "  Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -ArgumentList $argsLine",
-          "  exit",
-          "}",
-          "$installerPath=Join-Path $env:TEMP ('shopnoltd-installer-'+[guid]::NewGuid().ToString('N')+'.ps1')",
-          "try {",
-          "  Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -TimeoutSec 30 -OutFile $installerPath",
-          "  $actualHash=(Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()",
-          "  if ($actualHash -ne $expectedHash) { throw 'Shopnoltd installer integrity check failed.' }",
-          "  & $installerPath -DeviceId $deviceId -GatewayUrl $gateway -PairingSecret $pairingSecret",
-          "} finally {",
-          "  $pairingSecret=$null",
-          "  Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue",
-          "  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
-          "}"
-        ].join('\r\n');
-        pairingSecret='';
-        const setupBase64=btoa(setupSource);
-        const commandSource=[
-          "@echo off",
-          "setlocal",
-          "set \"payload=%TEMP%\\Shopnoltd-Setup-%RANDOM%-%RANDOM%.b64\"",
-          "set \"script=%TEMP%\\Shopnoltd-Setup-%RANDOM%-%RANDOM%.ps1\"",
-          "> \"%payload%\" echo "+setupBase64,
-          "del /f /q \"%~f0\" >nul 2>&1",
-          "certutil.exe -f -decode \"%payload%\" \"%script%\" >nul",
-          "del /f /q \"%payload%\" >nul 2>&1",
-          "if errorlevel 1 (echo Shopnoltd setup could not be prepared.& pause& exit /b 1)",
-          "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%script%\"",
-          "del /f /q \"%script%\" >nul 2>&1",
-          "endlocal"
-        ].join('\r\n');
-        const blob=new Blob([commandSource],{type:'application/x-msdos-program'});
-        const url=URL.createObjectURL(blob);
-        const downloadSetup=()=>{const link=document.createElement('a');link.href=url;link.download='Shopnoltd-Device-Setup.cmd';document.body.appendChild(link);link.click();link.remove()};
-        panel.innerHTML="<div class='card'><b>Windows setup is ready</b><p>Double-click <b>Shopnoltd-Device-Setup.cmd</b> and approve the normal Windows administrator prompt. Setup connects securely to Shopnoltd over HTTPS. No pairing code, terminal command, or browser Local Network Access permission is needed.</p><button id='download-windows-setup'>Download Windows setup</button><small>The setup credential is single-use and expires automatically. If it expires, press Auto Connect again.</small></div>";
-        document.getElementById('download-windows-setup').onclick=downloadSetup;
-        downloadSetup();
-        setTimeout(()=>URL.revokeObjectURL(url),300000);
-      }catch(e){
-        pairingSecret='';panel.innerHTML="<div class='card'><b>Auto Connect could not prepare setup</b><p>"+esc(e.message)+"</p></div>";
-        try{await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'DELETE'})}catch(_){}
+      if(panel){
+        panel.innerHTML="<div class='card'><b>Secure Auto Connect is temporarily unavailable</b><p>Pairing credentials are not sent to browser JavaScript. This setup flow will return after server-side, one-time setup delivery and security tests are complete.</p></div>";
       }
     }
     function copyDevicePageLink(){const link="https://devices.shopnoltd.dpdns.org/";if(navigator.clipboard?.writeText){navigator.clipboard.writeText(link).then(()=>alert("Shopnoltd device connection link copied.")).catch(()=>prompt("Copy this link:",link))}else prompt("Copy this link:",link)}
