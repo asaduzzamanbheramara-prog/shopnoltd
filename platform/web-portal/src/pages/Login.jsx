@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocale, translate } from '../lib/i18n'
 import { KEYCLOAK_CLIENT_ID, KEYCLOAK_REALM, KEYCLOAK_URL, REDIRECT_URI, SOCIAL_LOGIN_PROVIDERS } from '../config'
 import { randomString, codeChallengeFor } from '../pkce'
 import { clearAuthSession } from '../lib/authSession'
@@ -56,20 +57,21 @@ async function startLogin(provider = '', forceLogin = false) {
 }
 
 export default function Login() {
+  const locale = useLocale()
   const [error, setError] = useState('')
   const continueLogin = (provider = '', forceLogin = false) => {
     startLogin(provider, forceLogin).catch((err) => {
-      setError(err?.message || 'Unable to start secure sign-in. Please try again.')
+      setError(err?.message || translate('Unable to start secure sign-in. Please try again.', locale))
     })
   }
 
   return (
     <main style={{ maxWidth: 520, width: '100%', margin: 'clamp(28px, 8vw, 60px) auto', padding: 'clamp(20px, 5vw, 32px)', fontFamily: 'system-ui, sans-serif', boxSizing: 'border-box' }}>
-      <h1>Sign in to Shopnoltd</h1>
-      <p style={{ color: '#64748b' }}>Choose how you want to sign in.</p>
+      <h1>{translate('Sign in to Shopnoltd', locale)}</h1>
+      <p style={{ color: '#64748b' }}>{translate('Choose how you want to sign in.', locale)}</p>
       {error && <p role='alert' style={{ color: '#b91c1c' }}>{error}</p>}
       <button onClick={() => continueLogin()} style={{ width: '100%', padding: 14, marginTop: 18, border: 0, borderRadius: 8, background: '#0ea5e9', color: 'white', fontSize: 16, cursor: 'pointer' }}>
-        Continue with Shopnoltd
+        {translate('Continue with Shopnoltd', locale)}
       </button>
       {PROVIDERS.length > 0 && <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '24px 0', color: '#94a3b8' }}>
@@ -83,9 +85,9 @@ export default function Login() {
         ))}
       </div>
       </>}
-      <p style={{ marginTop: 18, textAlign: 'center' }}><a href={KEYCLOAK_URL.replace(/\/$/, '') + '/realms/' + encodeURIComponent(KEYCLOAK_REALM) + '/login-actions/reset-credentials?client_id=' + encodeURIComponent(KEYCLOAK_CLIENT_ID)} style={{ color: '#0284c7', fontWeight: 600 }}>Forgot Password?</a></p>
+      <p style={{ marginTop: 18, textAlign: 'center' }}><a href={KEYCLOAK_URL.replace(/\/$/, '') + '/realms/' + encodeURIComponent(KEYCLOAK_REALM) + '/login-actions/reset-credentials?client_id=' + encodeURIComponent(KEYCLOAK_CLIENT_ID)} style={{ color: '#0284c7', fontWeight: 600 }}>{translate('Forgot Password?', locale)}</a></p>
       <p style={{ marginTop: 28, textAlign: 'center' }}>
-        New to Shopnoltd? <a href="/register" style={{ color: '#0284c7' }}>Create an account</a>
+        {translate('New to Shopnoltd?', locale)} <a href="/register" style={{ color: '#0284c7' }}>{translate('Create an account', locale)}</a>
       </p>
     </main>
   )
