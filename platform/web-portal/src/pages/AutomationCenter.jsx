@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { tryRefresh } from '../lib/tokenRefresh'
-import { useLocale } from '../lib/i18n'
+import { useLocale, translate } from '../lib/i18n'
 import {
   Activity, ArrowUpRight, Bot, BriefcaseBusiness, Building2, Cloud,
   Globe2, HardDrive, Mail, Megaphone, MonitorPlay, Network,
@@ -79,7 +79,7 @@ const modules = [
   { title: 'Workflow Integrations', detail: 'CRM, support, productivity, analytics, logistics and learning providers.', to: '/platforms', icon: Workflow },
 ]
 
-function ActionCard({ item }) {
+function ActionCard({ item, locale }) {
   const Icon = item.icon
   return (
     <Link to={item.to} style={{ ...panel, color: 'inherit', textDecoration: 'none', display: 'flex', flexDirection: 'column', gap: 10, transition: 'border-color .15s ease' }}>
@@ -87,9 +87,9 @@ function ActionCard({ item }) {
         <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: 12, background: '#eff6ff', color: '#1d4ed8' }}><Icon size={21} /></span>
         <ArrowUpRight size={18} color="#64748b" />
       </div>
-      <strong style={{ fontSize: 17 }}>{item.title}</strong>
-      <span style={muted}>{item.description}</span>
-      <span style={{ ...pill(item.tone), alignSelf: 'flex-start' }}>{item.status}</span>
+      <strong style={{ fontSize: 17 }}>{translate(item.title, locale)}</strong>
+      <span style={muted}>{translate(item.description, locale)}</span>
+      <span style={{ ...pill(item.tone), alignSelf: 'flex-start' }}>{translate(item.status, locale)}</span>
     </Link>
   )
 }
@@ -129,7 +129,7 @@ async function deviceRequest(path, options = {}) {
   return data
 }
 
-function BrowserCompatibility() {
+function BrowserCompatibility({ locale }) {
   const [profile, setProfile] = useState(null)
   useEffect(() => {
     const ua = navigator.userAgentData
@@ -177,24 +177,24 @@ function BrowserCompatibility() {
     <section aria-label="Browser compatibility" style={{ ...panel, marginTop: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <Globe2 size={20} color="#1d4ed8" />
-        <h3 style={{ margin: 0, fontSize: 18 }}>This browser · compatibility check</h3>
+        <h3 style={{ margin: 0, fontSize: 18 }}>{translate('This browser · compatibility check', locale)}</h3>
         <span style={{ ...pill('ready'), marginLeft: 'auto' }}>Local check</span>
       </div>
       <p style={muted}>কোনো extension বা privileged access ছাড়াই বর্তমান browser-এর প্রকাশিত capability পরীক্ষা করা হয়েছে। এটি browser tab control বা remote access নয়।</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-        <div><strong>Browser</strong><div style={muted}>{profile.browser}</div></div>
-        <div><strong>Platform</strong><div style={muted}>{profile.os}</div></div>
-        <div><strong>Language</strong><div style={muted}>{profile.language}</div></div>
-        <div><strong>Screen</strong><div style={muted}>{profile.screen}</div></div>
+        <div><strong>{translate('Browser', locale)}</strong><div style={muted}>{profile.browser}</div></div>
+        <div><strong>{translate('Platform', locale)}</strong><div style={muted}>{profile.os}</div></div>
+        <div><strong>{translate('Language', locale)}</strong><div style={muted}>{profile.language}</div></div>
+        <div><strong>{translate('Screen', locale)}</strong><div style={muted}>{profile.screen}</div></div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 7, marginTop: 12 }}>
-        {items.map(([label, ok]) => <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: 8, border: '1px solid var(--border, #dbe3ed)', borderRadius: 8, fontSize: 12 }}><span>{label}</span><strong style={{ color: ok ? '#15803d' : '#64748b' }}>{ok ? 'Available' : 'Unavailable'}</strong></div>)}
+        {items.map(([label, ok]) => <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: 8, border: '1px solid var(--border, #dbe3ed)', borderRadius: 8, fontSize: 12 }}><span>{translate(label, locale)}</span><strong style={{ color: ok ? '#15803d' : '#64748b' }}>{translate(ok ? 'Available' : 'Unavailable', locale)}</strong></div>)}
       </div>
     </section>
   )
 }
 
-function ComputerDiagnostics() {
+function ComputerDiagnostics({ locale }) {
   const [devices, setDevices] = useState([])
   const [selected, setSelected] = useState('')
   const [operation, setOperation] = useState('system.info')
@@ -280,7 +280,7 @@ function ComputerDiagnostics() {
         <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
           Read-only operation
           <select value={operation} onChange={e => setOperation(e.target.value)} disabled={busy} style={{ padding: 10, border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, background: 'var(--surface, #fff)', color: 'inherit' }}>
-            {DIAGNOSTIC_OPERATIONS.map(([value, label]) => <option key={value} value={value} disabled={value === 'host.diagnostics' && !supportsHostAudit}>{value === 'host.diagnostics' && !supportsHostAudit ? label + ' — desktop host only' : label}</option>)}
+            {DIAGNOSTIC_OPERATIONS.map(([value, label]) => <option key={value} value={value} disabled={value === 'host.diagnostics' && !supportsHostAudit}>{translate(value === 'host.diagnostics' && !supportsHostAudit ? label + ' — desktop host only' : label, locale)}</option>)}
           </select>
         </label>
       </div>
@@ -314,7 +314,7 @@ export default function AutomationCenter() {
     <main style={{ maxWidth: 1180, margin: '0 auto', padding: '28px 18px 56px', color: 'var(--text-primary, #172033)' }}>
       <header style={{ marginBottom: 22 }}>
         <p style={{ ...muted, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase' }}>Shopnoltd · Control Center</p>
-        <h1 style={{ fontSize: 'clamp(28px, 4vw, 42px)', margin: '7px 0' }}>Shopnoltd AI Operator</h1>
+        <h1 style={{ fontSize: 'clamp(28px, 4vw, 42px)', margin: '7px 0' }}>{translate('Shopnoltd AI Operator', locale)}</h1>
         <p style={{ ...muted, maxWidth: 820 }}>একটি Control Center থেকে Shopnoltd website, connected computers, browser sessions, cloud services এবং development operations পরিচালনার প্রবেশদ্বার। প্রতিটি সংযোগের প্রকৃত readiness আলাদা করে দেখানো হবে—শুধু link বা catalogue entry কোনো live control-এর প্রমাণ নয়।</p>
       </header>
 
@@ -323,7 +323,7 @@ export default function AutomationCenter() {
         <div style={{ ...panel, marginBottom: 12, background: 'linear-gradient(135deg, var(--surface, #fff), #eff6ff)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <Bot size={22} color="#1d4ed8" />
-            <h2 style={{ margin: 0, fontSize: 21 }}>Unified Operator Workspaces</h2>
+            <h2 style={{ margin: 0, fontSize: 21 }}>{translate('Unified Operator Workspaces', locale)}</h2>
             <span style={{ ...pill('planned'), marginLeft: 'auto' }}>Unified interface · connector-dependent execution</span>
           </div>
           <p style={{ ...muted, marginBottom: 0 }}>Website operations, desktop operations and cloud/developer operations are separate secured capabilities presented in one workspace. Actions run only through their authorized connector; sensitive or state-changing actions require approval.</p>
@@ -376,19 +376,19 @@ export default function AutomationCenter() {
               ['Processes', 'Inspect and manage'],
               ['Live Desktop', 'Screen, mouse and keyboard'],
             ].map(([title, detail]) => <div key={title} style={{ ...panel, padding: 12, background: 'var(--surface, #fff)' }}>
-              <strong>{title}</strong><span style={{ ...muted, display: 'block', marginTop: 4 }}>{detail}</span>
+              <strong>{translate(title, locale)}</strong><span style={{ ...muted, display: 'block', marginTop: 4 }}>{translate(detail, locale)}</span>
               <span style={{ ...pill('planned'), marginTop: 8 }}>Agent/API integration required</span>
             </div>)}
           </div>
           <p style={muted}>Shopnoltd API ও enrolled device agents দিয়ে নিচে সীমিত live diagnostics চালানো যায়। Terminal, file operations ও remote screen/input আলাদা নিরাপত্তা-পরীক্ষা না হওয়া পর্যন্ত বন্ধ থাকবে।</p>
-          <BrowserCompatibility />
-        <ComputerDiagnostics />
+          <BrowserCompatibility locale={locale} />
+        <ComputerDiagnostics locale={locale} />
           <Link to="/devices" style={{ display: 'inline-flex', marginTop: 4, fontWeight: 700 }}>Connect and manage Shopnoltd computers →</Link>
         </div>
       </section>
 
       <section aria-label="Automation controls" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
-        {[...controls].sort((x,y)=>x.title.localeCompare(y.title,locale,{sensitivity:'base',numeric:true})).map(item => <ActionCard key={item.title} item={item} />)}
+        {[...controls].sort((x,y)=>translate(x.title,locale).localeCompare(translate(y.title,locale),locale,{sensitivity:'base',numeric:true})).map(item => <ActionCard key={item.title} item={item} locale={locale} />)}
       </section>
 
 
@@ -418,15 +418,15 @@ export default function AutomationCenter() {
 
       <section style={{ marginTop: 24 }}>
         <div style={{ display: 'flex', alignItems: 'end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
-          <div><h2 style={{ margin: 0, fontSize: 23 }}>Previous Shopnoltd tasks</h2><p style={muted}>These links bring the earlier product work into one workspace. Provider-specific actions remain gated by connection, permission, payment and test readiness.</p></div>
+          <div><h2 style={{ margin: 0, fontSize: 23 }}>{translate('Previous Shopnoltd tasks', locale)}</h2><p style={muted}>These links bring the earlier product work into one workspace. Provider-specific actions remain gated by connection, permission, payment and test readiness.</p></div>
           <Link to="/platforms" style={{ fontWeight: 700, fontSize: 13 }}>Browse provider catalogue →</Link>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(235px, 1fr))', gap: 12 }}>
-          {[...modules].sort((x,y)=>x.title.localeCompare(y.title,locale,{sensitivity:'base',numeric:true})).map(item => {
+          {[...modules].sort((x,y)=>translate(x.title,locale).localeCompare(translate(y.title,locale),locale,{sensitivity:'base',numeric:true})).map(item => {
             const Icon = item.icon
             return <Link key={item.title} to={item.to} style={{ ...panel, color: 'inherit', textDecoration: 'none', display: 'flex', gap: 12, alignItems: 'flex-start' }}>
               <Icon size={20} color="#2563eb" style={{ flex: '0 0 auto', marginTop: 2 }} />
-              <span><strong>{item.title}</strong><span style={{ ...muted, display: 'block', marginTop: 5 }}>{item.detail}</span></span>
+              <span><strong>{translate(item.title, locale)}</strong><span style={{ ...muted, display: 'block', marginTop: 5 }}>{translate(item.detail, locale)}</span></span>
             </Link>
           })}
         </div>
