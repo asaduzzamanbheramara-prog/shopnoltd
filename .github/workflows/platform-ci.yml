@@ -48,6 +48,22 @@ jobs:
           print('GitOps recovery script parses and contains revision, migration allowlist, and active-pod guards.')
           PY
 
+  local-endpoint-egress-tests:
+    name: Local AI endpoint connection-time egress tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/ai-platform
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install isolated resolver test dependency
+        run: python -m pip install aiohttp==3.11.11
+      - name: Test connection-time public DNS pinning
+        run: python -m unittest discover -s app/tests -p 'test_public_egress_resolver.py' -v
+
   python-syntax:
     name: Python syntax validation
     runs-on: ubuntu-latest
