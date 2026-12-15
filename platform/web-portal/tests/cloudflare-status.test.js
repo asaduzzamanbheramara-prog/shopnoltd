@@ -84,3 +84,47 @@ test('Cloudflare status endpoint makes read-only requests and returns summarized
     globalThis.fetch = originalFetch
   }
 })
+
+
+test('Cloudflare status endpoint paginates DNS records before summarizing expected hosts', async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({
+    name: `unrelated-${index}.example.test`, type: 'A', proxied: false,
+  }))
+  const payloads = [
+    { result: firstPage, result_info: { page: 1, per_page: 100, total_pages: 2 } },
+    { result: [{ name: 'remote.shopnoltd.dpdns.org', type: 'CNAME', proxied: true }], result_info: { page: 2, per_page: 100, total_pages: 2 } },
+    { result: { name: 'shopnoltd-tunnel', status: 'healthy', deleted_at: null } },
+    { result: [] },
+    { result: { config: { ingress: [] } } },
+    { result: [] },
+  ]
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), method: options.method })
+    const isDns = String(url).includes('/dns_records')
+    const payload = isDns
+      ? payloads[String(url).includes('page=2') ? 1 : 0]
+      : payloads[2 + calls.filter(call => !call.url.includes('/dns_records')).length - 1]
+    return new Response(JSON.stringify({ success: true, ...payload }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+  try {
+    const response = await onRequest({
+      request: new Request('https://example.test/api/cloudflare/status', {
+        headers: { authorization: 'Bearer test-access-token' },
+      }),
+      env,
+    })
+    const body = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(body.checks.dns.total_records, 101)
+    assert.equal(body.checks.dns.expected_hosts.find(host => host.name === 'remote.shopnoltd.dpdns.org').present, true)
+    assert.equal(calls.filter(call => call.url.includes('/dns_records')).length, 2)
+    assert.ok(calls.every(call => call.method === 'GET'))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
