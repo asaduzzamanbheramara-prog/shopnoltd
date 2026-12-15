@@ -275,8 +275,13 @@ async def guard_browser_request(route) -> None:
         await route.abort("blockedbyclient")
         return
     try:
-        validate_public_http_url(request_url)
-    except ValueError:
+        # DNS resolution is blocking; keep it off the event loop so a slow
+        # resolver cannot stall unrelated authenticated browser sessions.
+        await asyncio.wait_for(
+            asyncio.to_thread(validate_public_http_url, request_url),
+            timeout=5,
+        )
+    except (ValueError, asyncio.TimeoutError, OSError):
         await route.abort("blockedbyclient")
         return
     await route.continue_()
