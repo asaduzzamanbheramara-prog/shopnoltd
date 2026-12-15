@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Contract checks preventing browser profiles from being misrepresented as native agents."""
+import base64
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -93,6 +95,19 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("chrome.permissions.request", popup)
         self.assertIn("AGENT_EXTENSION_ID", AGENT_WORKSPACE)
         self.assertIn("SHOPNOLTD_AGENT_CONNECT", AGENT_WORKSPACE)
+        digest = hashlib.sha256(base64.b64decode(manifest["key"])).digest()[:16]
+        extension_id = "".join(chr(97 + (byte >> 4)) + chr(97 + (byte & 15)) for byte in digest)
+        self.assertIn(f"const AGENT_EXTENSION_ID = '{extension_id}'", AGENT_WORKSPACE)
+        self.assertEqual(manifest.get("host_permissions"), ["https://agent.shopnoltd.dpdns.org/*"])
+
+    def test_dedicated_profile_launcher_never_uses_personal_browser_profile(self):
+        launcher = (ROOT / "launch-agent-browser.ps1").read_text(encoding="utf-8")
+        self.assertIn("Shopnoltd\\BrowserProfiles", launcher)
+        self.assertIn("--user-data-dir", launcher)
+        self.assertIn("--load-extension", launcher)
+        self.assertIn("https://shopnoltd.dpdns.org/ai", launcher)
+        self.assertNotIn("Default\\", launcher)
+        self.assertNotIn("User Data\\Default", launcher)
 
     def test_pc1_browser_discovery_is_read_only_and_wired_end_to_end(self):
         for source in (GATEWAY, GATEWAY_CONFIGMAP):
