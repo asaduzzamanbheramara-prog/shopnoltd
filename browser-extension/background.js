@@ -172,8 +172,16 @@ async function run(cmd) {
     await waitLoad(t.id);
     const t2 = await chrome.tabs.get(t.id);
     const image = await capturePreview(t.id);
-    await log({ action: "open", host: new URL(t2.url || cmd.url).host, ok: true });
-    return { tabId: t.id, url: t2.url, title: t2.title || "", image };
+    const siteAccessGranted = await siteAllowed(t2.url || cmd.url);
+    await log({ action: "open", host: new URL(t2.url || cmd.url).host, ok: true, site_access_granted: siteAccessGranted });
+    return {
+      tabId: t.id,
+      url: t2.url,
+      title: t2.title || "",
+      image,
+      site_access_granted: siteAccessGranted,
+      note: siteAccessGranted ? "Site permission is active." : "Open the Shopno Agent extension popup on this tab and choose Allow this website before page reading or interaction."
+    };
   }
 
   const { last } = await chrome.storage.session.get("last");
