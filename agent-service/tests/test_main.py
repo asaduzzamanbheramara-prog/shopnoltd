@@ -330,6 +330,16 @@ class PerUserBrowserRuntimeIsolationTests(unittest.TestCase):
             self.assertFalse(main.browser_connection_status("user-b")["browser_transport_available"])
             self.assertEqual(main.browser_connection_status("user-b")["browser_runtime_error"], "BrowserType")
 
+    def test_connected_extension_is_reported_as_the_active_browser_backend(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), \\
+             mock.patch.dict(main.extensions, {"user-a": mock.AsyncMock()}, clear=True), \\
+             mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "unavailable", "error": "BrowserType"}}, clear=True):
+            status = main.browser_connection_status("user-a")
+        self.assertTrue(status["extension_connected"])
+        self.assertTrue(status["browser_transport_available"])
+        self.assertEqual(status["browser_backend"], "extension")
+        self.assertEqual(status["browser_runtime_status"], "ready")
+
 class BrowserSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_closing_session_clears_verified_readiness(self):
         user = "browser-user"
