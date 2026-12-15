@@ -200,7 +200,6 @@ def operation_browser_discovery():
             "id": name,
             "installed": executable is not None,
             "executable": executable,
-            "version": Path(executable).stat().st_mtime_ns if False and executable else None,
             "dedicated_profile_path": str(profile),
             "dedicated_profile_exists": profile.is_dir(),
         })
