@@ -89,7 +89,7 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("SHOPNOLTD_AGENT_CONNECT", background)
         self.assertIn("manualDisconnect: true", background)
         self.assertIn("chrome.storage.session.get([\"agentAuthToken\", \"manualDisconnect\"])", background)
-        self.assertIn("chrome.storage.session.set({ agentAuthToken: authToken })", background)
+        self.assertIn("chrome.storage.session.set({ agentAuthToken: authToken, manualDisconnect: false })", background)
         self.assertIn("chrome.permissions.request", popup)
         self.assertIn("AGENT_EXTENSION_ID", AGENT_WORKSPACE)
         self.assertIn("SHOPNOLTD_AGENT_CONNECT", AGENT_WORKSPACE)
