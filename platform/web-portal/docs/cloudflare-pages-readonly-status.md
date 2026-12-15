@@ -36,7 +36,8 @@ curl -fsS -H "Authorization: Bearer $SHOPNOLTD_CF_STATUS_TOKEN" \
 Expected behavior:
 - Missing/incorrect bearer token: HTTP 401.
 - Non-GET request: HTTP 405.
-- Missing server-side configuration: HTTP 503 with missing variable names only.
+- Missing `SHOPNOLTD_CF_STATUS_TOKEN`: HTTP 503 with a generic configuration error (no configuration details exposed).
+- Missing Cloudflare API token/IDs after successful endpoint authentication: HTTP 503 with missing variable names only.
 - Configured endpoint: HTTP 200 with `read_only: true` and per-service check status.
 
 The endpoint is observational only. It does not create, update, or delete DNS records, Tunnels, routes, Pages projects, or domains.
