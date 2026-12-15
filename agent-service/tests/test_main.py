@@ -34,12 +34,27 @@ class BrowserConnectionStatusTests(unittest.TestCase):
                     {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
                 )
 
-    def test_isolated_browser_backend_does_not_require_extension(self):
-        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
-            self.assertEqual(
-                main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
-            )
+    def test_local_browser_is_not_reported_ready_before_runtime_verification(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.dict(main.browser_runtime_state, {"status": "unverified", "error": None}):
+            status = main.browser_connection_status("user-a")
+            self.assertEqual(status["browser_backend"], "isolated")
+            self.assertFalse(status["browser_transport_available"])
+            self.assertEqual(status["browser_runtime_status"], "unverified")
+
+    def test_local_browser_is_reported_ready_only_after_successful_launch(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.dict(main.browser_runtime_state, {"status": "ready", "error": None}):
+            status = main.browser_connection_status("user-a")
+            self.assertTrue(status["browser_transport_available"])
+            self.assertEqual(status["browser_runtime_status"], "ready")
+
+    def test_failed_local_browser_runtime_is_not_reported_ready(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.dict(main.browser_runtime_state, {"status": "unavailable", "error": "BrowserType"}):
+            status = main.browser_connection_status("user-a")
+            self.assertFalse(status["browser_transport_available"])
+            self.assertEqual(status["browser_runtime_error"], "BrowserType")
 
 
 class BrowserArgumentTests(unittest.TestCase):
@@ -74,6 +89,21 @@ class BrowserArgumentTests(unittest.TestCase):
     def test_rejects_unknown_browser_action(self):
         with self.assertRaisesRegex(ValueError, "unknown browser action"):
             main.clean_browser_args({"action": "download_all_secrets"})
+
+
+class DeviceAutomationPolicyTests(unittest.TestCase):
+    def test_device_operation_allowlist_is_read_only_and_fixed(self):
+        self.assertIn("system.info", main.DEVICE_READ_ONLY_OPERATIONS)
+        self.assertIn("host.diagnostics", main.DEVICE_READ_ONLY_OPERATIONS)
+        self.assertNotIn("shell", main.DEVICE_READ_ONLY_OPERATIONS)
+        self.assertNotIn("powershell", main.DEVICE_READ_ONLY_OPERATIONS)
+        self.assertNotIn("file.delete", main.DEVICE_READ_ONLY_OPERATIONS)
+
+    def test_device_tools_are_registered_without_arbitrary_shell(self):
+        names = {item["function"]["name"] for item in main.TOOLS}
+        self.assertIn("list_devices", names)
+        self.assertIn("device_diagnostic", names)
+        self.assertNotIn("run_shell", names)
 
 
 class ModelFailoverTests(unittest.TestCase):
