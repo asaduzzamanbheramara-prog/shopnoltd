@@ -36,17 +36,19 @@ class PairingGrantExposureTests(unittest.TestCase):
         self.assertNotIn('registry_control_request("POST"', handler)
         self.assertNotIn("pairing_secret", handler)
 
-    def test_browser_uses_top_level_form_not_fetch_or_blob(self):
+    def test_browser_uses_authorization_header_and_never_places_token_in_dom(self):
         source = DEVICE_UI.read_text(encoding="utf-8")
         start = source.index("function prepareAutoConnect(id){")
         end = source.index("function copyDevicePageLink()", start)
         handler = source[start:end]
-        self.assertIn("form.submit()", handler)
         self.assertIn("setup-download", handler)
-        self.assertNotIn("fetch(", handler)
-        self.assertNotIn("Blob(", handler)
+        self.assertIn("Authorization:'Bearer '+accessToken", handler)
+        self.assertIn("response.blob()", handler)
+        self.assertIn("URL.createObjectURL", handler)
+        self.assertNotIn("input.name='access_token'", handler)
         self.assertNotIn("pairing_secret", handler)
         self.assertNotIn("pairingSecret", handler)
+        self.assertNotIn("response.json()", handler)
 
     def test_only_verified_native_platforms_enter_auto_connect(self):
         source = DEVICE_UI.read_text(encoding="utf-8")
