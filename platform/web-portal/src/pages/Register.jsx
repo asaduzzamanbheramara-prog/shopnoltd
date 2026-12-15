@@ -101,7 +101,7 @@ export default function Register() {
       <section style={card} aria-labelledby="register-title">
         <div style={{ display: 'grid', placeItems: 'center', width: 48, height: 48, marginBottom: 20, borderRadius: 14, background: '#e0f2fe', color: '#0369a1' }}><UserRoundPlus size={25} aria-hidden="true" /></div>
         <h1 id="register-title" style={{ margin: 0, fontSize: 'clamp(25px, 5vw, 30px)', lineHeight: 1.2, letterSpacing: '-0.04em', overflowWrap: 'anywhere' }}>{translate('Create your Shopnoltd account', locale)}</h1>
-        <p style={{ margin: '12px 0 24px', color: '#64748b', fontSize: 14, lineHeight: 1.65 }}>{translate('Create an account with Shopnoltd', locale) + (PROVIDERS.length ? ' {translate('or use an enabled social provider.', locale)}' : '.')}</p>
+        <p style={{ margin: '12px 0 24px', color: '#64748b', fontSize: 14, lineHeight: 1.65 }}>{translate('Create an account with Shopnoltd', locale) + (PROVIDERS.length ? ' ' + translate('or use an enabled social provider.', locale) : '.')}</p>
         <button type="button" onClick={startLocalSignup} style={primary}><UserRoundPlus size={18} aria-hidden="true" /> {translate('Register with Shopnoltd', locale)}</button>
         {PROVIDERS.length > 0 && <>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '23px 0', color: '#94a3b8', fontSize: 11, fontWeight: 700, letterSpacing: '0.12em' }}><span style={{ flex: 1, height: 1, background: '#e2e8f0' }} /> {translate('OR CONTINUE WITH', locale)} <span style={{ flex: 1, height: 1, background: '#e2e8f0' }} /></div>
