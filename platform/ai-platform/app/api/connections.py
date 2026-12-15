@@ -158,13 +158,34 @@ async def github_repos(connection_id: uuid.UUID, user=Depends(current_user), db:
 async def github_file(connection_id: uuid.UUID, repo: str, path: str, ref: str | None = None, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
     c = await _owned(connection_id, user, db)
     if c.kind != "github": raise HTTPException(400, "Not a GitHub connection")
+    try:
+        _validate_github_repository_path(path)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise HTTPException(400, "Invalid GitHub repository identifier")
     token = decrypt_secret(c.secret_encrypted or "")
-    url = f"https://api.github.com/repos/{repo}/contents/{path.lstrip('/')}"
+    url = f"https://api.github.com/repos/{repo}/contents/{quote(path, safe='/')}"
     params = {"ref": ref} if ref else {}
     async with httpx.AsyncClient(timeout=15) as client:
         r = await client.get(url, params=params, headers={"Accept":"application/vnd.github.raw+json","Authorization":f"Bearer {token}","X-GitHub-Api-Version":"2022-11-28"})
         r.raise_for_status()
         return {"repo": repo, "path": path, "ref": ref, "content": r.text}
+
+
+def _validate_github_repository_path(value: str) -> str:
+    """Accept only normalized paths relative to a GitHub repository root."""
+    if (
+        not value
+        or value.startswith("/")
+        or "\\" in value
+        or "?" in value
+        or "#" in value
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
+        or any(part in {"", ".", ".."} for part in value.split("/"))
+    ):
+        raise ValueError("GitHub file path must be a normalized repository-relative path")
+    return value
 
 
 class GithubWriteOperation(BaseModel):
@@ -178,17 +199,7 @@ class GithubWriteOperation(BaseModel):
     @field_validator("path")
     @classmethod
     def validate_repository_path(cls, value: str) -> str:
-        # Keep the GitHub Contents API target inside the selected repository.
-        if (
-            value.startswith("/")
-            or "\\" in value
-            or "?" in value
-            or "#" in value
-            or any(ord(char) < 32 or ord(char) == 127 for char in value)
-            or any(part in {"", ".", ".."} for part in value.split("/"))
-        ):
-            raise ValueError("GitHub file path must be a normalized repository-relative path")
-        return value
+        return _validate_github_repository_path(value)
 
 
 class GithubWriteApprovalRequest(GithubWriteOperation):
