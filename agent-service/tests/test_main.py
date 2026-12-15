@@ -12,6 +12,28 @@ os.environ.setdefault("WORKSPACE", tempfile.mkdtemp(prefix="shopno-agent-tests-"
 import main
 
 
+class BrowserRequestGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejects_non_http_scheme_requests(self):
+        class Request:
+            url = "file:///etc/passwd"
+
+        class Route:
+            request = Request()
+            aborted = False
+            continued = False
+
+            async def abort(self, reason):
+                self.aborted = True
+
+            async def continue_(self):
+                self.continued = True
+
+        route = Route()
+        await main.guard_browser_request(route)
+        self.assertTrue(route.aborted)
+        self.assertFalse(route.continued)
+
+
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
         public_answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
