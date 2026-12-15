@@ -214,6 +214,7 @@ const DEVICE_OPERATIONS = [
   { value: 'k3s.info', label: 'K3s node status', platforms: ['windows'] },
   { value: 'k8s.pods', label: 'Kubernetes pod status', platforms: ['windows'] },
   { value: 'k8s.services', label: 'Kubernetes service status', platforms: ['windows'] },
+  { value: 'host.diagnostics', label: 'Live host command runner · read-only', platforms: ['windows'] },
   { value: 'shopnoltd.health', label: 'Shopnoltd health checks' },
   { value: 'remote-device.status', label: 'Remote-device health' },
 ]
@@ -326,7 +327,7 @@ function RemoteDiagnostics() {
     <section style={{ maxWidth: 980, margin: '14px auto 0', border: '1px solid #dbe3ee', borderRadius: 14, overflow: 'hidden', background: '#fff', color: '#172033' }}>
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '12px 15px', borderBottom: '1px solid #e5e7eb' }}>
         <div>
-          <div style={{ fontWeight: 750, fontSize: 14 }}>Live host diagnostics</div>
+          <div style={{ fontWeight: 750, fontSize: 14 }}>Live remote command runner & host diagnostics</div>
           <div style={{ color: '#64748b', fontSize: 11, marginTop: 3 }}>Authenticated device job queue · read-only allowlist · live result polling</div>
         </div>
         <button type="button" onClick={loadDevices} disabled={loading || busy} style={smallBtn}>{loading ? 'Refreshing…' : 'Refresh devices'}</button>
@@ -339,14 +340,14 @@ function RemoteDiagnostics() {
         <select aria-label="Approved diagnostic operation" value={operation} onChange={(event) => setOperation(event.target.value)} disabled={busy} style={{ flex: '1 1 190px', minWidth: 0, padding: 10, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }}>
           {availableOperations.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select>
-        <button type="button" onClick={runDiagnostic} disabled={busy || !deviceId} style={{ ...smallBtn, background: busy ? '#64748b' : '#0f766e', color: '#fff', borderColor: 'transparent' }}>{busy ? 'Running…' : '▶ Run diagnostic'}</button>
+        <button type="button" onClick={runDiagnostic} disabled={busy || !deviceId} style={{ ...smallBtn, background: busy ? '#64748b' : '#0f766e', color: '#fff', borderColor: 'transparent' }}>{busy ? 'Running…' : '▶ Run live command'}</button>
       </div>
       {notice && <div role="status" style={{ padding: '0 14px 10px', color: '#9a3412', fontSize: 12, lineHeight: 1.5 }}>{notice}</div>}
       <div style={{ padding: '0 14px 14px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: '#64748b', fontSize: 11, marginBottom: 6 }}><span>JOB OUTPUT</span><span>{jobState}</span></div>
         <pre aria-live="polite" style={{ margin: 0, padding: 12, minHeight: 70, maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', borderRadius: 9, background: '#0b1220', color: '#bbf7d0', font: '12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace' }}>{output}</pre>
       </div>
-      <div style={{ padding: '8px 14px', background: '#f8fafc', color: '#64748b', fontSize: 11, lineHeight: 1.5 }}>Only fixed server-approved read-only operations are available. Windows devices can report Windows, WSL, K3s nodes, Kubernetes pods and services; other supported hosts see only platform-compatible checks. This does not expose arbitrary PowerShell/Bash, write access, file deletion, or production changes. Remote code/shell execution remains disabled until a separate per-user sandbox is built and reviewed.</div>
+      <div style={{ padding: '8px 14px', background: '#f8fafc', color: '#64748b', fontSize: 11, lineHeight: 1.5 }}>The live command runner executes a fixed, server-approved read-only command bundle on the selected Windows host and Ubuntu WSL. It does not accept arbitrary shell text. Windows devices can report Windows, WSL, K3s nodes, Kubernetes pods and services; other supported hosts see only platform-compatible checks. This does not expose arbitrary PowerShell/Bash, write access, file deletion, or production changes. Remote code/shell execution remains disabled until a separate per-user sandbox is built and reviewed.</div>
     </section>
   )
 }
