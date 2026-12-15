@@ -52,6 +52,10 @@ function readSavedBrowserConfig() {
 
 function describeApproval(tool, args) {
   if (!args) return tool
+  if (tool === 'device_diagnostic') return `Run one read-only device diagnostic:
+Device: ${args.device_id}
+Operation: ${args.operation}
+No arbitrary shell command, file write or system change will be run.`
   if (args.action === 'open') return `Open this page in your browser:
 ${args.url}`
   if (args.action === 'click') return `Click this element:
