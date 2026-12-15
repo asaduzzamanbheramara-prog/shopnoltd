@@ -23,7 +23,7 @@ export default function About() {
       <h2 style={{ marginTop: 0 }}>{translate('Explore the public information', locale)}</h2>
       <p style={{ color: '#475569' }}>{translate('Learn about services, pricing, profiles, downloads, articles, privacy, and the rules that apply before creating an account or using authenticated features.', locale)}</p>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <Link to="/services">Services →</Link><Link to="/pricing">Pricing →</Link><Link to="/profiles">Profiles →</Link><Link to="/blog">Blog →</Link><Link to="/privacy">Privacy →</Link><Link to="/terms">Terms →</Link><Link to="/contact">Contact →</Link>
+        <Link to="/services">{translate('Services', locale)} →</Link><Link to="/pricing">{translate('Pricing', locale)} →</Link><Link to="/profiles">{translate('Profiles', locale)} →</Link><Link to="/blog">{translate('Blog', locale)} →</Link><Link to="/privacy">{translate('Privacy', locale)} →</Link><Link to="/terms">{translate('Terms', locale)} →</Link><Link to="/contact">{translate('Contact', locale)} →</Link>
       </div>
     </section>
   </main>
