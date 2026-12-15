@@ -36,7 +36,7 @@ class BrowserConnectionStatusTests(unittest.TestCase):
 
     def test_local_browser_is_not_reported_ready_before_runtime_verification(self):
         with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
-             mock.patch.dict(main.browser_runtime_state, {"status": "unverified", "error": None}):
+             mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "unverified", "error": None}}):
             status = main.browser_connection_status("user-a")
             self.assertEqual(status["browser_backend"], "isolated")
             self.assertFalse(status["browser_transport_available"])
@@ -44,14 +44,14 @@ class BrowserConnectionStatusTests(unittest.TestCase):
 
     def test_local_browser_is_reported_ready_only_after_successful_launch(self):
         with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
-             mock.patch.dict(main.browser_runtime_state, {"status": "ready", "error": None}):
+             mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "ready", "error": None}}):
             status = main.browser_connection_status("user-a")
             self.assertTrue(status["browser_transport_available"])
             self.assertEqual(status["browser_runtime_status"], "ready")
 
     def test_failed_local_browser_runtime_is_not_reported_ready(self):
         with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
-             mock.patch.dict(main.browser_runtime_state, {"status": "unavailable", "error": "BrowserType"}):
+             mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "unavailable", "error": "BrowserType"}}):
             status = main.browser_connection_status("user-a")
             self.assertFalse(status["browser_transport_available"])
             self.assertEqual(status["browser_runtime_error"], "BrowserType")
@@ -310,3 +310,11 @@ class AffmineInspectionRoutingTests(unittest.TestCase):
         self.assertIn("draft: 12", summary)
         self.assertIn("Incentive-enabled offers: 0", summary)
         self.assertIn("No sync", summary)
+
+
+class PerUserBrowserRuntimeIsolationTests(unittest.TestCase):
+    def test_one_users_browser_failure_does_not_override_another_users_ready_state(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "ready", "error": None}, "user-b": {"status": "unavailable", "error": "BrowserType"}}, clear=True):
+            self.assertTrue(main.browser_connection_status("user-a")["browser_transport_available"])
+            self.assertFalse(main.browser_connection_status("user-b")["browser_transport_available"])
+            self.assertEqual(main.browser_connection_status("user-b")["browser_runtime_error"], "BrowserType")
