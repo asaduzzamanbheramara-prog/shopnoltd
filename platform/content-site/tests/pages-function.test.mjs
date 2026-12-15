@@ -107,3 +107,36 @@ test("same-origin upstream redirects remain on the public content host", async (
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("encoded path separators and malformed escapes are rejected before proxying", async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error("must not be called"); };
+  try {
+    for (const suffix of ["/%2Fadmin", "/%5Cadmin", "/%ZZ"]) {
+      const response = await onRequest({
+        request: new Request("https://content.shopnoltd.dpdns.org/api/v2/blog" + suffix),
+      });
+      assert.equal(response.status, 400, suffix);
+    }
+    assert.equal(called, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("external upstream redirects are not rewritten to the public content host", async () => {
+  globalThis.fetch = async () => new Response(null, {
+    status: 302,
+    headers: { Location: "https://login.example.net/continue" },
+  });
+  try {
+    const response = await onRequest({
+      request: new Request("https://content.shopnoltd.dpdns.org/api/v2/blog/private"),
+    });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "https://login.example.net/continue");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
