@@ -24,5 +24,8 @@
     "matches": [
       "https://shopnoltd.dpdns.org/*"
     ]
-  }
+  },
+  "host_permissions": [
+    "https://agent.shopnoltd.dpdns.org/*"
+  ]
 }
