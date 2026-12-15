@@ -56,6 +56,36 @@ class BrowserConnectionStatusTests(unittest.TestCase):
                 self.assertTrue(status["browser_transport_available"])
 
 
+class BrowserExtensionDisconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_disconnected_extension_fails_closed(self):
+        from starlette.websockets import WebSocketState
+
+        extension = mock.AsyncMock()
+        extension.client_state = WebSocketState.DISCONNECTED
+        pending_before = dict(main.pending)
+        with mock.patch.dict(main.extensions, {"disconnect-user": extension}):
+            result = await main._extension_browser_action(
+                "disconnect-user", mock.AsyncMock(), {"action": "screenshot"}
+            )
+        self.assertIn("No live approved browser extension", result)
+        extension.send_json.assert_not_awaited()
+        self.assertEqual(main.pending, pending_before)
+
+    async def test_send_time_disconnect_cleans_pending_request(self):
+        from starlette.websockets import WebSocketState
+
+        extension = mock.AsyncMock()
+        extension.client_state = WebSocketState.CONNECTED
+        extension.send_json.side_effect = RuntimeError("socket closed")
+        pending_before = dict(main.pending)
+        with mock.patch.dict(main.extensions, {"disconnect-user": extension}):
+            result = await main._extension_browser_action(
+                "disconnect-user", mock.AsyncMock(), {"action": "screenshot"}
+            )
+        self.assertIn("browser extension disconnected", result)
+        self.assertEqual(main.pending, pending_before)
+
+
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
         self.assertEqual(
