@@ -20,7 +20,7 @@ UI protocol (client -> server):
 """
 import asyncio, base64, ipaddress, json, os, re, time, uuid
 from collections import deque
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 import httpx
 from manus import create_manus_task, manus_configured
 from playwright.async_api import async_playwright
@@ -60,6 +60,12 @@ if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
     # Keep extension fallback available when no CDP endpoint is configured.
     pass
 AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
+DEVICE_GATEWAY_URL = os.environ.get("DEVICE_GATEWAY_URL", "https://devices.shopnoltd.dpdns.org").rstrip("/")
+DEVICE_READ_ONLY_OPERATIONS = {
+    "system.info", "windows.info", "wsl.info", "k3s.info", "k8s.pods",
+    "k8s.services", "host.diagnostics", "disk.status", "memory.status",
+    "shopnoltd.health", "remote-device.status",
+}
 
 app = FastAPI(title="Shopno Agent")
 os.makedirs(WORKSPACE, exist_ok=True)
@@ -67,6 +73,7 @@ os.makedirs(WORKSPACE, exist_ok=True)
 extensions: dict[str, WebSocket] = {}      # user id -> extension socket
 pending: dict[str, asyncio.Future] = {}    # request id -> future
 browser_sessions: dict[str, dict] = {}    # one isolated browser context per active user task
+browser_runtime_state: dict[str, str | None] = {"status": "unverified", "error": None}
 user_browser_configs: dict[str, dict] = {}  # active per-user browser settings (memory only)
 browser_semaphore = asyncio.Semaphore(max(1, int(os.environ.get("BROWSER_CONCURRENCY", "1"))))
 running: set[str] = set()                  # users with an active run (one at a time)
@@ -177,6 +184,10 @@ TOOLS = [
     _fn("write_file", "Write a file in the workspace.", {"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]),
     _fn("read_file", "Read a file from the workspace.", {"path": {"type": "string"}}, ["path"]),
     _fn("list_files", "List files in the workspace (optionally under a folder).", {"path": {"type": "string"}}, []),
+    _fn("list_devices", "List the authenticated user's own enrolled Shopnoltd devices and their current executor status. Read-only.", {}, []),
+    _fn("device_diagnostic", "Run one fixed, server-approved read-only diagnostic operation on an owned enrolled Windows/Linux/macOS device. Requires user approval. Never accepts shell text or arbitrary commands.",
+        {"device_id": {"type": "string"}, "operation": {"type": "string", "enum": sorted(DEVICE_READ_ONLY_OPERATIONS)}},
+        ["device_id", "operation"]),
     _fn("browser_action", "Control the user's isolated Chromium browser session. Start with action=open. "
         "Actions: open|get_text|click|type|screenshot|scroll|wait_for.",
         {"action": {"type": "string", "enum": sorted(BROWSER_ACTIONS)},
@@ -225,6 +236,88 @@ async def run_shell(user: str, command: str) -> str:
     except asyncio.TimeoutError:
         proc.kill(); return "timeout after 120s"
     return out.decode(errors="replace")[-8000:]
+
+
+async def device_gateway_request(claims: dict, method: str, path: str, payload: dict | None = None):
+    """Call the owner-scoped device gateway with the current user's short-lived Keycloak token."""
+    token = str(claims.get("_access_token") or "")
+    if not token:
+        raise RuntimeError("signed-in token unavailable; reconnect Shopno Agent")
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=35, follow_redirects=False) as client:
+        response = await client.request(
+            method, f"{DEVICE_GATEWAY_URL}{path}", headers=headers,
+            json=payload if payload is not None else None,
+        )
+        response.raise_for_status()
+        if response.status_code == 204 or not response.content:
+            return None
+        return response.json()
+
+
+async def list_owned_devices(claims: dict) -> str:
+    devices = await device_gateway_request(claims, "GET", "/api/devices")
+    if not isinstance(devices, list):
+        raise RuntimeError("device gateway returned an unexpected device list")
+    subject = str(claims.get("sub") or "")
+    is_admin = "platform_admin" in set(claims.get("roles") or [])
+    visible = []
+    for item in devices:
+        if not isinstance(item, dict):
+            continue
+        if not is_admin and item.get("owner_id") != subject:
+            continue
+        visible.append({
+            "id": str(item.get("id") or ""),
+            "name": str(item.get("name") or item.get("hostname") or item.get("platform") or "Device"),
+            "platform": str(item.get("platform") or ""),
+            "status": str(item.get("status") or "unknown"),
+            "executor_enabled": item.get("executor_enabled") is True,
+            "last_seen": item.get("last_seen"),
+            "meshcentral_linked": bool(item.get("meshcentral_node_id")),
+        })
+    return json.dumps({"devices": visible, "count": len(visible)}, ensure_ascii=False)[:8000]
+
+
+async def run_device_diagnostic(claims: dict, ui: WebSocket, device_id: str, operation: str) -> str:
+    device_id = str(device_id or "").strip()
+    if not device_id or len(device_id) > 128:
+        raise ValueError("a valid device ID is required")
+    if operation not in DEVICE_READ_ONLY_OPERATIONS:
+        raise ValueError("operation is not in the fixed read-only allowlist")
+    approval = {"device_id": device_id, "operation": operation, "mode": "read-only"}
+    if not await ask_approval(ui, "device_diagnostic", approval):
+        return "User denied the read-only device diagnostic; no job was submitted."
+    device_path = quote(device_id, safe="")
+    created = await device_gateway_request(
+        claims, "POST", f"/api/devices/{device_path}/automation/jobs",
+        {"operation": operation},
+    )
+    if not isinstance(created, dict) or not created.get("job_id"):
+        raise RuntimeError("device gateway did not return a job ID")
+    job_id = str(created["job_id"])
+    latest = created
+    for _ in range(25):
+        if latest.get("status") in {"completed", "failed", "error"}:
+            break
+        await asyncio.sleep(1.2)
+        latest = await device_gateway_request(
+            claims, "GET",
+            f"/api/devices/{device_path}/automation/jobs/{quote(job_id, safe='')}",
+        )
+        if not isinstance(latest, dict):
+            raise RuntimeError("device gateway returned an invalid job status")
+    status = str(latest.get("status") or "pending")
+    if status in {"completed", "failed", "error"}:
+        return json.dumps({
+            "device_id": device_id, "operation": operation, "status": status,
+            "result": latest.get("result"),
+        }, ensure_ascii=False)[:8000]
+    return json.dumps({
+        "device_id": device_id, "operation": operation, "status": "pending",
+        "job_id": job_id,
+        "note": "The executor has not completed this diagnostic yet. Do not submit a duplicate job.",
+    }, ensure_ascii=False)
 
 
 async def ask_approval(ui: WebSocket, tool: str, args: dict) -> bool:
@@ -279,6 +372,7 @@ def clean_browser_args(args: dict) -> dict:
 async def _get_browser_session(user: str) -> dict:
     session = browser_sessions.get(user)
     if session and session["browser"].is_connected():
+        browser_runtime_state.update(status="ready", error=None)
         return session
     if session:
         await close_browser_session(user)
@@ -314,8 +408,10 @@ async def _get_browser_session(user: str) -> dict:
         page = await context.new_page()
         session = {"playwright": playwright, "browser": browser, "context": context, "page": page}
         browser_sessions[user] = session
+        browser_runtime_state.update(status="ready", error=None)
         return session
-    except Exception:
+    except Exception as exc:
+        browser_runtime_state.update(status="unavailable", error=type(exc).__name__)
         if playwright is not None:
             try:
                 await playwright.stop()
@@ -543,6 +639,12 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
                     if len(out) >= 200: break
                 if len(out) >= 200: break
             return "\n".join(sorted(out)) or "(empty)"
+        if name == "list_devices":
+            return await list_owned_devices(claims)
+        if name == "device_diagnostic":
+            return await run_device_diagnostic(
+                claims, ui, str(args.get("device_id") or ""), str(args.get("operation") or "")
+            )
         if name == "run_shell":
             if not ENABLE_SHELL or "admin" not in claims["roles"]:
                 return "run_shell is not permitted"
@@ -835,13 +937,23 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
 
 
 def browser_connection_status(user: str) -> dict:
-    """Report browser transport separately from the authenticated Agent UI socket."""
+    """Report verified browser runtime readiness, not merely a configured mode."""
     extension_connected = user in extensions
     isolated_browser = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    if isolated_browser:
+        runtime_status = str(browser_runtime_state.get("status") or "unverified")
+        available = runtime_status == "ready"
+        runtime_error = browser_runtime_state.get("error")
+    else:
+        runtime_status = "ready" if extension_connected else "unavailable"
+        available = extension_connected
+        runtime_error = None
     return {
         "extension_connected": extension_connected,
         "browser_backend": "isolated" if isolated_browser else "extension",
-        "browser_transport_available": isolated_browser or extension_connected,
+        "browser_transport_available": available,
+        "browser_runtime_status": runtime_status,
+        "browser_runtime_error": runtime_error,
     }
 
 
@@ -956,7 +1068,12 @@ def root():
 
 
 @app.get("/health")
-def health(): return {"status": "ok"}
+def health():
+    return {
+        "status": "ok",
+        "browser_backend": "isolated" if (BROWSER_MODE == "local" or BROWSER_WS_ENDPOINT) else "extension",
+        "browser_runtime_status": browser_runtime_state.get("status", "unverified"),
+    }
 
 
 # Authenticated, read-only MCP bridge. It shares the Agent process state so
