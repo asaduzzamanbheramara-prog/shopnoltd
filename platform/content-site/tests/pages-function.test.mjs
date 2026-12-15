@@ -88,3 +88,22 @@ test("upstream failure returns a generic non-cacheable 502", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("same-origin upstream redirects remain on the public content host", async () => {
+  globalThis.fetch = async () => new Response(null, {
+    status: 302,
+    headers: { Location: "https://api.shopnoltd.dpdns.org/api/v2/blog/canonical-post" },
+  });
+  try {
+    const response = await onRequest({
+      request: new Request("https://content.shopnoltd.dpdns.org/api/v2/blog/old-post"),
+    });
+    assert.equal(response.status, 302);
+    assert.equal(
+      response.headers.get("location"),
+      "https://content.shopnoltd.dpdns.org/api/v2/blog/canonical-post",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
