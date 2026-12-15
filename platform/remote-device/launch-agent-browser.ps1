@@ -13,27 +13,28 @@ if (-not (Test-Path (Join-Path $extensionPath "manifest.json"))) {
     throw "Shopno Agent extension source not found: $extensionPath"
 }
 
+$programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
 $exeCandidates = if ($Browser -eq "Chrome") {
     @(
         "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-        "\${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+        ($programFilesX86 + "\Google\Chrome\Application\chrome.exe"),
         "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
     )
 } else {
     @(
-        "\${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+        ($programFilesX86 + "\Microsoft\Edge\Application\msedge.exe"),
         "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
         "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"
     )
 }
 
-$browserExe = $exeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+$browserExe = $exeCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $browserExe) { throw "$Browser executable was not found." }
 
 $processName = if ($Browser -eq "Chrome") { "chrome.exe" } else { "msedge.exe" }
 $profileArg = '--user-data-dir="' + $profileRoot + '"'
 $alreadyRunning = Get-CimInstance Win32_Process -Filter "Name='$processName'" |
-    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileArg) } |
+    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileRoot) } |
     Select-Object -First 1
 if ($alreadyRunning) {
     Write-Host "$Browser Shopnoltd profile is already running. Reuse that window; no second process was started."
@@ -44,8 +45,8 @@ if ($alreadyRunning) {
 New-Item -ItemType Directory -Force -Path $profileRoot | Out-Null
 $arguments = @(
     $profileArg,
-    "--load-extension=`"$extensionPath`"",
-    "--disable-extensions-except=`"$extensionPath`"",
+    ('--load-extension="' + $extensionPath + '"'),
+    ('--disable-extensions-except="' + $extensionPath + '"'),
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-sync",
