@@ -59,7 +59,18 @@ import urllib.request
 from pathlib import Path
 
 path, device_id, gateway_url = sys.argv[1:]
-pairing_secret = getpass.getpass("Paste the one-time Shopnoltd pairing code (input hidden): ").strip()
+secret_file = os.environ.pop("SHOPNOLTD_PAIRING_SECRET_FILE", None)
+if secret_file:
+    secret_path = Path(secret_file)
+    try:
+        pairing_secret = secret_path.read_text(encoding="utf-8").strip()
+    finally:
+        try:
+            secret_path.unlink()
+        except FileNotFoundError:
+            pass
+else:
+    pairing_secret = getpass.getpass("Paste the one-time Shopnoltd pairing code (input hidden): ").strip()
 if len(pairing_secret) < 20:
     raise SystemExit("Pairing code is missing or too short.")
 payload = json.dumps({

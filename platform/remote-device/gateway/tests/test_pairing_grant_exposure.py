@@ -1,45 +1,53 @@
-"""Regression contract for the native Auto Connect security hold.
-
-These source-level tests intentionally avoid importing the gateway app (which
-requires deployment dependencies) while asserting that the browser-facing
-pairing endpoint cannot create or return a native pairing grant.
-"""
+"""Regression tests for server-side native setup attachment delivery."""
 from pathlib import Path
-import re
 import unittest
-
 
 ROOT = Path(__file__).resolve().parents[4]
 GATEWAY = ROOT / "platform/remote-device/gateway/app.py"
 DEVICE_UI = ROOT / "k8s/services/remote-device/ui-configmap-v2.yaml"
+WSL_INSTALLER = ROOT / "platform/remote-device/executor/install-wsl.sh"
 
 
 class PairingGrantExposureTests(unittest.TestCase):
-    def test_browser_facing_native_pairing_endpoint_is_fail_closed(self):
+    def test_setup_download_is_authenticated_and_returns_attachment(self):
         source = GATEWAY.read_text(encoding="utf-8")
-        match = re.search(
-            r'@app\.post\("/api/devices/\{device_id\}/pairing"\)\s+'
-            r'async def create_pairing_session\([^\n]+\):(?P<body>.*?)(?=\n\n@app\.|\Z)',
-            source,
-            re.S,
-        )
-        self.assertIsNotNone(match, "native pairing endpoint must remain explicit")
-        body = match.group("body")
-        self.assertIn('await verify_user(request)', body)
-        self.assertIn('status_code=410', body)
-        self.assertNotIn('registry_control_request("POST"', body)
-        self.assertNotIn('pairing_secret', body)
-        self.assertNotIn('pairingSecret', body)
+        start = source.index('@app.post("/api/devices/{device_id}/setup-download")')
+        end = source.index('@app.post("/api/devices/{device_id}/pairing")', start)
+        handler = source[start:end]
+        self.assertIn("await verify_user(request, bearer_token=access_token)", handler)
+        self.assertIn('request.headers.get("Origin"', handler)
+        self.assertIn('registry_control_request("POST"', handler)
+        self.assertIn("Content-Disposition", handler)
+        self.assertIn('"Cache-Control": "no-store', handler)
+        self.assertIn("base64.b64encode(secret.encode())", handler)
+        self.assertNotIn("return {", handler)
 
-    def test_device_ui_does_not_fetch_or_render_native_pairing_grants(self):
+    def test_json_pairing_endpoint_never_returns_a_grant(self):
+        source = GATEWAY.read_text(encoding="utf-8")
+        start = source.index('@app.post("/api/devices/{device_id}/pairing")')
+        end = source.index('@app.get("/api/devices/{device_id}/pairing")', start)
+        handler = source[start:end]
+        self.assertIn("status_code=410", handler)
+        self.assertNotIn('registry_control_request("POST"', handler)
+        self.assertNotIn("pairing_secret", handler)
+
+    def test_browser_uses_top_level_form_not_fetch_or_blob(self):
         source = DEVICE_UI.read_text(encoding="utf-8")
-        start = source.index("async function prepareAutoConnect(id){")
+        start = source.index("function prepareAutoConnect(id){")
         end = source.index("function copyDevicePageLink()", start)
         handler = source[start:end]
-        self.assertIn("temporarily unavailable", handler)
-        self.assertNotIn("/pairing", handler)
+        self.assertIn("form.submit()", handler)
+        self.assertIn("setup-download", handler)
+        self.assertNotIn("fetch(", handler)
+        self.assertNotIn("Blob(", handler)
         self.assertNotIn("pairing_secret", handler)
         self.assertNotIn("pairingSecret", handler)
+
+    def test_wsl_installer_reads_secret_from_private_file_and_unlinks_it(self):
+        source = WSL_INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("SHOPNOLTD_PAIRING_SECRET_FILE", source)
+        self.assertIn("secret_path.unlink()", source)
+        self.assertIn('os.environ.pop("SHOPNOLTD_PAIRING_SECRET_FILE", None)', source)
 
 
 if __name__ == "__main__":

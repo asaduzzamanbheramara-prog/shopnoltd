@@ -1,6 +1,7 @@
+import base64
 import json
 import os
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, status
@@ -77,8 +78,8 @@ async def _jwks():
     return _jwks_cache
 
 
-async def verify_user(request: Request) -> dict:
-    authorization = request.headers.get("Authorization", "")
+async def verify_user(request: Request, bearer_token: str | None = None) -> dict:
+    authorization = f"Bearer {bearer_token}" if bearer_token else request.headers.get("Authorization", "")
 
     if not authorization.startswith("Bearer "):
         raise HTTPException(
@@ -673,16 +674,109 @@ async def consume_browser_session(request: Request):
 async def browser_session_heartbeat(request: Request):
     return await registry_request("POST", "/api/browser-session/heartbeat", request, include_authorization=True)
 
+@app.post("/api/devices/{device_id}/setup-download")
+async def download_native_setup(device_id: str, request: Request):
+    origin = request.headers.get("Origin", "")
+    if origin not in {"https://shopnoltd.dpdns.org", "https://devices.shopnoltd.dpdns.org"}:
+        raise HTTPException(status_code=403, detail="same-site setup request required")
+    if request.headers.get("Sec-Fetch-Site", "same-site") not in {"same-origin", "same-site"}:
+        raise HTTPException(status_code=403, detail="cross-site setup request rejected")
+    raw = await request.body()
+    if len(raw) > 8192:
+        raise HTTPException(status_code=413, detail="setup request too large")
+    try:
+        fields = parse_qs(raw.decode("utf-8"), strict_parsing=True)
+        access_token = fields.get("access_token", [""])[0]
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(status_code=400, detail="invalid setup request")
+    identity = await verify_user(request, bearer_token=access_token)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
+    if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
+        raise HTTPException(status_code=404, detail="device not found")
+    if device.get("executor_enabled") is True:
+        raise HTTPException(status_code=409, detail="device is already enrolled")
+    platform = str(device.get("platform") or "").strip().lower()
+    if platform not in {"windows", "linux"}:
+        raise HTTPException(status_code=409, detail="native setup is currently supported for Windows and Linux/WSL only")
+    grant = await registry_control_request(
+        "POST",
+        f"/api/devices/{device_id}/pairing",
+        json.dumps({"platform": platform, "created_by": identity["subject"]}, separators=(",", ":")).encode(),
+        parse_json=True,
+    )
+    secret = grant.get("pairing_secret") if isinstance(grant, dict) else None
+    if not isinstance(secret, str) or len(secret) < 20:
+        raise HTTPException(status_code=502, detail="pairing service did not create a valid setup grant")
+    try:
+        gateway = "https://devices.shopnoltd.dpdns.org"
+        if platform == "windows":
+            setup_source = "\r\n".join([
+                "$ErrorActionPreference='Stop'",
+                f"$deviceId='{device_id}'",
+                f"$pairingSecret='{secret}'",
+                f"$gateway='{gateway}'",
+                "$installerUrl='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/ca8d920f34cfa0cf50a4b387dc1f3a0c227acfe4/platform/remote-device/executor/install-windows.ps1'",
+                "$expectedHash='e673ea04257a230d88cca7a9d5653c6303c8ce8490e71d39f1b3db611f546b56'",
+                "$installerPath=Join-Path $env:TEMP ('shopnoltd-installer-'+[guid]::NewGuid().ToString('N')+'.ps1')",
+                "try {",
+                "  Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -TimeoutSec 30 -OutFile $installerPath",
+                "  $actualHash=(Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()",
+                "  if ($actualHash -ne $expectedHash) { throw 'Shopnoltd installer integrity check failed.' }",
+                "  & $installerPath -DeviceId $deviceId -GatewayUrl $gateway -PairingSecret $pairingSecret",
+                "} finally { $pairingSecret=$null; Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue }",
+            ])
+            encoded = base64.b64encode(setup_source.encode("utf-8")).decode("ascii")
+            artifact = "\r\n".join([
+                "@echo off", "setlocal",
+                "set \"payload=%TEMP%\\Shopnoltd-Setup-%RANDOM%-%RANDOM%.b64\"",
+                "set \"script=%TEMP%\\Shopnoltd-Setup-%RANDOM%-%RANDOM%.ps1\"",
+                f"> \"%payload%\" echo {encoded}",
+                "certutil.exe -f -decode \"%payload%\" \"%script%\" >nul",
+                "del /f /q \"%payload%\" >nul 2>&1",
+                "if errorlevel 1 (echo Shopnoltd setup could not be prepared.& pause& exit /b 1)",
+                "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%script%\"",
+                "del /f /q \"%script%\" >nul 2>&1", "endlocal",
+            ]).encode("utf-8")
+            filename, media_type = "Shopnoltd-Windows-Setup.cmd", "application/octet-stream"
+        else:
+            secret_b64 = base64.b64encode(secret.encode()).decode("ascii")
+            raw_url = "https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor"
+            script = "\n".join([
+                "#!/usr/bin/env bash", "set -euo pipefail", "umask 077",
+                "tmp=\"$(mktemp -d)\"", "trap 'rm -rf \"$tmp\"' EXIT",
+                f"printf '%s' '{secret_b64}' | base64 -d > \"$tmp/pairing.secret\"",
+                "chmod 600 \"$tmp/pairing.secret\"",
+                f"curl -fsSL '{raw_url}/agent.py' -o \"$tmp/agent.py\"",
+                f"curl -fsSL '{raw_url}/install-wsl.sh' -o \"$tmp/install-wsl.sh\"",
+                f"SHOPNOLTD_PAIRING_SECRET_FILE=\"$tmp/pairing.secret\" bash \"$tmp/install-wsl.sh\" '{device_id}' '{gateway}'",
+            ])
+            artifact, filename, media_type = script.encode("utf-8"), "Shopnoltd-Linux-WSL-Setup.sh", "application/octet-stream"
+    except Exception:
+        try:
+            await registry_control_request("DELETE", f"/api/devices/{device_id}/pairing")
+        except Exception:
+            pass
+        raise
+    return Response(
+        content=artifact,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store, no-cache, must-revalidate, private",
+            "Pragma": "no-cache",
+            "Expires": "0",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Length": str(len(artifact)),
+        },
+    )
+
+
 @app.post("/api/devices/{device_id}/pairing")
 async def create_pairing_session(device_id: str, request: Request):
-    # Security hold: never return a raw native pairing grant to browser JavaScript.
-    # Website-first setup remains disabled until a server-side, one-time artifact
-    # handoff is implemented and covered by gateway/API regression tests.
     await verify_user(request)
-    raise HTTPException(
-        status_code=410,
-        detail="Native Auto Connect is temporarily disabled while secure setup delivery is implemented.",
-    )
+    raise HTTPException(status_code=410, detail="Use the secure setup download flow.")
 
 
 @app.get("/api/devices/{device_id}/pairing")
