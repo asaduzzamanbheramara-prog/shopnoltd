@@ -12,11 +12,12 @@ def is_allowed_extension_origin(origin: str, allowed_ids: list[str]) -> bool:
         return False
     try:
         parsed = urlsplit(origin)
+        port = parsed.port
     except ValueError:
         return False
     if parsed.scheme != "chrome-extension" or not parsed.netloc:
         return False
-    if parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password or parsed.port:
+    if parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password or port:
         return False
     extension_id = parsed.netloc
     if not _EXTENSION_ID.fullmatch(extension_id):
