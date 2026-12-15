@@ -3,7 +3,7 @@ import json
 import os
 import re
 import shlex
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, status
@@ -686,15 +686,7 @@ async def download_native_setup(device_id: str, request: Request):
         raise HTTPException(status_code=403, detail="same-site setup request required")
     if request.headers.get("Sec-Fetch-Site", "same-site") not in {"same-origin", "same-site"}:
         raise HTTPException(status_code=403, detail="cross-site setup request rejected")
-    raw = await request.body()
-    if len(raw) > 8192:
-        raise HTTPException(status_code=413, detail="setup request too large")
-    try:
-        fields = parse_qs(raw.decode("utf-8"), strict_parsing=True)
-        access_token = fields.get("access_token", [""])[0]
-    except (UnicodeDecodeError, ValueError):
-        raise HTTPException(status_code=400, detail="invalid setup request")
-    identity = await verify_user(request, bearer_token=access_token)
+    identity = await verify_user(request)
     devices = await registry_control_request("GET", "/api/devices", parse_json=True)
     device = next((item for item in devices if isinstance(item, dict) and item.get("id") == device_id), None)
     if device is None or (not identity["is_platform_admin"] and device.get("owner_id") != identity["subject"]):
