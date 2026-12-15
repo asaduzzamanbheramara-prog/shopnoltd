@@ -73,7 +73,7 @@ os.makedirs(WORKSPACE, exist_ok=True)
 extensions: dict[str, WebSocket] = {}      # user id -> extension socket
 pending: dict[str, asyncio.Future] = {}    # request id -> future
 browser_sessions: dict[str, dict] = {}    # one isolated browser context per active user task
-browser_runtime_state: dict[str, str | None] = {"status": "unverified", "error": None}
+browser_runtime_state: dict[str, dict[str, str | None]] = {}
 user_browser_configs: dict[str, dict] = {}  # active per-user browser settings (memory only)
 browser_semaphore = asyncio.Semaphore(max(1, int(os.environ.get("BROWSER_CONCURRENCY", "1"))))
 running: set[str] = set()                  # users with an active run (one at a time)
@@ -393,7 +393,7 @@ def clean_browser_args(args: dict) -> dict:
 async def _get_browser_session(user: str) -> dict:
     session = browser_sessions.get(user)
     if session and session["browser"].is_connected():
-        browser_runtime_state.update(status="ready", error=None)
+        browser_runtime_state[user] = {"status": "ready", "error": None}
         return session
     if session:
         await close_browser_session(user)
@@ -429,10 +429,10 @@ async def _get_browser_session(user: str) -> dict:
         page = await context.new_page()
         session = {"playwright": playwright, "browser": browser, "context": context, "page": page}
         browser_sessions[user] = session
-        browser_runtime_state.update(status="ready", error=None)
+        browser_runtime_state[user] = {"status": "ready", "error": None}
         return session
     except Exception as exc:
-        browser_runtime_state.update(status="unavailable", error=type(exc).__name__)
+        browser_runtime_state[user] = {"status": "unavailable", "error": type(exc).__name__}
         if playwright is not None:
             try:
                 await playwright.stop()
@@ -969,9 +969,10 @@ def browser_connection_status(user: str) -> dict:
     extension_connected = user in extensions
     isolated_browser = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
     if isolated_browser:
-        runtime_status = str(browser_runtime_state.get("status") or "unverified")
+        user_state = browser_runtime_state.get(user) or {"status": "unverified", "error": None}
+        runtime_status = str(user_state.get("status") or "unverified")
         available = runtime_status == "ready"
-        runtime_error = browser_runtime_state.get("error")
+        runtime_error = user_state.get("error")
     else:
         runtime_status = "ready" if extension_connected else "unavailable"
         available = extension_connected
@@ -1100,7 +1101,7 @@ def health():
     return {
         "status": "ok",
         "browser_backend": "isolated" if (BROWSER_MODE == "local" or BROWSER_WS_ENDPOINT) else "extension",
-        "browser_runtime_status": browser_runtime_state.get("status", "unverified"),
+        "browser_runtime_status": "ready" if any(item.get("status") == "ready" for item in browser_runtime_state.values()) else "unverified",
     }
 
 
