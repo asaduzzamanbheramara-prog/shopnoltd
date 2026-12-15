@@ -598,7 +598,7 @@ export default function AgentWorkspace() {
     // separate tabs and explain the honest copy/paste workflow instead of
     // presenting an unavailable native connection as if it were configured.
     window.open('https://chatgpt.com/', '_blank', 'noopener,noreferrer')
-    window.open('https://shopnoltd.dpdns.org/ai', '_blank', 'noopener,noreferrer')
+    window.open('https://shopnoltd.dpdns.org/automation/browser', '_blank', 'noopener,noreferrer')
     setMcpConnectStatus('ChatGPT Free cannot connect to a custom Shopnoltd MCP server inside this chat. ChatGPT and Shopno Agent are open in separate tabs: run your task in Shopno Agent, then copy its result into ChatGPT. This is a separate-tab workflow, not a live connection.')
   }
 
@@ -632,7 +632,8 @@ export default function AgentWorkspace() {
           </select>
         </label>
         {(status === 'disconnected' || status === 'auth_failed') && <button type="button" onClick={() => { retryRef.current = 0; clearTimeout(timerRef.current); connect() }} style={{ ...smallBtn, display: 'inline-flex', alignItems: 'center', gap: 5 }}><RefreshCw size={13} /> Reconnect</button>}
-        <button type="button" onClick={startChatGPTConnection} style={{ ...smallBtn, background: '#111827', color: '#fff', borderColor: '#111827' }}>Use alongside ChatGPT</button>
+        <span title="This is a separate-tab workflow, not a live ChatGPT connection." style={{ fontSize: 11, color: '#6b7280', maxWidth: 260, lineHeight: 1.35 }}>Opens ChatGPT + Shopno Agent in separate tabs. Copy results between them; no live ChatGPT connection.</span>
+        <button type="button" onClick={startChatGPTConnection} aria-label="Open ChatGPT and Shopno Agent in separate tabs" title="Opens ChatGPT and Shopno Agent in separate tabs; copy results between them." style={{ ...smallBtn, background: '#111827', color: '#fff', borderColor: '#111827' }}>Use alongside ChatGPT</button>
         <a href={CHATGPT_MCP_URL} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: '#2563eb' }}>MCP endpoint · supported clients</a>
       </div>
       {mcpConnectStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{mcpConnectStatus} <button type="button" onClick={() => setMcpConnectStatus('')} style={{ ...smallBtn, marginLeft: 8 }}>Dismiss</button></div>}
