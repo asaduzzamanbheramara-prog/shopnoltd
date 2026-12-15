@@ -100,6 +100,24 @@ function InstallPrompt({ locale = 'en' }) {
 const PUBLIC_LINKS = [['Connect Device', 'https://devices.shopnoltd.dpdns.org/'], ['About', '/about'], ['Services', '/services'], ['Pricing', '/pricing'], ['Advertise', '/ads'], ['Profiles', '/profiles'], ['Interior', '/profile/interior-business'], ['VPN', '/vpn'], ['Create Website', '/create-website'], ['Discover', '/discover'], ['Feed', '/feed'], ['Work', '/work'], ['Automation', '/automation'], ['Blog', '/blog'], ['AI', '/ai'], ['Phone', '/phone'], ['Domains', '/domain-registration'], ['Downloads', '/downloads'], ['Affiliate & Tools', '/affiliate'], ['Offers', '/offers'], ['Android Cloud', '/android-cloud'], ['Contact', '/contact']]
 const STANDALONE_APP_PATHS = new Set(['/android-cloud'])
 
+const ACCOUNT_LINKS = [
+  ['Account', '/account'], ['Connect Device', '/devices'], ['Create Work', '/create-work'],
+  ['Dashboard', '/dashboard'], ['Exchange', '/exchange'], ['My Active Works', '/my-active-work'],
+  ['My Blog', '/my-blog'], ['My Created Work', '/my-created-work'], ['My Domains', '/domain-management'],
+  ['My Submission', '/my-submission'], ['Notifications', '/notifications'],
+  ['Platform Accounts', '/connections'], ['Platform Directory', '/platforms'],
+  ['Refer & Earn', '/referrals'], ['Transactions', '/transactions'], ['Wallet', '/wallet'],
+  ['Work Review', '/work-review'],
+]
+const ADMIN_LINKS = [
+  ['Admin', '/admin'], ['Advertising Control', '/admin/advertising'], ['Analytics', '/admin/analytics'],
+  ['Authorized Devices', '/admin/devices'], ['Database', '/admin/database'],
+  ['Infrastructure', '/admin/infrastructure'], ['Payment Accounts', '/admin/payment-accounts'],
+  ['Profile Videos', '/admin/profile-videos'], ['Referral Rewards', '/admin/referrals'],
+  ['Service Orders', '/admin/service-orders'], ['Task Rates', '/admin/task-rates'],
+  ['Work Marketplace', '/admin/work-marketplace'],
+]
+
 function Nav() {
   const isFilesHost = window.location.hostname === 'files.shopnoltd.dpdns.org'
   const navigate = useNavigate()
@@ -213,38 +231,9 @@ function Nav() {
         <Link to="/register" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }} >{translate('Register', locale)}</Link>
       </>}
       {loggedIn && <>
-        <Link to="/account" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Account</Link>
-        <Link to="/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/devices' ? 700 : 400 }}>Connect Device</Link>
-        <Link to="/create-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Create Work</Link>
-        <Link to="/dashboard" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Dashboard</Link>
-        <Link to="/exchange" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Exchange</Link>
-        <Link to="/my-active-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Active Works</Link>
-        <Link to="/my-blog" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Blog</Link>
-        <Link to="/my-created-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Created Work</Link>
-        <Link to="/domain-management" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Domains</Link>
-        <Link to="/my-submission" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Submission</Link>
-        <Link to="/notifications" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Notifications</Link>
-        <Link to="/connections" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Platform Accounts</Link>
-        <Link to="/platforms" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Platform Directory</Link>
-        <Link to="/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Refer & Earn</Link>
-        <Link to="/transactions" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Transactions</Link>
-        <Link to="/wallet" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Wallet</Link>
-        <Link to="/work-review" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Work Review</Link>
-        {isAdmin && <>
-          <Link to="/admin" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: 700 }}>Admin</Link>
-          <Link to="/admin/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/devices' ? 700 : 400 }}>Authorized Devices</Link>
-          <Link to="/admin/analytics" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Analytics</Link>
-          <Link to="/admin/advertising" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/advertising' ? 700 : 400 }}>Advertising Control</Link>
-          <Link to="/admin/payment-accounts" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Payment Accounts</Link>
-          <Link to="/admin/database" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Database</Link>
-          <Link to="/admin/task-rates" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Task Rates</Link>
-          <Link to="/admin/work-marketplace" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Work Marketplace</Link>
-          <Link to="/admin/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Referral Rewards</Link>
-          <Link to="/admin/infrastructure" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Infrastructure</Link>
-          <Link to="/admin/profile-videos" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Profile Videos</Link>
-        </>}
-        {(isAdmin || isTenantOwnerUser) && <Link to="/admin/service-orders" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Service Orders</Link>}
-        <button onClick={handleLogout} style={{ alignSelf: isMobile ? 'flex-start' : 'auto', color: 'white', background: 'transparent', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '8px 12px', cursor: 'pointer' }}>Logout</button>
+        {[...ACCOUNT_LINKS].sort((a, b) => translate(a[0], locale).localeCompare(translate(b[0], locale), locale, { sensitivity: 'base' })).map(([label, path]) => <Link key={path} to={path} style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === path ? 700 : 400 }}>{translate(label, locale)}</Link>)}
+        {(isAdmin || isTenantOwnerUser) && [...ADMIN_LINKS].filter(([label]) => label !== 'Service Orders' || isAdmin || isTenantOwnerUser).sort((a, b) => translate(a[0], locale).localeCompare(translate(b[0], locale), locale, { sensitivity: 'base' })).map(([label, path]) => <Link key={path} to={path} style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === path || label === 'Admin' ? 700 : 400 }}>{translate(label, locale)}</Link>)}
+        <button onClick={handleLogout} style={{ alignSelf: isMobile ? 'flex-start' : 'auto', color: 'white', background: 'transparent', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '8px 12px', cursor: 'pointer' }}>{translate('Logout', locale)}</button>
       </>}
     </div>
   </nav>
