@@ -45,6 +45,15 @@ class PublicOnlyResolverTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(OSError, "non-global"):
                 await resolver.resolve("mapped.example", 443, socket.AF_UNSPEC)
 
+    async def test_rejects_well_known_nat64_translation_range(self):
+        resolver = PublicOnlyResolver()
+        with mock.patch(
+            "app.core.public_egress.socket.getaddrinfo",
+            return_value=[answer("64:ff9b::a00:1")],
+        ):
+            with self.assertRaisesRegex(OSError, "NAT64"):
+                await resolver.resolve("nat64.example", 443, socket.AF_UNSPEC)
+
     async def test_rejects_loopback_literal_without_dns(self):
         resolver = PublicOnlyResolver()
         with mock.patch("app.core.public_egress.socket.getaddrinfo") as getaddrinfo:
