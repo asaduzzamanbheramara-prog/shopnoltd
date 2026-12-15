@@ -61,6 +61,10 @@ function summarizeDns(records) {
 
 export async function onRequest({ request, env }) {
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405)
+  // A missing endpoint credential is a deployment/configuration fault, not an auth failure.
+  // Return a generic response so unauthenticated callers learn no configuration names.
+  if (!env.SHOPNOLTD_CF_STATUS_TOKEN) return json({ error: 'status_not_configured' }, 503)
+
   const supplied = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || ''
   if (!await sameSecret(supplied, env.SHOPNOLTD_CF_STATUS_TOKEN)) {
     return json({ error: 'unauthorized' }, 401)
@@ -68,8 +72,8 @@ export async function onRequest({ request, env }) {
 
   const required = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ZONE_ID', 'CLOUDFLARE_ACCOUNT_ID']
   const missing = required.filter((key) => !env[key])
-  if (missing.length || !env.SHOPNOLTD_CF_STATUS_TOKEN) {
-    return json({ error: 'status_not_configured', missing: [...missing, ...(!env.SHOPNOLTD_CF_STATUS_TOKEN ? ['SHOPNOLTD_CF_STATUS_TOKEN'] : [])] }, 503)
+  if (missing.length) {
+    return json({ error: 'status_not_configured', missing }, 503)
   }
 
   const token = env.CLOUDFLARE_API_TOKEN
