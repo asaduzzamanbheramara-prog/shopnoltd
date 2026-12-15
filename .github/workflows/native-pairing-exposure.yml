@@ -1,0 +1,37 @@
+name: Native pairing exposure regression
+
+on:
+  pull_request:
+    paths:
+      - "platform/remote-device/gateway/app.py"
+      - "platform/remote-device/gateway/tests/test_pairing_grant_exposure.py"
+      - "k8s/services/remote-device/ui-configmap-v2.yaml"
+      - "k8s/services/remote-device/gateway-source-configmap.yaml"
+      - "k8s/services/remote-device/deployment.yaml"
+      - ".github/workflows/native-pairing-exposure.yml"
+  push:
+    branches: [main]
+    paths:
+      - "platform/remote-device/gateway/app.py"
+      - "platform/remote-device/gateway/tests/test_pairing_grant_exposure.py"
+      - "k8s/services/remote-device/ui-configmap-v2.yaml"
+      - ".github/workflows/native-pairing-exposure.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  pairing-exposure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile gateway source
+        run: python -m py_compile platform/remote-device/gateway/app.py
+      - name: Run native pairing exposure regression tests
+        run: python platform/remote-device/gateway/tests/test_pairing_grant_exposure.py -v
