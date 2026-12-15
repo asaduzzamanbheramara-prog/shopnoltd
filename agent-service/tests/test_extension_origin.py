@@ -37,6 +37,11 @@ class ExtensionOriginTests(unittest.TestCase):
             "chrome-extension://not-an-extension-id", ["not-an-extension-id"]
         ))
 
+    def test_malformed_port_is_rejected_without_exception(self):
+        self.assertFalse(is_allowed_extension_origin(
+            f"chrome-extension://{self.extension_id}:invalid", [self.extension_id]
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
