@@ -61,6 +61,15 @@ class BrowserRoutingTests(unittest.IsolatedAsyncioTestCase):
         extension_action.assert_awaited_once()
 
 
+class BrowserTokenLeaseTests(unittest.TestCase):
+    def test_extension_socket_deadline_is_capped_by_jwt_expiry(self):
+        source = (os.path.dirname(os.path.dirname(__file__)) + "/main.py")
+        with open(source, encoding="utf-8") as handle:
+            code = handle.read()
+        self.assertIn('socket_deadline = time.time() + (UI_MAX_SECONDS if kind == "ui" else EXT_MAX_SECONDS)', code)
+        self.assertIn('socket_deadline = min(socket_deadline, float(token_expiry))', code)
+
+
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
         self.assertEqual(
