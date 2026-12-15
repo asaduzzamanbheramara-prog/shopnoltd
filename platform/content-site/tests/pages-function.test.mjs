@@ -113,7 +113,7 @@ test("encoded path separators and malformed escapes are rejected before proxying
   let called = false;
   globalThis.fetch = async () => { called = true; throw new Error("must not be called"); };
   try {
-    for (const suffix of ["/%2Fadmin", "/%5Cadmin", "/%ZZ"]) {
+    for (const suffix of ["/%2Fadmin", "/%5Cadmin", "/%252Fadmin", "/%252e%252e/private", "/%ZZ"]) {
       const response = await onRequest({
         request: new Request("https://content.shopnoltd.dpdns.org/api/v2/blog" + suffix),
       });
