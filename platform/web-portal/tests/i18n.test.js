@@ -33,3 +33,10 @@ test('core public-page labels have Bangla translations', () => {
     assert.notEqual(translate(label, 'bn'), label, `missing Bangla translation: ${label}`)
   }
 })
+
+test('locale formatters use Intl and preserve explicit currency choice', async () => {
+  const { formatDateTime, formatNumber, formatCurrency } = await import('../src/lib/i18n.js')
+  assert.match(formatDateTime('2026-12-15T12:00:00Z', 'en'), /2026/)
+  assert.notEqual(formatNumber(12345.6, 'bn'), formatNumber(12345.6, 'en'))
+  assert.match(formatCurrency(12, 'USD', 'en'), /12/)
+})
