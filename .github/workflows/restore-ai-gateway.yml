@@ -1,0 +1,161 @@
+name: Restore AI Gateway
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_ai_restore:
+        description: "Type restore-ai-gateway to activate the existing LiteLLM configuration"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-ai-gateway
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    name: Restore existing LiteLLM runtime
+    if: ${{ inputs.confirm_ai_restore == 'restore-ai-gateway' }}
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Verify existing secret material without printing values
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+          command -v kubectl >/dev/null
+          command -v jq >/dev/null
+          kubectl --request-timeout=20s get --raw=/readyz >/dev/null
+          kubectl -n shopno-ai get secret litellm-provider-keys >/dev/null
+          kubectl -n shopno-platform get secret ai-platform-secret >/dev/null
+          # LiteLLM's model-catalog init container reads AI_DATABASE_URL to
+          # query the AI Platform catalog. Keep this separate from LiteLLM's
+          # own DATABASE_URL used by its Prisma migrations.
+          ai_db_b64="$(kubectl -n shopno-platform get secret ai-platform-secret -o jsonpath='{.data.DATABASE_URL}')"
+          [ -n "$ai_db_b64" ] || { echo 'ERROR: ai-platform-secret is missing DATABASE_URL' >&2; exit 1; }
+          kubectl -n shopno-ai patch secret litellm-provider-keys --type merge \
+            -p "{\"data\":{\"AI_DATABASE_URL\":\"$ai_db_b64\"}}" >/dev/null
+          echo 'PASS: synchronized AI Platform database URL to LiteLLM catalog sync key'
+
+          # The platform secret may contain stale or placeholder provider values.
+          # Never overwrite an existing LiteLLM key; only add keys that are absent.
+          source_json="$(kubectl -n shopno-platform get secret ai-platform-secret -o json)"
+          target_json="$(kubectl -n shopno-ai get secret litellm-provider-keys -o json)"
+          source_patch="$(jq -c --argjson target "$target_json" '
+            {data: ((.data // {})
+              | with_entries(select(.key | test("^(DATABASE_URL|LITELLM_MASTER_KEY|[A-Z0-9_]+_(API_KEY|TOKEN))$")))
+              | with_entries(select($target.data[.key] == null)))}' <<<"$source_json")"
+          kubectl -n shopno-ai patch secret litellm-provider-keys --type merge -p "$source_patch" >/dev/null
+
+          # Keep AI Platform's primary provider credential untouched. LiteLLM
+          # can use the existing provider-key rotation entries independently.
+          db_b64="$(kubectl -n shopno-ai get secret litellm-provider-keys -o jsonpath='{.data.DATABASE_URL}')"
+          if [ -n "$db_b64" ]; then
+            db_value="$(printf '%s' "$db_b64" | base64 -d | sed 's/^postgresql+asyncpg:/postgresql:/')"
+            db_value_b64="$(printf '%s' "$db_value" | base64 -w0)"
+            kubectl -n shopno-ai patch secret litellm-provider-keys --type merge \
+              -p "{\"data\":{\"DATABASE_URL\":\"$db_value_b64\"}}" >/dev/null
+          fi
+          keys="$(kubectl -n shopno-ai get secret litellm-provider-keys -o json | jq -r '.data | keys[]')"
+          printf '%s\n' "$keys" | sed 's/^/existing-secret-key: /'
+          for required in AI_DATABASE_URL DATABASE_URL LITELLM_MASTER_KEY; do
+            printf '%s\n' "$keys" | grep -qx "$required" || {
+              echo "ERROR: shopno-ai/litellm-provider-keys is missing $required" >&2
+              exit 1
+            }
+          done
+          provider_count="$(printf '%s\n' "$keys" | grep -E '(_API_KEY|_TOKEN)$' | wc -l | tr -d ' ')"
+          test "$provider_count" -gt 0 || {
+            echo 'ERROR: no provider credential key is present in shopno-ai/litellm-provider-keys' >&2
+            exit 1
+          }
+          echo "PASS: existing LiteLLM secret has required runtime and provider key names ($provider_count provider entries)"
+
+      - name: Sync only the LiteLLM master key to code-server namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+          kubectl -n shopno-ai get secret litellm-provider-keys \
+            -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d | \
+            kubectl -n shopno-apps create secret generic code-server-litellm-key \
+              --from-file=LITELLM_MASTER_KEY=/dev/stdin \
+              --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+          echo 'PASS: synced code-server namespace runtime key without printing its value'
+
+      - name: Restore LiteLLM deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+          kubectl -n shopno-ai scale deployment/litellm-proxy --replicas=1
+          kubectl -n shopno-ai rollout restart deployment/litellm-proxy
+          kubectl -n shopno-ai rollout status deployment/litellm-proxy --timeout=8m
+          echo 'PASS: LiteLLM deployment is ready'
+
+      - name: Report LiteLLM rollout diagnostics
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          set +e
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+          kubectl -n shopno-ai get deployment litellm-proxy -o wide
+          kubectl -n shopno-ai get pods -l app.kubernetes.io/name=litellm-proxy -o wide
+          kubectl -n shopno-ai get pods -l app=litellm-proxy -o wide
+          pod="$(kubectl -n shopno-ai get pods -l app.kubernetes.io/name=litellm-proxy -o jsonpath='{.items[0].metadata.name}')"
+          if [ -n "$pod" ]; then
+            kubectl -n shopno-ai describe pod "$pod" | sed -E 's/(API_KEY|MASTER_KEY|PASSWORD|TOKEN|DATABASE_URL):.*/\1: [redacted]/I'
+          fi
+          kubectl -n shopno-ai get events --sort-by=.lastTimestamp | tail -80
+
+      - name: Reconcile code-server AI configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+          kubectl apply -k k8s/services/code-server >/dev/null
+          kubectl -n shopno-ai get secret litellm-provider-keys \
+            -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d | \
+            kubectl -n shopno-apps create secret generic code-server-litellm-key \
+              --from-file=LITELLM_MASTER_KEY=/dev/stdin \
+              --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+          kubectl -n shopno-apps rollout restart deployment/code-server
+          kubectl -n shopno-apps rollout status deployment/code-server --timeout=8m
+          echo 'PASS: code-server AI configuration is mounted and the workspace restarted'
+
+      - name: Verify public OpenAI-compatible endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
+          # Pin every workflow step to the local Shopnoltd cluster explicitly.
+          kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
+          for attempt in {1..12}; do
+            code="$(curl -k -sS --connect-timeout 8 --max-time 15 -o /tmp/models.json -w '%{http_code}' https://openai.shopnoltd.dpdns.org/v1/models || true)"
+            if [ "$code" = 200 ] || [ "$code" = 401 ]; then
+              echo "PASS: public LiteLLM endpoint responded HTTP $code"
+              exit 0
+            fi
+            echo "LiteLLM endpoint returned HTTP ${code:-no-response}; retrying"
+            sleep 10
+          done
+          echo 'ERROR: public LiteLLM endpoint did not become available' >&2
+          exit 1

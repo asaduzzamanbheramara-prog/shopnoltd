@@ -1,0 +1,129 @@
+# The Secret 'agent-service-litellm-key' is intentionally NOT in Git. Create it once:
+#   kubectl -n shopno-apps create secret generic agent-service-litellm-key \
+#     --from-literal=LITELLM_MASTER_KEY='<key>'
+# (Existing secret keeps working: it carries the Prune=false annotation from the earlier sync.)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-service
+  namespace: shopno-apps
+  labels:
+    app.kubernetes.io/name: agent-service
+spec:
+  replicas: 1   # keep 1: extension/UI sockets and run locks are in-memory
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-service
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent-service
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-agent-service:4f3721f41cc1298146b42d45ef84692f45d9b48e
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: LITELLM_URL
+              value: http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1
+            - name: LITELLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: agent-service-litellm-key
+                  key: LITELLM_MASTER_KEY
+            - name: MANUS_API_KEY_1
+              valueFrom:
+                secretKeyRef:
+                  name: agent-service-manus-keys
+                  key: MANUS_API_KEY_1
+                  optional: true
+            - name: MANUS_API_KEY_2
+              valueFrom:
+                secretKeyRef:
+                  name: agent-service-manus-keys
+                  key: MANUS_API_KEY_2
+                  optional: true
+            - name: MANUS_API_KEY_3
+              valueFrom:
+                secretKeyRef:
+                  name: agent-service-manus-keys
+                  key: MANUS_API_KEY_3
+                  optional: true
+            - name: MANUS_API_KEY_4
+              valueFrom:
+                secretKeyRef:
+                  name: agent-service-manus-keys
+                  key: MANUS_API_KEY_4
+                  optional: true
+            - name: MANUS_API_KEY_5
+              valueFrom:
+                secretKeyRef:
+                  name: agent-service-manus-keys
+                  key: MANUS_API_KEY_5
+                  optional: true
+            # Run Chromium inside this isolated per-user Agent Service pod.
+            # This avoids depending on the currently unhealthy PC-1 Browserless worker.
+            - name: BROWSER_MODE
+              value: local
+            - name: BROWSER_CONCURRENCY
+              value: "1"
+            - name: AI_MODEL_CATALOG_URL
+              value: http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models
+            - name: KEYCLOAK_ISSUER
+              value: https://auth.shopnoltd.dpdns.org/realms/shopnoltd
+            - name: KEYCLOAK_AUDIENCE
+              value: api-service
+            - name: MCP_AUDIENCE
+              value: shopno-agent-mcp
+            - name: MCP_REQUIRED_SCOPE
+              value: shopno-agent:read
+            # FastMCP is mounted at /mcp and serves Streamable HTTP at /mcp/.
+            # The slash is canonical; /mcp redirects and may downgrade to HTTP behind TLS termination.
+            - name: MCP_RESOURCE_URL
+              value: https://agent.shopnoltd.dpdns.org/mcp/
+            - name: MCP_ALLOWED_HOST
+              value: agent.shopnoltd.dpdns.org
+            - name: UI_ORIGINS
+              value: https://shopnoltd.dpdns.org
+            - name: EXTENSION_IDS
+              value: ljgfebpfnjjogghaglblhdkihblpcgja   # unpacked-extension ID; replace after publishing the extension
+            - name: ENABLE_SHELL
+              value: "false"
+            - name: WORKSPACE
+              value: /workspace
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 10
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: workspace
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: tmp
+          emptyDir: {}

@@ -1,0 +1,11 @@
+[
+  {
+    "op": "replace",
+    "path": "/spec/tls/0/secretName",
+    "value": "shopno-wildcard-tls"
+  },
+  {
+    "op": "remove",
+    "path": "/metadata/annotations/cert-manager.io~1cluster-issuer"
+  }
+]

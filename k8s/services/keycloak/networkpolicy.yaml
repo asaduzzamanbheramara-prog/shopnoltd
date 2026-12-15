@@ -1,0 +1,122 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak
+  namespace: shopno-identity
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-ingress
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-platform
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-monitoring
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: 9000
+          protocol: TCP
+
+    # Payment service JWT verification: HTTP JWKS only.
+    # K3s network-policy enforcement on this node does not reliably honor
+    # the combined namespaceSelector+podSelector form for this path.
+    # The payment namespace is dedicated to payment backends.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-payments
+      ports:
+        - port: 8080
+          protocol: TCP
+
+    # OAuth service JWT verification: HTTP JWKS only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-identity
+      ports:
+        - port: 8080
+          protocol: TCP
+
+    # VPN service JWT verification: HTTP JWKS only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-apps
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vpn-service
+      ports:
+        - port: 8080
+          protocol: TCP
+
+    # Keycloak client-sync hook: HTTP API only; never expose management port 9000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-identity
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: keycloak-client-sync
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-data
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-identity
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-monitoring
+        - namespaceSelector:
+            matchLabels:
+              name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 443
+          protocol: TCP
+        - port: 5432
+          protocol: TCP
+        - port: 6379
+          protocol: TCP
+        - port: 9000
+          protocol: TCP
+
+    # External SMTP relay
+    - to:
+        - ipBlock:
+            cidr: 1.179.116.1/32
+      ports:
+        - port: 587
+          protocol: TCP
+        - port: 2525
+          protocol: TCP
+    # External OAuth identity providers (Google, Facebook, GitHub)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 443
+          protocol: TCP

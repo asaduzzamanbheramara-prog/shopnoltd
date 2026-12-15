@@ -1,0 +1,42 @@
+name: Reconcile GitOps after image promotion
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/reconcile-gitops-after-promotion.yml'
+  workflow_run:
+    workflows: ["Build and promote platform images", "Build Remote Device Gateway"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: reconcile-gitops-after-promotion-main
+  cancel-in-progress: true
+
+jobs:
+  dispatch-gitops:
+    name: Dispatch existing self-hosted GitOps reconciliation
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch self-hosted GitOps workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run self-hosted-k3s-gitops.yml \
+            --repo "$REPOSITORY" \
+            --ref main \
+            -f perform_gitops_sync=false
+          echo 'Passive Argo reconciliation dispatched for main; full recovery and secret provisioning remain manual-only.'

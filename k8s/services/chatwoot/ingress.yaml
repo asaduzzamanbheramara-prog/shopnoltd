@@ -1,0 +1,40 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: chatwoot
+  namespace: shopno-apps
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    external-dns.alpha.kubernetes.io/hostname: chat.shopnoltd.dpdns.org,chatwoot.shopnoltd.dpdns.org
+    external-dns.alpha.kubernetes.io/target: 5d6e037a-7c09-4788-8532-11dba5fc1a72.cfargotunnel.com
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - chatwoot.shopnoltd.dpdns.org
+        - chat.shopnoltd.dpdns.org
+      secretName: chatwoot-tls
+  rules:
+    - host: chatwoot.shopnoltd.dpdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: chatwoot
+                port:
+                  number: 80
+    - host: chat.shopnoltd.dpdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: chatwoot
+                port:
+                  number: 80

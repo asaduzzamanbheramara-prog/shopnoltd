@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- Google tag (gtag.js): Shopnoltd GA4. Keep one site-wide installation. -->
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){window.dataLayer.push(arguments);}
+    (function () {
+      // Fail closed: optional storage stays denied until the visitor makes a choice.
+      gtag('consent', 'default', {
+        analytics_storage: 'denied',
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied'
+      });
+      // Restore a previously saved choice before any optional Google script loads.
+      try {
+        const saved = JSON.parse(localStorage.getItem('shopno_consent_preferences') || 'null');
+        if (saved) {
+          const granted = value => value === true ? 'granted' : 'denied';
+          gtag('consent', 'update', {
+            analytics_storage: granted(saved.analytics),
+            ad_storage: granted(saved.advertising),
+            ad_user_data: granted(saved.advertising),
+            ad_personalization: granted(saved.advertising)
+          });
+        }
+      } catch {}
+    })();
+    gtag('js', new Date());
+  </script>
+
+  <meta name="facebook-domain-verification" content="mhuetgqknf1ak9iquez50bkpmlqf3n" />
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="application-name" content="Shopnoltd" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Shopnoltd" />
+  <meta name="google-adsense-account" content="ca-pub-4532970890139771" />
+  <link rel="apple-touch-icon" href="/logo.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Shopnoltd | Digital Services, Domains &amp; Business Tools</title>
+  <meta
+    name="description"
+    content="Explore Shopnoltd digital services, domain registration, business tools, data collection, communication, and workspace applications."
+  />
+  <link rel="canonical" href="https://shopnoltd.dpdns.org/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://shopnoltd.dpdns.org/" />
+  <meta property="og:title" content="Shopnoltd | Digital Services, Domains &amp; Business Tools" />
+  <meta property="og:description" content="Explore Shopnoltd digital services, domain registration, business tools, data collection, communication, and workspace applications." />
+
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body,
+    #root {
+      margin: 0;
+      min-width: 0;
+      min-height: 100%;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      min-width: 320px;
+      overflow-x: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    img,
+    video,
+    svg,
+    canvas {
+      max-width: 100%;
+      height: auto;
+    }
+
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+      max-width: 100%;
+    }
+
+    a {
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 640px) {
+      body {
+        min-width: 0;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>

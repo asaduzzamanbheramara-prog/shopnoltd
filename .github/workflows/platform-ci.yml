@@ -1,0 +1,443 @@
+name: Shopnoltd Platform CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+      - "fix/mcp-readonly-scope-hardening"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  gitops-recovery-script-syntax:
+    name: GitOps recovery script syntax and guard checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install YAML parser
+        run: python -m pip install pyyaml
+      - name: Validate guarded Argo recovery script
+        run: |
+          python - <<'PY'
+          import subprocess
+          import yaml
+          from pathlib import Path
+
+          workflow = yaml.safe_load(Path('.github/workflows/self-hosted-k3s-gitops.yml').read_text())
+          jobs = workflow['jobs']
+          step = next(
+              step for job in jobs.values() for step in job.get('steps', [])
+              if step.get('name') == 'Repair migration prerequisite and terminate stale Argo CD operation'
+          )
+          script = step['run']
+          subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+          assert 'operation_revision" = "$GIT_REVISION"' in script
+          assert 'known_retryable_migration' in script
+          assert 'active or unknown pods' in script
+          wait_step = next(
+              step for job in jobs.values() for step in job.get('steps', [])
+              if step.get('name') == 'Wait for Argo CD full sync'
+          )
+          wait_script = wait_step['run']
+          subprocess.run(['bash', '-n'], input=wait_script, text=True, check=True)
+          assert 'git merge-base --is-ancestor "$GIT_REVISION" "$sync_revision"' in wait_script
+          assert 'sync_revision_is_descendant' in wait_script
+          assert 'git fetch --quiet --no-tags origin main' in wait_script
+          migration_jobs = [
+              (Path("k8s/services/postgres/migration/migrate-job.yaml"), "postgres-platform-migration"),
+              (Path("k8s/services/ai-gateway/01-litellm-proxy.yaml"), "litellm-migrations"),
+              (Path("k8s/services/chatwoot/migrate-job.yaml"), "chatwoot-rails-migration"),
+          ]
+          for manifest, job_name in migration_jobs:
+              documents = list(yaml.safe_load_all(manifest.read_text()))
+              job = next(
+                  (doc for doc in documents if isinstance(doc, dict)
+                   and doc.get("kind") == "Job"
+                   and doc.get("metadata", {}).get("name") == job_name),
+                  None,
+              )
+              if job is None:
+                  raise SystemExit(f"missing migration Job manifest: {job_name}")
+              hook = job.get("metadata", {}).get("annotations", {}).get("argocd.argoproj.io/hook")
+              if hook != "Skip":
+                  raise SystemExit(f"{job_name} must be manual-only; expected Argo hook Skip, got {hook!r}")
+          print('GitOps recovery scripts parse; database migration Jobs are excluded from automatic Argo sync.')
+          PY
+
+  python-syntax:
+    name: Python syntax validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Compile Python sources
+        run: |
+          python -m compileall -q \
+            billing-engine/app \
+            platform/ai-platform/app \
+            platform/api-service/app \
+            platform/domain-service/app \
+            platform/payment-service/app \
+            platform/social-service/app \
+            platform/oauth-service/app \
+            platform/interior-service/app \
+            platform/license-service/app \
+            platform/training-service/app \
+            shared/libraries/python/shopno_core
+
+  remote-device-executor-tests:
+    name: Remote device executor tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/remote-device/executor
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Run executor enrollment and security tests
+        run: |
+          python -m unittest -v test_agent.py
+          python -m py_compile agent.py test_agent.py
+      - name: Validate Termux and WSL installer shell syntax
+        run: bash -n install-termux.sh install-wsl.sh
+      - name: Compile gateway and mounted ConfigMap source
+        working-directory: ${{ github.workspace }}
+        run: |
+          python -m py_compile platform/remote-device/gateway/app.py
+          python -m pip install pyyaml
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+
+          manifest = yaml.safe_load(Path('k8s/services/remote-device/gateway-source-configmap.yaml').read_text())
+          source = manifest['data']['app.py']
+          compile(source, 'remote-device-gateway-configmap:app.py', 'exec')
+          expected = 'MeshCentral remote desktop is not supported for this mobile platform.'
+          for name, text in [('gateway app.py', Path('platform/remote-device/gateway/app.py').read_text()), ('gateway ConfigMap', source)]:
+              if expected not in text:
+                  raise SystemExit(f'{name} is missing the mobile remote-control guard')
+          print('Gateway source and mounted ConfigMap compile; mobile screen-control guard is present.')
+          PY
+
+
+  agent-mcp-bridge-tests:
+    name: Shopno Agent MCP read-only authentication tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent-service
+    env:
+      LITELLM_MASTER_KEY: ci-only-not-a-real-key
+      MCP_AUDIENCE: shopno-agent-mcp
+      MCP_REQUIRED_SCOPE: shopno-agent:read
+      WORKSPACE: /tmp/shopno-agent-workspace
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Agent service dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test MCP token validation and per-user read-only isolation
+        run: pytest -q tests/test_mcp_bridge.py
+
+
+  web-portal:
+    name: Web portal build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/web-portal
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: platform/web-portal/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Verify crawlable SEO HTML and canonical URLs
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises'
+          import assert from 'node:assert/strict'
+
+          const root = await readFile('dist/index.html', 'utf8')
+          const pricing = await readFile('dist/pricing/index.html', 'utf8')
+          assert.match(root, /<link rel="canonical" href="https:\/\/shopnoltd\.dpdns\.org\/"\s*\/>/)
+          assert.match(root, /<h1>Shopnoltd — Digital Services, Domains &amp; Business Tools<\/h1>/)
+          assert.match(pricing, /<link rel="canonical" href="https:\/\/shopnoltd\.dpdns\.org\/pricing\/"\s*\/>/)
+          assert.match(root, /<a href="\/domain-registration\/">Domain registration<\/a>/)
+          const rootText = root.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&')
+          assert.ok(rootText.trim().split(/\s+/).length >= 200, 'homepage must provide substantive crawlable content')
+          const sitemap = await readFile('dist/sitemap.xml', 'utf8')
+          assert.match(sitemap, /<loc>https:\/\/shopnoltd\.dpdns\.org\/about\/<\/loc>/)
+          assert.doesNotMatch(sitemap, /<loc>https:\/\/shopnoltd\.dpdns\.org\/(about|services|pricing|contact)<\/loc>/)
+          assert.match(pricing, /<h1>Shopnoltd Pricing and Plan Information<\/h1>/)
+          assert.match(pricing, /verify the currency, renewal terms, taxes, fees, and final payable amount/)
+          assert.doesNotMatch(pricing, /\$(?:9|29|99|299)\/month|<th scope="row">Enterprise<\/th>/)
+          assert.doesNotMatch(pricing, /<link rel="canonical" href="https:\/\/shopnoltd\.dpdns\.org\/"\s*\/>/)
+          console.log('SEO HTML, homepage content, sitemap and canonical checks passed.')
+          NODE
+      - name: Upload Android staging static-site artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shopnoltd-web-portal-dist-${{ github.sha }}
+          path: platform/web-portal/dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  migration-shape:
+    name: Payment migration validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate migration revision chain
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          versions = Path("platform/payment-service/migrations/versions")
+          revisions = {}
+          for path in sorted(versions.glob("*.py")):
+              tree = ast.parse(path.read_text(), filename=str(path))
+              values = {}
+              for node in tree.body:
+                  if isinstance(node, ast.Assign):
+                      for target in node.targets:
+                          if isinstance(target, ast.Name) and target.id in {"revision", "down_revision"}:
+                              try:
+                                  values[target.id] = ast.literal_eval(node.value)
+                              except Exception:
+                                  pass
+              if "revision" in values:
+                  revisions[values["revision"]] = values.get("down_revision")
+
+          required = {"0001", "0002_admin_audit_log", "0003_webhook_events", "0004_transaction_ownership", "0005_direct_payments", "0006_payment_accounts", "0007_wallet_tenant_user_currency", "0008_transaction_idempotency", "0009_transaction_status_varchar"}
+          missing = required - revisions.keys()
+          if missing:
+              raise SystemExit(f"payment migration chain missing: {sorted(missing)}")
+          if revisions["0001"] is not None:
+              raise SystemExit("0001 must be the root migration")
+          if revisions["0002_admin_audit_log"] != "0001":
+              raise SystemExit("0002_admin_audit_log must revise 0001")
+          if revisions["0003_webhook_events"] != "0002_admin_audit_log":
+              raise SystemExit("0003_webhook_events must revise 0002_admin_audit_log")
+          if revisions["0004_transaction_ownership"] != "0003_webhook_events":
+              raise SystemExit("0004_transaction_ownership must revise 0003_webhook_events")
+          if revisions["0005_direct_payments"] != "0004_transaction_ownership":
+              raise SystemExit("0005_direct_payments must revise 0004_transaction_ownership")
+          if revisions["0006_payment_accounts"] != "0005_direct_payments":
+              raise SystemExit("0006_payment_accounts must revise 0005_direct_payments")
+
+          if revisions["0007_wallet_tenant_user_currency"] != "0006_payment_accounts":
+              raise SystemExit("0007_wallet_tenant_user_currency must revise 0006_payment_accounts")
+          if revisions["0008_transaction_idempotency"] != "0007_wallet_tenant_user_currency":
+              raise SystemExit("0008_transaction_idempotency must revise 0007_wallet_tenant_user_currency")
+
+          if revisions["0009_transaction_status_varchar"] != "0008_transaction_idempotency":
+              raise SystemExit("0009_transaction_status_varchar must revise 0008_transaction_idempotency")
+
+          children = {rev: 0 for rev in revisions}
+          for down in revisions.values():
+              if isinstance(down, str) and down in children:
+                  children[down] += 1
+          heads = sorted(rev for rev, count in children.items() if count == 0)
+          if heads != ["0009_transaction_status_varchar"]:
+              raise SystemExit(f"expected one Alembic head at 0009_transaction_status_varchar, got {heads}")
+          print("payment migration chain OK: 0001 -> 0002_admin_audit_log -> 0003_webhook_events -> 0004_transaction_ownership -> 0005_direct_payments -> 0006_payment_accounts -> 0007_wallet_tenant_user_currency -> 0008_transaction_idempotency -> 0009_transaction_status_varchar")
+          PY
+
+  api-sql-guard-tests:
+    name: API SQL guard unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/api-service
+    env:
+      DATABASE_URL: postgresql+asyncpg://test:test@localhost/postgres
+      PYTHONPATH: .:../../shared/libraries/python
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install API service dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test guarded SQL table references
+        run: pytest -q tests/test_database_control_sql_guard.py tests/test_database_control_mutation_authz.py tests/test_database_control_plane_discovery.py
+
+
+  domain-billing-idempotency-tests:
+    name: Domain billing idempotency tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/domain-service
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install isolated billing test dependencies
+        run: python -m pip install httpx pytest
+      - name: Test domain order idempotency keys
+        run: pytest -q tests/test_billing_service.py
+
+  payment-transfer-idempotency-tests:
+    name: Payment transfer idempotency tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/payment-service
+    env:
+      DATABASE_URL: postgresql+asyncpg://test:test@localhost/postgres
+      PYTHONPATH: .:../../shared/libraries/python
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install payment-service test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test transfer idempotency, model compatibility and work escrow
+        run: pytest -q tests/test_transfer_idempotency.py tests/test_webhook_error_redaction.py tests/test_model_schema_compatibility.py tests/test_work_escrow.py tests/test_stripe_checkout_contract.py
+
+  service-contract-tests:
+    name: "${{ matrix.service }} isolated ASGI contract tests"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: interior
+            path: platform/interior-service
+          - service: license
+            path: platform/license-service
+          - service: training
+            path: platform/training-service
+    defaults:
+      run:
+        working-directory: "${{ matrix.path }}"
+    env:
+      DATABASE_URL: postgresql+asyncpg://test:test@127.0.0.1:1/test
+      REDIS_HOST: 127.0.0.1
+      PYTHONPATH: .:../../shared/libraries/python
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install isolated service test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test health, metrics, and API route contracts without starting lifespan
+        run: pytest -q tests/test_app_contract.py
+
+
+  api-service-service-order-tests:
+    name: API service order authentication and pricing contracts
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/api-service
+    env:
+      DATABASE_URL: postgresql+asyncpg://test:test@127.0.0.1:1/test
+      PYTHONPATH: .:../../shared/libraries/python
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install API service test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test service order authorization and quote contracts
+        run: pytest -q tests/test_service_orders.py tests/test_affiliate_api.py tests/test_admin_proxy_auth.py
+
+  social-service-executor-tests:
+    name: Social service provider executor contract tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/social-service
+    env:
+      DATABASE_URL: postgresql+asyncpg://test:test@127.0.0.1:1/test
+      PYTHONPATH: .:../../shared/libraries/python
+      OMNICHANNEL_EXECUTOR_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install social service dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test provider request contracts and fail-closed approval
+        run: pytest -q tests/test_omnichannel_executor.py tests/test_omnichannel_queue_guard.py
+
+  android-cloud-controller-tests:
+    name: Android Cloud controller session lifecycle tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/android-cloud/controller
+    env:
+      PYTHONPATH: ${{ github.workspace }}/platform/android-cloud/controller
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install controller dependencies and pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test session TTL and cleanup retries
+        run: pytest -q tests/test_session_cleanup.py
+
+  affiliate-task-marketplace-tests:
+    name: Affiliate marketplace and referral regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install API service dependencies and pytest
+        run: python -m pip install -r platform/api-service/requirements.txt pytest
+      - name: Run affiliate, provider privacy, task platform and referral tests
+        env:
+          PYTHONPATH: platform/api-service:shared/libraries/python
+          DATABASE_URL: postgresql+asyncpg://ci:ci@127.0.0.1:5432/ci_test
+        run: python -m pytest platform/api-service/tests/test_affiliate_api.py platform/api-service/tests/test_work_rate_privacy.py platform/api-service/tests/test_work_visibility_privacy.py platform/api-service/tests/test_work_escrow_client.py platform/api-service/tests/test_integration_catalog.py -q

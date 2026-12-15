@@ -1,0 +1,173 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test-agent-browser-extension:
+    name: Validate Shopno Agent browser extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate extension scripts and manifest
+        run: |
+          node --check browser-extension/background.js
+          node --check browser-extension/popup.js
+          node -e "const m=JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json','utf8')); if(m.manifest_version!==3 || !m.permissions.includes('activeTab') || !m.permissions.includes('scripting') || !m.permissions.includes('storage')) process.exit(1)"
+      - name: Assert Agent endpoint, reconnect and extension allowlist contract
+        run: |
+          grep -Fq 'wss://agent.shopnoltd.dpdns.org/ws/ext' browser-extension/background.js
+          grep -Fq 'function scheduleReconnect()' browser-extension/background.js
+          grep -Fq 'chrome.storage.session' browser-extension/background.js
+          grep -Fq 'function waitVisible' browser-extension/background.js
+          grep -Fq 'if (!tab.active' browser-extension/background.js
+          ! grep -Fq 'chrome.tabs.update(tabId, { active: true })' browser-extension/background.js
+          grep -Fq '_stream_browser_preview' agent-service/main.py
+          grep -Fq 'aria-label="Live browser preview"' platform/web-portal/src/pages/AgentWorkspace.jsx
+          grep -Fq '@app.websocket("/ws/ext")' agent-service/main.py
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const manifest = JSON.parse(fs.readFileSync('browser-extension/manifest.json', 'utf8'));
+          const deployment = fs.readFileSync('k8s/services/agent-service/deployment.yaml', 'utf8');
+          if (!manifest.key) throw new Error('Published extension manifest key is missing');
+          const digest = crypto.createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest().subarray(0, 16);
+          const extensionId = [...digest].map(byte => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 15))).join('');
+          const configured = deployment.match(/- name: EXTENSION_IDS\s+value: ([a-p]{32})/);
+          if (!configured || configured[1] !== extensionId) {
+            throw new Error(`Extension allowlist mismatch: manifest=${extensionId}, deployment=${configured?.[1] || 'missing'}`);
+          }
+          console.log(`Extension ID ${extensionId} matches the Agent service allowlist.`);
+          NODE
+  test-render-api-keycloak-security:
+    name: Test Render API Keycloak security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install standalone API security dependencies
+        run: python -m pip install "fastapi>=0.110" "PyJWT[crypto]>=2.8" "httpx>=0.27" "stripe>=6" "psycopg2-binary>=2.9"
+      - name: Test Keycloak signature and admin-role enforcement
+        run: python -m unittest discover -s tests -p "test_api_security.py" -v
+  test-web-portal-admin-authorization:
+    name: Test web portal platform-admin authorization
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run role guard regression tests
+        working-directory: platform/web-portal
+        run: npm run test:authz
+  test-remote-device-registry:
+    name: Test remote-device enrollment security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install registry test dependencies
+        run: python -m pip install fastapi==0.116.1 pydantic==2.11.7 PyYAML==6.0.2
+      - name: Test enrollment token expiry, hashing, replay and heartbeat freshness
+        run: python -m unittest discover -s platform/remote-device/registry/tests -v
+  test-agent-service:
+    name: Test autonomous agent service
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install agent dependencies
+        run: python -m pip install -r agent-service/requirements.txt
+      - name: Run agent security and isolation tests
+        env:
+          PYTHONPATH: agent-service
+          LITELLM_MASTER_KEY: ci-only-not-a-real-key
+          WORKSPACE: ${{ runner.temp }}/shopno-agent-tests
+        run: python -m unittest discover -s agent-service/tests -v
+  test-backup-integrity:
+    name: Test encrypted backup integrity and tamper detection
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run backup integrity regression tests
+        run: python -m unittest discover -s ops/backup -p test_authenticated_backup.py -v
+  validate-k8s:
+    name: Validate Kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup kustomize
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz"
+          for attempt in 1 2 3; do
+            if curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "$url" -o /tmp/kustomize.tar.gz && tar -xzf /tmp/kustomize.tar.gz -C /tmp; then
+              sudo install -m 0755 /tmp/kustomize /usr/local/bin/kustomize
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Failed to download kustomize after 3 attempts"
+              exit 1
+            fi
+            echo "kustomize download failed on attempt $attempt; retrying in 10 seconds..."
+            rm -f /tmp/kustomize.tar.gz /tmp/kustomize
+            sleep 10
+          done
+          kustomize version
+      - name: Validate
+        run: ./scripts/validate-all.sh
+  lint-yaml:
+    name: Lint canonical YAML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: yamllint
+        run: |
+          pip install --break-system-packages yamllint
+          yamllint -d "{extends: relaxed, rules: {line-length: disable, indentation: disable, empty-lines: disable, colons: disable, commas: disable}}" \
+            .github/workflows \
+            k8s/services \
+            k8s/argocd \
+            k8s/overlays \
+            k8s/system
+
+  test-integration-catalog:
+    name: Test integration catalog metadata and filtering
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install catalog test runner
+        run: python -m pip install pytest
+      - name: Test provider catalogue and readiness metadata
+        env:
+          PYTHONPATH: platform/api-service
+        run: python -m pytest platform/api-service/tests/test_integration_catalog.py -q
+
+  test-render-api-health-readiness:
+    name: Test Render API health and readiness probes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install standalone API dependencies
+        run: python -m pip install "fastapi>=0.110" "PyJWT[crypto]>=2.8" "httpx>=0.27" "stripe>=6" "psycopg2-binary>=2.9"
+      - name: Test liveness and PostgreSQL readiness behavior
+        run: python -m unittest discover -s tests -p "test_health_readiness.py" -v

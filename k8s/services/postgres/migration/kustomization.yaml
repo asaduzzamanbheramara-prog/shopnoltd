@@ -1,0 +1,40 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: shopno-data
+
+resources:
+- migrate-job.yaml
+
+configMapGenerator:
+- name: postgres-platform-migrations
+  files:
+  - 010-ensure-runtime-roles.sql
+  - 012-payment-schema-reconciliation.sql
+  - 013-provision-comms-databases.sql
+  - 014-provision-chatwoot-database.sql
+  - 015-payment-account-registry.sql
+  - 016-omnichannel-crm.sql
+  - 017-omnichannel-provider-oauth.sql
+  - 018-ad-network.sql
+  - 019-ad-network-funding.sql
+  - 020-payment-runtime-permissions.sql
+  - 023-exchange-social-model-tables.sql
+  - 024-payment-wallet-tenant-unique.sql
+  - 025-omnichannel-oauth-pending-selection.sql
+  - 026-omnichannel-user-ownership.sql
+  - 027-payment-transaction-idempotency.sql
+  - 028-external-advertising-policy.sql
+  - 029-external-advertising-policy-permissions.sql
+  - 030-payment-transaction-status-width.sql
+  options:
+    disableNameSuffixHash: true
+
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-11"
+
+labels:
+- includeSelectors: false
+  pairs:
+    app.kubernetes.io/part-of: shopnoltd

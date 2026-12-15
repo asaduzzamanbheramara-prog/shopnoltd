@@ -1,0 +1,196 @@
+{
+  "id": "7b2a0a2f-5d1f-4e9f-8e0a-9f4a8f1c0d21",
+  "name": "Shopnoltd - Omnichannel Action Queue",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "shopnoltd/omnichannel/action",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "Webhook (CRM Action)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -420,
+        0
+      ],
+      "webhookId": "shopnoltd-omnichannel-action"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body ?? $json;\nconst platforms = ['whatsapp','facebook','instagram','linkedin','x','telegram','tiktok','youtube','gmail','outlook','3cx'];\nconst platform = String(body.platform || '').trim().toLowerCase();\nif (!platforms.includes(platform)) throw new Error('unsupported_platform');\nconst action = String(body.action ?? '').trim();\nif (!action) throw new Error('action_required');\nconst connectionId = String(body.connection_id ?? '').trim();\nif (!connectionId) throw new Error('connection_id_required');\nreturn [{json:{\n  platform,\n  action,\n  connection_id:connectionId,\n  client_id:body.client_id ?? null,\n  target_type:body.target_type ?? null,\n  target_id:body.target_id ?? null,\n  idempotency_key:body.idempotency_key ?? ('n8n-' + $execution.id),\n  payload:body.payload ?? {}\n}}];"
+      },
+      "id": "normalize",
+      "name": "Normalize Action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -180,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.shopnoltd.dpdns.org/api/v1/omnichannel/actions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{'Bearer ' + $env.SHOPNOLTD_N8N_ACTION_TOKEN}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { platform:$json.platform, action:$json.action, connection_id:$json.connection_id, client_id:$json.client_id, target_type:$json.target_type, target_id:$json.target_id, idempotency_key:$json.idempotency_key, payload:$json.payload } }}",
+        "options": {}
+      },
+      "id": "queue",
+      "name": "Queue in Shopnoltd",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        80,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "respond",
+      "name": "Respond 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        360,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "action-secret-check",
+              "leftValue": "={{!!$env.SHOPNOLTD_N8N_WEBHOOK_SECRET && $json.headers[\"x-shopnoltd-webhook-secret\"] === $env.SHOPNOLTD_N8N_WEBHOOK_SECRET}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "action-auth",
+      "name": "Authenticate Webhook",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -300,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {error:'unauthorized'} }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "action-reject",
+      "name": "Reject Unauthenticated Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (CRM Action)": {
+      "main": [
+        [
+          {
+            "node": "Authenticate Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Action": {
+      "main": [
+        [
+          {
+            "node": "Queue in Shopnoltd",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue in Shopnoltd": {
+      "main": [
+        [
+          {
+            "node": "Respond 202",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authenticate Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Unauthenticated Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

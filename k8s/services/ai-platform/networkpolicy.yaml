@@ -1,0 +1,118 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-platform
+  namespace: shopno-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ai-platform
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-ingress
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-platform
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-monitoring
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-apps
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    # Ollama in the apps namespace.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-apps
+      ports:
+        - port: 11434
+          protocol: TCP
+
+    # AI platform -> media-service for authenticated image/video media operations (service and target ports).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: media-service
+      ports:
+        - port: 8080
+          protocol: TCP
+
+    # AI platform -> internal Gateway/API.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gateway
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-service
+      ports:
+        - port: 8080
+          protocol: TCP
+
+    # AI platform -> internal media service.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: media-service
+      ports:
+        - port: 80
+          protocol: TCP
+
+    # Provider APIs (Google, OpenAI-compatible providers, Anthropic, etc.).
+    # The AI model catalog and inference adapters call external HTTPS APIs.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - port: 443
+          protocol: TCP
+
+    # Cluster DNS and internal dependencies.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-data
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-identity
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-monitoring
+        - namespaceSelector:
+            matchLabels:
+              name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 8080
+          protocol: TCP
+        - port: 5432
+          protocol: TCP
+        - port: 6379
+          protocol: TCP
+        - port: 9000
+          protocol: TCP

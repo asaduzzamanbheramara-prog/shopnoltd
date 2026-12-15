@@ -1,0 +1,270 @@
+name: Shopnoltd encrypted database and Kubernetes Secrets backup
+# A successful backup completion also triggers the isolated restore verification workflow.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/postgres-backup.yml'
+      - 'ops/backup/check-postgres-storage.sh'
+      - 'ops/backup/publish_github_backup.py'
+  schedule:
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shopnoltd-disaster-recovery-backup
+  cancel-in-progress: false
+
+env:
+  POSTGRES_NAMESPACE: shopno-data
+  POSTGRES_DEPLOYMENT: postgres
+  BACKUP_BRANCH: database-backups
+  BACKUP_WORKDIR: /tmp/shopnoltd-dr-backup
+
+jobs:
+  backup:
+    name: Create, encrypt, verify and publish database and Secrets snapshots
+    runs-on: [self-hosted, linux]
+    # K3s exec streams have been closing mid-dump over WebSockets; force the legacy SPDY transport for backup streams.
+    env:
+      KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Provide k3s kubectl compatibility wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          wrapper_dir="$RUNNER_TEMP/shopnoltd-kubectl-bin"
+          mkdir -p "$wrapper_dir"
+          cat > "$wrapper_dir/kubectl" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          SH
+          chmod 0755 "$wrapper_dir/kubectl"
+          echo "$wrapper_dir" >> "$GITHUB_PATH"
+          echo "Installed job-scoped kubectl wrapper backed by /usr/local/bin/k3s."
+
+      - name: Check runner and cluster access
+        shell: bash
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          BACKUP_REPOSITORY: ${{ secrets.BACKUP_REPOSITORY }}
+          BACKUP_REPOSITORY_TOKEN: ${{ secrets.BACKUP_REPOSITORY_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for cmd in kubectl openssl sha256sum python3 tar git; do command -v "$cmd" >/dev/null; done
+          test -n "${BACKUP_ENCRYPTION_KEY:-}" || { echo "::error::BACKUP_ENCRYPTION_KEY is missing."; exit 1; }
+          test -n "${BACKUP_REPOSITORY:-}" || { echo "::error::BACKUP_REPOSITORY must point to a separate private GitHub repository."; exit 1; }
+          test -n "${BACKUP_REPOSITORY_TOKEN:-}" || { echo "::error::BACKUP_REPOSITORY_TOKEN is missing."; exit 1; }
+          test "$BACKUP_REPOSITORY" != "$GITHUB_REPOSITORY" || { echo "::error::Backup destination must not be the public source repository."; exit 1; }
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          target = os.environ["BACKUP_REPOSITORY"]
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", target):
+              raise SystemExit("BACKUP_REPOSITORY must use owner/repository format")
+          request = urllib.request.Request(
+              "https://api.github.com/repos/" + target,
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["BACKUP_REPOSITORY_TOKEN"],
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              repo = json.load(response)
+          if repo.get("full_name", "").lower() != target.lower() or repo.get("private") is not True:
+              raise SystemExit("Backup destination must exist and be private")
+          print("PASS: separate private GitHub backup repository verified.")
+          PY
+          test -f "${KUBECONFIG:-$HOME/.kube/config}" || { echo "::error::KUBECONFIG is missing."; exit 1; }
+          retry_cluster_check() {
+            local attempt rc=1
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              else
+                rc=$?
+              fi
+              echo "::warning::Kubernetes preflight check failed (attempt ${attempt}/3, exit ${rc})." >&2
+              if (( attempt < 3 )); then sleep "$((attempt * 5))"; fi
+            done
+            return "$rc"
+          }
+          retry_cluster_check kubectl cluster-info >/dev/null
+          retry_cluster_check kubectl -n "$POSTGRES_NAMESPACE" get deployment "$POSTGRES_DEPLOYMENT" >/dev/null
+          retry_cluster_check bash -o pipefail -c 'kubectl auth can-i list secrets --all-namespaces | grep -qx yes'
+          bash ./ops/backup/check-postgres-storage.sh
+          echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
+
+      - name: Export PostgreSQL and Kubernetes Secrets
+        shell: bash
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          rm -rf "$BACKUP_WORKDIR"
+          mkdir -p "$BACKUP_WORKDIR"
+          timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          raw_db="$BACKUP_WORKDIR/database.dump"
+          raw_all_databases="$BACKUP_WORKDIR/all-databases.tar.gz"
+          raw_secrets="$BACKUP_WORKDIR/kubernetes-secrets.json"
+
+          # Retry individual remote exec streams and log the database being exported.
+          # This makes transient K3s exec-stream failures diagnosable without touching source data.
+          run_export_with_retry() {
+            local label="$1"
+            local output_file="$2"
+            shift 2
+            local attempt rc=1
+            local delays=(0 10 20 40 60 90)
+            for attempt in 1 2 3 4 5; do
+              rm -f "$output_file"
+              echo "Exporting $label (attempt $attempt/3)"
+              if "$@" > "$output_file" && test -s "$output_file"; then
+                echo "PASS: $label exported ($(wc -c < "$output_file") bytes)"
+                return 0
+              else
+                rc=$?
+                echo "::warning::$label export attempt $attempt failed (exit $rc)"
+                if (( attempt < 5 )); then
+                  echo "Waiting ${delays[$attempt]} seconds before retrying the Kubernetes exec stream."
+                  sleep "${delays[$attempt]}"
+                fi
+              fi
+            done
+            echo "::error::$label export failed after 5 attempts"
+            return "$rc"
+          }
+
+          run_export_with_retry "primary PostgreSQL database" "$raw_db" \
+            kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
+            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --compress=9 --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"'
+
+          # Back up every connectable, non-template database plus global roles.
+          mkdir -p "$BACKUP_WORKDIR/all-databases"
+          run_export_with_retry "global roles" "$BACKUP_WORKDIR/globals.sql" \
+            kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
+            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dumpall --globals-only --username="$POSTGRES_USER"'
+          run_export_with_retry "database inventory" "$BACKUP_WORKDIR/database-list.txt" \
+            kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
+            sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-align --tuples-only --command="SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname"'
+
+          while IFS= read -r database; do
+            [[ -n "$database" ]] || continue
+            [[ "$database" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::Unsafe database name in inventory."; exit 1; }
+            run_export_with_retry "database $database" "$BACKUP_WORKDIR/all-databases/$database.dump" \
+              kubectl -n "$POSTGRES_NAMESPACE" exec --container=postgres "deployment/$POSTGRES_DEPLOYMENT" -- \
+              sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD"; pg_dump --format=custom --compress=9 --username="$POSTGRES_USER" --dbname="$1"' \
+              sh "$database"
+          done < "$BACKUP_WORKDIR/database-list.txt"
+
+          database_count="$(find "$BACKUP_WORKDIR/all-databases" -type f -name '*.dump' | wc -l)"
+          (( database_count > 0 )) || { echo "::error::No per-database archives were created."; exit 1; }
+          tar -czf "$raw_all_databases" -C "$BACKUP_WORKDIR" globals.sql database-list.txt all-databases
+          tar -tzf "$raw_all_databases" >/dev/null
+
+          kubectl get secrets --all-namespaces -o json > "$raw_secrets"
+          python3 - "$raw_secrets" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              data = json.load(f)
+          items = data.get("items", [])
+          if data.get("kind") != "List" or not items:
+              raise SystemExit("Kubernetes Secret export is empty or malformed")
+          print(f"Exported {len(items)} Kubernetes Secret objects.")
+          PY
+
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$raw_db" \
+            -out "$BACKUP_WORKDIR/latest.dump.enc" -pass env:BACKUP_ENCRYPTION_KEY
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$raw_all_databases" \
+            -out "$BACKUP_WORKDIR/latest.all-databases.tar.gz.enc" -pass env:BACKUP_ENCRYPTION_KEY
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$raw_secrets" \
+            -out "$BACKUP_WORKDIR/latest.kubernetes-secrets.json.enc" -pass env:BACKUP_ENCRYPTION_KEY
+          rm -f "$raw_db" "$raw_secrets" "$raw_all_databases" "$BACKUP_WORKDIR/globals.sql" "$BACKUP_WORKDIR/database-list.txt"
+          rm -rf "$BACKUP_WORKDIR/all-databases"
+          python3 "$GITHUB_WORKSPACE/ops/backup/authenticated_backup.py" create \
+            "$BACKUP_WORKDIR/latest.dump.enc" \
+            "$BACKUP_WORKDIR/latest.all-databases.tar.gz.enc" \
+            "$BACKUP_WORKDIR/latest.kubernetes-secrets.json.enc"
+          cd "$BACKUP_WORKDIR"
+          sha256sum latest.dump.enc > latest.dump.enc.sha256
+          sha256sum latest.all-databases.tar.gz.enc > latest.all-databases.tar.gz.enc.sha256
+          sha256sum latest.kubernetes-secrets.json.enc > latest.kubernetes-secrets.json.enc.sha256
+          printf '%s\n' "$timestamp" > timestamp.txt
+          printf '%s\n' "$GITHUB_SHA" > source-revision.txt
+
+      - name: Decrypt and validate database and Kubernetes Secrets
+        shell: bash
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
+          cd "$BACKUP_WORKDIR"
+          sha256sum -c latest.dump.enc.sha256
+          sha256sum -c latest.all-databases.tar.gz.enc.sha256
+          sha256sum -c latest.kubernetes-secrets.json.enc.sha256
+          python3 "$GITHUB_WORKSPACE/ops/backup/authenticated_backup.py" verify \
+            latest.dump.enc latest.all-databases.tar.gz.enc latest.kubernetes-secrets.json.enc
+
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.dump.enc \
+            -out database-restore-check.dump -pass env:BACKUP_ENCRYPTION_KEY
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.all-databases.tar.gz.enc \
+            -out all-databases-restore-check.tar.gz -pass env:BACKUP_ENCRYPTION_KEY
+          mkdir -p all-databases-restore-check
+          tar -xzf all-databases-restore-check.tar.gz -C all-databases-restore-check
+          test -s all-databases-restore-check/globals.sql
+          python3 - all-databases-restore-check/database-list.txt all-databases-restore-check/all-databases <<'PY'
+          import pathlib, sys
+          names = [line.strip() for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if line.strip()]
+          dumps = {p.stem for p in pathlib.Path(sys.argv[2]).glob("*.dump") if p.is_file() and p.stat().st_size}
+          if not names or set(names) != dumps:
+              raise SystemExit("All-database archive inventory does not match its dump files")
+          print(f"PASS: {len(names)} database archives and global roles decrypted and parsed.")
+          PY
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in latest.kubernetes-secrets.json.enc \
+            -out secrets-restore-check.json -pass env:BACKUP_ENCRYPTION_KEY
+
+          python3 - secrets-restore-check.json <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              data = json.load(f)
+          items = data.get("items", [])
+          if data.get("kind") != "List" or not items:
+              raise SystemExit("Decrypted Kubernetes Secret export is invalid")
+          print(f"PASS: {len(items)} Kubernetes Secret objects decrypted and parsed.")
+          PY
+          test -s database-restore-check.dump
+          echo "PASS: encrypted PostgreSQL database and Kubernetes Secrets decrypted and validated."
+          rm -f database-restore-check.dump secrets-restore-check.json all-databases-restore-check.tar.gz
+          rm -rf all-databases-restore-check
+
+      - name: Publish encrypted database and Kubernetes Secrets snapshots to private repository
+        shell: bash
+        env:
+          BACKUP_REPOSITORY: ${{ secrets.BACKUP_REPOSITORY }}
+          BACKUP_REPOSITORY_TOKEN: ${{ secrets.BACKUP_REPOSITORY_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/ops/backup/publish_github_backup.py"
+
+      - name: Remove temporary plaintext and staging files
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          rm -rf "$BACKUP_WORKDIR"

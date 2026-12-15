@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: shopno-data
+
+resources:
+- serviceaccount.yaml
+- configmap.yaml
+- pvc.yaml
+- deployment.yaml
+- service.yaml
+- networkpolicy.yaml
+- poddisruptionbudget.yaml
+- migration
+
+labels:
+- includeSelectors: false
+  pairs:
+    app.kubernetes.io/part-of: shopnoltd
+
+# Trigger a fresh GitOps reconciliation from the corrected main manifest.

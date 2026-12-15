@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="index,follow">
+  <title>Browser Session Connector Privacy Notice | Shopnoltd</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 860px; margin: 0 auto; padding: 2rem 1.25rem 4rem; line-height: 1.65; }
+    h1, h2 { line-height: 1.25; }
+    a { overflow-wrap: anywhere; }
+    .updated { opacity: .75; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Shopnoltd Browser Session Connector Privacy Notice</h1>
+    <p class="updated">Last updated: 7 December 2026</p>
+    <p>This notice explains how the Shopnoltd Browser Session Connector browser extension handles information. The extension is designed only to pair a browser profile with a Shopnoltd Browser Profile device and report session presence. It is not a remote browser-control tool.</p>
+
+    <h2>Information the extension handles</h2>
+    <ul>
+      <li><strong>Device identifier:</strong> identifies the Browser Profile device selected by the user.</li>
+      <li><strong>One-time pairing code:</strong> sent to the Shopnoltd Devices service when the user chooses to pair. The service validates a hash of the code; the code is single-use and expires after the server-defined pairing window. The popup clears the entered code after the attempt.</li>
+      <li><strong>Session credential:</strong> returned by the service after successful pairing, stored in the browser extension's local storage, and sent as a bearer credential to authenticate presence heartbeats.</li>
+      <li><strong>Session and presence metadata:</strong> the service records session status and timestamps needed to validate the session and show whether the browser profile is connected.</li>
+    </ul>
+
+    <h2>How information is used</h2>
+    <p>Information is used to authenticate the browser profile, associate it with the selected Shopnoltd device, maintain the session according to the server's expiry and renewal rules, and display browser-session presence in Shopnoltd Devices.</p>
+
+    <h2>Permissions and access</h2>
+    <p>The extension requests only the <code>storage</code> and <code>alarms</code> permissions and host access to <code>https://devices.shopnoltd.dpdns.org/*</code>. Storage keeps the device identifier and session credential in the browser profile. Alarms schedule periodic heartbeats. The extension does not request access to tabs, page content, browsing history, cookies, screenshots, downloads, or the host filesystem. It does not inject scripts into websites or automate browser controls.</p>
+
+    <h2>Storage, retention, and deletion</h2>
+    <p>The session credential remains in extension-local storage until the user disconnects locally, the locally tracked session expires, or the service rejects the credential as invalid or revoked. The service stores a hash of the session credential rather than the raw token. Server-side session records are governed by the session expiry and revocation rules; a user can revoke a session from the Shopnoltd Devices dashboard. Local disconnect removes the extension's locally stored session information but does not, by itself, revoke the server-side session.</p>
+
+    <h2>Sharing and service providers</h2>
+    <p>The extension sends the information described above to the Shopnoltd Devices service to provide the requested pairing and presence functionality. The extension does not include advertising, analytics, or third-party tracking code. Network and hosting providers may process connection information as necessary to deliver and secure the service, under their applicable terms and policies. Shopnoltd does not use the extension's session credential for advertising.</p>
+
+    <h2>Security</h2>
+    <p>Pairing codes are single-use. Session credentials are stored locally by the browser extension and are not written to extension logs. The service validates session credentials and supports server-side revocation. Users should keep pairing codes private and use the Shopnoltd Devices dashboard to revoke a session if a browser profile should no longer be connected.</p>
+
+    <h2>Children and account use</h2>
+    <p>The extension is intended for use by people who are authorized to manage the relevant Shopnoltd account and browser profile. Do not pair a device unless you have permission to do so.</p>
+
+    <h2>Changes and contact</h2>
+    <p>This notice may be updated when the extension or its data practices change. For privacy questions or requests relating to browser-session information, use the contact or support channel available from the <a href="https://shopnoltd.dpdns.org/">Shopnoltd website</a>.</p>
+    <p><a href="https://shopnoltd.dpdns.org/">Return to Shopnoltd</a></p>
+  </main>
+</body>
+</html>

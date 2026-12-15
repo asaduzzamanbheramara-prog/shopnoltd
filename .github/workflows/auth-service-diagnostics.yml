@@ -1,0 +1,73 @@
+name: Shopnoltd Auth Service Diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-auth-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  diagnostics:
+    name: Read-only Keycloak and ingress health
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 12
+    steps:
+      - name: Run bounded read-only diagnostics
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          if ! command -v kubectl >/dev/null 2>&1; then
+            if [ -x /usr/local/bin/k3s ]; then
+              wrapper_dir="${RUNNER_TEMP:-/tmp}/shopnoltd-k3s-kubectl"
+              mkdir -p "$wrapper_dir"
+              printf '%s\n' '#!/usr/bin/env bash' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
+              chmod 0755 "$wrapper_dir/kubectl"
+              export PATH="$wrapper_dir:$PATH"
+            else
+              echo "::error::No kubectl or local K3s client is available."
+              exit 1
+            fi
+          fi
+
+          if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+            export KUBECONFIG="$HOME/.kube/config"
+          fi
+
+          k() {
+            echo "::group::kubectl $*"
+            timeout 18s kubectl --request-timeout=12s "$@"
+            local rc=$?
+            echo "::endgroup::"
+            return "$rc"
+          }
+
+          echo "== Cluster API =="
+          if ! k cluster-info; then
+            echo "::error::Kubernetes API is unreachable; stopping to avoid wasting the job budget."
+            exit 1
+          fi
+
+          echo "== Node readiness =="
+          k get nodes -o wide || echo "::warning::Could not retrieve nodes."
+
+          echo "== Keycloak namespace workloads and endpoints =="
+          k -n shopno-identity get deployments,pods,services,endpoints -o wide || echo "::warning::Could not retrieve Keycloak workloads/endpoints."
+
+          echo "== Recent Keycloak namespace events =="
+          k -n shopno-identity get events --sort-by=.lastTimestamp || echo "::warning::Could not retrieve namespace events."
+
+          echo "== Auth ingress routes =="
+          k get ingress -A -o wide || echo "::warning::Could not retrieve ingress routes."
+
+          echo "== Public OIDC discovery endpoint =="
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 12 'https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration' || true)"
+          echo "Public OIDC endpoint HTTP status: ${code:-000}"
+          if [ "$code" != "200" ]; then
+            echo "::warning::OIDC discovery did not return HTTP 200."
+          fi
