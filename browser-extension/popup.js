@@ -22,12 +22,13 @@ document.getElementById("d").onclick = async () => {
 
 document.getElementById("allow").onclick = async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let origin = "";
-  try { origin = new URL(tab?.url || "").origin; } catch (_) {}
-  if (!origin || !["http:", "https:"].includes(new URL(origin).protocol)) {
+  let parsed = null;
+  try { parsed = new URL(tab?.url || ""); } catch (_) {}
+  if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
     s.textContent = "Open a normal website tab first.";
     return;
   }
+  const origin = parsed.origin;
   chrome.permissions.request({ origins: [origin + "/*"] }, (granted) => {
     const error = chrome.runtime.lastError;
     s.textContent = error ? "Permission request failed." : granted
@@ -48,5 +49,8 @@ document.getElementById("attach").onclick = async () => {
   s.textContent = result.attached != null ? "Current tab attached for this session." : "Could not attach this tab.";
 };
 
-document.getElementById("app").onclick = () => chrome.tabs.create({ url: "https://shopnoltd.dpdns.org/ai" });
+document.getElementById("app").onclick = async () => {
+  await chrome.storage.session.set({ manualDisconnect: false });
+  chrome.tabs.create({ url: "https://shopnoltd.dpdns.org/ai" });
+};
 refreshStatus().catch(() => { s.textContent = "Could not read extension status."; });
