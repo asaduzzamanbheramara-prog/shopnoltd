@@ -31,7 +31,7 @@ mkdir -p "$INSTALL_DIR" "$CONFIG_DIR"
 chmod 0700 "$CONFIG_DIR"
 AGENT_URL="https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor/agent.py"
 curl --fail --silent --show-error --location "$AGENT_URL" -o "$AGENT_SOURCE"
-EXPECTED_AGENT_SHA256="20f7d7e0cc28e64d7d30743999c5a4e807f0623feeab360d1b406013841bcfd2"
+EXPECTED_AGENT_SHA256="c813533e10c746cf1cc5a5886745f4f61c75aebaa8e98f79cd48760123491f13"
 ACTUAL_AGENT_SHA256="$(sha256sum "$AGENT_SOURCE")"
 ACTUAL_AGENT_SHA256="${ACTUAL_AGENT_SHA256%% *}"
 if [[ "$ACTUAL_AGENT_SHA256" != "$EXPECTED_AGENT_SHA256" ]]; then

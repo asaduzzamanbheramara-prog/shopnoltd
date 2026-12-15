@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, Check, FileText, RefreshCw, Send, X } from 'lucide-react'
+import { Bot, Check, FileText, RefreshCw, Send, X, Plus, Globe, Code2, Terminal, HardDrive, ArrowLeftRight, ShieldCheck } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
@@ -52,9 +52,13 @@ function readSavedBrowserConfig() {
 
 function describeApproval(tool, args) {
   if (!args) return tool
-  if (args.action === 'open') return `Open this page in your browser:\n${args.url}`
-  if (args.action === 'click') return `Click this element:\n${args.selector}`
-  if (args.action === 'type') return `Type into: ${args.selector}\n\n“${String(args.text || '').slice(0, 300)}”`
+  if (args.action === 'open') return `Open this page in your browser:
+${args.url}`
+  if (args.action === 'click') return `Click this element:
+${args.selector}`
+  if (args.action === 'type') return `Type into: ${args.selector}
+
+“${String(args.text || '').slice(0, 300)}”`
   return JSON.stringify(args, null, 2).slice(0, 600)
 }
 
@@ -88,7 +92,9 @@ function ToolCard({ item }) {
         <span className="shopno-agent-tool-target" style={{ color: '#6b7280', flex: 1 }}>{String(target).slice(0, 120)}</span>
         <span style={{ color: item.result === null ? '#b45309' : '#10a37f', fontSize: 12 }}>{item.result === null ? 'running…' : 'done'}</span>
       </button>
-      {open && <pre style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12, color: '#374151', maxHeight: 260, overflow: 'auto' }}>{JSON.stringify(item.args, null, 2)}{item.result !== null ? `\n\n→ ${item.result}` : ''}</pre>}
+      {open && <pre style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12, color: '#374151', maxHeight: 260, overflow: 'auto' }}>{JSON.stringify(item.args, null, 2)}{item.result !== null ? `
+
+→ ${item.result}` : ''}</pre>}
     </div>
   )
 }
@@ -110,6 +116,270 @@ function ApprovalCard({ item, onRespond }) {
   )
 }
 
+
+function LiveCodeRunner({ terminal = false }) {
+  const [source, setSource] = useState(`const items = ["Shopno", "Agent", "Workspace"];
+console.log(items.join(" · "));
+console.log("2 + 2 =", 2 + 2);`)
+  const [output, setOutput] = useState("Ready. Run JavaScript in an isolated browser sandbox.")
+  const [busy, setBusy] = useState(false)
+  const timerRef = useRef(null)
+  const frameRef = useRef(null)
+  const messageHandlerRef = useRef(null)
+
+  const cleanup = useCallback(() => {
+    clearTimeout(timerRef.current)
+    if (messageHandlerRef.current) {
+      window.removeEventListener("message", messageHandlerRef.current)
+      messageHandlerRef.current = null
+    }
+    frameRef.current?.remove()
+    frameRef.current = null
+  }, [])
+
+  useEffect(() => () => cleanup(), [cleanup])
+
+  function run() {
+    cleanup()
+    setBusy(true)
+    setOutput("Running in isolated browser sandbox…")
+    const frame = document.createElement("iframe")
+    frame.setAttribute("sandbox", "allow-scripts")
+    frame.setAttribute("aria-hidden", "true")
+    frame.title = "Isolated JavaScript execution sandbox"
+    frame.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;top:-10px;border:0;opacity:0"
+    frameRef.current = frame
+    const safeSource = JSON.stringify(source.slice(0, 12000)).replace(/</g, "\\u003c")
+    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><script>
+      const userCode = ${safeSource};
+      const workerSource = [
+        "const lines = [];",
+        "const clean = value => { try { return typeof value === 'string' ? value : JSON.stringify(value); } catch { return String(value); } };",
+        "['log','info','warn','error','debug'].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(' ')); });",
+        "Promise.resolve().then(async () => { try { await (async () => {",
+        userCode,
+        "})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => postMessage({ type: 'shopno-runner-output', lines: lines.join('\\n').slice(0, 8000) || 'Code finished with no console output.' }));"
+      ].join("\\n");
+      const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
+      try {
+        const worker = new Worker(workerUrl);
+        worker.onmessage = event => { parent.postMessage(event.data, "*"); worker.terminate(); URL.revokeObjectURL(workerUrl); };
+        worker.onerror = () => { parent.postMessage({ type: "shopno-runner-output", lines: "JavaScript worker failed to run this code." }, "*"); worker.terminate(); URL.revokeObjectURL(workerUrl); };
+      } catch (error) {
+        URL.revokeObjectURL(workerUrl);
+        parent.postMessage({ type: "shopno-runner-output", lines: "Isolated worker unavailable in this browser." }, "*");
+      }
+    </script>`
+    const onMessage = (event) => {
+      if (event.source !== frame.contentWindow || event.data?.type !== "shopno-runner-output") return
+      setOutput(String(event.data.lines || "").slice(0, 8000))
+      setBusy(false)
+      cleanup()
+    }
+    messageHandlerRef.current = onMessage
+    window.addEventListener("message", onMessage)
+    document.body.appendChild(frame)
+    timerRef.current = setTimeout(() => {
+      setOutput("Execution stopped: 2-second limit reached. The isolated frame was terminated.")
+      setBusy(false)
+      cleanup()
+    }, 2000)
+  }
+
+  return (
+    <section style={{ maxWidth: 980, margin: "0 auto", border: "1px solid #263244", borderRadius: 14, overflow: "hidden", background: "#0b1220", color: "#e5edf8", boxShadow: "0 12px 34px rgba(15,23,42,.12)" }}>
+      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 16px", borderBottom: "1px solid #263244" }}>
+        <div><div style={{ fontWeight: 700, fontSize: 14 }}>{terminal ? "Live code console" : "Live code runner"}</div><div style={{ color: "#94a3b8", fontSize: 11, marginTop: 3 }}>JavaScript · isolated browser sandbox · 2s limit · no network access</div></div>
+        <button type="button" onClick={run} disabled={busy} style={{ ...smallBtn, background: busy ? "#475569" : "#10a37f", color: "#fff", borderColor: "transparent" }}>{busy ? "Running…" : "▶ Run code"}</button>
+      </header>
+      <label style={{ display: "block", padding: "12px 14px 6px", color: "#94a3b8", fontSize: 11 }}>main.js</label>
+      <textarea aria-label="JavaScript code" spellCheck="false" value={source} onChange={event => setSource(event.target.value)} disabled={busy} style={{ display: "block", width: "100%", minHeight: 190, boxSizing: "border-box", resize: "vertical", border: 0, outline: 0, padding: "10px 16px 16px", background: "#0b1220", color: "#dbeafe", font: "13px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace" }} />
+      <div style={{ borderTop: "1px solid #263244", padding: "10px 16px 14px" }}>
+        <div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 7 }}>OUTPUT</div>
+        <pre aria-live="polite" style={{ margin: 0, minHeight: 44, maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#bbf7d0", font: "12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace" }}>{output}</pre>
+      </div>
+      <div style={{ padding: "8px 16px", background: "#111c2e", color: "#94a3b8", fontSize: 11 }}>Runs JavaScript locally in this browser only. No Shopnoltd server files, OS shell, secrets, or external network access.</div>
+    </section>
+  )
+}
+
+
+const DEVICE_API = 'https://devices.shopnoltd.dpdns.org'
+const DEVICE_OPERATIONS = [
+  { value: 'memory.status', label: 'Memory status' },
+  { value: 'disk.status', label: 'Disk status' },
+  { value: 'system.info', label: 'System information' },
+  { value: 'windows.info', label: 'Windows host details', platforms: ['windows'] },
+  { value: 'wsl.info', label: 'WSL status', platforms: ['windows'] },
+  { value: 'k3s.info', label: 'K3s node status', platforms: ['windows'] },
+  { value: 'k8s.pods', label: 'Kubernetes pod status', platforms: ['windows'] },
+  { value: 'k8s.services', label: 'Kubernetes service status', platforms: ['windows'] },
+  { value: 'host.diagnostics', label: 'Live host command runner · read-only', platforms: ['windows'] },
+  { value: 'shopnoltd.health', label: 'Shopnoltd health checks' },
+  { value: 'remote-device.status', label: 'Remote-device health' },
+]
+
+async function deviceApi(path, options = {}) {
+  let token = localStorage.getItem('shopno_token')
+  if (!token) throw new Error('Please sign in to Shopnoltd first.')
+  const send = (value) => fetch(DEVICE_API + path, {
+    ...options,
+    headers: {
+      Accept: 'application/json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+      Authorization: 'Bearer ' + value,
+    },
+  })
+  let response = await send(token)
+  if (response.status === 401) {
+    const refreshed = await tryRefresh()
+    if (refreshed) response = await send(refreshed)
+  }
+  const raw = await response.text()
+  let data = null
+  try { data = raw ? JSON.parse(raw) : null } catch { data = raw }
+  if (!response.ok) throw new Error(data?.detail || data?.message || ('Device service returned ' + response.status))
+  return data
+}
+
+function RemoteDiagnostics() {
+  const [devices, setDevices] = useState([])
+  const [deviceId, setDeviceId] = useState('')
+  const [operation, setOperation] = useState('memory.status')
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [output, setOutput] = useState('Choose an enrolled, online device and run an approved diagnostic.')
+  const [jobState, setJobState] = useState('idle')
+  const selectedDevice = devices.find((item) => item.id === deviceId)
+  const availableOperations = DEVICE_OPERATIONS.filter((item) =>
+    !item.platforms || item.platforms.includes(String(selectedDevice?.platform || '').toLowerCase())
+  )
+
+  useEffect(() => {
+    if (!availableOperations.some((item) => item.value === operation)) {
+      setOperation(availableOperations[0]?.value || 'memory.status')
+    }
+  }, [availableOperations, operation])
+
+  const loadDevices = useCallback(async () => {
+    setLoading(true)
+    try {
+      const result = await deviceApi('/api/devices')
+      const eligible = (Array.isArray(result) ? result : []).filter((item) =>
+        item && item.executor_enabled === true && item.status === 'online' &&
+        ['windows', 'linux', 'macos'].includes(String(item.platform || '').toLowerCase())
+      )
+      setDevices(eligible)
+      setDeviceId((current) => eligible.some((item) => item.id === current) ? current : (eligible[0]?.id || ''))
+      setNotice(eligible.length ? '' : 'No enrolled Windows/Linux/macOS executor is currently online. Pair the host from Devices first.')
+    } catch (error) {
+      setNotice(error.message || 'Could not load authorized devices.')
+      setDevices([])
+      setDeviceId('')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { loadDevices() }, [loadDevices])
+
+  async function runDiagnostic() {
+    if (!deviceId || busy) return
+    setBusy(true)
+    setJobState('queued')
+    setOutput('Submitting approved read-only diagnostic…')
+    setNotice('')
+    try {
+      const created = await deviceApi('/api/devices/' + encodeURIComponent(deviceId) + '/automation/jobs', {
+        method: 'POST',
+        body: JSON.stringify({ operation }),
+      })
+      if (!created?.job_id) throw new Error('Device gateway did not return a job ID.')
+      setJobState(created.status || 'queued')
+      setOutput('Job ' + created.job_id + ' queued. Waiting for the connected device…')
+      for (let attempt = 0; attempt < 25; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        const current = await deviceApi('/api/devices/' + encodeURIComponent(deviceId) + '/automation/jobs/' + encodeURIComponent(created.job_id))
+        setJobState(current.status || 'running')
+        if (current.status === 'completed') {
+          setOutput(JSON.stringify(current.result ?? current, null, 2))
+          return
+        }
+        if (current.status === 'failed' || current.status === 'error') {
+          setOutput(JSON.stringify(current.result ?? current, null, 2))
+          throw new Error('The device reported a failed diagnostic job.')
+        }
+      }
+      setOutput('The job is still queued/running. Job ID: ' + created.job_id + '\nRefresh and run again later to check a new snapshot.')
+      setJobState('pending')
+    } catch (error) {
+      setNotice(error.message || 'Diagnostic job failed.')
+      setJobState('error')
+      setOutput('No command was run if the device gateway rejected the request.\n' + (error.message || String(error)))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section style={{ maxWidth: 980, margin: '14px auto 0', border: '1px solid #dbe3ee', borderRadius: 14, overflow: 'hidden', background: '#fff', color: '#172033' }}>
+      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '12px 15px', borderBottom: '1px solid #e5e7eb' }}>
+        <div>
+          <div style={{ fontWeight: 750, fontSize: 14 }}>Live remote command runner & host diagnostics</div>
+          <div style={{ color: '#64748b', fontSize: 11, marginTop: 3 }}>Authenticated device job queue · read-only allowlist · live result polling</div>
+        </div>
+        <button type="button" onClick={loadDevices} disabled={loading || busy} style={smallBtn}>{loading ? 'Refreshing…' : 'Refresh devices'}</button>
+      </header>
+      <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', padding: 13, alignItems: 'center' }}>
+        <select aria-label="Connected device" value={deviceId} onChange={(event) => setDeviceId(event.target.value)} disabled={busy || !devices.length} style={{ flex: '1 1 210px', minWidth: 0, padding: 10, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }}>
+          {!devices.length && <option value="">No online executor</option>}
+          {devices.map((item) => <option key={item.id} value={item.id}>{item.name || item.hostname || item.platform} · {item.platform}</option>)}
+        </select>
+        <select aria-label="Approved diagnostic operation" value={operation} onChange={(event) => setOperation(event.target.value)} disabled={busy} style={{ flex: '1 1 190px', minWidth: 0, padding: 10, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }}>
+          {availableOperations.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+        <button type="button" onClick={runDiagnostic} disabled={busy || !deviceId} style={{ ...smallBtn, background: busy ? '#64748b' : '#0f766e', color: '#fff', borderColor: 'transparent' }}>{busy ? 'Running…' : '▶ Run live command'}</button>
+      </div>
+      {notice && <div role="status" style={{ padding: '0 14px 10px', color: '#9a3412', fontSize: 12, lineHeight: 1.5 }}>{notice}</div>}
+      <div style={{ padding: '0 14px 14px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: '#64748b', fontSize: 11, marginBottom: 6 }}><span>JOB OUTPUT</span><span>{jobState}</span></div>
+        <pre aria-live="polite" style={{ margin: 0, padding: 12, minHeight: 70, maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', borderRadius: 9, background: '#0b1220', color: '#bbf7d0', font: '12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace' }}>{output}</pre>
+      </div>
+      <div style={{ padding: '8px 14px', background: '#f8fafc', color: '#64748b', fontSize: 11, lineHeight: 1.5 }}>The live command runner executes a fixed, server-approved read-only command bundle on the selected Windows host and Ubuntu WSL. It does not accept arbitrary shell text. Windows devices can report Windows, WSL, K3s nodes, Kubernetes pods and services; other supported hosts see only platform-compatible checks. This does not expose arbitrary PowerShell/Bash, write access, file deletion, or production changes. Remote code/shell execution remains disabled until a separate per-user sandbox is built and reviewed.</div>
+    </section>
+  )
+}
+
+function ResourceOptimizer() {
+ const rows = [
+ ['PC-1 heavy backend / workers','Existing Render service','Move only stateless workloads after environment, capacity, health, and WebSocket checks.'],
+ ['PC-1 PostgreSQL workload','Existing Neon PostgreSQL','Verify schema, row counts, indexes, backups, connection limits, and DSNs before switching.'],
+ ['Static frontend build / serving','Cloudflare Pages','Verify custom-domain routes, auth callbacks, API paths, and latest deployment.'],
+ ['Lightweight request routing','Cloudflare Workers','Only stateless short-running handlers; Workers are not a Chromium or Linux host.'],
+ ['Local uploads / generated files','Separate object storage','No target assumed: check existing quota, encryption, access, retention, and restore coverage.'],
+ ['Unneeded K3s workloads','Retire after migration','Audit dependencies, PVC contents, backups, ingress/DNS references, and rollback before shutdown.']
+ ];
+ const stages = ['Read-only inventory of RAM, swap, disk, PVCs, containers, and top consumers.','Map each workload to an existing target and verify real capacity and limits.','Confirm encrypted backups and a restore test for every stateful component.','Deploy the replacement and pass health, auth, API, and data-parity checks.','Shift traffic gradually, monitor errors/resources, and retain rollback.','Only after explicit approval, stop the old workload; never delete user/payment data as cleanup.'];
+ return <div style={{maxWidth:1040,margin:'0 auto',padding:'18px 0 32px'}}>
+  <div style={{display:'flex',alignItems:'center',gap:10}}><HardDrive size={22}/><h2 style={{margin:0,fontSize:20}}>RAM &amp; Storage Optimizer</h2></div>
+  <p style={{color:'#64748b',fontSize:13,lineHeight:1.6}}>Reduce PC-1 pressure by replacing eligible workloads with existing Shopnoltd services—not by blindly deleting files or adding local runtimes.</p>
+  <div role="status" style={{border:'1px solid #f3d29b',background:'#fffbeb',borderRadius:12,padding:13,color:'#92400e',fontSize:13,lineHeight:1.55,marginBottom:14}}><b>Live host scan is available below.</b> Run the read-only memory and disk checks against an enrolled, online Windows/Linux host. K3s pod-level readings remain separate and are never guessed or copied from an older snapshot.</div>
+  <RemoteDiagnostics />
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10,marginBottom:16}}>
+   <div style={card}><small>Primary host</small><br/><b>PC-1 · Windows / WSL2 / K3s</b><p style={{fontSize:12,color:'#64748b'}}>Known pressure target; fresh readings required.</p></div>
+   <div style={card}><small>Replacement policy</small><br/><b>Reuse existing services first</b><p style={{fontSize:12,color:'#64748b'}}>No new paid service or heavyweight local runtime.</p></div>
+   <div style={card}><small>Execution state</small><br/><b>Plan only · no changes executed</b><p style={{fontSize:12,color:'#64748b'}}>No workload stopped and no data moved or deleted.</p></div>
+  </div>
+  <h3 style={{fontSize:15}}><ArrowLeftRight size={16} style={{verticalAlign:'middle',marginRight:6}}/>Replacement map</h3>
+  <div style={{display:'grid',gap:9}}>{rows.map(([from,to,why])=><article key={from} style={card}><div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto minmax(0,1fr)',alignItems:'center',gap:9}}><div><small>SOURCE</small><br/><b style={{fontSize:13}}>{from}</b></div><ArrowLeftRight size={17}/><div><small>REPLACEMENT</small><br/><b style={{fontSize:13}}>{to}</b></div></div><p style={{fontSize:12,color:'#475569',lineHeight:1.55,marginBottom:0}}>{why}</p></article>)}</div>
+  <h3 style={{fontSize:15,marginTop:20}}><ShieldCheck size={16} style={{verticalAlign:'middle',marginRight:6}}/>Safe migration gate</h3>
+  <ol style={{paddingLeft:22,color:'#334155',fontSize:13,lineHeight:1.8}}>{stages.map(x=><li key={x}>{x}</li>)}</ol>
+  <p style={{borderTop:'1px solid #e5e7eb',paddingTop:12,color:'#64748b',fontSize:12,lineHeight:1.6}}>Main domain stays <b>shopnoltd.dpdns.org</b>. Render, Neon, Cloudflare, and GitHub are reused only after target health is verified. Production cutover, data changes, and shutdowns need separate approval.</p>
+ </div>
+}
+
 export default function AgentWorkspace() {
   const [status, setStatus] = useState('connecting')
   const [mcpConnectStatus, setMcpConnectStatus] = useState('')
@@ -119,6 +389,7 @@ export default function AgentWorkspace() {
   const [browserConfig, setBrowserConfig] = useState(null)
   const [browserConfigStatus, setBrowserConfigStatus] = useState('')
   const [goal, setGoal] = useState('')
+  const [workspaceMode, setWorkspaceMode] = useState('agent')
   const [running, setRunning] = useState(false)
   const [plan, setPlan] = useState([])
   const [items, setItems] = useState([])
@@ -310,8 +581,18 @@ export default function AgentWorkspace() {
   }
 
   return (
-    <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', background: '#fff' }}>
-      <style>{`.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}`}</style>
+    <div className="shopno-agent-shell" style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', background: '#f8fafc', color: '#111827' }}>
+      <style>{`.shopno-agent-sidebar{width:228px;flex:0 0 228px;background:#f8fafc;border-right:1px solid #e5e7eb;display:flex;flex-direction:column;padding:14px 10px;gap:8px}.shopno-agent-sidebtn{display:flex;align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;border-radius:9px;background:transparent;color:#334155;text-align:left;font:600 13px system-ui;cursor:pointer}.shopno-agent-sidebtn[aria-current=true]{background:#e8edf5;color:#0f172a}.shopno-agent-main{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column;background:#fff}.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}@media(max-width:760px){.shopno-agent-sidebar{width:54px;flex-basis:54px;padding:10px 6px}.shopno-agent-sidebtn{justify-content:center;padding:11px 5px}.shopno-agent-sidebtn span{display:none}.shopno-agent-brand{display:none}}`}</style>
+      <aside className="shopno-agent-sidebar" aria-label="Workspace navigation">
+        <div className="shopno-agent-brand" style={{display:'flex',alignItems:'center',gap:9,padding:'5px 8px 16px',fontWeight:800,fontSize:15}}><span style={{width:30,height:30,borderRadius:9,display:'grid',placeItems:'center',background:'#111827',color:'#fff'}}><Bot size={18}/></span>Shopno Agent</div>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="New task" title="New task" onClick={()=>{setItems([]);setPlan([]);setGoal('');setWorkspaceMode('agent')}}><Plus size={16}/><span>New task</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="Agent browser" title="Agent browser" aria-current={workspaceMode==='agent'} onClick={()=>setWorkspaceMode('agent')}><Globe size={16}/><span>Agent browser</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="Code workspace" title="Code workspace" aria-current={workspaceMode==='code'} onClick={()=>setWorkspaceMode('code')}><Code2 size={16}/><span>Code workspace</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="Command runner" title="Command runner" aria-current={workspaceMode==='terminal'} onClick={()=>setWorkspaceMode('terminal')}><Terminal size={16}/><span>Command runner</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="RAM and storage optimizer" title="RAM &amp; Storage Optimizer" aria-current={workspaceMode==='resources'} onClick={()=>setWorkspaceMode('resources')}><HardDrive size={16}/><span>RAM &amp; Storage</span></button>
+        <div style={{marginTop:'auto',padding:'10px 9px',fontSize:11,lineHeight:1.5,color:'#64748b'}}>Secure workspace<br/>Per-user session</div>
+      </aside>
+      <div className="shopno-agent-main">
       <div className="shopno-agent-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 18px', borderBottom: '1px solid #e5e7eb', flexWrap: 'wrap' }}>
         <span style={{ width: 9, height: 9, borderRadius: 99, background: connected ? '#10a37f' : status === 'connecting' ? '#f59e0b' : '#ef4444' }} />
         <span style={{ fontSize: 13, color: '#4b5563', marginRight: 'auto' }}>{STATUS_LABEL[status] || status}</span>
@@ -331,6 +612,8 @@ export default function AgentWorkspace() {
       </div>
       {mcpConnectStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{mcpConnectStatus} <button type="button" onClick={() => setMcpConnectStatus('')} style={{ ...smallBtn, marginLeft: 8 }}>Dismiss</button></div>}
 
+      {workspaceMode === 'terminal' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',background:'#fff7ed',color:'#9a3412',fontSize:13,lineHeight:1.6}}><b>OS shell is still disabled.</b> This console runs JavaScript locally in a browser sandbox; it does not execute Linux/Windows commands on Shopnoltd servers or connected devices. A real remote shell requires a separately isolated per-user execution worker and explicit approval for each command.</div>}
+      {workspaceMode === 'code' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',fontSize:13,color:'#475569'}}>Create and edit workspace files with the Agent, then test JavaScript instantly in the isolated runner below.</div>}
       {browserCatalog && browserConfig && (
         <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>
           <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Browser settings · {browserConfig.country} · {browserConfig.currency || 'USD'} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
@@ -416,6 +699,10 @@ export default function AgentWorkspace() {
       )}
 
       <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
+        {workspaceMode === 'resources' && <ResourceOptimizer />}
+        {workspaceMode !== 'resources' && <>
+        {(workspaceMode === 'code' || workspaceMode === 'terminal') && <div style={{ padding: '8px 0 20px' }}><LiveCodeRunner terminal={workspaceMode === 'terminal'} />{workspaceMode === 'terminal' && <RemoteDiagnostics />}</div>}
+        {workspaceMode !== 'agent' && <div style={{fontSize:12,color:'#64748b',margin:'0 auto 12px',maxWidth:820}}>You are in {workspaceMode === 'code' ? 'Code workspace' : 'Command runner'} mode. Task execution remains subject to the connected Agent backend capabilities and approval policy.</div>}
         {!items.length && (
           <div style={{ textAlign: 'center', padding: '40px 10px', color: '#6b7280' }}>
             <div style={{ width: 54, height: 54, margin: '0 auto 16px', borderRadius: 16, display: 'grid', placeItems: 'center', background: '#10a37f', color: '#fff' }}><Bot size={28} /></div>
@@ -438,14 +725,16 @@ export default function AgentWorkspace() {
           {plan.length > 0 && <div style={{ position: 'sticky', bottom: 0 }}><PlanCard plan={plan} /></div>}
           {running && <div style={{ color: '#6b7280', fontSize: 13 }}>Working…</div>}
         </div>
+        </>}
       </div>
 
-      <div style={{ padding: '10px max(18px, calc((100% - 820px) / 2)) 16px', borderTop: '1px solid #f3f4f6' }}>
+      {workspaceMode !== 'resources' && <div style={{ padding: '10px max(18px, calc((100% - 820px) / 2)) 16px', borderTop: '1px solid #f3f4f6' }}>
         <form onSubmit={(event) => { event.preventDefault(); send() }} style={{ position: 'relative', border: '1px solid #d1d5db', borderRadius: 16, boxShadow: '0 2px 8px rgba(0,0,0,.06)', background: '#fff' }}>
           <textarea value={goal} onChange={(event) => setGoal(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() } }} rows={2} maxLength={4000} placeholder={connected ? 'Describe what the agent should do…' : 'Waiting for connection…'} disabled={!connected || running} style={{ display: 'block', width: '100%', boxSizing: 'border-box', border: 0, outline: 0, resize: 'none', borderRadius: 16, padding: '14px 56px 14px 16px', font: 'inherit', lineHeight: 1.45 }} />
           <button type="submit" disabled={!connected || running || !goal.trim()} aria-label="Send goal" title="Send" style={{ position: 'absolute', right: 9, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: !connected || running || !goal.trim() ? '#d1d5db' : '#111827', color: '#fff', cursor: 'pointer' }}><Send size={17} /></button>
         </form>
         <div style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Enter to send · Auto uses active free-tier models first and switches on quota or provider failures · Opening pages, clicking and typing always ask first</div>
+      </div>}
       </div>
     </div>
   )
