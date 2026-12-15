@@ -66,6 +66,8 @@ class BrowserTokenLeaseTests(unittest.TestCase):
         with mock.patch.object(main.time, "time", return_value=1000):
             self.assertEqual(main.socket_auth_deadline({"exp": 1020}, "ext"), 1020)
             self.assertEqual(main.socket_auth_deadline({"exp": 2000}, "ext"), 1000 + main.EXT_MAX_SECONDS)
+            self.assertEqual(main.socket_auth_deadline({"exp": 1010}, "ui"), 1010)
+            self.assertEqual(main.socket_auth_deadline({"exp": 5000}, "ui"), 1000 + main.UI_MAX_SECONDS)
 
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
