@@ -31,7 +31,7 @@ $browserExe = $exeCandidates | Where-Object { Test-Path $_ } | Select-Object -Fi
 if (-not $browserExe) { throw "$Browser executable was not found." }
 
 $processName = if ($Browser -eq "Chrome") { "chrome.exe" } else { "msedge.exe" }
-$profileArg = "--user-data-dir=$profileRoot"
+$profileArg = '--user-data-dir="' + $profileRoot + '"'
 $alreadyRunning = Get-CimInstance Win32_Process -Filter "Name='$processName'" |
     Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileArg) } |
     Select-Object -First 1
@@ -44,8 +44,8 @@ if ($alreadyRunning) {
 New-Item -ItemType Directory -Force -Path $profileRoot | Out-Null
 $arguments = @(
     $profileArg,
-    "--load-extension=$extensionPath",
-    "--disable-extensions-except=$extensionPath",
+    "--load-extension=`"$extensionPath`"",
+    "--disable-extensions-except=`"$extensionPath`"",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-sync",
