@@ -2,11 +2,11 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -175,6 +175,21 @@ class GithubWriteOperation(BaseModel):
     branch: str = Field(min_length=1, max_length=255)
     sha: str | None = None
 
+    @field_validator("path")
+    @classmethod
+    def validate_repository_path(cls, value: str) -> str:
+        # Keep the GitHub Contents API target inside the selected repository.
+        if (
+            value.startswith("/")
+            or "\\" in value
+            or "?" in value
+            or "#" in value
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)
+            or any(part in {"", ".", ".."} for part in value.split("/"))
+        ):
+            raise ValueError("GitHub file path must be a normalized repository-relative path")
+        return value
+
 
 class GithubWriteApprovalRequest(GithubWriteOperation):
     """Submitting this endpoint is the explicit admin approval action."""
@@ -268,7 +283,7 @@ async def github_write_file(
         payload["sha"] = body.sha
     async with httpx.AsyncClient(timeout=20) as client:
         r = await client.put(
-            f"https://api.github.com/repos/{body.repo}/contents/{body.path.lstrip('/')}",
+            f"https://api.github.com/repos/{body.repo}/contents/{quote(body.path, safe='/')}",
             json=payload,
             headers={
                 "Accept": "application/vnd.github+json",
