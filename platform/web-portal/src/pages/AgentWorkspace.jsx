@@ -206,6 +206,7 @@ console.log("2 + 2 =", 2 + 2);`)
 
 const DEVICE_API = 'https://devices.shopnoltd.dpdns.org'
 const DEVICE_OPERATIONS = [
+  { value: 'browser.discovery', label: 'Browser installation & dedicated profile inventory', platforms: ['windows'] },
   { value: 'memory.status', label: 'Memory status' },
   { value: 'disk.status', label: 'Disk status' },
   { value: 'system.info', label: 'System information' },
