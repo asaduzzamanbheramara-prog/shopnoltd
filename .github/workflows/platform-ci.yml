@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - main
-      - "feat/**"
-      - "fix/mcp-readonly-scope-hardening"
   pull_request:
     branches:
       - main
