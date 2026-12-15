@@ -136,7 +136,7 @@ jobs:
           PY
       - name: Verify browser discovery gateway and UI contract
         working-directory: ${{ github.workspace }}
-        run: python -m unittest -v platform.remote-device.test_browser_profile_contract
+        run: python platform/remote-device/test_browser_profile_contract.py
 
 
   agent-mcp-bridge-tests:
