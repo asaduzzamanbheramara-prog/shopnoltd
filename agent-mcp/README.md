@@ -50,6 +50,8 @@ OpenAI's current Help Center lists custom MCP connections with full MCP support 
 Do not deploy this design by adding an unauthenticated proxy to the existing WebSocket. Do not change the existing Agent UI authentication, production secrets, payment services, or database state as part of this integration.
 
 
-## User-facing connection helper
+## User-facing ChatGPT Free workflow
 
-The Agent Workspace includes a **Connect to ChatGPT** helper. On click it opens ChatGPT's Plugins page and copies the canonical MCP URL (`https://agent.shopnoltd.dpdns.org/mcp/`) to the clipboard. The user must still add the custom MCP server in ChatGPT, choose the authentication method offered by the server, and approve access there. The helper does not create OAuth clients, grant consent, or bypass ChatGPT plan/workspace permissions. Until the dedicated Keycloak client and authenticated MCP tool-call gates above pass, the endpoint must remain read-only and must not expose browser control.
+The Agent Workspace button is labelled **Use alongside ChatGPT**. It opens ChatGPT and the Shopno Agent workspace in separate tabs and clearly explains the manual workflow: run the task in Shopno Agent, then copy its result into ChatGPT. This is not a live connection and does not imply that ChatGPT can invoke Shopno Agent tools.
+
+ChatGPT Free cannot register a custom MCP server under OpenAI's currently documented plan eligibility. The Shopno Agent MCP endpoint remains available for compatible external MCP clients, subject to the dedicated Keycloak client, audience/scope mapping, and authenticated-call verification gates above. The UI must not copy an MCP URL into ChatGPT Free or claim that a connection has been established.
