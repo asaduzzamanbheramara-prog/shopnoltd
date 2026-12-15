@@ -331,8 +331,8 @@ class PerUserBrowserRuntimeIsolationTests(unittest.TestCase):
             self.assertEqual(main.browser_connection_status("user-b")["browser_runtime_error"], "BrowserType")
 
     def test_connected_extension_is_reported_as_the_active_browser_backend(self):
-        with mock.patch.object(main, "BROWSER_MODE", "local"), \\
-             mock.patch.dict(main.extensions, {"user-a": mock.AsyncMock()}, clear=True), \\
+        with mock.patch.object(main, "BROWSER_MODE", "local"), \
+             mock.patch.dict(main.extensions, {"user-a": mock.AsyncMock()}, clear=True), \
              mock.patch.dict(main.browser_runtime_state, {"user-a": {"status": "unavailable", "error": "BrowserType"}}, clear=True):
             status = main.browser_connection_status("user-a")
         self.assertTrue(status["extension_connected"])
@@ -344,10 +344,10 @@ class BrowserExtensionRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_connected_extension_receives_actions_before_isolated_chromium(self):
         extension_action = mock.AsyncMock(return_value='{"ok": true}')
         isolated_session = mock.AsyncMock()
-        with mock.patch.object(main, "BROWSER_MODE", "local"), \\
-             mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \\
-             mock.patch.dict(main.extensions, {"user-a": mock.AsyncMock()}, clear=True), \\
-             mock.patch.object(main, "_extension_browser_action", new=extension_action), \\
+        with mock.patch.object(main, "BROWSER_MODE", "local"), \
+             mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.dict(main.extensions, {"user-a": mock.AsyncMock()}, clear=True), \
+             mock.patch.object(main, "_extension_browser_action", new=extension_action), \
              mock.patch.object(main, "_get_browser_session", new=isolated_session):
             result = await main.browser_action(
                 "user-a", mock.AsyncMock(), {"action": "open", "url": "https://shopnoltd.dpdns.org"}
