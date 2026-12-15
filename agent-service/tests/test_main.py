@@ -41,6 +41,25 @@ class BrowserConnectionStatusTests(unittest.TestCase):
                 {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
             )
 
+    def test_connected_extension_takes_priority_over_isolated_backend(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), mock.patch.dict(main.extensions, {"user-a": object()}):
+            self.assertEqual(
+                main.browser_connection_status("user-a"),
+                {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
+            )
+
+
+class BrowserRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_connected_extension_is_used_before_local_chromium(self):
+        with mock.patch.dict(main.extensions, {"user-a": object()}), mock.patch.object(
+            main, "_extension_browser_action", new=mock.AsyncMock(return_value="extension browser")
+        ) as extension_action, mock.patch.object(
+            main, "_get_browser_session", new=mock.AsyncMock(side_effect=AssertionError("isolated worker must not be used"))
+        ):
+            result = await main.browser_action("user-a", object(), {"action": "get_text"})
+        self.assertEqual(result, "extension browser")
+        extension_action.assert_awaited_once()
+
 
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
