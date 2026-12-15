@@ -888,6 +888,7 @@ READ_ONLY_DEVICE_OPERATIONS = {
     "k3s.info",
     "k8s.pods",
     "k8s.services",
+    "host.diagnostics",
     "disk.status",
     "memory.status",
     "shopnoltd.health",
