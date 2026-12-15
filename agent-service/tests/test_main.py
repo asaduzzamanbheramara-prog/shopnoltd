@@ -67,10 +67,11 @@ class BrowserExtensionDisconnectTests(unittest.IsolatedAsyncioTestCase):
         extension = mock.AsyncMock()
         extension.client_state = WebSocketState.CONNECTED
         extension.send_json.side_effect = RuntimeError("socket closed")
+        pending_before = dict(main.pending)
         with mock.patch.dict(main.extensions, {"disconnect-user": extension}):
             result = await main._extension_browser_action("disconnect-user", mock.AsyncMock(), {"action": "screenshot"})
         self.assertIn("browser extension disconnected", result)
-        self.assertEqual(main.pending, {k: v for k, v in main.pending.items() if not k})
+        self.assertEqual(main.pending, pending_before)
 
 
 class BrowserArgumentTests(unittest.TestCase):
