@@ -1,3 +1,4 @@
+import asyncio
 import os
 import socket
 import tempfile
@@ -115,6 +116,27 @@ class BrowserDnsEgressTests(unittest.IsolatedAsyncioTestCase):
         answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443))]
         route = Route()
         with mock.patch("main.socket.getaddrinfo", return_value=answers):
+            await main.guard_browser_request(route)
+        self.assertTrue(route.aborted)
+        self.assertFalse(route.continued)
+
+    async def test_browser_route_fails_closed_when_dns_validation_times_out(self):
+        class Request:
+            url = "https://slow-dns.example/"
+
+        class Route:
+            request = Request()
+            aborted = False
+            continued = False
+
+            async def abort(self, reason):
+                self.aborted = True
+
+            async def continue_(self):
+                self.continued = True
+
+        route = Route()
+        with mock.patch("main.asyncio.to_thread", side_effect=asyncio.TimeoutError):
             await main.guard_browser_request(route)
         self.assertTrue(route.aborted)
         self.assertFalse(route.continued)
