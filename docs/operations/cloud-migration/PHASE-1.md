@@ -102,3 +102,63 @@ Relevant repository contracts: `docs/database-control-plane-inventory.md` and `d
 - Free-tier availability, sleep behavior, resource limits, and outbound connectivity must be checked against the actual account configuration before promising always-on service.
 
 **Status:** A code path and container image for an opt-in cloud-local Chromium runtime have been added to this draft PR. It is not enabled in production and has not been deployed or runtime-tested. No production routing, environment variables, database schema, service state, or PC-1 resources have been changed.
+
+## Live PC-1 and Render resource snapshot (2026-12-15)
+
+This is a point-in-time, read-only measurement from the identified PC-1 Ubuntu/WSL host and the two already-connected Render accounts. It supersedes the earlier statement that no live PC-1 measurement had yet been collected; it does not imply a migration or resource change.
+
+### PC-1 host and WSL
+
+| Measurement | Observed value |
+|---|---:|
+| Windows physical RAM | 15.83 GiB |
+| Windows free physical RAM | 1.89 GiB |
+| Windows `VmmemWSL` working set | 4.49 GiB |
+| WSL memory total | 7.8 GiB |
+| WSL free / available memory | 135 MiB / 877 MiB |
+| WSL swap used | 1.8 GiB of 4.0 GiB |
+| WSL memory PSI `some avg10` | 14.25 |
+| WSL memory PSI `full avg10` | 12.38 |
+| K3s node memory | 7,047 MiB (88%) |
+| K3s node CPU | 3,003 millicores (37%) |
+| K3s server process RSS | approximately 704 MiB; CPU sample approximately 108% |
+
+The active `.wslconfig` is `memory=8GB`, `processors=8`, `swap=4GB`, with `autoMemoryReclaim=dropCache`. No WSL restart or configuration edit was performed.
+
+### Highest measured pod memory consumers
+
+| Pod | Observed memory |
+|---|---:|
+| LiteLLM proxy | 817–820 MiB |
+| Keycloak | 658–661 MiB |
+| Argo CD application controller | 320–381 MiB |
+| Browserless Chromium | 233–241 MiB |
+| PostgreSQL | 247–253 MiB |
+
+The LiteLLM deployment requests 1 GiB and has a 4 GiB limit; the observed resident use is already about 820 MiB. Keycloak's configured JVM heap ceiling is 384 MiB, while its observed pod memory is about 660 MiB, so lowering the heap without JVM/native-memory and login-load tests is not justified. The Argo CD controller's CPU sample varied materially between observations; do not infer sustained CPU demand from one sample.
+
+During the same observation window, Kubernetes emitted multiple probe timeouts across CoreDNS, Redis, API/audit services, LiteLLM, Agent Service, cert-manager webhook and other workloads. Treat these as observed responsiveness symptoms under pressure, not proof that every affected service is continuously unhealthy.
+
+### Existing Render capacity (read-only)
+
+The connected Render accounts currently expose four relevant Free services and no Render Postgres instance:
+
+| Service | Plan / region | Latest observed memory | Notes |
+|---|---|---:|---|
+| `shopnoltd` API | Free / Oregon | approximately 46–51 MiB | CPU samples approximately 1–5 millicores; auto-deploy is off; no Render health-check path configured. Existing public `/health` and `/readyz` routes were previously verified, but this inspection did not read environment-variable values. |
+| `shopnoltd-web-portal` | Static Site | not applicable | Latest observed deployment is live; static-site metrics are not reported as container CPU/RAM. |
+| `shopnoltd-dashboard` | Free / Virginia | approximately 63–77 MiB | CPU samples approximately 1.4–2.3 millicores; `/health` health-check path configured. This is the Agent Service web container, not evidence of a separately registered Chromium worker. |
+| `PgHero` | Free / Virginia | no metrics returned | Image service; do not assume it is a general-purpose workload host. |
+
+Render Free services are not an always-on production substitute: they may spin down when idle and have constrained memory, ephemeral filesystems and no persistent disk. The measured API/dashboard headroom does not prove either service can safely host LiteLLM, Keycloak, Chromium, or stateful services. In particular, LiteLLM already uses more memory than a typical Free service can provide, and Chromium's tested runtime requires substantially more than a lightweight API.
+
+### Decision and next safe actions
+
+1. Do not move LiteLLM, Keycloak, Browserless, PostgreSQL, or other stateful/critical workloads onto the existing Free Render services based on these measurements.
+2. Keep the public API, static portal and Agent Dashboard where they are; their observed memory is low, but confirm route/auth/health behavior before any service configuration change.
+3. Investigate Argo CD reconciliation/watch activity and K3s server CPU before changing controller resources. Use read-only logs/metrics first.
+4. Build a dependency-aware offload plan for stateless low-memory services only; require a cloud endpoint, authentication, secrets handling, health checks, and rollback before cutover.
+5. Measure actual PVC filesystem usage and validate application-consistent backup/restore before any storage cleanup or volume operation.
+6. Keep the current WSL memory cap and swap configuration unchanged until a measured workload reduction is demonstrated.
+
+**No production change was made:** no pod was scaled, stopped, patched or restarted; no Render service, environment variable, health-check setting, plan, deploy, database, DNS, Cloudflare route, PVC/PV or WSL configuration was changed. The snapshot is evidence for planning, not a claim that PC-1 RAM/storage usage has already decreased.
