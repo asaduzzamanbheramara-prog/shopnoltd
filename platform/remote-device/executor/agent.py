@@ -159,7 +159,7 @@ def operation_browser_discovery():
     """Read-only inventory of installed browsers and Shopnoltd-owned profile directories."""
     if platform.system().lower() != "windows":
         return {"supported": False, "reason": "Browser discovery currently targets Windows hosts."}
-    local = os.environ.get("LOCALAPPDATA", "")
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
     program_files = os.environ.get("ProgramFiles", r"C:\\Program Files")
     program_files_x86 = os.environ.get("ProgramFiles(x86)", r"C:\\Program Files (x86)")
     candidates = {
@@ -191,7 +191,7 @@ def operation_browser_discovery():
             str(Path(local) / "Mozilla Firefox/firefox.exe"),
         ],
     }
-    profile_root = Path(local) / "Shopnoltd" / "BrowserProfiles"
+    profile_root = Path(os.environ.get("SHOPNOLTD_BROWSER_PROFILE_ROOT") or (Path(local) / "Shopnoltd" / "BrowserProfiles"))
     browsers = []
     for name, paths in candidates.items():
         executable = next((p for p in paths if Path(p).is_file()), None)
