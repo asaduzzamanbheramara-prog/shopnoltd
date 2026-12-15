@@ -26,12 +26,12 @@ class BrowserConnectionStatusTests(unittest.TestCase):
             main.extensions.pop("user-a", None)
             self.assertEqual(
                 main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False},
+                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False, "browser_runtime_status": "unavailable", "browser_runtime_error": None},
             )
             with mock.patch.dict(main.extensions, {"user-a": object()}):
                 self.assertEqual(
                     main.browser_connection_status("user-a"),
-                    {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
+                    {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True, "browser_runtime_status": "ready", "browser_runtime_error": None},
                 )
 
     def test_local_browser_is_not_reported_ready_before_runtime_verification(self):
