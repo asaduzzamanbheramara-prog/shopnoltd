@@ -28,13 +28,15 @@ data:
           noTLSVerify: false
       - hostname: domain.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
-      # API uses TLS to the in-cluster ingress Service with explicit SNI/Host.
-      # This prevents Nginx from selecting its default TLS virtual host.
+      # Proposed API origin: standalone Render Payment Platform v5.
+      # This changes the public API contract from the in-cluster Unified API;
+      # do not deploy until route/auth/CORS compatibility is explicitly approved.
       - hostname: api.shopnoltd.dpdns.org
-        service: https://ingress-nginx-controller.ingress-nginx.svc.cluster.local:443
+        service: https://shopnoltd.onrender.com
         originRequest:
-          httpHostHeader: api.shopnoltd.dpdns.org
-          originServerName: api.shopnoltd.dpdns.org
+          httpHostHeader: shopnoltd.onrender.com
+          originServerName: shopnoltd.onrender.com
+          noTLSVerify: false
       - hostname: auth.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: billing.shopnoltd.dpdns.org
