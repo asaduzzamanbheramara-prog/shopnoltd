@@ -27,7 +27,7 @@ export default function Contact() {
 
   function compose(e) {
     e.preventDefault()
-    setNotice('Your email application should open with the support request ready to review. Send it to contact Shopnoltd.')
+    setNotice(translate('Your email application should open with the support request ready to review. Send it to contact Shopnoltd.', locale))
     window.location.href = mailto
   }
 
@@ -59,6 +59,6 @@ export default function Contact() {
       </article>
     </section>
 
-    <section style={{ marginTop: 32 }}><h2>{translate('Useful pages', locale)}</h2><p><Link to="/about">About Shopnoltd</Link> · <Link to="/services">Services</Link> · <Link to="/blog">Blog</Link> · <Link to="/privacy">Privacy Policy</Link> · <Link to="/terms">Terms of Service</Link></p></section>
+    <section style={{ marginTop: 32 }}><h2>{translate('Useful pages', locale)}</h2><p><Link to="/about" >{translate('About Shopnoltd', locale)}</Link> · <Link to="/services" >{translate('Services', locale)}</Link> · <Link to="/blog" >{translate('Blog', locale)}</Link> · <Link to="/privacy" >{translate('Privacy Policy', locale)}</Link> · <Link to="/terms" >{translate('Terms of Service', locale)}</Link></p></section>
   </main>
 }
