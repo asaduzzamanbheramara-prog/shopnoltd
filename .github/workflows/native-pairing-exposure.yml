@@ -31,5 +31,7 @@ jobs:
           python-version: "3.12"
       - name: Compile gateway source
         run: python -m py_compile platform/remote-device/gateway/app.py
+      - name: Compile gateway source
+        run: python -m py_compile platform/remote-device/gateway/app.py
       - name: Run native pairing exposure regression tests
         run: python platform/remote-device/gateway/tests/test_pairing_grant_exposure.py -v
