@@ -474,6 +474,7 @@ async def close_browser_session(user: str) -> None:
     session = browser_sessions.pop(user, None)
     if not session:
         return
+    browser_runtime_state[user] = {"status": "unverified", "error": None}
     stream_task = session.get("stream_task")
     if stream_task and not stream_task.done():
         stream_task.cancel()
@@ -1101,7 +1102,7 @@ def health():
     return {
         "status": "ok",
         "browser_backend": "isolated" if (BROWSER_MODE == "local" or BROWSER_WS_ENDPOINT) else "extension",
-        "browser_runtime_status": "ready" if any(item.get("status") == "ready" for item in browser_runtime_state.values()) else "unverified",
+        "browser_runtime_status": "ready" if any(user in browser_sessions and browser_runtime_state.get(user, {}).get("status") == "ready" for user in browser_sessions) else "unverified",
     }
 
 
