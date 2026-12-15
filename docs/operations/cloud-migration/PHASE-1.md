@@ -226,3 +226,12 @@ By contrast, report/worker/notification/payment and other services mount PVCs in
 **Migration decision:** no existing Render Free service is a verified destination for these candidates. Do not create or deploy a new service, expose an internal endpoint, change DNS/Cloudflare routing, or cut traffic over as part of this audit. The next implementation task is a dependency map plus a tested portable deployment package for one low-risk stateless service, with a separate explicit approval before production destination creation/cutover.
 
 **No runtime change was made:** no pod restart/scale/patch, no PVC/PV or database write, no Render service creation/configuration/deploy, no WSL configuration change, and no Cloudflare/DNS/OAuth/payment change.
+
+
+#### Additional live pressure and restart-correlation evidence (2026-12-15 22:10 +0600)
+
+A later host sample showed WSL memory pressure had increased rather than improved: 7.8 GiB total, 7.0 GiB used, 825 MiB available, 2.0 GiB swap used, PSI `some avg10=31.44` and `full avg10=18.92`. K3s journal entries during this sample reported kubelet housekeeping taking longer than its 1-second target, including one 19.218-second interval. This supports current kubelet scheduling/housekeeping delay under host pressure; it does not identify a single offending pod or prove OOM.
+
+The kernel journal showed WSL ext4 filesystem mounts/recovery around 15:25, while the `node-inotify-sysctl` pod's latest main-container start/restart timestamps were around 15:26. That close timing is consistent with a WSL/K3s/container-runtime lifecycle restart and is a more plausible explanation for its synchronized restart counters than a current application crash loop. It remains a temporal correlation because the available K3s journal query did not return a detailed startup sequence. The kernel log sample contained no OOM-killer or killed-process entries in the queried window; absence in this filtered sample is not proof that no memory reclaim or transient pressure occurred.
+
+**Operational response:** do not restart WSL/K3s to “clear” the counters, because that would interrupt the currently healthy GitOps application and all self-hosted workloads. The next safe diagnostic is a low-frequency, time-bounded collection of kubelet housekeeping, PSI, pod RSS, and container runtime state while the host remains online. Any actual workload stop/offload requires an explicit service-dependency, destination-capacity, and rollback plan.
