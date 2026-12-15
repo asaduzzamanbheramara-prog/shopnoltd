@@ -1,4 +1,3 @@
-import asyncio
 import ipaddress
 import socket
 import uuid
@@ -12,61 +11,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.public_egress import PublicOnlyResolver
 from app.core.security import current_user, encrypt_secret, decrypt_secret, mask_secret
 from app.db.models import AIConnection
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api/v1/connections", tags=["connections"])
-
-
-class _PublicOnlyResolver(aiohttp.abc.AbstractResolver):
-    """Resolve and pin only globally routable addresses at the actual TCP connect."""
-
-    async def resolve(self, host, port=0, family=socket.AF_INET):
-        hostname = host.rstrip(".").lower()
-        try:
-            try:
-                literal = ipaddress.ip_address(hostname)
-                addresses = [literal]
-            except ValueError:
-                answers = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        socket.getaddrinfo,
-                        hostname,
-                        port,
-                        family,
-                        socket.SOCK_STREAM,
-                    ),
-                    timeout=5,
-                )
-                addresses = [ipaddress.ip_address(answer[4][0]) for answer in answers]
-        except (OSError, ValueError, asyncio.TimeoutError) as exc:
-            raise OSError("Destination DNS could not be safely resolved") from exc
-
-        normalized = set()
-        for address in addresses:
-            if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-                address = address.ipv4_mapped
-            if not address.is_global:
-                raise OSError("Private and non-global IP destinations are blocked")
-            normalized.add(address)
-        if not normalized:
-            raise OSError("Destination DNS returned no usable addresses")
-
-        return [
-            {
-                "hostname": host,
-                "host": str(address),
-                "port": port,
-                "family": socket.AF_INET6 if address.version == 6 else socket.AF_INET,
-                "proto": socket.IPPROTO_TCP,
-                "flags": socket.AI_NUMERICHOST,
-            }
-            for address in sorted(normalized, key=lambda item: (item.version, int(item)))
-        ]
-
-    async def close(self):
-        return None
 
 
 def _validate_local_base_url(raw: str) -> str:
@@ -216,7 +166,7 @@ async def test_connection(connection_id: uuid.UUID, user=Depends(current_user), 
             # hostname for HTTP Host and TLS SNI while connecting to the validated IP.
             _validate_local_base_url(c.base_url or "")
             connector = aiohttp.TCPConnector(
-                resolver=_PublicOnlyResolver(),
+                resolver=PublicOnlyResolver(),
                 use_dns_cache=False,
                 family=socket.AF_UNSPEC,
             )
