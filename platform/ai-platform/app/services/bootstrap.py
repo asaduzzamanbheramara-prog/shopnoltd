@@ -24,7 +24,7 @@ PROVIDERS = (
         "model_env": "OPENAI_AI_MODEL",
         "default_model": "gpt-4.1-mini",
         "display_name": "GPT-4.1 mini",
-        "priority": 10,
+        "priority": 20,
     },
     {
         "env_key": "ANTHROPIC_API_KEY",
@@ -44,7 +44,7 @@ PROVIDERS = (
         "model_env": "GOOGLE_AI_MODEL",
         "default_model": "gemini-2.5-flash",
         "display_name": "Gemini Flash",
-        "priority": 10,
+        "priority": 5,
     },
     {
         "env_key": "GROQ_API_KEY",
@@ -85,6 +85,19 @@ def _provider_api_key(spec: dict[str, str]) -> str:
     if not api_key and spec["env_key"] == "GOOGLE_AI_API_KEY":
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
     return api_key
+
+
+# These Google Gemini Developer API models have a published Standard Free Tier.
+# This is eligibility metadata only: the configured Google project must remain on
+# Google's Free Tier and within its quotas to avoid charges.
+FREE_TIER_MODELS = {
+    ("Google Gemini", "gemini-2.5-flash"),
+    ("Google Gemini", "gemini-2.5-flash-lite"),
+}
+
+
+def _is_free_tier_eligible(provider_name: str, model_name: str) -> bool:
+    return model_name.endswith(":free") or (provider_name, model_name) in FREE_TIER_MODELS
 
 
 async def bootstrap_providers(db: AsyncSession) -> int:
@@ -141,7 +154,7 @@ async def bootstrap_providers(db: AsyncSession) -> int:
                 capabilities={
                     "chat": True,
                     # Only models explicitly identified as free-tier are eligible for Auto.
-                    "free_tier": model_name.endswith(":free"),
+                    "free_tier": _is_free_tier_eligible(spec["name"], model_name),
                     **(
                         {"supports_vision": True}
                         if (
@@ -157,7 +170,7 @@ async def bootstrap_providers(db: AsyncSession) -> int:
             model.is_active = True
             model.priority = spec["priority"]
             capabilities = dict(model.capabilities or {})
-            if model_name.endswith(":free"):
+            if _is_free_tier_eligible(spec["name"], model_name):
                 capabilities["free_tier"] = True
             if (
                 spec["env_key"] == "GOOGLE_AI_API_KEY"

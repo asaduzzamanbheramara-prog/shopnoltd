@@ -5,6 +5,7 @@ import httpx
 from sqlalchemy import select
 
 from app.api.domains import ensure_free_domain_schema, provision_for_user
+from app.core.backfill_guard import require_backfill_confirmation
 from app.core.db import SessionLocal
 from app.models.models import FreeDomain
 
@@ -16,7 +17,7 @@ REALM = os.environ.get("KEYCLOAK_REALM", "shopnoltd")
 ADMIN_USER = os.environ.get("KEYCLOAK_ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("KEYCLOAK_ADMIN_PASSWORD", "")
 PAGE_SIZE = 100
-INCLUDE_DISABLED = os.environ.get("BACKFILL_INCLUDE_DISABLED", "true").lower() == "true"
+INCLUDE_DISABLED = os.environ.get("BACKFILL_INCLUDE_DISABLED", "false").lower() == "true"
 
 
 async def admin_token(client: httpx.AsyncClient) -> str:
@@ -72,6 +73,7 @@ async def list_users(client: httpx.AsyncClient, token: str) -> list[dict]:
 
 
 async def run() -> None:
+    require_backfill_confirmation()
     await ensure_free_domain_schema()
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0)) as client:

@@ -7,7 +7,7 @@ metadata:
     app: ai-platform
     app.kubernetes.io/name: ai-platform
 spec:
-  replicas: 1
+  replicas: 1 # Restore the core AI API as a single low-footprint instance; model inference remains provider-backed.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ai-platform
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ai-platform:75fb37db02ed492cbe310688e798115a7a7ba503
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ai-platform:cc5dc8508add4cd3682a2502a0b6b44d9a422f4f
           imagePullPolicy: Always
           ports:
             - name: http

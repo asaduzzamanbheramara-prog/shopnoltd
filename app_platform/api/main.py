@@ -1,10 +1,22 @@
+import asyncio
+import math
 import os
 import secrets
+import threading
+import time
 from datetime import datetime
+
+import httpx
 
 import stripe
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
+
+from app_platform.api.security import verify_admin_token
+
+from app_platform.api.state_store import PostgresStateStore, STATE_KEYS, serialize_state
 
 app = FastAPI(
     title="Shopnoltd Complete Platform",
@@ -26,6 +38,156 @@ users_db = {}
 payment_methods_db = {}
 audit_log_db = []
 exchange_orders_db = {}
+state_store = PostgresStateStore()
+state_request_lock = asyncio.Lock()
+
+
+@app.middleware("http")
+async def persist_state_after_request(request: Request, call_next):
+    """Refresh durable state per request and serialize every mutation safely."""
+    # Probe endpoints must remain available even when the persistence schema is
+    # missing or PostgreSQL is unavailable. They perform no state operations.
+    if request.url.path in {"/health", "/readyz"}:
+        return await call_next(request)
+
+    is_mutation = request.method not in {"GET", "HEAD", "OPTIONS"}
+    if is_mutation and not state_store.enabled:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Durable storage is not configured; write operations are disabled.",
+                "code": "PERSISTENCE_UNAVAILABLE",
+            },
+        )
+
+    def snapshot():
+        return serialize_state(
+            {
+                "wallets": wallets_db,
+                "transactions": transactions_db,
+                "users": users_db,
+                "payment_methods": payment_methods_db,
+                "audit_log": audit_log_db,
+                "exchange_orders": exchange_orders_db,
+            }
+        )
+
+    def restore(state):
+        wallets_db.clear()
+        wallets_db.update(state["wallets"])
+        transactions_db.clear()
+        transactions_db.update(state["transactions"])
+        users_db.clear()
+        users_db.update(state["users"])
+        payment_methods_db.clear()
+        payment_methods_db.update(state["payment_methods"])
+        audit_log_db[:] = state["audit_log"]
+        exchange_orders_db.clear()
+        exchange_orders_db.update(state["exchange_orders"])
+
+    # This process-local async lock protects the shared dictionaries. The
+    # PostgreSQL advisory lock below additionally coordinates other instances.
+    async with state_request_lock:
+        write_lock = None
+        before = None
+        if state_store.enabled:
+            try:
+                if is_mutation:
+                    write_lock = await run_in_threadpool(state_store.acquire_write_lock)
+                loaded = await run_in_threadpool(state_store.load, STATE_KEYS)
+                wallets_db.clear()
+                wallets_db.update(loaded.get("wallets") or {})
+                transactions_db.clear()
+                transactions_db.update(loaded.get("transactions") or {})
+                users_db.clear()
+                users_db.update(loaded.get("users") or {})
+                payment_methods_db.clear()
+                payment_methods_db.update(loaded.get("payment_methods") or {})
+                audit_log_db[:] = loaded.get("audit_log") or []
+                exchange_orders_db.clear()
+                exchange_orders_db.update(loaded.get("exchange_orders") or {})
+                before = snapshot()
+            except Exception:
+                if write_lock is not None:
+                    try:
+                        await run_in_threadpool(state_store.release_write_lock, write_lock)
+                    except Exception:
+                        pass
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "detail": "Durable storage is unavailable; the request was not processed.",
+                        "code": "PERSISTENCE_READ_FAILED",
+                    },
+                )
+
+        try:
+            response = await call_next(request)
+            if state_store.enabled and is_mutation:
+                if response.status_code < 400:
+                    try:
+                        state = snapshot()
+                        await run_in_threadpool(state_store.save, state)
+                    except Exception:
+                        restore(before)
+                        return JSONResponse(
+                            status_code=503,
+                            content={
+                                "detail": "The operation was not saved; durable storage is unavailable.",
+                                "code": "PERSISTENCE_WRITE_FAILED",
+                            },
+                        )
+                else:
+                    restore(before)
+            return response
+        except Exception:
+            if before is not None:
+                restore(before)
+            raise
+        finally:
+            if write_lock is not None:
+                try:
+                    await run_in_threadpool(state_store.release_write_lock, write_lock)
+                except Exception:
+                    pass
+
+@app.middleware("http")
+async def require_admin_for_private_api(request: Request, call_next):
+    """Protect all operational API routes; expose only non-sensitive read-only catalog data."""
+    path = request.url.path
+    if request.method == "OPTIONS":
+        return await call_next(request)
+    public_gets = {
+        "/api/exchange/rates",
+        "/api/exchange/popular",
+        "/api/exchange/convert",
+    }
+    is_public_exchange_rate = path.startswith("/api/exchange/rate/")
+    is_public_plan = path == "/api/billing/plans" or (
+        path.startswith("/api/billing/plans/") and request.method == "GET"
+    )
+    if request.method == "GET" and (path in public_gets or is_public_exchange_rate or is_public_plan):
+        return await call_next(request)
+
+    if path.startswith("/api/"):
+        authorization = request.headers.get("Authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Bearer token required"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        try:
+            await run_in_threadpool(verify_admin_token, token.strip())
+        except HTTPException as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": exc.detail},
+                headers=exc.headers or {},
+            )
+    return await call_next(request)
+
 
 # ==================== EXCHANGE RATES (Updated) ====================
 EXCHANGE_RATES = {
@@ -61,6 +223,92 @@ CURRENCY_INFO = {
 }
 
 
+FALLBACK_EXCHANGE_RATES = dict(EXCHANGE_RATES)
+RATE_CACHE_SECONDS = 3600
+RATE_FAILURE_RETRY_SECONDS = 300
+_rate_cache = {
+    "fetched_at": 0.0,
+    "date": None,
+    "source": "static_fallback",
+    "fallback_currencies": list(FALLBACK_EXCHANGE_RATES),
+    "currency_sources": {},
+}
+_rate_lock = threading.Lock()
+
+
+def refresh_exchange_rates(force: bool = False) -> dict:
+    """Refresh indicative reference rates from Frankfurter; never block payments on FX."""
+    global EXCHANGE_RATES
+    now = time.monotonic()
+    with _rate_lock:
+        age = now - _rate_cache["fetched_at"]
+        ttl = RATE_FAILURE_RETRY_SECONDS if _rate_cache["source"] == "static_fallback" else RATE_CACHE_SECONDS
+        if not force and _rate_cache["fetched_at"] and age < ttl:
+            return dict(_rate_cache)
+
+        quotes = ",".join(code for code in FALLBACK_EXCHANGE_RATES if code != "USD")
+        try:
+            response = httpx.get(
+                "https://api.frankfurter.dev/v2/rates",
+                params={"base": "USD", "quotes": quotes},
+                timeout=5.0,
+            )
+            response.raise_for_status()
+            rows = response.json()
+            if not isinstance(rows, list):
+                raise ValueError("Unexpected exchange-rate response")
+
+            rates = {"USD": 1.0}
+            currency_sources = {"USD": "base"}
+            observed_dates = set()
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                quote = str(row.get("quote") or "").upper()
+                value = row.get("rate")
+                if quote not in FALLBACK_EXCHANGE_RATES:
+                    continue
+                try:
+                    numeric_rate = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(numeric_rate) or numeric_rate <= 0:
+                    continue
+                rates[quote] = numeric_rate
+                currency_sources[quote] = "Frankfurter"
+                if row.get("date"):
+                    observed_dates.add(str(row["date"]))
+
+            if len(rates) < 2:
+                raise ValueError("Exchange-rate provider returned no usable rates")
+
+            fallback_currencies = []
+            for code, value in FALLBACK_EXCHANGE_RATES.items():
+                if code not in rates:
+                    rates[code] = value
+                    currency_sources[code] = "static_fallback"
+                    fallback_currencies.append(code)
+
+            EXCHANGE_RATES = rates
+            _rate_cache.update({
+                "fetched_at": now,
+                "date": max(observed_dates) if observed_dates else None,
+                "source": "Frankfurter reference rates",
+                "fallback_currencies": fallback_currencies,
+                "currency_sources": currency_sources,
+            })
+        except Exception:
+            EXCHANGE_RATES = dict(FALLBACK_EXCHANGE_RATES)
+            _rate_cache.update({
+                "fetched_at": now,
+                "date": None,
+                "source": "static_fallback",
+                "fallback_currencies": list(FALLBACK_EXCHANGE_RATES),
+                "currency_sources": {code: "static_fallback" for code in FALLBACK_EXCHANGE_RATES},
+            })
+        return dict(_rate_cache)
+
+
 # ==================== HELPER FUNCTIONS ====================
 def new_id(prefix):
     return f"{prefix}_{secrets.token_hex(8)}"
@@ -78,17 +326,28 @@ def log_action(action, user_id, details):
     )
 
 
+def validate_positive_amount(amount: float, field_name: str = "amount") -> float:
+    """Reject non-finite, zero, and negative values before any money mutation."""
+    if not math.isfinite(amount) or amount <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{field_name} must be a finite number greater than zero",
+        )
+    return amount
+
+
 def convert_currency(amount, from_curr, to_curr):
-    """Convert amount from one currency to another"""
+    """Convert using cached indicative reference rates; fees and provider quotes are separate."""
+    refresh_exchange_rates()
+    rates = EXCHANGE_RATES.copy()
     if from_curr == to_curr:
         return amount, 1.0
-    if from_curr not in EXCHANGE_RATES or to_curr not in EXCHANGE_RATES:
+    if from_curr not in rates or to_curr not in rates:
         raise HTTPException(400, f"Unsupported currency: {from_curr} or {to_curr}")
 
-    # Convert via USD (base currency)
-    usd_amount = amount / EXCHANGE_RATES[from_curr]
-    converted = usd_amount * EXCHANGE_RATES[to_curr]
-    rate = EXCHANGE_RATES[to_curr] / EXCHANGE_RATES[from_curr]
+    usd_amount = amount / rates[from_curr]
+    converted = usd_amount * rates[to_curr]
+    rate = rates[to_curr] / rates[from_curr]
     return round(converted, 2), round(rate, 6)
 
 
@@ -117,14 +376,36 @@ def root():
 
 @app.get("/health")
 def health():
+    """Liveness probe: report process health without depending on PostgreSQL."""
     return {
-        "status": "healthy",
+        "status": "alive",
         "service": "shopnoltd-platform",
+        "persistence_configured": state_store.enabled,
         "wallets": len(wallets_db),
         "transactions": len(transactions_db),
         "users": len(users_db),
         "exchange_orders": len(exchange_orders_db),
         "audit_logs": len(audit_log_db),
+    }
+
+
+@app.get("/readyz")
+def readyz():
+    """Readiness probe: require a working durable PostgreSQL connection."""
+    persistence = state_store.health()
+    if persistence != "postgres":
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "service": "shopnoltd-platform",
+                "persistence": persistence,
+            },
+        )
+    return {
+        "status": "ready",
+        "service": "shopnoltd-platform",
+        "persistence": "postgres",
     }
 
 
@@ -141,7 +422,13 @@ async def billing_webhook(request: Request, stripe_signature: str = Header(None)
     payload = await request.body()
     sig_header = stripe_signature or request.headers.get("Stripe-Signature")
     if not stripe_webhook_secret:
-        raise HTTPException(status_code=500, detail="Webhook secret not configured")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "PAYMENT_WEBHOOK_NOT_CONFIGURED",
+                "message": "Stripe webhook verification is not configured; event was not accepted.",
+            },
+        )
     try:
         event = stripe.Webhook.construct_event(
             payload=payload, sig_header=sig_header, secret=stripe_webhook_secret
@@ -204,9 +491,11 @@ def get_audit_log(limit: int = 100, user_id: str = None):
 # ==================== CURRENCY EXCHANGE SYSTEM ====================
 @app.get("/api/exchange/rates")
 def get_exchange_rates():
-    """Get all current exchange rates"""
+    """Get cached daily reference rates with explicit source and fallback metadata."""
+    metadata = refresh_exchange_rates()
+    rates_snapshot = EXCHANGE_RATES.copy()
     rates = []
-    for curr, rate in EXCHANGE_RATES.items():
+    for curr, rate in rates_snapshot.items():
         info = CURRENCY_INFO.get(curr, {})
         rates.append(
             {
@@ -214,15 +503,21 @@ def get_exchange_rates():
                 "name": info.get("name", curr),
                 "symbol": info.get("symbol", ""),
                 "flag": info.get("flag", ""),
-                "rate_to_usd": 1.0 / rate,  # How many of this = 1 USD
-                "rate_from_usd": rate,  # How many USD = 1 of this
-                "updated_at": datetime.utcnow().isoformat(),
+                "rate_to_usd": 1.0 / rate,
+                "rate_from_usd": rate,
+                "source": metadata["currency_sources"].get(curr, "static_fallback"),
+                "rate_date": metadata["date"],
             }
         )
     return {
         "base": "USD",
         "rates": rates,
         "total_currencies": len(rates),
+        "source": metadata["source"],
+        "rate_date": metadata["date"],
+        "fallback_currencies": metadata["fallback_currencies"],
+        "rate_type": "indicative_reference_mid_market",
+        "disclaimer": "Reference rates are not guaranteed bank, remittance, cash-exchange, or payment-settlement prices.",
         "timestamp": datetime.utcnow().isoformat(),
     }
 
@@ -230,6 +525,7 @@ def get_exchange_rates():
 @app.get("/api/exchange/rate/{from_curr}/{to_curr}")
 def get_specific_rate(from_curr: str, to_curr: str):
     """Get exchange rate between two currencies"""
+    metadata = refresh_exchange_rates()
     converted, rate = convert_currency(1.0, from_curr, to_curr)
     return {
         "from": from_curr,
@@ -237,6 +533,9 @@ def get_specific_rate(from_curr: str, to_curr: str):
         "rate": rate,
         "inverse_rate": round(1.0 / rate, 6) if rate else 0,
         "example_100": convert_currency(100, from_curr, to_curr)[0],
+        "source": metadata["source"],
+        "rate_date": metadata["date"],
+        "rate_type": "indicative_reference_mid_market",
         "timestamp": datetime.utcnow().isoformat(),
     }
 
@@ -244,11 +543,16 @@ def get_specific_rate(from_curr: str, to_curr: str):
 @app.get("/api/exchange/convert")
 def convert(amount: float, from_currency: str, to_currency: str):
     """Convert amount between currencies"""
+    validate_positive_amount(amount)
+    metadata = refresh_exchange_rates()
     converted, rate = convert_currency(amount, from_currency, to_currency)
     return {
         "from": {"currency": from_currency, "amount": amount},
         "to": {"currency": to_currency, "amount": converted},
         "exchange_rate": rate,
+        "source": metadata["source"],
+        "rate_date": metadata["date"],
+        "rate_type": "indicative_reference_mid_market",
         "timestamp": datetime.utcnow().isoformat(),
     }
 
@@ -256,6 +560,7 @@ def convert(amount: float, from_currency: str, to_currency: str):
 @app.post("/api/exchange/order")
 def create_exchange_order(from_currency: str, to_currency: str, amount: float, wallet_id: str):
     """Create a currency exchange order"""
+    validate_positive_amount(amount)
     if wallet_id not in wallets_db:
         raise HTTPException(404, "Wallet not found")
 
@@ -266,6 +571,7 @@ def create_exchange_order(from_currency: str, to_currency: str, amount: float, w
     if w["available_balance"] < amount:
         raise HTTPException(400, "Insufficient funds")
 
+    metadata = refresh_exchange_rates()
     converted, rate = convert_currency(amount, from_currency, to_currency)
     fee = converted * 0.005  # 0.5% exchange fee
     net = round(converted - fee, 2)
@@ -308,6 +614,8 @@ def create_exchange_order(from_currency: str, to_currency: str, amount: float, w
         "from_amount": amount,
         "to_amount": net,
         "exchange_rate": rate,
+        "rate_source": metadata["source"],
+        "rate_date": metadata["date"],
         "fee": round(fee, 2),
         "status": "completed",
         "timestamp": datetime.utcnow().isoformat(),
@@ -352,6 +660,11 @@ def popular_exchanges():
 # ==================== WALLET SYSTEM ====================
 @app.post("/api/wallet/create")
 def create_wallet(owner_id: str, currency: str = "USD", initial_balance: float = 0):
+    if not math.isfinite(initial_balance) or initial_balance < 0:
+        raise HTTPException(400, "initial_balance must be a finite number greater than or equal to zero")
+    currency = currency.upper()
+    if currency not in EXCHANGE_RATES:
+        raise HTTPException(400, f"Unsupported currency: {currency}")
     wallet_id = new_id("wal")
     wallets_db[wallet_id] = {
         "wallet_id": wallet_id,
@@ -371,6 +684,7 @@ def create_wallet(owner_id: str, currency: str = "USD", initial_balance: float =
 
 @app.post("/api/wallet/add-funds")
 def add_funds(wallet_id: str, amount: float, source: str = "bank_transfer"):
+    validate_positive_amount(amount)
     if wallet_id not in wallets_db:
         raise HTTPException(404, "Wallet not found")
     w = wallets_db[wallet_id]
@@ -392,6 +706,7 @@ def add_funds(wallet_id: str, amount: float, source: str = "bank_transfer"):
 
 @app.post("/api/wallet/subtract-funds")
 def subtract_funds(wallet_id: str, amount: float, destination: str = "withdrawal"):
+    validate_positive_amount(amount)
     if wallet_id not in wallets_db:
         raise HTTPException(404, "Wallet not found")
     w = wallets_db[wallet_id]
@@ -421,6 +736,7 @@ def get_wallet(wallet_id: str):
 
 @app.get("/api/wallet/{wallet_id}/balance")
 def get_balance(wallet_id: str):
+    refresh_exchange_rates()
     if wallet_id not in wallets_db:
         raise HTTPException(404, "Wallet not found")
     w = wallets_db[wallet_id]
@@ -440,6 +756,7 @@ def get_balance(wallet_id: str):
 # ==================== TRANSFERS ====================
 @app.post("/api/transfer")
 def transfer_funds(from_wallet: str, to_wallet: str, amount: float, description: str = "Transfer"):
+    validate_positive_amount(amount)
     if from_wallet not in wallets_db:
         raise HTTPException(404, "Source wallet not found")
     if to_wallet not in wallets_db:
@@ -501,77 +818,31 @@ def get_transactions(wallet_id: str, limit: int = 50):
 
 
 # ==================== GATEWAY ROUTING ====================
+@app.get("/api/gateway/status")
+def payment_gateway_status():
+    """Report live payment readiness without pretending mock routing is processing payments."""
+    return {
+        "status": "not_configured",
+        "live_processing_enabled": False,
+        "configured_providers": [],
+        "reason": "No live payment provider adapter and credentials are configured.",
+        "no_charge_attempted": True,
+    }
+
+
 @app.post("/api/gateway/route-payment")
 def route_payment(amount: float, currency: str, country: str, method_type: str):
-    gateways = [
-        {
-            "name": "stripe",
-            "fee": 2.9,
-            "success_rate": 0.98,
-            "supported_methods": ["card"],
-            "supported_currencies": ["USD", "EUR", "GBP", "AUD", "CAD", "SGD"],
+    """Fail closed until a real provider checkout and webhook adapter is configured."""
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "code": "PAYMENT_PROVIDER_NOT_CONFIGURED",
+            "message": "Live payment processing is not configured. No charge was attempted.",
+            "currency": currency.upper(),
+            "country": country.upper(),
+            "method": method_type,
         },
-        {
-            "name": "bkash",
-            "fee": 1.5,
-            "success_rate": 0.95,
-            "supported_methods": ["mobile_money"],
-            "supported_currencies": ["BDT"],
-        },
-        {
-            "name": "paypal",
-            "fee": 3.5,
-            "success_rate": 0.97,
-            "supported_methods": ["card"],
-            "supported_currencies": ["USD", "EUR", "GBP", "AUD", "CAD"],
-        },
-        {
-            "name": "razorpay",
-            "fee": 2.0,
-            "success_rate": 0.96,
-            "supported_methods": ["card"],
-            "supported_currencies": ["INR", "USD"],
-        },
-        {
-            "name": "sslcommerz",
-            "fee": 2.5,
-            "success_rate": 0.94,
-            "supported_methods": ["card"],
-            "supported_currencies": ["BDT"],
-        },
-        {
-            "name": "alipay",
-            "fee": 1.2,
-            "success_rate": 0.97,
-            "supported_methods": ["mobile_money"],
-            "supported_currencies": ["CNY"],
-        },
-    ]
-
-    best_gateway = None
-    best_score = -1
-
-    for gw in gateways:
-        if method_type in gw["supported_methods"] and currency in gw["supported_currencies"]:
-            score = gw["success_rate"] * 100 - gw["fee"]
-            if score > best_score:
-                best_score = score
-                best_gateway = gw
-
-    if not best_gateway:
-        return {"error": "No gateway found", "amount": amount}
-
-    fee = (amount * best_gateway["fee"]) / 100
-    return {
-        "gateway": best_gateway["name"],
-        "fee_percent": best_gateway["fee"],
-        "fee_amount": round(fee, 2),
-        "net_amount": round(amount - fee, 2),
-        "success_rate": best_gateway["success_rate"],
-        "currency": currency,
-        "method": method_type,
-        "country": country,
-    }
+    )
 
 
 # ==================== KYC / AML ====================
@@ -604,6 +875,7 @@ def approve_kyc(user_id: str, reviewer: str = "system"):
 # ==================== FRAUD DETECTION ====================
 @app.post("/api/fraud/check")
 def check_fraud(transaction_id: str, amount: float, user_id: str, country: str = "US"):
+    validate_positive_amount(amount)
     risk_score = 0
     flags = []
     if amount > 10000:

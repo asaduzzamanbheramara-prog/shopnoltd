@@ -54,6 +54,7 @@ class TxOut(BaseModel):
     redirect_url: str | None = None
     qr_code: str | None = None
     address: str | None = None
+    client_secret: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
 

@@ -17,6 +17,9 @@ import AIConnections from './pages/AIConnections'
 import AIModels from './pages/AIModels'
 import AppWorkspace from './pages/AppWorkspace'
 import OmnichannelConnections from './pages/OmnichannelConnections'
+import PlatformDirectory from './pages/PlatformDirectory'
+import AutomationCenter from './pages/AutomationCenter'
+import AgentWorkspace from './pages/AgentWorkspace'
 import ProtectedRoute from './components/ProtectedRoute'
 import Blog from './pages/Blog'
 import BlogAdmin from './pages/BlogAdmin'
@@ -26,6 +29,7 @@ import SavedArticles from './pages/SavedArticles'
 import Plugins from './pages/Plugins'
 import Services from './pages/Services'
 import Downloads from './pages/Downloads'
+import CloudStorage from './pages/CloudStorage'
 import Phone from './pages/Phone'
 import DomainRegistration from './pages/DomainRegistration'
 import VPN from './pages/VPN'
@@ -36,6 +40,7 @@ import AdminProfileVideos from './pages/AdminProfileVideos'
 import PaymentAccountsAdmin from './pages/PaymentAccountsAdmin'
 import DatabaseControlPlane from './pages/DatabaseControlPlaneFull'
 import TaskRatesAdmin from './pages/TaskRatesAdmin'
+import WorkMarketplaceAdmin from './pages/WorkMarketplaceAdmin'
 import AdminRoute from './components/AdminRoute'
 import FinancialCenter from './pages/FinancialCenter'
 import CheckoutCurrencySafe from './pages/CheckoutCurrencySafe'
@@ -46,7 +51,9 @@ import PostDetail from './pages/PostDetail'
 import WorkHub, { WorkDetail } from './pages/WorkHub'
 import ReferralHub from './pages/ReferralHub'
 import ReferralAdmin from './pages/ReferralAdmin'
+import ServiceOrdersAdmin from './pages/ServiceOrdersAdmin'
 import AccountHub from './pages/AccountHub'
+import Devices from './pages/Devices'
 import Discover from './pages/Discover'
 import WebsiteBuilder from './pages/WebsiteBuilder'
 import Profiles from './pages/Profiles'
@@ -55,11 +62,19 @@ import DataManagementProfile from './pages/DataManagementProfile'
 import InteriorBusinessProfile from './pages/InteriorBusinessProfile'
 import MyProfessionalProfile from './pages/MyProfessionalProfile'
 import ProfessionalProfilePage from './pages/ProfessionalProfilePage'
-import { isPlatformAdmin } from './lib/jwt'
+import { isPlatformAdmin, isTenantOwner } from './lib/jwt'
 import AdminAnalytics from './pages/AdminAnalytics'
 import Affiliate from './pages/Affiliate'
+import AffiliateOffers from './pages/AffiliateOffers'
 import AdNetwork from './pages/AdNetwork'
+import AdvertisingControl from './pages/AdvertisingControl'
 import { trackPageView } from './lib/analytics'
+import ConsentManager from './components/ConsentManager'
+import GoogleAdSenseLoader from './components/GoogleAdSenseLoader'
+import GoogleTagLoader from './components/GoogleTagLoader'
+import GoogleTagManagerLoader from './components/GoogleTagManagerLoader'
+import ProfitOnContentAds from './components/ProfitOnContentAds'
+import { KEYCLOAK_CLIENT_ID, KEYCLOAK_REALM, KEYCLOAK_URL } from './config'
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -81,15 +96,17 @@ function InstallPrompt() {
   return <button type="button" onClick={async () => { await prompt.prompt(); setPrompt(null) }} style={{ color: 'white', background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '5px 12px', cursor: 'pointer', whiteSpace: 'nowrap' }}>Install Shopnoltd</button>
 }
 
-const PUBLIC_LINKS = [['About', '/about'], ['Services', '/services'], ['Pricing', '/pricing'], ['Profiles', '/profiles'], ['Interior', '/profile/interior-business'], ['VPN', '/vpn'], ['Create Website', '/create-website'], ['Discover', '/discover'], ['Feed', '/feed'], ['Work', '/work'], ['Blog', '/blog'], ['AI', '/ai'], ['Phone', '/phone'], ['Domains', '/domain-registration'], ['Downloads', '/downloads'], ['Affiliate & Tools', '/affiliate'], ['Android Cloud', '/android-cloud'], ['Contact', '/contact']]
+const PUBLIC_LINKS = [['Connect Device', 'https://devices.shopnoltd.dpdns.org/'], ['About', '/about'], ['Services', '/services'], ['Pricing', '/pricing'], ['Advertise', '/ads'], ['Profiles', '/profiles'], ['Interior', '/profile/interior-business'], ['VPN', '/vpn'], ['Create Website', '/create-website'], ['Discover', '/discover'], ['Feed', '/feed'], ['Work', '/work'], ['Automation', '/automation'], ['Blog', '/blog'], ['AI', '/ai'], ['Phone', '/phone'], ['Domains', '/domain-registration'], ['Downloads', '/downloads'], ['Affiliate & Tools', '/affiliate'], ['Offers', '/offers'], ['Android Cloud', '/android-cloud'], ['Contact', '/contact']]
 const STANDALONE_APP_PATHS = new Set(['/android-cloud'])
 
 function Nav() {
+  const isFilesHost = window.location.hostname === 'files.shopnoltd.dpdns.org'
   const navigate = useNavigate()
   const location = useLocation()
   const token = localStorage.getItem('shopno_token')
   const loggedIn = !!token
   const isAdmin = loggedIn && isPlatformAdmin()
+  const isTenantOwnerUser = loggedIn && isTenantOwner()
   const [isMobile, setIsMobile] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
   const [menuOpen, setMenuOpen] = React.useState(false)
 
@@ -107,11 +124,18 @@ function Nav() {
   React.useEffect(() => { setMenuOpen(false) }, [location.pathname])
 
   function handleLogout() {
+    const idToken = localStorage.getItem('shopno_id_token')
     localStorage.removeItem('shopno_token')
     localStorage.removeItem('shopno_refresh_token')
+    localStorage.removeItem('shopno_id_token')
     sessionStorage.removeItem('shopno_profile_provisioned')
-    navigate('/')
     setMenuOpen(false)
+
+    const logoutUrl = new URL(`${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/logout`)
+    logoutUrl.searchParams.set('client_id', KEYCLOAK_CLIENT_ID)
+    logoutUrl.searchParams.set('post_logout_redirect_uri', `${window.location.origin}/`)
+    if (idToken) logoutUrl.searchParams.set('id_token_hint', idToken)
+    window.location.assign(logoutUrl.toString())
   }
 
   function renderPublicLink(label, path) {
@@ -125,10 +149,12 @@ function Nav() {
       fontWeight: location.pathname === path ? 700 : 400,
       borderBottom: isMobile ? '1px solid rgba(255,255,255,.18)' : 'none',
     }
-    return STANDALONE_APP_PATHS.has(path)
-      ? <a key={path} href={path} style={style}>{label}</a>
+    return /^https:\/\//i.test(path) || STANDALONE_APP_PATHS.has(path)
+      ? <a key={path} href={path} style={style} target={/^https:\/\//i.test(path) ? '_blank' : undefined} rel={/^https:\/\//i.test(path) ? 'noopener noreferrer' : undefined}>{label}</a>
       : <Link key={path} to={path} style={style}>{label}</Link>
   }
+
+  if (isFilesHost) return null
 
   return <nav aria-label="Main navigation" style={{
     display: 'flex',
@@ -175,6 +201,7 @@ function Nav() {
       {loggedIn && <>
         <Link to="/dashboard" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Dashboard</Link>
         <Link to="/connections" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Platform Accounts</Link>
+        <Link to="/platforms" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Platform Directory</Link>
         <Link to="/create-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Create Work</Link>
         <Link to="/my-created-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Created Work</Link>
         <Link to="/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Refer & Earn</Link>
@@ -183,22 +210,26 @@ function Nav() {
         <Link to="/exchange" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Exchange</Link>
         <Link to="/notifications" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Notifications</Link>
         <Link to="/account" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Account</Link>
+        <Link to="/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/devices' ? 700 : 400 }}>Connect Device</Link>
         <Link to="/domain-management" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Domains</Link>
         <Link to="/my-active-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Active Works</Link>
         <Link to="/my-submission" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Submission</Link>
         <Link to="/work-review" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Work Review</Link>
         <Link to="/my-blog" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Blog</Link>
-        <Link to="/ads" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/ads' ? 700 : 400 }}>Ads Network</Link>
         {isAdmin && <>
           <Link to="/admin" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: 700 }}>Admin</Link>
+          <Link to="/admin/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/devices' ? 700 : 400 }}>Authorized Devices</Link>
           <Link to="/admin/analytics" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Analytics</Link>
+          <Link to="/admin/advertising" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/advertising' ? 700 : 400 }}>Advertising Control</Link>
           <Link to="/admin/payment-accounts" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Payment Accounts</Link>
           <Link to="/admin/database" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Database</Link>
           <Link to="/admin/task-rates" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Task Rates</Link>
+          <Link to="/admin/work-marketplace" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Work Marketplace</Link>
           <Link to="/admin/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Referral Rewards</Link>
           <Link to="/admin/infrastructure" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Infrastructure</Link>
           <Link to="/admin/profile-videos" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Profile Videos</Link>
         </>}
+        {(isAdmin || isTenantOwnerUser) && <Link to="/admin/service-orders" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Service Orders</Link>}
         <button onClick={handleLogout} style={{ alignSelf: isMobile ? 'flex-start' : 'auto', color: 'white', background: 'transparent', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '8px 12px', cursor: 'pointer' }}>Logout</button>
       </>}
     </div>
@@ -346,21 +377,22 @@ function RouteMetadata() {
       canonical.rel = 'canonical'
       document.head.appendChild(canonical)
     }
-    canonical.href = 'https://shopnoltd.dpdns.org' + path
+    canonical.href = 'https://shopnoltd.dpdns.org' + (path === '/' ? '/' : path + '/')
   }, [location.pathname])
   return null
 }
 
 function App() {
-  return <BrowserRouter basename={import.meta.env.BASE_URL}><AnalyticsTracker /><ProfileProvisioner /><RouteMetadata /><Nav /><SubdomainRedirect /><Routes>
-    <Route path="/" element={<Home />} /><Route path="/pricing" element={<Pricing />} /><Route path="/privacy" element={<Privacy />} /><Route path="/about" element={<About />} /><Route path="/contact" element={<Contact />} /><Route path="/terms" element={<Terms />} /><Route path="/create-website" element={<ProtectedRoute><WebsiteBuilder /></ProtectedRoute>} /><Route path="/discover" element={<ProtectedRoute><Discover /></ProtectedRoute>} /><Route path="/feed" element={<ProtectedRoute><SocialFeed /></ProtectedRoute>} /><Route path="/saved-posts" element={<ProtectedRoute><SavedPosts /></ProtectedRoute>} /><Route path="/post/:id" element={<ProtectedRoute><PostDetail /></ProtectedRoute>} />
+  return <BrowserRouter basename={import.meta.env.BASE_URL}><AnalyticsTracker /><ProfileProvisioner /><RouteMetadata /><Nav /><SubdomainRedirect /><ProfitOnContentAds /><ConsentManager /><GoogleTagLoader /><GoogleTagManagerLoader /><GoogleAdSenseLoader /><Routes>
+    <Route path="/" element={window.location.hostname === 'files.shopnoltd.dpdns.org' ? <ProtectedRoute><CloudStorage /></ProtectedRoute> : <Home />} /><Route path="/cloud-storage" element={<ProtectedRoute><CloudStorage /></ProtectedRoute>} /><Route path="/pricing" element={<Pricing />} /><Route path="/privacy" element={<Privacy />} /><Route path="/about" element={<About />} /><Route path="/contact" element={<Contact />} /><Route path="/terms" element={<Terms />} /><Route path="/create-website" element={<ProtectedRoute><WebsiteBuilder /></ProtectedRoute>} /><Route path="/discover" element={<ProtectedRoute><Discover /></ProtectedRoute>} /><Route path="/feed" element={<ProtectedRoute><SocialFeed /></ProtectedRoute>} /><Route path="/saved-posts" element={<ProtectedRoute><SavedPosts /></ProtectedRoute>} /><Route path="/post/:id" element={<ProtectedRoute><PostDetail /></ProtectedRoute>} />
     <Route path="/work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/referrals" element={<ProtectedRoute><ReferralHub /></ProtectedRoute>} /><Route path="/work/:id" element={<ProtectedRoute><WorkDetail /></ProtectedRoute>} /><Route path="/create-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-created-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-active-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-submission" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/work-review" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} />
-    <Route path="/account" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/notifications" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/my-professional-profile" element={<ProtectedRoute><MyProfessionalProfile /></ProtectedRoute>} />
+    <Route path="/account" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/devices" element={<ProtectedRoute><Devices /></ProtectedRoute>} /><Route path="/admin/devices" element={<AdminRoute><Devices admin /></AdminRoute>} /><Route path="/notifications" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/my-professional-profile" element={<ProtectedRoute><MyProfessionalProfile /></ProtectedRoute>} />
     <Route path="/profiles" element={<Profiles />} /><Route path="/profile/data-management" element={<DataManagementProfile />} /><Route path="/profile/interior-business" element={<InteriorBusinessProfile />} /><Route path="/profile-view/:slug" element={<ProfessionalProfilePage />} />
-    <Route path="/blog" element={<Blog />} /> <Route path="/saved-articles" element={<ProtectedRoute><SavedArticles /></ProtectedRoute>} /><Route path="/ads" element={<ProtectedRoute><AdNetwork /></ProtectedRoute>} /><Route path="/affiliate" element={<Affiliate />} /><Route path="/blog/:slug" element={<BlogPost />} /><Route path="/plugins" element={<Plugins />} /><Route path="/services" element={<Services />} /><Route path="/vpn" element={<ProtectedRoute><VPN /></ProtectedRoute>} /><Route path="/downloads" element={<Downloads />} /><Route path="/phone" element={<Phone />} /><Route path="/domain-registration" element={<DomainRegistration />} />
-    <Route path="/login" element={<Login />} /><Route path="/register" element={<Register />} /><Route path="/callback" element={<Callback />} /><Route path="/connections/oauth/callback" element={<OAuthProviderCallback />} /><Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} /><Route path="/connections" element={<ProtectedRoute><OmnichannelConnections /></ProtectedRoute>} /><Route path="/app" element={<ProtectedRoute><AppWorkspace /></ProtectedRoute>} /><Route path="/ai" element={<ProtectedRoute><AIWorkspace /></ProtectedRoute>} /><Route path="/ai/connections" element={<ProtectedRoute><AIConnections /></ProtectedRoute>} /><Route path="/my-blog" element={<ProtectedRoute><MyBlog /></ProtectedRoute>} /><Route path="/domain-management" element={<ProtectedRoute><DomainManagement /></ProtectedRoute>} />
+    <Route path="/blog" element={<Blog />} /> <Route path="/saved-articles" element={<ProtectedRoute><SavedArticles /></ProtectedRoute>} /><Route path="/ads" element={<ProtectedRoute><AdNetwork /></ProtectedRoute>} /><Route path="/affiliate" element={<Affiliate />} /><Route path="/offers" element={<AffiliateOffers />} /><Route path="/offers/:slug" element={<AffiliateOffers />} /><Route path="/blog/:slug" element={<BlogPost />} /><Route path="/plugins" element={<Plugins />} /><Route path="/services" element={<Services />} /><Route path="/vpn" element={<ProtectedRoute><VPN /></ProtectedRoute>} /><Route path="/downloads" element={<Downloads />} /><Route path="/phone" element={<Phone />} /><Route path="/domain-registration" element={<DomainRegistration />} />
+    <Route path="/login" element={<Login />} /><Route path="/register" element={<Register />} /><Route path="/callback" element={<Callback />} /><Route path="/connections/oauth/callback" element={<OAuthProviderCallback />} /><Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} /><Route path="/connections" element={<ProtectedRoute><OmnichannelConnections /></ProtectedRoute>} /><Route path="/platforms" element={<ProtectedRoute><PlatformDirectory /></ProtectedRoute>} /><Route path="/automation" element={<ProtectedRoute><AutomationCenter /></ProtectedRoute>} /><Route path="/automation/browser" element={<ProtectedRoute><AgentWorkspace /></ProtectedRoute>} /><Route path="/app" element={<ProtectedRoute><AppWorkspace /></ProtectedRoute>} /><Route path="/ai" element={<ProtectedRoute><AIWorkspace /></ProtectedRoute>} /><Route path="/ai/connections" element={<ProtectedRoute><AIConnections /></ProtectedRoute>} /><Route path="/my-blog" element={<ProtectedRoute><MyBlog /></ProtectedRoute>} /><Route path="/domain-management" element={<ProtectedRoute><DomainManagement /></ProtectedRoute>} />
     <Route path="/billing" element={<ProtectedRoute><FinancialCenter view="billing" /></ProtectedRoute>} /><Route path="/subscriptions" element={<ProtectedRoute><FinancialCenter view="subscriptions" /></ProtectedRoute>} /><Route path="/invoices" element={<ProtectedRoute><FinancialCenter view="invoices" /></ProtectedRoute>} /><Route path="/checkout" element={<ProtectedRoute><CheckoutCurrencySafe /></ProtectedRoute>} /><Route path="/checkout/complete" element={<ProtectedRoute><CheckoutComplete /></ProtectedRoute>} /><Route path="/payments" element={<ProtectedRoute><FinancialCenter view="payments" /></ProtectedRoute>} /><Route path="/transactions" element={<ProtectedRoute><FinancialCenter view="transactions" /></ProtectedRoute>} /><Route path="/wallet" element={<ProtectedRoute><FinancialCenter view="wallet" /></ProtectedRoute>} /><Route path="/wallet/ledger" element={<ProtectedRoute><FinancialCenter view="ledger" /></ProtectedRoute>} /><Route path="/exchange" element={<ProtectedRoute><FinancialCenter view="exchange" /></ProtectedRoute>} /><Route path="/reports" element={<ProtectedRoute><FinancialCenter view="reports" /></ProtectedRoute>} />
-    <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} /><Route path="/admin/analytics" element={<AdminRoute><AdminAnalytics /></AdminRoute>} /><Route path="/admin/payment-accounts" element={<AdminRoute><PaymentAccountsAdmin /></AdminRoute>} /><Route path="/admin/database" element={<AdminRoute><DatabaseControlPlane /></AdminRoute>} /><Route path="/admin/task-rates" element={<AdminRoute><TaskRatesAdmin /></AdminRoute>} /><Route path="/admin/referrals" element={<AdminRoute><ReferralAdmin /></AdminRoute>} /><Route path="/admin/blog" element={<AdminRoute><BlogAdmin /></AdminRoute>} /><Route path="/admin/infrastructure" element={<AdminRoute><AdminInfrastructure /></AdminRoute>} /><Route path="/admin/profile-videos" element={<AdminRoute><AdminProfileVideos /></AdminRoute>} /><Route path="/admin/ai-models" element={<AdminRoute><AIModels /></AdminRoute>} />
+    <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} /><Route path="/admin/analytics" element={<AdminRoute><AdminAnalytics /></AdminRoute>} /><Route path="/admin/advertising" element={<AdminRoute><AdvertisingControl /></AdminRoute>} /><Route path="/admin/payment-accounts" element={<AdminRoute><PaymentAccountsAdmin /></AdminRoute>} />
+    <Route path="/admin/service-orders" element={<AdminRoute allowTenantOwner><ServiceOrdersAdmin /></AdminRoute>} /><Route path="/admin/database" element={<AdminRoute><DatabaseControlPlane /></AdminRoute>} /><Route path="/admin/task-rates" element={<AdminRoute><TaskRatesAdmin /></AdminRoute>} /><Route path="/admin/work-marketplace" element={<AdminRoute><WorkMarketplaceAdmin /></AdminRoute>} /><Route path="/admin/referrals" element={<AdminRoute><ReferralAdmin /></AdminRoute>} /><Route path="/admin/blog" element={<AdminRoute><BlogAdmin /></AdminRoute>} /><Route path="/admin/infrastructure" element={<AdminRoute><AdminInfrastructure /></AdminRoute>} /><Route path="/admin/profile-videos" element={<AdminRoute><AdminProfileVideos /></AdminRoute>} /><Route path="/admin/ai-models" element={<AdminRoute><AIModels /></AdminRoute>} />
   </Routes></BrowserRouter>
 }
 

@@ -12,10 +12,13 @@ resources:
 - namespaces/shopno-payments.yaml
 - namespaces/shopno-tools.yaml
 - namespaces/shopno-ingress.yaml
+- ingress/ingress-nginx-controller-configmap.yaml
 - services/observability
+- metrics-server
 - services/api-service
 - services/gateway
 - services/web-portal
+- services/content-site
 - services/shopnoltd-web
 - services/admin-portal
 - services/admin-infrastructure
@@ -64,6 +67,7 @@ resources:
 - services/remote-device
 - services/enketo
 - services/argocd/public-ingress.yaml
+- services/argocd/core-rbac.yaml
 - services/kobotoolbox
 - shopno-apps/kobo-worker.yaml
 - shopno-apps/kobo-beat.yaml
@@ -75,6 +79,7 @@ resources:
 - services/mail-server
 - services/chatwoot
 - ingress/cloudflared
+- alloy-events-rbac.yaml
 
 patches:
 - path: tls/wildcard-tls.json

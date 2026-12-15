@@ -23,7 +23,7 @@ metadata:
   name: litellm-migrations
   namespace: shopno-ai
   annotations:
-    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook: Skip
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
 spec:
   backoffLimit: 2
@@ -58,7 +58,7 @@ metadata:
   labels:
     app.kubernetes.io/name: litellm-proxy
 spec:
-  replicas: 1
+  replicas: 1 # Required for the public OpenAI-compatible gateway
   strategy:
     type: Recreate
   selector:

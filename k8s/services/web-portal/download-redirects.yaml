@@ -16,14 +16,14 @@ spec:
       http:
         paths:
           - path: /download/Shopnoltd.apk
-            pathType: Exact
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: web-portal
                 port:
                   number: 80
           - path: /downloads/Shopnoltd.apk
-            pathType: Exact
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: web-portal
@@ -48,14 +48,14 @@ spec:
       http:
         paths:
           - path: /download/Shopnoltd-Admin.apk
-            pathType: Exact
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: web-portal
                 port:
                   number: 80
           - path: /downloads/Shopnoltd-Admin.apk
-            pathType: Exact
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: web-portal
@@ -80,14 +80,14 @@ spec:
       http:
         paths:
           - path: /download/ShopnoltdCollect.apk
-            pathType: Exact
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: web-portal
                 port:
                   number: 80
           - path: /downloads/ShopnoltdCollect.apk
-            pathType: Exact
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: web-portal

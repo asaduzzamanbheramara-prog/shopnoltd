@@ -5,7 +5,7 @@ metadata:
   namespace: shopno-tools
 data:
   app.py: |
-    from datetime import datetime, timezone
+    from datetime import datetime, timezone, timedelta
     from pathlib import Path
     from typing import Optional
     import base64
@@ -34,12 +34,17 @@ data:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     PLATFORM_PROFILES = {
-        "windows": {"label": "Windows", "family": "desktop", "remote_control": True, "agent": True},
-        "linux": {"label": "Linux", "family": "desktop", "remote_control": True, "agent": True},
-        "macos": {"label": "macOS", "family": "desktop", "remote_control": True, "agent": True},
-        "android": {"label": "Android phone/tablet", "family": "mobile", "remote_control": "capability-dependent", "agent": "mobile-agent-required"},
-        "ios": {"label": "iPhone/iPad", "family": "mobile", "remote_control": "capability-dependent", "agent": "native-mobile-capability-required"},
+        "windows": {"label": "Windows", "family": "desktop", "remote_control": "meshcentral-separate-agent", "agent": True},
+        "linux": {"label": "Linux", "family": "desktop", "remote_control": "meshcentral-separate-agent", "agent": True},
+        "macos": {"label": "macOS", "family": "desktop", "remote_control": "meshcentral-separate-agent", "agent": True},
+        "android": {"label": "Android phone/tablet", "family": "mobile", "remote_control": False, "agent": "termux-executor-limited"},
+        "android_tv": {"label": "Android TV / Google TV", "family": "tv", "remote_control": False, "agent": False},
+        "tizen_tv": {"label": "Samsung Tizen TV", "family": "tv", "remote_control": False, "agent": False},
+        "webos_tv": {"label": "LG webOS TV", "family": "tv", "remote_control": False, "agent": False},
+        "roku_tv": {"label": "Roku TV", "family": "tv", "remote_control": False, "agent": False},
+        "ios": {"label": "iPhone/iPad", "family": "mobile", "remote_control": False, "agent": False},
         "browser": {"label": "Browser", "family": "web", "remote_control": "browser-session", "agent": False},
+        "render_service": {"label": "Render cloud service", "family": "cloud_service", "remote_control": False, "agent": False},
         "other": {"label": "Other", "family": "other", "remote_control": False, "agent": False},
     }
 
@@ -51,6 +56,27 @@ data:
     class MeshCentralLink(BaseModel):
         meshcentral_node_id: str = Field(min_length=1, max_length=500)
         meshcentral_mesh_id: Optional[str] = Field(default=None, max_length=500)
+
+    class DeviceShareCreate(BaseModel):
+        created_by: str = Field(min_length=1, max_length=200)
+        expires_in_hours: int = Field(default=24, ge=1, le=168)
+
+    class DeviceShareRedeem(BaseModel):
+        token: str = Field(min_length=20, max_length=500)
+        user_id: str = Field(min_length=1, max_length=200)
+
+    class PairingCreate(BaseModel):
+        platform: str = Field(min_length=2, max_length=32)
+        created_by: str = Field(default="shopnoltd-devices-ui", min_length=1, max_length=200)
+
+    class PairingConsume(BaseModel):
+        device_id: str = Field(min_length=10, max_length=100)
+        pairing_secret: str = Field(min_length=20, max_length=200)
+        hostname: str = Field(min_length=1, max_length=255)
+        platform: str = Field(min_length=2, max_length=32)
+        agent_version: str = Field(default="1.0", max_length=32)
+        profile: Optional[dict] = None
+        network: Optional[dict] = None
 
     class ExecutorEnroll(BaseModel):
         enrollment_token: str = Field(min_length=10, max_length=500)
@@ -98,6 +124,9 @@ data:
         network_profile: dict = {}
         meshcentral_node_id: Optional[str] = None
         meshcentral_mesh_id: Optional[str] = None
+        shared_user_ids: list[str] = Field(default_factory=list)
+        browser_session_status: str = "not_paired"
+        browser_session_last_seen: Optional[str] = None
 
     class DeviceCreated(DevicePublic):
         enrollment_token: str
@@ -142,10 +171,21 @@ data:
         return dict(PLATFORM_PROFILES.get(key, PLATFORM_PROFILES["other"]))
 
     def public_device(device: dict) -> DevicePublic:
+        status = device.get("status", "pending")
+        last_seen = device.get("executor_last_seen") or device.get("last_seen")
+        if device.get("executor_enabled") is True:
+            try:
+                seen_at = datetime.fromisoformat(last_seen) if last_seen else None
+                if seen_at is None or datetime.now(timezone.utc) - seen_at > timedelta(seconds=120):
+                    status = "offline"
+                else:
+                    status = "online"
+            except (TypeError, ValueError):
+                status = "offline"
         return DevicePublic(
             id=device["id"], name=device["name"], platform=device["platform"],
             platform_profile=profile_for(device["platform"]), owner_id=device["owner_id"],
-            status=device["status"], agent_id=device.get("agent_id"),
+            status=status, agent_id=device.get("agent_id"),
             executor_enabled=bool(device.get("executor_enabled", False)),
             executor_last_seen=device.get("executor_last_seen"), last_seen=device.get("last_seen"),
             created_at=device["created_at"], hostname=device.get("hostname"),
@@ -153,6 +193,16 @@ data:
             network_profile=device.get("network_profile") or {},
             meshcentral_node_id=device.get("meshcentral_node_id"),
             meshcentral_mesh_id=device.get("meshcentral_mesh_id"),
+            shared_user_ids=[share.get("user_id") for share in device.get("shares", []) if isinstance(share, dict) and share.get("user_id")],
+            browser_session_status=(
+                "connected" if device.get("platform") == "browser" and device.get("browser_session", {}).get("status") == "active" and
+                device.get("browser_session", {}).get("expires_at") and
+                datetime.fromisoformat(device["browser_session"]["expires_at"]) > datetime.now(timezone.utc) and
+                device.get("browser_session", {}).get("last_seen") and
+                datetime.now(timezone.utc) - datetime.fromisoformat(device["browser_session"]["last_seen"]) <= timedelta(seconds=180)
+                else ("offline" if device.get("browser_session", {}).get("status") == "active" else ("pairing" if device.get("browser_session_pairing", {}).get("status") == "pending" else "not_paired"))
+            ),
+            browser_session_last_seen=(device.get("browser_session") or {}).get("last_seen"),
         )
 
     def sanitize_network(network: Optional[dict]) -> dict:
@@ -221,13 +271,15 @@ data:
             now = datetime.now(timezone.utc).isoformat()
             device = {
                 "id": secrets.token_urlsafe(18), "name": req.name, "platform": req.platform,
-                "owner_id": req.owner_id, "status": "pending", "enrollment_token": secrets.token_urlsafe(32),
+                "owner_id": req.owner_id, "status": "pending",
+                "enrollment_token_hash": hashlib.sha256((token := secrets.token_urlsafe(32)).encode()).hexdigest(),
+                "enrollment_token_expires_at": (datetime.now(timezone.utc) + timedelta(minutes=20)).isoformat(),
                 "created_at": now, "system_profile": {}, "network_profile": {},
             }
             items.append(device)
             save_devices(items)
             public = public_device(device)
-            return DeviceCreated(**public.model_dump(), enrollment_token=device["enrollment_token"])
+            return DeviceCreated(**public.model_dump(), enrollment_token=token)
 
     @app.post("/api/devices/{device_id}/meshcentral-link", response_model=DevicePublic)
     def link_meshcentral(device_id: str, req: MeshCentralLink, request: Request):
@@ -236,11 +288,307 @@ data:
             devices = load_devices()
             for device in devices:
                 if device["id"] == device_id:
+                    if str(device.get("platform") or "").strip().lower() == "browser":
+                        raise HTTPException(status_code=409, detail="Browser profiles cannot be linked to MeshCentral; browser-session integration is not implemented.")
                     device["meshcentral_node_id"] = req.meshcentral_node_id
                     device["meshcentral_mesh_id"] = req.meshcentral_mesh_id
                     save_devices(devices)
                     return public_device(device)
         raise HTTPException(status_code=404, detail="device not found")
+
+
+    @app.post("/api/devices/{device_id}/shares")
+    def create_device_share(device_id: str, req: DeviceShareCreate, request: Request):
+        authenticate_control(request)
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                if device["id"] == device_id:
+                    token = secrets.token_urlsafe(36)
+                    token_hash = hashlib.sha256(token.encode()).hexdigest()
+                    expires_at = datetime.now(timezone.utc) + timedelta(hours=req.expires_in_hours)
+                    invites = device.setdefault("share_invites", [])
+                    invites.append({"token_hash": token_hash, "created_by": req.created_by, "created_at": datetime.now(timezone.utc).isoformat(), "expires_at": expires_at.isoformat()})
+                    device["share_invites"] = invites[-100:]
+                    save_devices(devices)
+                    return {"ok": True, "device_id": device_id, "token": token, "expires_at": expires_at.isoformat()}
+        raise HTTPException(status_code=404, detail="device not found")
+
+    @app.post("/api/shares/redeem")
+    def redeem_device_share(req: DeviceShareRedeem, request: Request):
+        authenticate_control(request)
+        token_hash = hashlib.sha256(req.token.encode()).hexdigest()
+        now = datetime.now(timezone.utc)
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                invites = device.get("share_invites", [])
+                match = next((item for item in invites if hmac.compare_digest(item.get("token_hash", ""), token_hash)), None)
+                if match is None:
+                    continue
+                if datetime.fromisoformat(match["expires_at"]) <= now:
+                    device["share_invites"] = [item for item in invites if item is not match]
+                    save_devices(devices)
+                    raise HTTPException(status_code=410, detail="share link expired")
+                shares = device.setdefault("shares", [])
+                if not any(item.get("user_id") == req.user_id for item in shares):
+                    shares.append({"user_id": req.user_id, "role": "control", "granted_at": now.isoformat(), "granted_by": match.get("created_by")})
+                device["share_invites"] = [item for item in invites if item is not match]
+                save_devices(devices)
+                return public_device(device).model_dump()
+        raise HTTPException(status_code=404, detail="share link invalid or already used")
+
+    @app.delete("/api/devices/{device_id}/shares/{shared_user_id}")
+    def revoke_device_share(device_id: str, shared_user_id: str, request: Request):
+        authenticate_control(request)
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                if device["id"] == device_id:
+                    before = len(device.get("shares", []))
+                    device["shares"] = [item for item in device.get("shares", []) if item.get("user_id") != shared_user_id]
+                    save_devices(devices)
+                    return {"ok": True, "revoked": len(device["shares"]) != before}
+        raise HTTPException(status_code=404, detail="device not found")
+
+
+    @app.post("/api/devices/{device_id}/browser-session/pairing")
+    async def create_browser_session_pairing(device_id: str, request: Request):
+        authenticate_control(request)
+        try:
+            payload = await request.json()
+        except ValueError:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="invalid browser session options")
+        session_mode = str(payload.get("session_mode") or "fixed").lower()
+        if session_mode not in {"fixed", "renewable"}:
+            raise HTTPException(status_code=400, detail="session_mode must be fixed or renewable")
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                if device.get("id") != device_id:
+                    continue
+                if str(device.get("platform") or "").lower() != "browser":
+                    raise HTTPException(status_code=409, detail="browser session pairing requires a Browser profile")
+                secret = secrets.token_urlsafe(32)
+                now = datetime.now(timezone.utc)
+                device["browser_session_pairing"] = {"secret_hash": hashlib.sha256(secret.encode()).hexdigest(), "status": "pending", "session_mode": session_mode, "created_at": now.isoformat(), "expires_at": (now + timedelta(minutes=10)).isoformat()}
+                save_devices(devices)
+                return {"ok": True, "device_id": device_id, "pairing_secret": secret, "expires_in_seconds": 600}
+        raise HTTPException(status_code=404, detail="device not found")
+
+    @app.get("/api/devices/{device_id}/browser-session")
+    def browser_session_status(device_id: str, request: Request):
+        authenticate_control(request)
+        with LOCK:
+            device = next((d for d in load_devices() if d.get("id") == device_id), None)
+            if device is None or str(device.get("platform") or "").lower() != "browser":
+                raise HTTPException(status_code=404, detail="browser profile not found")
+            public = public_device(device)
+            return {"device_id": device_id, "status": public.browser_session_status, "last_seen": public.browser_session_last_seen}
+
+    @app.delete("/api/devices/{device_id}/browser-session")
+    def revoke_browser_session(device_id: str, request: Request):
+        authenticate_control(request)
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                if device.get("id") == device_id and str(device.get("platform") or "").lower() == "browser":
+                    session = device.get("browser_session") or {}
+                    session["status"] = "revoked"
+                    session["token_hash"] = None
+                    device["browser_session"] = session
+                    pairing = device.get("browser_session_pairing") or {}
+                    pairing["status"] = "revoked"
+                    pairing["secret_hash"] = None
+                    device["browser_session_pairing"] = pairing
+                    save_devices(devices)
+                    return {"ok": True, "device_id": device_id, "status": "revoked"}
+        raise HTTPException(status_code=404, detail="browser profile not found")
+
+    @app.post("/api/browser-session/consume")
+    async def consume_browser_session(request: Request):
+        try:
+            payload = await request.json()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid JSON body") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="JSON object required")
+        device_id = str(payload.get("device_id") or "")
+        pairing_secret = str(payload.get("pairing_secret") or "")
+        if not device_id or len(device_id) > 100 or len(pairing_secret) < 20 or len(pairing_secret) > 200:
+            raise HTTPException(status_code=400, detail="valid device ID and pairing secret are required")
+        supplied_hash = hashlib.sha256(pairing_secret.encode()).hexdigest()
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                if device.get("id") != device_id:
+                    continue
+                if str(device.get("platform") or "").lower() != "browser":
+                    raise HTTPException(status_code=403, detail="device is not a Browser profile")
+                pairing = device.get("browser_session_pairing") or {}
+                stored_hash = pairing.get("secret_hash") or ""
+                if not stored_hash or not hmac.compare_digest(stored_hash, supplied_hash):
+                    raise HTTPException(status_code=401, detail="invalid browser pairing code")
+                if pairing.get("status") != "pending":
+                    raise HTTPException(status_code=409, detail="browser pairing code already used or revoked")
+                try:
+                    expired = datetime.fromisoformat(pairing.get("expires_at", "")) <= datetime.now(timezone.utc)
+                except (TypeError, ValueError):
+                    expired = True
+                if expired:
+                    pairing["status"] = "expired"
+                    pairing["secret_hash"] = None
+                    device["browser_session_pairing"] = pairing
+                    save_devices(devices)
+                    raise HTTPException(status_code=410, detail="browser pairing code expired")
+                session_token = secrets.token_urlsafe(48)
+                now = datetime.now(timezone.utc)
+                session_mode = pairing.get("session_mode", "fixed")
+                device["browser_session"] = {"token_hash": hashlib.sha256(session_token.encode()).hexdigest(), "status": "active", "session_mode": session_mode, "created_at": now.isoformat(), "last_seen": now.isoformat(), "expires_at": (now + timedelta(hours=12)).isoformat()}
+                pairing["status"] = "consumed"
+                pairing["secret_hash"] = None
+                pairing["consumed_at"] = now.isoformat()
+                device["browser_session_pairing"] = pairing
+                save_devices(devices)
+                return {"ok": True, "device_id": device_id, "session_token": session_token, "session_mode": session_mode, "expires_in_seconds": 43200}
+        raise HTTPException(status_code=404, detail="browser profile not found")
+
+    @app.post("/api/browser-session/heartbeat")
+    def browser_session_heartbeat(request: Request):
+        authorization = request.headers.get("Authorization", "")
+        token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+        if len(token) < 40:
+            raise HTTPException(status_code=401, detail="browser session authentication required")
+        supplied_hash = hashlib.sha256(token.encode()).hexdigest()
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                session = device.get("browser_session") or {}
+                stored_hash = session.get("token_hash") or ""
+                if not stored_hash or not hmac.compare_digest(stored_hash, supplied_hash):
+                    continue
+                if session.get("status") != "active":
+                    raise HTTPException(status_code=401, detail="browser session revoked")
+                try:
+                    expired = datetime.fromisoformat(session.get("expires_at", "")) <= datetime.now(timezone.utc)
+                except (TypeError, ValueError):
+                    expired = True
+                if expired:
+                    session["status"] = "expired"
+                    session["token_hash"] = None
+                    device["browser_session"] = session
+                    save_devices(devices)
+                    raise HTTPException(status_code=401, detail="browser session expired")
+                now = datetime.now(timezone.utc)
+                session["last_seen"] = now.isoformat()
+                if session.get("session_mode") == "renewable":
+                    # Renewable means no fixed wall-clock end while heartbeats continue.
+                    # The rolling 12-hour expiry bounds stale sessions after browser shutdown.
+                    session["expires_at"] = (now + timedelta(hours=12)).isoformat()
+                device["browser_session"] = session
+                save_devices(devices)
+                remaining = max(0, int((datetime.fromisoformat(session["expires_at"]) - now).total_seconds()))
+                return {"ok": True, "device_id": device["id"], "status": "connected", "session_mode": session.get("session_mode", "fixed"), "expires_in_seconds": remaining}
+        raise HTTPException(status_code=401, detail="invalid browser session token")
+
+    @app.post("/api/devices/{device_id}/pairing")
+    def create_pairing_session(device_id: str, req: PairingCreate, request: Request):
+        authenticate_control(request)
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                if device.get("id") != device_id:
+                    continue
+                if device.get("executor_enabled") is True:
+                    raise HTTPException(status_code=409, detail="device is already enrolled")
+                if str(device.get("platform", "")).lower() != req.platform.lower():
+                    raise HTTPException(status_code=400, detail="pairing platform does not match the device profile")
+                secret = secrets.token_urlsafe(32)
+                now = datetime.now(timezone.utc)
+                pairing = {
+                    "secret_hash": hashlib.sha256(secret.encode()).hexdigest(),
+                    "platform": req.platform.lower(),
+                    "created_by": req.created_by,
+                    "created_at": now.isoformat(),
+                    "expires_at": (now + timedelta(minutes=10)).isoformat(),
+                    "status": "pending",
+                }
+                device["pairing_session"] = pairing
+                save_devices(devices)
+                return {"ok": True, "device_id": device_id, "pairing_secret": secret, "expires_in_seconds": 600}
+        raise HTTPException(status_code=404, detail="device not found")
+
+    @app.get("/api/devices/{device_id}/pairing")
+    def pairing_status(device_id: str, request: Request):
+        authenticate_control(request)
+        with LOCK:
+            device = next((d for d in load_devices() if d.get("id") == device_id), None)
+            if device is None:
+                raise HTTPException(status_code=404, detail="device not found")
+            pairing = device.get("pairing_session") or {}
+            status = pairing.get("status", "not_started")
+            try:
+                if status == "pending" and datetime.fromisoformat(pairing.get("expires_at", "")) <= datetime.now(timezone.utc):
+                    status = "expired"
+            except (TypeError, ValueError):
+                status = "expired" if status == "pending" else status
+            return {"device_id": device_id, "status": status, "platform": pairing.get("platform"), "expires_at": pairing.get("expires_at")}
+
+    @app.delete("/api/devices/{device_id}/pairing")
+    def revoke_pairing_session(device_id: str, request: Request):
+        authenticate_control(request)
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                if device.get("id") == device_id:
+                    pairing = device.get("pairing_session")
+                    if pairing and pairing.get("status") == "pending":
+                        pairing["status"] = "revoked"
+                        pairing["secret_hash"] = None
+                        save_devices(devices)
+                    return {"ok": True, "device_id": device_id, "status": (pairing or {}).get("status", "not_started")}
+        raise HTTPException(status_code=404, detail="device not found")
+
+    @app.post("/api/pairing/consume")
+    def consume_pairing_session(req: PairingConsume):
+        supplied_hash = hashlib.sha256(req.pairing_secret.encode()).hexdigest()
+        with LOCK:
+            devices = load_devices()
+            for device in devices:
+                pairing = device.get("pairing_session") or {}
+                stored_hash = pairing.get("secret_hash") or ""
+                if not stored_hash or not hmac.compare_digest(stored_hash, supplied_hash):
+                    continue
+                if device.get("id") != req.device_id:
+                    raise HTTPException(status_code=403, detail="pairing device mismatch")
+                if pairing.get("status") != "pending":
+                    raise HTTPException(status_code=409, detail="pairing session already used or revoked")
+                try:
+                    expired = datetime.fromisoformat(pairing.get("expires_at", "")) <= datetime.now(timezone.utc)
+                except (TypeError, ValueError):
+                    expired = True
+                if expired:
+                    pairing["status"] = "expired"
+                    pairing["secret_hash"] = None
+                    save_devices(devices)
+                    raise HTTPException(status_code=410, detail="pairing session expired")
+                if req.platform.lower() != pairing.get("platform"):
+                    raise HTTPException(status_code=403, detail="pairing platform mismatch")
+                if device.get("executor_enabled") is True:
+                    raise HTTPException(status_code=409, detail="device is already enrolled")
+                enrollment_token = secrets.token_urlsafe(32)
+                device["enrollment_token"] = None
+                device["enrollment_token_hash"] = hashlib.sha256(enrollment_token.encode()).hexdigest()
+                device["enrollment_token_expires_at"] = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+                pairing["status"] = "consumed"
+                pairing["secret_hash"] = None
+                pairing["consumed_at"] = datetime.now(timezone.utc).isoformat()
+                pairing["hostname"] = req.hostname
+                save_devices(devices)
+                return {"ok": True, "device_id": device["id"], "enrollment_token": enrollment_token, "expires_in_seconds": 300}
+        raise HTTPException(status_code=401, detail="invalid pairing secret")
 
     @app.post("/api/devices/{device_id}/enrollment-token")
     def regenerate_enrollment_token(device_id: str, request: Request):
@@ -252,14 +600,18 @@ data:
                     if device.get("executor_enabled") is True:
                         raise HTTPException(status_code=409, detail="device is already enrolled")
                     token = secrets.token_urlsafe(32)
-                    device["enrollment_token"] = token
+                    device.pop("enrollment_token", None)
+                    device["enrollment_token_hash"] = hashlib.sha256(token.encode()).hexdigest()
+                    device["enrollment_token_expires_at"] = (datetime.now(timezone.utc) + timedelta(minutes=20)).isoformat()
                     device["status"] = "pending"
                     save_devices(devices)
-                    return {"ok": True, "device_id": device_id, "enrollment_token": token}
+                    return {"ok": True, "device_id": device_id, "enrollment_token": token, "expires_in_seconds": 1200}
         raise HTTPException(status_code=404, detail="device not found")
 
     @app.delete("/api/devices/{device_id}")
-    def delete_device(device_id: str):
+    def delete_device(device_id: str, request: Request):
+        # Destructive registry operations must only be callable by the authenticated gateway.
+        authenticate_control(request)
         with LOCK:
             items = load_devices()
             new_items = [x for x in items if x["id"] != device_id]
@@ -275,17 +627,41 @@ data:
             for device in devices:
                 if device["id"] != device_id:
                     continue
-                token = device.get("enrollment_token")
-                if not token:
-                    raise HTTPException(status_code=409, detail="enrollment token unavailable")
-                if not hmac.compare_digest(token, req.enrollment_token):
-                    raise HTTPException(status_code=401, detail="invalid enrollment token")
+                if device.get("executor_enabled") is True:
+                    raise HTTPException(status_code=409, detail="device is already enrolled")
+                token_hash = device.get("enrollment_token_hash")
+                if token_hash:
+                    expires_at = device.get("enrollment_token_expires_at")
+                    try:
+                        expired = not expires_at or datetime.fromisoformat(expires_at) <= datetime.now(timezone.utc)
+                    except (TypeError, ValueError):
+                        expired = True
+                    supplied_hash = hashlib.sha256(req.enrollment_token.encode()).hexdigest()
+                    if expired:
+                        raise HTTPException(status_code=410, detail="enrollment token expired; generate a new token in My Devices")
+                    if not hmac.compare_digest(token_hash, supplied_hash):
+                        raise HTTPException(status_code=401, detail="invalid enrollment token")
+                else:
+                    # Backward compatibility for very recent records created before hashed tokens.
+                    # Legacy plaintext tokens are accepted for at most 20 minutes from device creation.
+                    legacy_token = device.get("enrollment_token")
+                    try:
+                        created_at = datetime.fromisoformat(device.get("created_at", ""))
+                        legacy_expired = datetime.now(timezone.utc) - created_at > timedelta(minutes=20)
+                    except (TypeError, ValueError):
+                        legacy_expired = True
+                    if legacy_expired:
+                        raise HTTPException(status_code=410, detail="legacy enrollment token expired; generate a new token in My Devices")
+                    if not legacy_token or not hmac.compare_digest(legacy_token, req.enrollment_token):
+                        raise HTTPException(status_code=401, detail="invalid enrollment token")
                 raw_secret = secrets.token_bytes(32)
                 secret_b64 = base64.b64encode(raw_secret).decode()
                 auth_key = hashlib.sha256(b"shopnoltd-executor-hmac-v1:" + raw_secret).digest()
                 now = datetime.now(timezone.utc).isoformat()
                 device.update({
                     "enrollment_token": None,
+                    "enrollment_token_hash": None,
+                    "enrollment_token_expires_at": None,
                     "agent_id": "agent-" + uuid.uuid4().hex,
                     "executor_enabled": True,
                     "executor_secret_hash": hashlib.sha256(raw_secret).hexdigest(),

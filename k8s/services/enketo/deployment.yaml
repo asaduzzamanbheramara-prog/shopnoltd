@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: enketo
 spec:
-  replicas: 1
+  replicas: 0 # Temporarily paused to reduce single-node RAM pressure; data services and PVCs remain untouched.
   selector:
     matchLabels:
       app.kubernetes.io/name: enketo

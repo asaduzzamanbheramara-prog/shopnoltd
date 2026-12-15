@@ -4,7 +4,7 @@ import { decodeToken } from './jwt'
 // Keep browser financial traffic on the unified API origin. The API service
 // proxies to payment-service internally, so payment/exchange hosts are never
 // exposed as browser dependencies.
-const FINANCIAL_API_URL =
+export const FINANCIAL_API_URL =
   import.meta.env.VITE_API_URL ||
   import.meta.env.VITE_API_BASE_URL ||
   'https://api.shopnoltd.dpdns.org'
@@ -191,6 +191,10 @@ export function getTransactions(limit = 50, offset = 0) {
 
 export function getPaymentGateways() {
   return authenticatedRequest('/api/v1/billing/gateways')
+}
+
+export function getDeposit(transactionId) {
+  return authenticatedRequest('/api/v1/deposits/' + encodeURIComponent(String(transactionId)))
 }
 
 export function createCheckout({ gateway, amount, currency, reference, customer_phone, customer_email, customer_name, idempotency_key }) {

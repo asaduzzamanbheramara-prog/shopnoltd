@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: payment-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/payment-service@sha256:feb623ac5196323b5c2378b38cf3548aaad686faa864e2f6370b8a954229a4ec
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/payment-service@sha256:56096780ffa61ae40d85c5ead58112f8f2b293581a5781ff36c3750803f56cf0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -46,6 +46,11 @@ spec:
                 name: payment-service-config
             - secretRef:
                 name: payment-service-secret
+            - secretRef:
+                name: affiliate-payment-bridge
+                optional: true
+            - secretRef:
+                name: work-escrow-bridge
           env:
             - name: DATABASE_URL
               valueFrom:
