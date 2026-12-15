@@ -1,9 +1,11 @@
+import asyncio
 import ipaddress
 import socket
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
+import aiohttp
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -15,6 +17,56 @@ from app.db.models import AIConnection
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api/v1/connections", tags=["connections"])
+
+
+class _PublicOnlyResolver(aiohttp.abc.AbstractResolver):
+    """Resolve and pin only globally routable addresses at the actual TCP connect."""
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        hostname = host.rstrip(".").lower()
+        try:
+            try:
+                literal = ipaddress.ip_address(hostname)
+                addresses = [literal]
+            except ValueError:
+                answers = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        socket.getaddrinfo,
+                        hostname,
+                        port,
+                        family,
+                        socket.SOCK_STREAM,
+                    ),
+                    timeout=5,
+                )
+                addresses = [ipaddress.ip_address(answer[4][0]) for answer in answers]
+        except (OSError, ValueError, asyncio.TimeoutError) as exc:
+            raise OSError("Destination DNS could not be safely resolved") from exc
+
+        normalized = set()
+        for address in addresses:
+            if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+                address = address.ipv4_mapped
+            if not address.is_global:
+                raise OSError("Private and non-global IP destinations are blocked")
+            normalized.add(address)
+        if not normalized:
+            raise OSError("Destination DNS returned no usable addresses")
+
+        return [
+            {
+                "hostname": host,
+                "host": str(address),
+                "port": port,
+                "family": socket.AF_INET6 if address.version == 6 else socket.AF_INET,
+                "proto": socket.IPPROTO_TCP,
+                "flags": socket.AI_NUMERICHOST,
+            }
+            for address in sorted(normalized, key=lambda item: (item.version, int(item)))
+        ]
+
+    async def close(self):
+        return None
 
 
 def _validate_local_base_url(raw: str) -> str:
@@ -159,12 +211,27 @@ async def test_connection(connection_id: uuid.UUID, user=Depends(current_user), 
             headers = {}
             if c.secret_encrypted:
                 headers["Authorization"] = f"Bearer {decrypt_secret(c.secret_encrypted)}"
-            # Never follow redirects to a destination that bypasses the initial URL check.
+            # Validate the configured URL, then enforce the same policy inside the
+            # resolver used by the actual TCP connector. aiohttp keeps the original
+            # hostname for HTTP Host and TLS SNI while connecting to the validated IP.
             _validate_local_base_url(c.base_url or "")
-            async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
-                r = await client.get(f"{c.base_url}/models", headers=headers)
-                r.raise_for_status()
-            msg = f"Local OpenAI-compatible server reachable ({r.status_code})"
+            connector = aiohttp.TCPConnector(
+                resolver=_PublicOnlyResolver(),
+                use_dns_cache=False,
+                family=socket.AF_UNSPEC,
+            )
+            timeout = aiohttp.ClientTimeout(total=10, connect=5, sock_connect=5)
+            async with aiohttp.ClientSession(
+                connector=connector, timeout=timeout, trust_env=False
+            ) as client:
+                async with client.get(
+                    f"{c.base_url}/models",
+                    headers=headers,
+                    allow_redirects=False,
+                ) as response:
+                    response.raise_for_status()
+                    status_code = response.status
+            msg = f"Local OpenAI-compatible server reachable ({status_code})"
         c.last_tested_at = datetime.now(timezone.utc)
         c.last_test_status = "ok"; c.last_test_message = msg
         await db.commit()
