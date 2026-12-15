@@ -162,3 +162,15 @@ Render Free services are not an always-on production substitute: they may spin d
 6. Keep the current WSL memory cap and swap configuration unchanged until a measured workload reduction is demonstrated.
 
 **No production change was made:** no pod was scaled, stopped, patched or restarted; no Render service, environment variable, health-check setting, plan, deploy, database, DNS, Cloudflare route, PVC/PV or WSL configuration was changed. The snapshot is evidence for planning, not a claim that PC-1 RAM/storage usage has already decreased.
+
+### Control-plane and metrics-server follow-up (2026-12-15)
+
+A second read-only log inspection found a concrete control-plane observability problem during the same pressure window:
+
+- The K3s-managed `metrics-server` is configured with `--metric-resolution=15s`, CPU limit 100m, memory limit 100Mi, and 30m/40Mi requests.
+- Its events show repeated liveness/readiness timeouts and HTTP 500 readiness failures. Its logs repeatedly report a 10-second timeout scraping the node kubelet at `https://172.23.143.248:10250/metrics/resource`, followed by `metric-storage-ready: no metrics to serve`.
+- The Metrics APIService condition was `Available=True` at the final APIService read, but that does not negate the repeated scrape/probe failures in its recent logs.
+- Argo CD application-controller logs show stale `metrics.k8s.io/v1beta1` API discovery errors and an application update timeout. Full `shopnoltd` application reconciliations took approximately 25–52 seconds in several samples; patch/status-persistence phases alone reached approximately 21–38 seconds in some samples. The configured comparison expiry was 2 minutes. These are observed samples, not a proven steady-state rate or sole cause of K3s CPU use.
+- This points to kubelet/API responsiveness and repeated metrics API discovery/reconciliation as contributors to the operational symptoms. It does not prove that metrics-server itself is the primary RAM consumer.
+
+**Do not patch the K3s-managed metrics-server, alter its scrape interval, change Argo CD reconciliation settings, or disable metrics collection as an ad-hoc optimization.** First determine the supported K3s addon customization path, compare current manifest ownership, and test a narrowly scoped change with rollback. No such change was made in this audit.
