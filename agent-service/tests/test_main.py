@@ -131,7 +131,7 @@ class DeviceAutomationExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({item["id"] for item in payload["devices"]}, {"owned-pc", "shared-pc"})
 
     async def test_device_diagnostic_never_submits_without_ui_approval(self):
-        request = mock.AsyncMock()
+        request = mock.AsyncMock(return_value=[{"id": "pc-1", "owner_id": "user-a", "status": "online"}])
         with mock.patch.object(main, "ask_approval", new=mock.AsyncMock(return_value=False)), \
              mock.patch.object(main, "device_gateway_request", new=request):
             result = await main.run_device_diagnostic(
@@ -139,7 +139,18 @@ class DeviceAutomationExecutionTests(unittest.IsolatedAsyncioTestCase):
                 mock.AsyncMock(), "pc-1", "system.info",
             )
         self.assertIn("denied", result.lower())
-        request.assert_not_awaited()
+        request.assert_awaited_once_with({"sub": "user-a", "_access_token": "test-token"}, "GET", "/api/devices")
+
+    async def test_shared_device_is_view_only_and_never_requests_approval(self):
+        gateway = mock.AsyncMock(return_value=[{"id": "shared-pc", "owner_id": "user-b", "shared_access": True, "status": "online"}])
+        approval = mock.AsyncMock(return_value=True)
+        claims = {"sub": "user-a", "_access_token": "test-token", "roles": []}
+        with mock.patch.object(main, "device_gateway_request", new=gateway), \
+             mock.patch.object(main, "ask_approval", new=approval):
+            result = await main.run_device_diagnostic(claims, mock.AsyncMock(), "shared-pc", "system.info")
+        self.assertIn("view-only", result)
+        approval.assert_not_awaited()
+        gateway.assert_awaited_once_with(claims, "GET", "/api/devices")
 
     async def test_device_diagnostic_rejects_arbitrary_operation(self):
         with self.assertRaisesRegex(ValueError, "fixed read-only allowlist"):
