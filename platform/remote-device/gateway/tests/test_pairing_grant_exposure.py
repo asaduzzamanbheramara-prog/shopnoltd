@@ -71,6 +71,14 @@ class PairingGrantExposureTests(unittest.TestCase):
         self.assertIn("secret_path.unlink()", source)
         self.assertIn('os.environ.pop("SHOPNOLTD_PAIRING_SECRET_FILE", None)', source)
 
+    def test_embedded_gateway_configmap_matches_canonical_source(self):
+        configmap = ROOT / "k8s/services/remote-device/gateway-source-configmap.yaml"
+        lines = configmap.read_text(encoding="utf-8").splitlines()
+        marker_index = lines.index("  app.py: |")
+        embedded = "\n".join(line[4:] for line in lines[marker_index + 1:]) + "\n"
+        canonical = GATEWAY.read_text(encoding="utf-8")
+        self.assertEqual(embedded, canonical)
+
     def test_setup_artifacts_remove_themselves_after_attempt(self):
         source = GATEWAY.read_text(encoding="utf-8")
         self.assertIn("%~f0", source)
