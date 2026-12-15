@@ -26,7 +26,8 @@ function isSafeSuffix(suffix) {
     try {
       const decoded = decodeURIComponent(segment);
       return decoded !== "." && decoded !== ".." &&
-        !decoded.includes("/") && !decoded.includes("\\\\") && !/[\\x00-\\x1f\\x7f]/.test(decoded);
+        !decoded.includes("/") && !decoded.includes("\\") &&
+        ![...decoded].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
     } catch {
       return false;
     }
