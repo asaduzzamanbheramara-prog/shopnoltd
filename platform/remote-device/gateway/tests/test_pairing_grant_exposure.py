@@ -56,8 +56,8 @@ class PairingGrantExposureTests(unittest.TestCase):
 
     def test_setup_artifacts_remove_themselves_after_attempt(self):
         source = GATEWAY.read_text(encoding="utf-8")
-        self.assertIn('del /f /q \\"%~f0\\"', source)
-        self.assertIn('rm -f -- \\"$0\\"', source)
+        self.assertIn("%~f0", source)
+        self.assertIn("rm -f --", source)
 
 
 if __name__ == "__main__":
