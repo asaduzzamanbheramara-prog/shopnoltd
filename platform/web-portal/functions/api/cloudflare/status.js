@@ -39,6 +39,31 @@ async function cfGet(path, token) {
   return payload.result
 }
 
+async function cfGetAllPages(path, token) {
+  const records = []
+  let page = 1
+  let totalPages = 1
+  while (page <= totalPages && page <= 100) {
+    const separator = path.includes('?') ? '&' : '?'
+    const response = await fetch(`${API_BASE}${path}${separator}per_page=100&page=${page}`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!response.ok) throw new Error(`Cloudflare API HTTP ${response.status}`)
+    const payload = await response.json()
+    if (payload?.success !== true || !Array.isArray(payload.result)) {
+      throw new Error('Cloudflare DNS API returned an unsuccessful response')
+    }
+    records.push(...payload.result)
+    const reportedPages = Number(payload.result_info?.total_pages || 1)
+    totalPages = Number.isFinite(reportedPages) && reportedPages > 0 ? reportedPages : 1
+    page += 1
+  }
+  if (page <= totalPages) throw new Error('Cloudflare DNS record pagination exceeded the 100-page safety limit')
+  return records
+}
+
 function summarizeDns(records) {
   const expected = [
     'shopnoltd.dpdns.org',
@@ -82,7 +107,7 @@ export async function onRequest({ request, env }) {
   const tunnel = encodeURIComponent(env.CLOUDFLARE_TUNNEL_ID || DEFAULT_TUNNEL_ID)
 
   const checks = await Promise.allSettled([
-    cfGet(`/zones/${zone}/dns_records?per_page=100`, token),
+    cfGetAllPages(`/zones/${zone}/dns_records`, token),
     cfGet(`/accounts/${account}/cfd_tunnel/${tunnel}`, token),
     cfGet(`/accounts/${account}/cfd_tunnel/${tunnel}/connections`, token),
     cfGet(`/accounts/${account}/cfd_tunnel/${tunnel}/configurations`, token),
