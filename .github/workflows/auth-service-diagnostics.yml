@@ -14,21 +14,19 @@ jobs:
   diagnostics:
     name: Read-only Keycloak and ingress health
     runs-on: [self-hosted, linux]
-    timeout-minutes: 7
+    timeout-minutes: 12
     steps:
-      - name: Inspect cluster health without reading secrets or changing resources
+      - name: Run bounded read-only diagnostics
+        timeout-minutes: 10
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+
           if ! command -v kubectl >/dev/null 2>&1; then
             if [ -x /usr/local/bin/k3s ]; then
-              wrapper_dir="$RUNNER_TEMP/shopnoltd-k3s-kubectl"
+              wrapper_dir="${RUNNER_TEMP:-/tmp}/shopnoltd-k3s-kubectl"
               mkdir -p "$wrapper_dir"
-              cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
-          #!/usr/bin/env bash
-          set -euo pipefail
-          exec /usr/local/bin/k3s kubectl "$@"
-          KUBECTL_WRAPPER
+              printf '%s\n' '#!/usr/bin/env bash' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
               chmod 0755 "$wrapper_dir/kubectl"
               export PATH="$wrapper_dir:$PATH"
             else
@@ -36,39 +34,40 @@ jobs:
               exit 1
             fi
           fi
+
           if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
             export KUBECONFIG="$HOME/.kube/config"
           fi
+
           k() {
-            local attempt
-            for attempt in 1 2 3 4 5; do
-              if kubectl --request-timeout=12s "$@"; then return 0; fi
-              echo "Kubernetes request failed; retry ${attempt}/5." >&2
-              sleep 2
-            done
-            return 1
+            echo "::group::kubectl $*"
+            timeout 18s kubectl --request-timeout=12s "$@"
+            local rc=$?
+            echo "::endgroup::"
+            return "$rc"
           }
-          k cluster-info >/dev/null
-          echo "Cluster API: reachable"
-          echo "---- Nodes and resource capacity ----"
-          k get nodes -o wide
-          k describe nodes | grep -E '^(Name:|  Ready |  MemoryPressure |  DiskPressure |  PIDPressure |Allocatable:|  cpu:|  memory:|  ephemeral-storage:)' || true
-          echo "---- Node allocated resource requests ----"
-          node="$(k get nodes -o name | head -n 1)"
-          if [ -n "$node" ]; then
-            k describe "$node" | sed -n '/Allocated resources:/,/Events:/p' | head -n 12
+
+          echo "== Cluster API =="
+          if ! k cluster-info; then
+            echo "::error::Kubernetes API is unreachable; stopping to avoid wasting the job budget."
+            exit 1
           fi
-          echo "---- Cluster pod requests ----"
-          k get pods -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,PHASE:.status.phase,MEMORY_REQUEST:.spec.containers[*].resources.requests.memory,CPU_REQUEST:.spec.containers[*].resources.requests.cpu' --no-headers | head -n 80
-          echo "---- Keycloak namespace workloads ----"
-          k -n shopno-identity get deployments,pods,services,endpoints -o wide
-          echo "---- Pending Keycloak pod details (no secret values) ----"
-          for pod in $(k -n shopno-identity get pods -l app.kubernetes.io/name=keycloak -o name); do
-            k -n shopno-identity describe "$pod" | grep -E '^(Name:|Namespace:|Node:|Status:|Reason:|Message:|Events:|  Type|  Reason|  Age|  From|  Message|  Warning|  Normal)' || true
-          done
-          echo "---- Keycloak namespace recent events ----"
-          k -n shopno-identity get events --sort-by=.lastTimestamp -o custom-columns='TYPE:.type,REASON:.reason,OBJECT:.involvedObject.name,MESSAGE:.message,LAST:.lastTimestamp' | tail -n 21
-          echo "---- Auth ingress route ----"
-          k get ingress -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,HOSTS:.spec.rules[*].host,BACKENDS:.spec.rules[*].http.paths[*].backend.service.name' | grep -E 'NAMESPACE|auth.shopnoltd.dpdns.org' || true
-          code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 20 'https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration' || true)"
+
+          echo "== Node readiness =="
+          k get nodes -o wide || echo "::warning::Could not retrieve nodes."
+
+          echo "== Keycloak namespace workloads and endpoints =="
+          k -n shopno-identity get deployments,pods,services,endpoints -o wide || echo "::warning::Could not retrieve Keycloak workloads/endpoints."
+
+          echo "== Recent Keycloak namespace events =="
+          k -n shopno-identity get events --sort-by=.lastTimestamp || echo "::warning::Could not retrieve namespace events."
+
+          echo "== Auth ingress routes =="
+          k get ingress -A -o wide || echo "::warning::Could not retrieve ingress routes."
+
+          echo "== Public OIDC discovery endpoint =="
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 12 'https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration' || true)"
           echo "Public OIDC endpoint HTTP status: ${code:-000}"
+          if [ "$code" != "200" ]; then
+            echo "::warning::OIDC discovery did not return HTTP 200."
+          fi
