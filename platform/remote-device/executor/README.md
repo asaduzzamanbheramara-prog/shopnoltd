@@ -100,3 +100,4 @@ MeshCentral capability.
 - disk.status
 - memory.status
 - remote-device.status
+- host.diagnostics (read-only Windows + Ubuntu/WSL2 memory, disk, top-process and K3s summary)
