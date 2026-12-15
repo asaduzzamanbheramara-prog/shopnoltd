@@ -671,8 +671,8 @@ export default function AgentWorkspace() {
       {workspaceMode === 'code' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',fontSize:13,color:'#475569'}}>Create and edit workspace files with the Agent, then test JavaScript instantly in the isolated runner below.</div>}
       {browserCatalog && browserConfig && (
         <details style={{ borderBottom: '1px solid #e5e7eb', padding: '8px 18px' }}>
-          <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Browser settings · {browserConfig.country} · {browserConfig.currency || 'USD'} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 9, padding: '12px 0 4px' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Isolated browser settings · {browserConfig.country} · {browserConfig.currency || 'USD'} · {browserConfig.locale.replace('_', '-')} · {browserConfig.timezone}</summary>
+          <fieldset disabled={extensionConnected} style={{ border: 0, margin: 0, padding: '12px 0 4px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 9 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Mode
               <select value={browserConfig.mode} onChange={(e) => updateBrowserConfig('mode', e.target.value)} style={smallBtn}>
                 <option value="auto">Auto</option><option value="manual">Manual</option>
@@ -746,7 +746,7 @@ export default function AgentWorkspace() {
                 {browserCatalog.profiles.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.label}{item.persistent ? ' · persistent' : ' · temporary'}</option>)}
               </select>
             </label>
-          </div>
+          </fieldset>
           <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Settings are saved in this browser for this signed-in account and restored to Agent Service when it connects; they do not sync across browsers/devices. Browser GPS affects only navigator.geolocation, not public IP, physical location, billing or shipping address. These emulation settings apply to isolated Chromium; a connected extension uses the real browser profile settings. Address forms require approved browser actions.'}</div>
         </details>
       )}
