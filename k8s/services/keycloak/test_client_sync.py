@@ -254,5 +254,56 @@ class MailApiSwaggerClientTests(TestCase):
         self.assertEqual(created["config"]["id.token.claim"], "false")
 
 
+
+
+class MCPAudienceIsolationTests(TestCase):
+    def test_mcp_audience_mapper_is_removed_from_browser_client(self):
+        calls = []
+        mappers = [
+            {
+                "id": "mcp-mapper-id",
+                "name": client_sync.MCP_AUDIENCE_MAPPER_NAME,
+                "protocol": "openid-connect",
+                "protocolMapper": "oidc-audience-mapper",
+                "config": {"included.custom.audience": "shopno-agent-mcp"},
+            },
+            {
+                "id": "api-mapper-id",
+                "name": client_sync.API_AUDIENCE_MAPPER_NAME,
+                "protocol": "openid-connect",
+                "protocolMapper": "oidc-audience-mapper",
+                "config": {"included.custom.audience": "api-service"},
+            },
+        ]
+
+        def fake_request(method, path, token=None, body=None, form=False):
+            calls.append((method, path, body))
+            if method == "GET":
+                return 200, mappers
+            if method == "DELETE":
+                return 204, None
+            self.fail("Unexpected Keycloak API call: {} {}".format(method, path))
+
+        with patch.object(client_sync, "request", side_effect=fake_request):
+            client_sync.remove_mcp_audience_mappers("test-token", "browser-client-uuid")
+
+        deletes = [(method, path) for method, path, _ in calls if method == "DELETE"]
+        self.assertEqual(
+            deletes,
+            [("DELETE", "/admin/realms/shopnoltd/clients/browser-client-uuid/protocol-mappers/models/mcp-mapper-id")],
+        )
+
+    def test_mcp_audience_mapper_without_id_fails_closed(self):
+        mapper = {
+            "name": client_sync.MCP_AUDIENCE_REPAIR_MAPPER_NAME,
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-audience-mapper",
+            "config": {"included.custom.audience": "shopno-agent-mcp"},
+        }
+        with patch.object(client_sync, "request", return_value=(200, [mapper])):
+            with self.assertRaisesRegex(RuntimeError, "without a stable Keycloak mapper ID"):
+                client_sync.remove_mcp_audience_mappers("test-token", "browser-client-uuid")
+
+
 if __name__ == "__main__":
     main()
