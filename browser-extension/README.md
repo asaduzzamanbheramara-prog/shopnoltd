@@ -25,5 +25,5 @@ The popup's **Disconnect** control pauses automatic reconnection until you choos
 - Supported here: Chrome and Microsoft Edge (Chromium-based), using the dedicated Shopnoltd profile.
 - Firefox and Safari are not wired to this extension; they need separate browser-specific implementations and validation.
 - This extension does not expose the host shell, local files, personal browser profile, saved passwords, or cookies.
-- It requests `tabs`, `scripting`, `activeTab`, and `storage`; website host access is optional and requested one origin at a time through the popup.
+- It requests `tabs`, `scripting`, `activeTab`, and `storage`; the only mandatory host permission is the Shopnoltd Agent Service WebSocket. Website host access is optional and requested one origin at a time through the popup.
 - Opening pages, clicking, and typing still require approval in the Agent Workspace. Password input fields are blocked.
