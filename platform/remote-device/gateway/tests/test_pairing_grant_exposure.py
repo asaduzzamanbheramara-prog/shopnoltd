@@ -59,6 +59,15 @@ class PairingGrantExposureTests(unittest.TestCase):
         self.assertIn("%~f0", source)
         self.assertIn("rm -f --", source)
 
+    def test_linux_bootstrap_pin_matches_secret_file_aware_installer(self):
+        gateway = GATEWAY.read_text(encoding="utf-8")
+        installer = WSL_INSTALLER.read_text(encoding="utf-8")
+        pinned_commit = "e367a06e0327f806e87daecd105c41dfd7191639"
+        self.assertIn(pinned_commit, gateway)
+        self.assertIn("SHOPNOLTD_PAIRING_SECRET_FILE", installer)
+        self.assertIn("secret_path.unlink()", installer)
+        self.assertIn("raw_url =", gateway)
+
 
 if __name__ == "__main__":
     unittest.main()

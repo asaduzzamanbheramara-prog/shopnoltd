@@ -733,7 +733,7 @@ data:
                     f"$deviceId='{device_id}'",
                     f"$pairingSecret='{secret}'",
                     f"$gateway='{gateway}'",
-                    "$installerUrl='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/ca8d920f34cfa0cf50a4b387dc1f3a0c227acfe4/platform/remote-device/executor/install-windows.ps1'",
+                    "$installerUrl='https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/e367a06e0327f806e87daecd105c41dfd7191639/platform/remote-device/executor/install-windows.ps1'",
                     "$expectedHash='e673ea04257a230d88cca7a9d5653c6303c8ce8490e71d39f1b3db611f546b56'",
                     "$installerPath=Join-Path $env:TEMP ('shopnoltd-installer-'+[guid]::NewGuid().ToString('N')+'.ps1')",
                     "try {",
@@ -758,7 +758,7 @@ data:
                 filename, media_type = "Shopnoltd-Windows-Setup.cmd", "application/octet-stream"
             else:
                 secret_b64 = base64.b64encode(secret.encode()).decode("ascii")
-                raw_url = "https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/ca8d920f34cfa0cf50a4b387dc1f3a0c227acfe4/platform/remote-device/executor"
+                raw_url = "https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/e367a06e0327f806e87daecd105c41dfd7191639/platform/remote-device/executor"
                 script = "\n".join([
                     "#!/usr/bin/env bash", "set -euo pipefail", "umask 077",
                     "tmp=\"$(mktemp -d)\"", "trap 'rm -rf \"$tmp\"; if [[ -f \"$0\" ]]; then rm -f -- \"$0\"; fi' EXIT",
