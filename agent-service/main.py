@@ -267,7 +267,10 @@ async def list_owned_devices(claims: dict) -> str:
     for item in devices:
         if not isinstance(item, dict):
             continue
-        if not is_admin and item.get("owner_id") != subject:
+        # The gateway has already enforced owner/shared/admin visibility and
+        # deliberately strips shared_user_ids. Preserve its shared_access decision
+        # instead of dropping legitimate shared devices here.
+        if not is_admin and item.get("owner_id") != subject and item.get("shared_access") is not True:
             continue
         visible.append({
             "id": str(item.get("id") or ""),
