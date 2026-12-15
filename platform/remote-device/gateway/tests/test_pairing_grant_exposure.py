@@ -21,6 +21,10 @@ class PairingGrantExposureTests(unittest.TestCase):
         self.assertIn("Content-Disposition", handler)
         self.assertIn('"Cache-Control": "no-store', handler)
         self.assertIn("base64.b64encode(secret.encode())", handler)
+        self.assertIn('re.fullmatch(r"[A-Za-z0-9_-]{10,100}", device_id)', handler)
+        self.assertIn('re.fullmatch(r"[A-Za-z0-9_-]{20,128}", secret)', handler)
+        self.assertIn('registry_control_request("DELETE"', handler)
+        self.assertIn("shlex.quote(device_id)", handler)
         self.assertNotIn("return {", handler)
 
     def test_json_pairing_endpoint_never_returns_a_grant(self):

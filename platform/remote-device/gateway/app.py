@@ -1,6 +1,8 @@
 import base64
 import json
 import os
+import re
+import shlex
 from urllib.parse import parse_qs, urlencode
 
 import httpx
@@ -676,6 +678,9 @@ async def browser_session_heartbeat(request: Request):
 
 @app.post("/api/devices/{device_id}/setup-download")
 async def download_native_setup(device_id: str, request: Request):
+    # IDs are interpolated into generated PowerShell and shell setup artifacts.
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,100}", device_id):
+        raise HTTPException(status_code=400, detail="invalid device ID")
     origin = request.headers.get("Origin", "")
     if origin not in {"https://shopnoltd.dpdns.org", "https://devices.shopnoltd.dpdns.org"}:
         raise HTTPException(status_code=403, detail="same-site setup request required")
@@ -706,7 +711,12 @@ async def download_native_setup(device_id: str, request: Request):
         parse_json=True,
     )
     secret = grant.get("pairing_secret") if isinstance(grant, dict) else None
-    if not isinstance(secret, str) or len(secret) < 20:
+    if not isinstance(secret, str) or not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", secret):
+        # Revoke malformed grants rather than leaving an unusable live credential.
+        try:
+            await registry_control_request("DELETE", f"/api/devices/{device_id}/pairing")
+        except Exception:
+            pass
         raise HTTPException(status_code=502, detail="pairing service did not create a valid setup grant")
     try:
         gateway = "https://devices.shopnoltd.dpdns.org"
@@ -749,7 +759,7 @@ async def download_native_setup(device_id: str, request: Request):
                 "chmod 600 \"$tmp/pairing.secret\"",
                 f"curl -fsSL '{raw_url}/agent.py' -o \"$tmp/agent.py\"",
                 f"curl -fsSL '{raw_url}/install-wsl.sh' -o \"$tmp/install-wsl.sh\"",
-                f"SHOPNOLTD_PAIRING_SECRET_FILE=\"$tmp/pairing.secret\" bash \"$tmp/install-wsl.sh\" '{device_id}' '{gateway}'",
+                f"SHOPNOLTD_PAIRING_SECRET_FILE=\"$tmp/pairing.secret\" bash \"$tmp/install-wsl.sh\" {shlex.quote(device_id)} {shlex.quote(gateway)}",
             ])
             artifact, filename, media_type = script.encode("utf-8"), "Shopnoltd-Linux-WSL-Setup.sh", "application/octet-stream"
     except Exception:
