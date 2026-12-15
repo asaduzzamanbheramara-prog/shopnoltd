@@ -263,7 +263,7 @@ chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
     return false;
   }
   const token = message.token.trim();
-  if (!/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(token) || token.length > 12000) {
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) || token.length > 12000) {
     reply({ status: "invalid_token" });
     return false;
   }
