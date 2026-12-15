@@ -424,7 +424,10 @@ export default function AgentWorkspace() {
         setBrowserBackend(m.browser_backend === 'isolated' ? 'isolated' : 'extension')
         setBrowserTransportAvailable(m.browser_transport_available === true)
         break
-      case 'models': setModelCatalog(Array.isArray(m.items) ? m.items : []); break
+      case 'models':
+        setModelCatalog(Array.isArray(m.items) ? m.items : [])
+        if (m.error) push({ kind: 'error', text: String(m.error) })
+        break
       case 'browser_catalog': {
         setBrowserCatalog(m.catalog || null)
         const saved = readSavedBrowserConfig()
