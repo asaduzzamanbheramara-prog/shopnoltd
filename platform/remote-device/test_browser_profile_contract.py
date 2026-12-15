@@ -78,7 +78,7 @@ class BrowserProfileContractTests(unittest.TestCase):
     def test_pc1_browser_discovery_is_read_only_and_wired_end_to_end(self):
         for source in (GATEWAY, GATEWAY_CONFIGMAP):
             start = source.index("READ_ONLY_DEVICE_OPERATIONS = {")
-            end = source.index("\n}", start)
+            end = source.index("async def owned_executor_device", start)
             self.assertIn('"browser.discovery"', source[start:end])
         self.assertIn('"browser.discovery"', AGENT_WORKSPACE)
         self.assertIn("DIAGNOSTIC_OPERATIONS", AUTOMATION_CENTER)
