@@ -174,3 +174,55 @@ A second read-only log inspection found a concrete control-plane observability p
 - This points to kubelet/API responsiveness and repeated metrics API discovery/reconciliation as contributors to the operational symptoms. It does not prove that metrics-server itself is the primary RAM consumer.
 
 **Do not patch the K3s-managed metrics-server, alter its scrape interval, change Argo CD reconciliation settings, or disable metrics collection as an ad-hoc optimization.** First determine the supported K3s addon customization path, compare current manifest ownership, and test a narrowly scoped change with rollback. No such change was made in this audit.
+
+
+### Live PC-1 follow-up: PV safety, current node state, and restart history (2026-12-15)
+
+A follow-up read-only inspection was completed from the Ubuntu/WSL Desktop Commander session using the existing readable K3s kubeconfig. It did not use cluster write operations or change the host.
+
+| Check | Latest observation | Interpretation |
+|---|---|---|
+| WSL memory | 7.8 GiB total; approximately 6.8 GiB used; approximately 1.0 GiB available | Memory pressure remains material |
+| WSL swap | approximately 1.9 GiB of 4 GiB used | Confirms sustained memory reclaim/swap activity; not a reason to increase swap blindly |
+| K3s node | `shopnoltd`, `v1.37.3+k3s1`, Ready | Node is currently schedulable/healthy by Kubernetes conditions |
+| Node pressure conditions | MemoryPressure=False, DiskPressure=False, PIDPressure=False | No current kubelet pressure condition at the instant of inspection; this does not negate host/WSL PSI pressure |
+| Argo CD application | `shopnoltd` Synced / Healthy | GitOps application health was good at inspection time |
+| PV inventory | 49 PVs; all 49 Bound; none unclaimed | No orphan PV cleanup candidate was identified |
+| PV reclaim policy | all 49 use `Delete` | PVC deletion can delete backing data; do not delete PVCs as a cleanup shortcut |
+
+PVC requested capacities are not actual filesystem usage. A Bound claim is not evidence that its volume is backed up or safe to move. No PVC filesystem was deleted, resized, detached, or migrated. The current evidence still does not identify a storage-exhaustion problem; prioritize memory pressure and service topology instead.
+
+#### Current top pod memory sample
+
+| Pod | Observed memory |
+|---|---:|
+| LiteLLM proxy | 817 MiB |
+| Keycloak | 658 MiB |
+| Argo CD application controller | 298 MiB |
+| PostgreSQL | 252 MiB |
+| Browserless Chromium | 238 MiB |
+| Ingress NGINX | 144 MiB |
+| MinIO | 130 MiB |
+| Payment Service | 130 MiB |
+| Mail server | 122 MiB |
+
+This is a point-in-time sample, not a stable capacity baseline. Do not lower requests/limits from one sample.
+
+#### High restart counter investigation
+
+The `shopno-tools/node-inotify-sysctl` DaemonSet pod was `Running 1/1` with 716 restarts recorded for its long-running `hold` container and 336 for its init container. The last main-container restart was approximately 6h41m before inspection. The last recorded container termination was `Unknown`, exit code 255; there were no current pod events, and the current init logs showed successful writes of the two intended inotify sysctl values. This pattern is consistent with historical container/runtime lifecycle interruptions, but the available pod-level evidence does not establish the root cause. It is not currently CrashLooping and is not a safe blind restart/removal target. Correlate with containerd, kubelet, and WSL lifecycle logs before changing the DaemonSet.
+
+#### Conditional stateless offload candidates — not approved for cutover
+
+Manifest review shows some small services do not mount a PVC, but they still depend on internal services and secrets:
+
+- `messaging-service`: no PVC in its Deployment; requires database and Redis URLs plus its ConfigMap. It cannot move to Render until those dependencies are reachable through a secured supported network path, external Redis/database capacity is validated, and authentication/health/rollback are tested.
+- `live-service`: no PVC in its Deployment; requires database, Redis, and Owncast API credentials. Same dependency/network gates apply; streaming/Owncast integration makes a blind move unsafe.
+- `agent-service`: no PVC is shown in the inspected Deployment, but it depends on in-cluster LiteLLM, Browserless, AI Platform and Keycloak. It is not independently portable as-is.
+- `agent-browser`: Chromium has a 1 GiB memory limit and uses an in-memory shared-memory volume. It is not suitable for the existing Free Render services.
+
+By contrast, report/worker/notification/payment and other services mount PVCs in their Deployments. Their persistent data and service contracts must be mapped and backed up before any relocation.
+
+**Migration decision:** no existing Render Free service is a verified destination for these candidates. Do not create or deploy a new service, expose an internal endpoint, change DNS/Cloudflare routing, or cut traffic over as part of this audit. The next implementation task is a dependency map plus a tested portable deployment package for one low-risk stateless service, with a separate explicit approval before production destination creation/cutover.
+
+**No runtime change was made:** no pod restart/scale/patch, no PVC/PV or database write, no Render service creation/configuration/deploy, no WSL configuration change, and no Cloudflare/DNS/OAuth/payment change.
