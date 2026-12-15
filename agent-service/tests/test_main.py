@@ -103,6 +103,7 @@ class DeviceAutomationPolicyTests(unittest.TestCase):
         names = {item["function"]["name"] for item in main.TOOLS}
         self.assertIn("list_devices", names)
         self.assertIn("device_diagnostic", names)
+        self.assertIn("device_job_status", names)
         self.assertNotIn("run_shell", names)
 
 
