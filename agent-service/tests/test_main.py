@@ -42,6 +42,37 @@ class BrowserConnectionStatusTests(unittest.TestCase):
             )
 
 
+class BrowserTransportTruthTests(unittest.TestCase):
+    def test_cdp_extension_requires_live_socket(self):
+        from starlette.websockets import WebSocketState
+        socket = mock.Mock()
+        socket.client_state = WebSocketState.DISCONNECTED
+        with mock.patch.object(main, "BROWSER_MODE", "cdp"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            with mock.patch.dict(main.extensions, {"status-user": socket}):
+                self.assertFalse(main.browser_connection_status("status-user")["browser_transport_available"])
+            socket.client_state = WebSocketState.CONNECTED
+            with mock.patch.dict(main.extensions, {"status-user": socket}):
+                self.assertTrue(main.browser_connection_status("status-user")["browser_transport_available"])
+
+    def test_configured_cdp_endpoint_without_live_session_is_not_ready(self):
+        with mock.patch.object(main, "BROWSER_MODE", "cdp"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", "wss://browser.example/cdp"):
+            with mock.patch.dict(main.browser_sessions, {}, clear=False):
+                main.browser_sessions.pop("status-user", None)
+                self.assertFalse(main.browser_connection_status("status-user")["browser_transport_available"])
+
+
+class BrowserExtensionDisconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_extension_send_disconnect_fails_truthfully_and_cleans_pending(self):
+        from starlette.websockets import WebSocketState
+        extension = mock.AsyncMock()
+        extension.client_state = WebSocketState.CONNECTED
+        extension.send_json.side_effect = RuntimeError("socket closed")
+        with mock.patch.dict(main.extensions, {"disconnect-user": extension}):
+            result = await main._extension_browser_action("disconnect-user", mock.AsyncMock(), {"action": "screenshot"})
+        self.assertIn("browser extension disconnected", result)
+        self.assertEqual(main.pending, {k: v for k, v in main.pending.items() if not k})
+
+
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
         self.assertEqual(
