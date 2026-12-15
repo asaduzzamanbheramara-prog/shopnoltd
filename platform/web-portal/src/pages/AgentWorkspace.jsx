@@ -382,6 +382,10 @@ function ResourceOptimizer() {
 
 export default function AgentWorkspace() {
   const [status, setStatus] = useState('connecting')
+  const [extensionConnected, setExtensionConnected] = useState(false)
+  const [browserBackend, setBrowserBackend] = useState('extension')
+  const [browserTransportAvailable, setBrowserTransportAvailable] = useState(false)
+  const [browserPreview, setBrowserPreview] = useState(null)
   const [mcpConnectStatus, setMcpConnectStatus] = useState('')
   const [model, setModel] = useState('auto')
   const [modelCatalog, setModelCatalog] = useState([])
@@ -410,7 +414,16 @@ export default function AgentWorkspace() {
         setRunning(m.running === true)
         setItems((cur) => cur.map((it, i) => (it.kind === 'approval' && it.state === 'pending' && !(m.running === true && i === cur.length - 1) ? { ...it, state: 'expired' } : it)))
         break
-      case 'auth_ok': setStatus('connected'); retryRef.current = 0; break
+      case 'auth_ok':
+        setStatus('connected')
+        retryRef.current = 0
+        if (wsRef.current?.readyState === 1) wsRef.current.send(JSON.stringify({ type: 'status' }))
+        break
+      case 'agent_status':
+        setExtensionConnected(m.extension_connected === true)
+        setBrowserBackend(m.browser_backend === 'isolated' ? 'isolated' : 'extension')
+        setBrowserTransportAvailable(m.browser_transport_available === true)
+        break
       case 'models': setModelCatalog(Array.isArray(m.items) ? m.items : []); break
       case 'browser_catalog': {
         setBrowserCatalog(m.catalog || null)
@@ -457,7 +470,14 @@ export default function AgentWorkspace() {
         break
       case 'file': push({ kind: 'file', path: String(m.path || '') }); break
       case 'screenshot':
-        if (typeof m.image === 'string' && m.image.startsWith('data:image/jpeg;base64,')) push({ kind: 'shot', image: m.image })
+        if (typeof m.image === 'string' && m.image.startsWith('data:image/jpeg;base64,')) {
+          setBrowserPreview({
+            image: m.image,
+            url: String(m.url || ''),
+            title: String(m.title || ''),
+            capturedAt: Number(m.captured_at || Date.now() / 1000)
+          })
+        }
         break
       case 'approval': push({ kind: 'approval', approvalId: m.id, tool: m.tool, args: m.args, state: 'pending' }); break
       case 'error': push({ kind: 'error', text: String(m.text || 'Something went wrong.') }); break
@@ -520,7 +540,11 @@ export default function AgentWorkspace() {
       const token = await freshToken()
       if (token && ws.readyState === 1) ws.send(JSON.stringify({ type: 'auth', token }))
     }, 4 * 60 * 1000)
-    return () => { clearInterval(ping); clearInterval(refresh) }
+    const browserStatus = setInterval(() => {
+      const ws = wsRef.current
+      if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'status' }))
+    }, 5000)
+    return () => { clearInterval(ping); clearInterval(refresh); clearInterval(browserStatus) }
   }, [])
 
   useEffect(() => {
@@ -596,6 +620,9 @@ export default function AgentWorkspace() {
       <div className="shopno-agent-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 18px', borderBottom: '1px solid #e5e7eb', flexWrap: 'wrap' }}>
         <span style={{ width: 9, height: 9, borderRadius: 99, background: connected ? '#10a37f' : status === 'connecting' ? '#f59e0b' : '#ef4444' }} />
         <span style={{ fontSize: 13, color: '#4b5563', marginRight: 'auto' }}>{STATUS_LABEL[status] || status}</span>
+        <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : '#fffbeb' }}>
+          {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser connected' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
+        </span>
         <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
           <select className="shopno-agent-model-select" value={model} onChange={(event) => setModel(event.target.value)} disabled={running} aria-label="Agent model" style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontWeight: 600, width: 'min(58vw, 280px)', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <option value="auto">Auto · free models first</option>
@@ -611,6 +638,16 @@ export default function AgentWorkspace() {
         <a href={CHATGPT_MCP_URL} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: '#2563eb' }}>MCP endpoint</a>
       </div>
       {mcpConnectStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{mcpConnectStatus} <button type="button" onClick={() => setMcpConnectStatus('')} style={{ ...smallBtn, marginLeft: 8 }}>Dismiss</button></div>}
+      {browserPreview && (
+        <section aria-label="Live browser preview" style={{ padding: '10px 18px', borderBottom: '1px solid #e5e7eb', background: '#f8fafc' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 7, fontSize: 12, color: '#475569' }}>
+            <strong style={{ color: '#0f172a' }}>{browserPreview.title || 'Browser preview'}</strong>
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{browserPreview.url}</span>
+            <span style={{ marginLeft: 'auto' }}>Updated {new Date(browserPreview.capturedAt * 1000).toLocaleTimeString()}</span>
+          </div>
+          <img src={browserPreview.image} alt="Current Shopnoltd Agent browser view" style={{ display: 'block', width: '100%', maxHeight: 300, objectFit: 'contain', border: '1px solid #cbd5e1', borderRadius: 10, background: '#fff' }} />
+        </section>
+      )}
 
       {workspaceMode === 'terminal' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',background:'#fff7ed',color:'#9a3412',fontSize:13,lineHeight:1.6}}><b>OS shell is still disabled.</b> This console runs JavaScript locally in a browser sandbox; it does not execute Linux/Windows commands on Shopnoltd servers or connected devices. A real remote shell requires a separately isolated per-user execution worker and explicit approval for each command.</div>}
       {workspaceMode === 'code' && <div role="status" style={{padding:'12px 18px',borderBottom:'1px solid #e5e7eb',fontSize:13,color:'#475569'}}>Create and edit workspace files with the Agent, then test JavaScript instantly in the isolated runner below.</div>}

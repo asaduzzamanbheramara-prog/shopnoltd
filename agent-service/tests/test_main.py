@@ -20,6 +20,28 @@ class AgentRouteTests(unittest.TestCase):
         self.assertIn("/ws/ext", routes)
 
 
+class BrowserConnectionStatusTests(unittest.TestCase):
+    def test_extension_fallback_is_not_reported_ready_until_paired(self):
+        with mock.patch.object(main, "BROWSER_MODE", "cdp"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            main.extensions.pop("user-a", None)
+            self.assertEqual(
+                main.browser_connection_status("user-a"),
+                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False},
+            )
+            with mock.patch.dict(main.extensions, {"user-a": object()}):
+                self.assertEqual(
+                    main.browser_connection_status("user-a"),
+                    {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
+                )
+
+    def test_isolated_browser_backend_does_not_require_extension(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            self.assertEqual(
+                main.browser_connection_status("user-a"),
+                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
+            )
+
+
 class BrowserArgumentTests(unittest.TestCase):
     def test_accepts_public_http_url(self):
         self.assertEqual(

@@ -325,10 +325,42 @@ async def _get_browser_session(user: str) -> dict:
         raise
 
 
+async def _stream_browser_preview(user: str, ui: WebSocket, page) -> None:
+    """Stream low-bandwidth screenshots while this user's isolated browser session is active."""
+    while user in browser_sessions:
+        try:
+            image = await asyncio.wait_for(
+                page.screenshot(type="jpeg", quality=45, full_page=False),
+                timeout=8,
+            )
+            await ui.send_json({
+                "type": "screenshot",
+                "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
+                "url": page.url,
+                "title": await page.title(),
+                "captured_at": time.time(),
+                "stream": True,
+            })
+        except asyncio.CancelledError:
+            raise
+        except (WebSocketDisconnect, RuntimeError):
+            return
+        except Exception:
+            if page.is_closed():
+                return
+            await asyncio.sleep(1.5)
+            continue
+        await asyncio.sleep(1.5)
+
+
 async def close_browser_session(user: str) -> None:
     session = browser_sessions.pop(user, None)
     if not session:
         return
+    stream_task = session.get("stream_task")
+    if stream_task and not stream_task.done():
+        stream_task.cancel()
+        await asyncio.gather(stream_task, return_exceptions=True)
     try:
         await session["context"].close()
     except Exception:
@@ -360,7 +392,13 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
     res.pop("id", None)
     img = res.pop("image", None)
     if img:
-        await ui.send_json({"type": "screenshot", "image": img})
+        await ui.send_json({
+            "type": "screenshot",
+            "image": img,
+            "url": str(res.get("url") or ""),
+            "title": str(res.get("title") or ""),
+            "captured_at": time.time(),
+        })
         res["note"] = "screenshot captured and shown to the user"
     if isinstance(res.get("text"), str):
         res["text"] = "<untrusted_web_content>\n" + res["text"][:7000] + "\n</untrusted_web_content>"
@@ -372,6 +410,9 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         return await _extension_browser_action(user, ui, args)
     session = await _get_browser_session(user)
     page = session["page"]
+    stream_task = session.get("stream_task")
+    if not stream_task or stream_task.done():
+        session["stream_task"] = asyncio.create_task(_stream_browser_preview(user, ui, page))
     action = args["action"]
     result = {}
     if action == "open":
@@ -396,6 +437,20 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         image = await page.screenshot(type="jpeg", quality=60, full_page=False)
         await ui.send_json({"type": "screenshot", "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")})
         result = {"captured": True, "url": page.url, "note": "screenshot shown to the user"}
+    if action != "screenshot":
+        try:
+            image = await page.screenshot(type="jpeg", quality=55, full_page=False)
+            await ui.send_json({
+                "type": "screenshot",
+                "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
+                "url": page.url,
+                "title": await page.title(),
+                "captured_at": time.time(),
+            })
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        except Exception:
+            pass
     if isinstance(result.get("text"), str):
         result["text"] = "<untrusted_web_content>\n" + result["text"][:7000] + "\n</untrusted_web_content>"
     return json.dumps(result)[:8000]
@@ -749,6 +804,17 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
         await sink.send_json({"type": "done"})
 
 
+def browser_connection_status(user: str) -> dict:
+    """Report browser transport separately from the authenticated Agent UI socket."""
+    extension_connected = user in extensions
+    isolated_browser = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    return {
+        "extension_connected": extension_connected,
+        "browser_backend": "isolated" if isolated_browser else "extension",
+        "browser_transport_available": isolated_browser or extension_connected,
+    }
+
+
 @app.websocket("/ws/ui")
 async def ui_socket(ws: WebSocket):
     claims = await authenticate(ws, "ui")
@@ -767,6 +833,9 @@ async def ui_socket(ws: WebSocket):
         while True:
             msg = await ws.receive_json()
             if not isinstance(msg, dict):
+                continue
+            if msg.get("type") == "status":
+                await ws.send_json({"type": "agent_status", **browser_connection_status(user)})
                 continue
             if msg.get("type") == "auth":
                 try:
