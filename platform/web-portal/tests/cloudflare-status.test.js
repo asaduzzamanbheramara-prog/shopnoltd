@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { onRequest } from '../public/functions/api/cloudflare/status.js'
+import { onRequest } from '../functions/api/cloudflare/status.js'
 
 const env = {
   SHOPNOLTD_CF_STATUS_TOKEN: 'test-access-token',
