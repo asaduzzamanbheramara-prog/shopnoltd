@@ -197,6 +197,54 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
         )
         self.assertEqual(consumed["device_id"], created.id)
 
+    def test_pairing_concurrent_consumption_is_single_use(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        created = self.new_device()
+        result = self.module.create_pairing_session(
+            created.id,
+            self.module.PairingCreate(platform="windows", created_by="ci-user"),
+            self.control_request(),
+        )
+        barrier = Barrier(8)
+
+        def consume_once(_):
+            barrier.wait(timeout=5)
+            try:
+                value = self.module.consume_pairing_session(
+                    self.module.PairingConsume(
+                        device_id=created.id,
+                        pairing_secret=result["pairing_secret"],
+                        hostname="ci-host",
+                        platform="windows",
+                    )
+                )
+                return ("success", value)
+            except HTTPException as exc:
+                return ("rejected", exc.status_code)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(consume_once, range(8)))
+
+        self.assertEqual(sum(kind == "success" for kind, _ in outcomes), 1)
+        self.assertEqual(sum(kind == "rejected" for kind, _ in outcomes), 7)
+        stored = self.module.load_devices()[0]["pairing_session"]
+        self.assertEqual(stored["status"], "consumed")
+        self.assertIsNone(stored["secret_hash"])
+
+    def test_pairing_status_never_returns_the_secret(self):
+        created = self.new_device()
+        result = self.module.create_pairing_session(
+            created.id,
+            self.module.PairingCreate(platform="windows", created_by="ci-user"),
+            self.control_request(),
+        )
+        status = self.module.pairing_status(created.id, self.control_request())
+        self.assertEqual(status["status"], "pending")
+        self.assertNotIn("pairing_secret", status)
+        self.assertNotIn(result["pairing_secret"], json.dumps(status))
+
     def test_pairing_rejects_platform_mismatch(self):
         created = self.new_device()
         result = self.module.create_pairing_session(
