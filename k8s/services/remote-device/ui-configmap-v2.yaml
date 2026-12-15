@@ -86,11 +86,11 @@ data:
       const platform=String(device.platform||'').toLowerCase();
       if(!['windows','linux'].includes(platform)){if(panel)panel.textContent='Secure Auto Connect currently supports Windows and Linux/WSL only.';return}
       if(!token()){showLogin();return}
-      if(!confirm('Prepare a one-time secure setup download for '+device.name+' ('+platform+')? Run the downloaded file only on this device.'))return;
+      if(!confirm('Prepare a one-time secure setup download for '+device.name+' ('+platform+')? Windows: right-click the downloaded CMD and choose Run as administrator. Linux/WSL: run the downloaded SH from your normal WSL user shell.'))return;
       const form=document.createElement('form');form.method='POST';form.action='/api/devices/'+encodeURIComponent(deviceId)+'/setup-download';form.enctype='application/x-www-form-urlencoded';form.style.display='none';
       const input=document.createElement('input');input.type='hidden';input.name='access_token';input.value=token();form.appendChild(input);
       document.body.appendChild(form);form.submit();form.remove();
-      if(panel)panel.innerHTML="<div class='card'><b>Secure setup download requested</b><p>The browser receives a server-generated attachment; the pairing credential is never returned to page JavaScript. Keep the downloaded file private and run it only on the selected device.</p></div>";
+      if(panel)panel.innerHTML="<div class='card'><b>Secure setup download requested</b><p>The browser receives a server-generated attachment; the pairing credential is never returned to page JavaScript. Keep the downloaded file private. Windows requires Run as administrator; Linux/WSL should run as your normal WSL user.</p></div>";
     }
     function copyDevicePageLink(){const link="https://devices.shopnoltd.dpdns.org/";if(navigator.clipboard?.writeText){navigator.clipboard.writeText(link).then(()=>alert("Shopnoltd device connection link copied.")).catch(()=>prompt("Copy this link:",link))}else prompt("Copy this link:",link)}
     function showPlatformGuide(){
