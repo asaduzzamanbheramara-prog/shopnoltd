@@ -50,3 +50,21 @@ export function sortByLocale(items,getLabel=item=>item?.name??'',locale='en') {
  const collator=new Intl.Collator(locale,{sensitivity:'base',numeric:true})
  return [...items].sort((a,b)=>collator.compare(getLabel(a),getLabel(b)))
 }
+
+export function formatDateTime(value, locale = getLocale(), options = {}) {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', ...options }).format(date)
+}
+
+export function formatNumber(value, locale = getLocale(), options = {}) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return ''
+  return new Intl.NumberFormat(locale, options).format(number)
+}
+
+export function formatCurrency(value, currency = 'USD', locale = getLocale(), options = {}) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return ''
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, ...options }).format(number)
+}
