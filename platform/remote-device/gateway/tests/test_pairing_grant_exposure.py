@@ -48,6 +48,21 @@ class PairingGrantExposureTests(unittest.TestCase):
         self.assertNotIn("pairing_secret", handler)
         self.assertNotIn("pairingSecret", handler)
 
+    def test_only_verified_native_platforms_enter_auto_connect(self):
+        source = DEVICE_UI.read_text(encoding="utf-8")
+        connect_start = source.index("function connectDevice(id){")
+        connect_end = source.index("async function loadDevices()", connect_start)
+        connect_handler = source[connect_start:connect_end]
+        self.assertIn('["windows","linux"].includes(platform)', connect_handler)
+        self.assertNotIn('["windows","linux","macos","android"].includes(platform)', connect_handler)
+        self.assertIn("showConnectionGuide(device)", connect_handler)
+        platform_start = source.index("function platformConnectInfo(d){")
+        platform_end = source.index("function connectAllDevices()", platform_start)
+        platform_handler = source[platform_start:platform_end]
+        self.assertIn('p==="macos"', platform_handler)
+        self.assertIn('action:"View requirements"', platform_handler)
+        self.assertIn('p==="android"', platform_handler)
+
     def test_wsl_installer_reads_secret_from_private_file_and_unlinks_it(self):
         source = WSL_INSTALLER.read_text(encoding="utf-8")
         self.assertIn("SHOPNOLTD_PAIRING_SECRET_FILE", source)
