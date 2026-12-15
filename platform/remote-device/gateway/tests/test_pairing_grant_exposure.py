@@ -14,7 +14,8 @@ class PairingGrantExposureTests(unittest.TestCase):
         start = source.index('@app.post("/api/devices/{device_id}/setup-download")')
         end = source.index('@app.post("/api/devices/{device_id}/pairing")', start)
         handler = source[start:end]
-        self.assertIn("await verify_user(request, bearer_token=access_token)", handler)
+        self.assertIn("await verify_user(request)", handler)
+        self.assertNotIn("access_token", handler)
         self.assertIn('request.headers.get("Origin"', handler)
         self.assertIn('f"/api/devices/{device_id}/pairing"', handler)
         self.assertIn('parse_json=True', handler)
