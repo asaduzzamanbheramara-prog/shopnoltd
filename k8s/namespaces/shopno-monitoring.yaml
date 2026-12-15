@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: shopno-monitoring
-  labels:
-    name: shopno-monitoring

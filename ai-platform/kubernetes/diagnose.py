@@ -1,2 +1,0 @@
-def diagnose():
-    return "ok"

@@ -5,6 +5,8 @@ on:
     paths:
       - "platform/remote-device/gateway/app.py"
       - "platform/remote-device/gateway/tests/test_pairing_grant_exposure.py"
+      - "platform/remote-device/executor/install-wsl.sh"
+      - "platform/remote-device/executor/install-windows.ps1"
       - "k8s/services/remote-device/ui-configmap-v2.yaml"
       - "k8s/services/remote-device/gateway-source-configmap.yaml"
       - "k8s/services/remote-device/deployment.yaml"
@@ -14,6 +16,8 @@ on:
     paths:
       - "platform/remote-device/gateway/app.py"
       - "platform/remote-device/gateway/tests/test_pairing_grant_exposure.py"
+      - "platform/remote-device/executor/install-wsl.sh"
+      - "platform/remote-device/executor/install-windows.ps1"
       - "k8s/services/remote-device/ui-configmap-v2.yaml"
       - ".github/workflows/native-pairing-exposure.yml"
 
@@ -21,8 +25,25 @@ permissions:
   contents: read
 
 jobs:
-  pairing-exposure:
+  linux-native-script-validation:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile gateway source
+        run: python -m py_compile platform/remote-device/gateway/app.py
+      - name: Validate Linux/WSL installer syntax
+        run: bash -n platform/remote-device/executor/install-wsl.sh
+      - name: Run native pairing exposure regression tests
+        run: python platform/remote-device/gateway/tests/test_pairing_grant_exposure.py -v
+
+  windows-native-script-validation:
+    runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - name: Checkout
@@ -35,3 +56,17 @@ jobs:
         run: python -m py_compile platform/remote-device/gateway/app.py
       - name: Run native pairing exposure regression tests
         run: python platform/remote-device/gateway/tests/test_pairing_grant_exposure.py -v
+      - name: Parse Windows PowerShell installer
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "platform/remote-device/executor/install-windows.ps1",
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List | Out-String | Write-Error
+            exit 1
+          }
