@@ -241,11 +241,11 @@ def validate_public_http_url(raw: str) -> str:
 
 
 async def guard_browser_request(route) -> None:
-    """Block private-network requests, including redirects and subresource loads."""
+    """Allow only validated public HTTP(S) requests; fail closed for other schemes."""
     request_url = route.request.url
     scheme = urlparse(request_url).scheme.lower()
     if scheme not in ("http", "https"):
-        await route.continue_()
+        await route.abort("blockedbyclient")
         return
     try:
         validate_public_http_url(request_url)
