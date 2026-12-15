@@ -34,4 +34,14 @@ grep -Fq 'location / { try_files $uri $uri/ =404; }' "$nginx"
 grep -q 'function youtubeId' "$app"
 grep -q 'credentials:' "$app"
 
-echo "content-site isolation, gated IPP, GET-only API proxy, and editorial media checks passed"
+# Cloudflare Pages static routing and edge proxy must preserve the existing read-only contract.
+pages_fn="$root/functions/api/v2/blog/[[path]].js"
+grep -q 'export async function onRequest' "$pages_fn"
+grep -q 'request.method !== "GET" && request.method !== "HEAD"' "$pages_fn"
+grep -q 'API_ORIGIN = "https://api.shopnoltd.dpdns.org"' "$pages_fn"
+grep -q 'lower === "set-cookie"' "$pages_fn"
+grep -q 'redirect: "manual"' "$pages_fn"
+grep -q 'frame-ancestors '\''none'\''' "$root/public/_headers"
+grep -Fq '/blog/* /index.html 200' "$root/public/_redirects"
+
+echo "content-site isolation, gated IPP, Nginx and Pages GET-only proxy, security headers, and editorial routing checks passed"
