@@ -75,7 +75,7 @@ import GoogleTagLoader from './components/GoogleTagLoader'
 import GoogleTagManagerLoader from './components/GoogleTagManagerLoader'
 import ProfitOnContentAds from './components/ProfitOnContentAds'
 import { KEYCLOAK_CLIENT_ID, KEYCLOAK_REALM, KEYCLOAK_URL } from './config'
-import { getLocale, setLocale, translate, getRegionalPreferences, setRegionalPreferences, SUPPORTED_COUNTRIES } from './lib/i18n'
+import { getLocale, setLocale, translate, getRegionalPreferences, setRegionalPreferences, SUPPORTED_COUNTRIES, useRegionalPreferences } from './lib/i18n'
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -129,6 +129,7 @@ function Nav() {
   const [isMobile, setIsMobile] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [locale, setLocaleState] = React.useState(() => getLocale())
+  const regionalPreferences = useRegionalPreferences()
   const sortedPublicLinks = [...PUBLIC_LINKS].sort((a, b) => translate(a[0], locale).localeCompare(translate(b[0], locale), locale, { sensitivity: 'base' }))
   React.useEffect(() => {
     document.documentElement.lang = locale
@@ -227,11 +228,11 @@ function Nav() {
       </label>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'white', fontSize: 13, padding: '6px 4px' }}>
         <span>Country</span>
-        <select aria-label="Country" value={getRegionalPreferences().country} onChange={event => setRegionalPreferences({ country: event.target.value })} style={{ color: '#0f172a', background: 'white', border: '1px solid rgba(255,255,255,.65)', borderRadius: 6, padding: '6px 8px', maxWidth: 150 }}>
+        <select aria-label="Country" value={regionalPreferences.country} onChange={event => setRegionalPreferences({ country: event.target.value })} style={{ color: '#0f172a', background: 'white', border: '1px solid rgba(255,255,255,.65)', borderRadius: 6, padding: '6px 8px', maxWidth: 150 }}>
           {SUPPORTED_COUNTRIES.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
         </select>
       </label>
-      <span aria-label="Regional defaults" title={`Time zone: ${getRegionalPreferences().timezone}; display currency preference: ${getRegionalPreferences().currency}`} style={{ color: 'white', fontSize: 11, padding: '4px' }}>{getRegionalPreferences().timezone} · {getRegionalPreferences().currency}</span>
+      <span aria-label="Regional defaults" title={`Time zone: ${regionalPreferences.timezone}; display currency preference: ${regionalPreferences.currency}; IP region is not modified by this preference`} style={{ color: 'white', fontSize: 11, padding: '4px' }}>{regionalPreferences.timezone} · {regionalPreferences.currency} · IP unchanged</span>
       <InstallPrompt locale={locale} />
       {!loggedIn && <>
         <Link to="/login" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }} >{translate('Login', locale)}</Link>
