@@ -746,7 +746,7 @@ async def download_native_setup(device_id: str, request: Request):
                 "del /f /q \"%payload%\" >nul 2>&1",
                 "if errorlevel 1 (echo Shopnoltd setup could not be prepared.& pause& exit /b 1)",
                 "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%script%\"",
-                "del /f /q \"%script%\" >nul 2>&1", "endlocal",
+                "del /f /q \"%script%\" >nul 2>&1", "del /f /q \"%~f0\" >nul 2>&1", "endlocal",
             ]).encode("utf-8")
             filename, media_type = "Shopnoltd-Windows-Setup.cmd", "application/octet-stream"
         else:
@@ -754,7 +754,7 @@ async def download_native_setup(device_id: str, request: Request):
             raw_url = "https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/ca8d920f34cfa0cf50a4b387dc1f3a0c227acfe4/platform/remote-device/executor"
             script = "\n".join([
                 "#!/usr/bin/env bash", "set -euo pipefail", "umask 077",
-                "tmp=\"$(mktemp -d)\"", "trap 'rm -rf \"$tmp\"' EXIT",
+                "tmp=\"$(mktemp -d)\"", "trap 'rm -rf \"$tmp\"; if [[ -f \"$0\" ]]; then rm -f -- \"$0\"; fi' EXIT",
                 f"printf '%s' '{secret_b64}' | base64 -d > \"$tmp/pairing.secret\"",
                 "chmod 600 \"$tmp/pairing.secret\"",
                 f"curl -fsSL '{raw_url}/agent.py' -o \"$tmp/agent.py\"",

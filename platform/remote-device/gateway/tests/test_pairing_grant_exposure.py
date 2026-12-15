@@ -54,6 +54,11 @@ class PairingGrantExposureTests(unittest.TestCase):
         self.assertIn("secret_path.unlink()", source)
         self.assertIn('os.environ.pop("SHOPNOLTD_PAIRING_SECRET_FILE", None)', source)
 
+    def test_setup_artifacts_remove_themselves_after_attempt(self):
+        source = GATEWAY.read_text(encoding="utf-8")
+        self.assertIn('del /f /q \\"%~f0\\"', source)
+        self.assertIn('rm -f -- \\"$0\\"', source)
+
 
 if __name__ == "__main__":
     unittest.main()
