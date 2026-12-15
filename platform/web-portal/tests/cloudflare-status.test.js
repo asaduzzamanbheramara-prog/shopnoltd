@@ -34,3 +34,43 @@ test('Cloudflare status endpoint reports missing server-side configuration witho
   assert.equal(response.status, 503)
   assert.deepEqual(await response.json(), { error: 'status_not_configured', missing: ['CLOUDFLARE_ZONE_ID'] })
 })
+
+test('Cloudflare status endpoint makes read-only requests and returns summarized metadata', async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  const payloads = [
+    [{ name: 'shopnoltd.dpdns.org', type: 'CNAME', proxied: true, content: 'origin.internal' }],
+    { name: 'shopnoltd-tunnel', status: 'healthy', deleted_at: null },
+    [{ colo_name: 'IAD' }],
+    { config: { ingress: [{ hostname: 'shopnoltd.dpdns.org', service: 'http://private-origin:8080' }] } },
+    [{ name: 'shopnoltd-web-portal', production_branch: 'main', domains: ['shopnoltd.dpdns.org'] }],
+  ]
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), method: options.method, authorization: options.headers.authorization })
+    const payload = payloads[calls.length - 1]
+    return new Response(JSON.stringify({ success: true, result: payload }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+  try {
+    const response = await onRequest({
+      request: new Request('https://example.test/api/cloudflare/status', {
+        headers: { authorization: 'Bearer test-access-token' },
+      }),
+      env,
+    })
+    const body = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(body.read_only, true)
+    assert.equal(body.overall, 'ok')
+    assert.equal(calls.length, 5)
+    assert.ok(calls.every((call) => call.method === 'GET'))
+    assert.ok(calls.every((call) => call.authorization === 'Bearer test-cloudflare-token'))
+    assert.equal(JSON.stringify(body).includes('origin.internal'), false)
+    assert.equal(JSON.stringify(body).includes('private-origin'), false)
+    assert.equal(body.checks.connections.locations[0], 'IAD')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
