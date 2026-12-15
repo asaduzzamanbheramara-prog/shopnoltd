@@ -75,6 +75,23 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn('session_mode:sessionMode', LEGACY_UI)
         self.assertIn('async function revokeBrowserSession(id)', LEGACY_UI)
 
+    def test_shopno_agent_extension_auto_connect_is_origin_scoped(self):
+        extension = REPO / "browser-extension"
+        manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest.get("externally_connectable", {}).get("matches"),
+            ["https://shopnoltd.dpdns.org/*"],
+        )
+        background = (extension / "background.js").read_text(encoding="utf-8")
+        popup = (extension / "popup.js").read_text(encoding="utf-8")
+        self.assertIn("chrome.runtime.onMessageExternal.addListener", background)
+        self.assertIn('origin !== "https://shopnoltd.dpdns.org"', background)
+        self.assertIn("SHOPNOLTD_AGENT_CONNECT", background)
+        self.assertIn("chrome.storage.session.set({ agentAuthToken: authToken })", background)
+        self.assertIn("chrome.permissions.request", popup)
+        self.assertIn("AGENT_EXTENSION_ID", AGENT_WORKSPACE)
+        self.assertIn("SHOPNOLTD_AGENT_CONNECT", AGENT_WORKSPACE)
+
     def test_pc1_browser_discovery_is_read_only_and_wired_end_to_end(self):
         for source in (GATEWAY, GATEWAY_CONFIGMAP):
             start = source.index("READ_ONLY_DEVICE_OPERATIONS = {")
