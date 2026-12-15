@@ -6,6 +6,8 @@ on:
       - "platform/remote-device/gateway/app.py"
       - "platform/remote-device/gateway/tests/test_pairing_grant_exposure.py"
       - "k8s/services/remote-device/ui-configmap-v2.yaml"
+      - "k8s/services/remote-device/gateway-source-configmap.yaml"
+      - "k8s/services/remote-device/deployment.yaml"
       - ".github/workflows/native-pairing-exposure.yml"
   push:
     branches: [main]
