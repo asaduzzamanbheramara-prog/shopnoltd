@@ -119,6 +119,17 @@ class DeviceAutomationExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["count"], 1)
         self.assertEqual(payload["devices"][0]["id"], "pc-1")
 
+    async def test_device_list_includes_gateway_authorized_shared_devices(self):
+        rows = [
+            {"id": "owned-pc", "owner_id": "user-a", "platform": "windows", "status": "online", "executor_enabled": True},
+            {"id": "shared-pc", "owner_id": "user-b", "shared_access": True, "platform": "windows", "status": "online", "executor_enabled": True},
+            {"id": "private-pc", "owner_id": "user-c", "platform": "windows", "status": "online", "executor_enabled": True},
+        ]
+        with mock.patch.object(main, "device_gateway_request", new=mock.AsyncMock(return_value=rows)):
+            result = await main.list_owned_devices({"sub": "user-a", "roles": []})
+        payload = __import__("json").loads(result)
+        self.assertEqual({item["id"] for item in payload["devices"]}, {"owned-pc", "shared-pc"})
+
     async def test_device_diagnostic_never_submits_without_ui_approval(self):
         request = mock.AsyncMock()
         with mock.patch.object(main, "ask_approval", new=mock.AsyncMock(return_value=False)), \
