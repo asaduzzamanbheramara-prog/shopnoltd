@@ -54,7 +54,8 @@ function connect(token) {
     authToken = token.trim();
     // Session storage survives MV3 service-worker restarts but clears with the
     // browser session. It is not exposed to content scripts.
-    chrome.storage.session.set({ agentAuthToken: authToken });
+    manualDisconnect = false;
+    chrome.storage.session.set({ agentAuthToken: authToken, manualDisconnect: false });
   }
   if (!authToken) return;
   manualDisconnect = false;
@@ -106,7 +107,8 @@ function connect(token) {
 }
 
 async function restoreConnection() {
-  const saved = await chrome.storage.session.get("agentAuthToken");
+  const saved = await chrome.storage.session.get(["agentAuthToken", "manualDisconnect"]);
+  manualDisconnect = saved.manualDisconnect === true;
   if (saved.agentAuthToken && !manualDisconnect) connect(saved.agentAuthToken);
 }
 
@@ -265,9 +267,15 @@ chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
     reply({ status: "invalid_token" });
     return false;
   }
-  connect(token);
-  reply({ status: "connecting" });
-  return false;
+  chrome.storage.session.get("manualDisconnect").then(({ manualDisconnect: disabled }) => {
+    if (disabled === true) {
+      reply({ status: "disconnected" });
+      return;
+    }
+    connect(token);
+    reply({ status: "connecting" });
+  });
+  return true;
 });
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -275,6 +283,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m.type === "connect") { connect(m.token); reply({ status: "connecting" }); }
   else if (m.type === "disconnect") {
     manualDisconnect = true;
+    chrome.storage.session.set({ manualDisconnect: true });
     authToken = null;
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = null;
