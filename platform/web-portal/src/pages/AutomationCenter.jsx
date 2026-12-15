@@ -422,7 +422,7 @@ export default function AutomationCenter() {
           <Link to="/platforms" style={{ fontWeight: 700, fontSize: 13 }}>Browse provider catalogue →</Link>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(235px, 1fr))', gap: 12 }}>
-          {[...modules].sort((x,y)=>x.title.localeCompare(y.title,undefined,{sensitivity:'base',numeric:true})).map(item => {
+          {[...modules].sort((x,y)=>x.title.localeCompare(y.title,locale,{sensitivity:'base',numeric:true})).map(item => {
             const Icon = item.icon
             return <Link key={item.title} to={item.to} style={{ ...panel, color: 'inherit', textDecoration: 'none', display: 'flex', gap: 12, alignItems: 'flex-start' }}>
               <Icon size={20} color="#2563eb" style={{ flex: '0 0 auto', marginTop: 2 }} />
