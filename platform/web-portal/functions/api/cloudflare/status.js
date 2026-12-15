@@ -99,7 +99,9 @@ export async function onRequest({ request, env }) {
     } else if (names[index] === 'tunnel') {
       result.checks.tunnel = { status: 'ok', name: value?.name || null, status_detail: value?.status || null, deleted_at: value?.deleted_at || null }
     } else if (names[index] === 'connections') {
-      result.checks.connections = { status: 'ok', active_connections: Array.isArray(value) ? value.length : 0, locations: [...new Set((Array.isArray(value) ? value : []).map((item) => item.colo_name).filter(Boolean))] }
+      const connections = (Array.isArray(value) ? value : []).flatMap((connector) => Array.isArray(connector.conns) ? connector.conns : [])
+      const active = connections.filter((connection) => connection.is_pending_reconnect !== true)
+      result.checks.connections = { status: 'ok', connectors: Array.isArray(value) ? value.length : 0, active_connections: active.length, locations: [...new Set(active.map((item) => item.colo_name).filter(Boolean))] }
     } else if (names[index] === 'ingress_config') {
       const ingress = value?.config?.ingress || []
       result.checks.ingress_config = { status: 'ok', ingress_rules: ingress.length, hostnames: [...new Set(ingress.map((item) => item.hostname).filter(Boolean))] }
