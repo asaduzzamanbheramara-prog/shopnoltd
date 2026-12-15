@@ -41,7 +41,7 @@ test('Cloudflare status endpoint makes read-only requests and returns summarized
   const payloads = [
     [{ name: 'shopnoltd.dpdns.org', type: 'CNAME', proxied: true, content: 'origin.internal' }],
     { name: 'shopnoltd-tunnel', status: 'healthy', deleted_at: null },
-    [{ colo_name: 'IAD' }],
+    [{ conns: [{ colo_name: 'IAD', is_pending_reconnect: false }, { colo_name: 'DFW', is_pending_reconnect: true }] }],
     { config: { ingress: [{ hostname: 'shopnoltd.dpdns.org', service: 'http://private-origin:8080' }] } },
     [{ name: 'shopnoltd-web-portal', production_branch: 'main', domains: ['shopnoltd.dpdns.org'] }],
   ]
@@ -69,7 +69,8 @@ test('Cloudflare status endpoint makes read-only requests and returns summarized
     assert.ok(calls.every((call) => call.authorization === 'Bearer test-cloudflare-token'))
     assert.equal(JSON.stringify(body).includes('origin.internal'), false)
     assert.equal(JSON.stringify(body).includes('private-origin'), false)
-    assert.equal(body.checks.connections.locations[0], 'IAD')
+    assert.equal(body.checks.connections.active_connections, 1)
+    assert.deepEqual(body.checks.connections.locations, ['IAD'])
   } finally {
     globalThis.fetch = originalFetch
   }
