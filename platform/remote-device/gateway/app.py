@@ -882,6 +882,7 @@ async def executor_job_result(
 # ------------------------------------------------------------
 
 READ_ONLY_DEVICE_OPERATIONS = {
+    "browser.discovery",
     "system.info",
     "windows.info",
     "wsl.info",
