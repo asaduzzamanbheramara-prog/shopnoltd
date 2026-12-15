@@ -199,6 +199,27 @@ class GitHubWriteApprovalApiTests(unittest.TestCase):
         )
         self.assertEqual(valid.path, "docs/release notes/বাংলা.md")
 
+    def test_read_only_github_file_rejects_unsafe_paths_before_network_access(self):
+        async def run():
+            db = _FakeDB(self.connection)
+            client = _FakeGitHubClient()
+            with patch.object(connections, "decrypt_secret", return_value="test-token"), patch.object(
+                connections.httpx, "AsyncClient", return_value=client
+            ):
+                with self.assertRaises(HTTPException) as raised:
+                    await connections.github_file(
+                        self.connection_id,
+                        "owner/repo",
+                        "../outside",
+                        None,
+                        self.user,
+                        db,
+                    )
+            self.assertEqual(raised.exception.status_code, 400)
+            self.assertEqual(client.put_calls, [])
+
+        asyncio.run(run())
+
     def test_modified_operation_has_a_different_digest(self):
         original = self._approval_request()
         modified = connections.GithubWriteApprovalRequest(
