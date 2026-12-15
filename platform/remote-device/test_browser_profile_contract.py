@@ -10,6 +10,8 @@ MANIFEST = json.loads((ROOT / "platform-support.json").read_text(encoding="utf-8
 COMPATIBILITY = (ROOT / "PLATFORM-COMPATIBILITY.md").read_text(encoding="utf-8")
 DEVICES_UI = (REPO / "platform/web-portal/src/pages/Devices.jsx").read_text(encoding="utf-8")
 INTEGRATION = (ROOT / "BROWSER-SESSION-INTEGRATION.md").read_text(encoding="utf-8")
+AGENT_WORKSPACE = (REPO / "platform/web-portal/src/pages/AgentWorkspace.jsx").read_text(encoding="utf-8")
+AUTOMATION_CENTER = (REPO / "platform/web-portal/src/pages/AutomationCenter.jsx").read_text(encoding="utf-8")
 GATEWAY = (ROOT / "gateway/app.py").read_text(encoding="utf-8")
 GATEWAY_CONFIGMAP = (REPO / "k8s/services/remote-device/gateway-source-configmap.yaml").read_text(encoding="utf-8")
 REGISTRY_CONFIGMAP = (REPO / "k8s/services/remote-device/registry-configmap-v4.yaml").read_text(encoding="utf-8")
@@ -72,6 +74,17 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn('Unlimited while the extension is active', LEGACY_UI)
         self.assertIn('session_mode:sessionMode', LEGACY_UI)
         self.assertIn('async function revokeBrowserSession(id)', LEGACY_UI)
+
+    def test_pc1_browser_discovery_is_read_only_and_wired_end_to_end(self):
+        for source in (GATEWAY, GATEWAY_CONFIGMAP):
+            start = source.index("READ_ONLY_DEVICE_OPERATIONS = {")
+            end = source.index("\n}", start)
+            self.assertIn('"browser.discovery"', source[start:end])
+        self.assertIn('"browser.discovery"', AGENT_WORKSPACE)
+        self.assertIn("DIAGNOSTIC_OPERATIONS", AUTOMATION_CENTER)
+        self.assertIn("browser.discovery", AUTOMATION_CENTER)
+        self.assertIn("supportsBrowserDiscovery = selectedPlatform === 'windows'", AUTOMATION_CENTER)
+        self.assertIn('"automation_ready": False', (ROOT / "executor/agent.py").read_text(encoding="utf-8"))
 
     def test_future_integration_requires_separate_auth_and_consent(self):
         self.assertIn("derive ownership from the verified identity", INTEGRATION)
