@@ -16,7 +16,8 @@ class PairingGrantExposureTests(unittest.TestCase):
         handler = source[start:end]
         self.assertIn("await verify_user(request, bearer_token=access_token)", handler)
         self.assertIn('request.headers.get("Origin"', handler)
-        self.assertIn('registry_control_request("POST"', handler)
+        self.assertIn('f"/api/devices/{device_id}/pairing"', handler)
+        self.assertIn('parse_json=True', handler)
         self.assertIn("Content-Disposition", handler)
         self.assertIn('"Cache-Control": "no-store', handler)
         self.assertIn("base64.b64encode(secret.encode())", handler)
