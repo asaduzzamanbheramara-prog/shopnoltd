@@ -34,11 +34,23 @@ function isSafeSuffix(suffix) {
   });
 }
 
-function responseHeaders(upstreamHeaders) {
+function responseHeaders(upstreamHeaders, publicOrigin) {
   const headers = new Headers();
   for (const [name, value] of upstreamHeaders) {
     const lower = name.toLowerCase();
     if (lower === "set-cookie" || HOP_BY_HOP_HEADERS.has(lower)) continue;
+    if (lower === "location") {
+      try {
+        const location = new URL(value, API_ORIGIN);
+        if (location.origin === API_ORIGIN) {
+          location.host = new URL(publicOrigin).host;
+          headers.set(name, location.toString());
+          continue;
+        }
+      } catch {
+        // Preserve an upstream Location value that is not a valid URL.
+      }
+    }
     headers.set(name, value);
   }
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
@@ -83,7 +95,7 @@ export async function onRequest({ request }) {
     return new Response(request.method === "HEAD" ? null : result.body, {
       status: result.status,
       statusText: result.statusText,
-      headers: responseHeaders(result.headers),
+      headers: responseHeaders(result.headers, incoming.origin),
     });
   } catch {
     return new Response("Editorial API temporarily unavailable.", {
