@@ -1,6 +1,6 @@
 # Cloudflare Pages read-only status endpoint
 
-The portal build copies `public/functions/**` into the Pages build output. Cloudflare Pages deploys the output directory with its Functions bundle, exposing:
+The Function lives in the Pages project root at `functions/**`, alongside the static build output `dist/`. Cloudflare requires the Functions directory at the project root, not inside the static asset directory. Cloudflare Pages deploys the output directory with its Functions bundle, exposing:
 
 - `GET /api/cloudflare/status`
 
