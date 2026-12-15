@@ -527,7 +527,9 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
 
 
 async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
-    if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
+    # Prefer the user's explicitly paired browser extension when it is connected.
+    # Fall back to the isolated Chromium worker only when no extension is present.
+    if user in extensions or (BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT):
         return await _extension_browser_action(user, ui, args)
     session = await _get_browser_session(user)
     page = session["page"]
@@ -969,21 +971,29 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
 
 
 def browser_connection_status(user: str) -> dict:
-    """Report verified browser runtime readiness, not merely a configured mode."""
+    """Report the transport that browser_action will actually use for this user."""
     extension_connected = user in extensions
-    isolated_browser = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
-    if isolated_browser:
+    isolated_configured = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    if extension_connected:
+        # The paired desktop browser takes precedence over the isolated worker.
+        runtime_status = "ready"
+        available = True
+        runtime_error = None
+        backend = "extension"
+    elif isolated_configured:
         user_state = browser_runtime_state.get(user) or {"status": "unverified", "error": None}
         runtime_status = str(user_state.get("status") or "unverified")
         available = runtime_status == "ready"
         runtime_error = user_state.get("error")
+        backend = "isolated"
     else:
-        runtime_status = "ready" if extension_connected else "unavailable"
-        available = extension_connected
+        runtime_status = "unavailable"
+        available = False
         runtime_error = None
+        backend = "extension"
     return {
         "extension_connected": extension_connected,
-        "browser_backend": "isolated" if isolated_browser else "extension",
+        "browser_backend": backend,
         "browser_transport_available": available,
         "browser_runtime_status": runtime_status,
         "browser_runtime_error": runtime_error,
