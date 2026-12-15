@@ -318,3 +318,21 @@ class PerUserBrowserRuntimeIsolationTests(unittest.TestCase):
             self.assertTrue(main.browser_connection_status("user-a")["browser_transport_available"])
             self.assertFalse(main.browser_connection_status("user-b")["browser_transport_available"])
             self.assertEqual(main.browser_connection_status("user-b")["browser_runtime_error"], "BrowserType")
+
+class BrowserSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_closing_session_clears_verified_readiness(self):
+        user = "browser-user"
+        context = mock.AsyncMock()
+        browser = mock.AsyncMock()
+        playwright = mock.AsyncMock()
+        main.browser_sessions[user] = {"context": context, "browser": browser, "playwright": playwright}
+        main.browser_runtime_state[user] = {"status": "ready", "error": None}
+        await main.browser_semaphore.acquire()
+        try:
+            await main.close_browser_session(user)
+            self.assertNotIn(user, main.browser_sessions)
+            self.assertEqual(main.browser_runtime_state[user]["status"], "unverified")
+        finally:
+            if user in main.browser_sessions:
+                main.browser_sessions.pop(user, None)
+                main.browser_semaphore.release()
