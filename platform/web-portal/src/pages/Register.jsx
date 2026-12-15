@@ -101,7 +101,7 @@ export default function Register() {
       <section style={card} aria-labelledby="register-title">
         <div style={{ display: 'grid', placeItems: 'center', width: 48, height: 48, marginBottom: 20, borderRadius: 14, background: '#e0f2fe', color: '#0369a1' }}><UserRoundPlus size={25} aria-hidden="true" /></div>
         <h1 id="register-title" style={{ margin: 0, fontSize: 'clamp(25px, 5vw, 30px)', lineHeight: 1.2, letterSpacing: '-0.04em', overflowWrap: 'anywhere' }}>{translate('Create your Shopnoltd account', locale)}</h1>
-        <p style={{ margin: '12px 0 24px', color: '#64748b', fontSize: 14, lineHeight: 1.65 }}>{translate('Create an account with Shopnoltd', locale) + (PROVIDERS.length ? ' or use an enabled social provider.' : '.')}</p>
+        <p style={{ margin: '12px 0 24px', color: '#64748b', fontSize: 14, lineHeight: 1.65 }}>{translate('Create an account with Shopnoltd', locale) + (PROVIDERS.length ? ' {translate('or use an enabled social provider.', locale)}' : '.')}</p>
         <button type="button" onClick={startLocalSignup} style={primary}><UserRoundPlus size={18} aria-hidden="true" /> {translate('Register with Shopnoltd', locale)}</button>
         {PROVIDERS.length > 0 && <>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '23px 0', color: '#94a3b8', fontSize: 11, fontWeight: 700, letterSpacing: '0.12em' }}><span style={{ flex: 1, height: 1, background: '#e2e8f0' }} /> {translate('OR CONTINUE WITH', locale)} <span style={{ flex: 1, height: 1, background: '#e2e8f0' }} /></div>
@@ -112,9 +112,9 @@ export default function Register() {
             </button>)}
           </div>
         </>}
-        <p style={{ margin: '25px 0 0', paddingTop: 20, borderTop: '1px solid #f1f5f9', textAlign: 'center', color: '#64748b', fontSize: 13 }}>{translate('Already have an account?', locale)} <a href="/login" style={{ color: '#0369a1', fontWeight: 650, textDecoration: 'none' }}{translate('Sign in', locale)}</a></p>
+        <p style={{ margin: '25px 0 0', paddingTop: 20, borderTop: '1px solid #f1f5f9', textAlign: 'center', color: '#64748b', fontSize: 13 }}>{translate('Already have an account?', locale)} <a href="/login" style={{ color: '#0369a1', fontWeight: 650, textDecoration: 'none' }}>{translate('Sign in', locale)}</a></p>
       </section>
-      <p style={{ margin: '14px auto 0', maxWidth: 420, textAlign: 'center', color: '#94a3b8', fontSize: 11, lineHeight: 1.6 }}>{translate("By creating an account, you agree to Shopnoltd's", locale)} <a href="/terms" style={{ color: '#64748b', textDecoration: 'underline' }}{translate('Terms', locale)}</a> and <a href="/privacy" style={{ color: '#64748b', textDecoration: 'underline' }}{translate('Privacy Policy', locale)}</a>.</p>
+      <p style={{ margin: '14px auto 0', maxWidth: 420, textAlign: 'center', color: '#94a3b8', fontSize: 11, lineHeight: 1.6 }}>{translate("By creating an account, you agree to Shopnoltd's", locale)} <a href="/terms" style={{ color: '#64748b', textDecoration: 'underline' }}>{translate('Terms', locale)}</a> and <a href="/privacy" style={{ color: '#64748b', textDecoration: 'underline' }}>{translate('Privacy Policy', locale)}</a>.</p>
     </main>
   )
 }
