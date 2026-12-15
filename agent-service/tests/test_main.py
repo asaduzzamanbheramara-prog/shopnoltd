@@ -21,25 +21,69 @@ class AgentRouteTests(unittest.TestCase):
 
 
 class BrowserConnectionStatusTests(unittest.TestCase):
-    def test_extension_fallback_is_not_reported_ready_until_paired(self):
+    def test_extension_fallback_requires_a_live_connected_socket(self):
+        from starlette.websockets import WebSocketState
+
         with mock.patch.object(main, "BROWSER_MODE", "cdp"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
             main.extensions.pop("user-a", None)
-            self.assertEqual(
-                main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "extension", "browser_transport_available": False},
-            )
-            with mock.patch.dict(main.extensions, {"user-a": object()}):
-                self.assertEqual(
-                    main.browser_connection_status("user-a"),
-                    {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
-                )
+            self.assertFalse(main.browser_connection_status("user-a")["browser_transport_available"])
+            disconnected = mock.Mock()
+            disconnected.client_state = WebSocketState.DISCONNECTED
+            with mock.patch.dict(main.extensions, {"user-a": disconnected}):
+                self.assertFalse(main.browser_connection_status("user-a")["browser_transport_available"])
+            connected = mock.Mock()
+            connected.client_state = WebSocketState.CONNECTED
+            with mock.patch.dict(main.extensions, {"user-a": connected}):
+                status = main.browser_connection_status("user-a")
+                self.assertTrue(status["extension_connected"])
+                self.assertEqual(status["browser_backend"], "extension")
+                self.assertTrue(status["browser_transport_available"])
 
-    def test_isolated_browser_backend_does_not_require_extension(self):
+    def test_configured_cdp_endpoint_without_live_session_is_not_ready(self):
+        with mock.patch.object(main, "BROWSER_MODE", "cdp"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", "wss://browser.example/cdp"):
+            main.browser_sessions.pop("user-a", None)
+            self.assertFalse(main.browser_connection_status("user-a")["browser_transport_available"])
+
+    def test_local_browser_requires_an_actual_connected_session(self):
         with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
-            self.assertEqual(
-                main.browser_connection_status("user-a"),
-                {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
+            main.browser_sessions.pop("user-a", None)
+            self.assertFalse(main.browser_connection_status("user-a")["browser_transport_available"])
+            browser = mock.Mock()
+            browser.is_connected.return_value = True
+            with mock.patch.dict(main.browser_sessions, {"user-a": {"browser": browser}}):
+                status = main.browser_connection_status("user-a")
+                self.assertEqual(status["browser_backend"], "isolated")
+                self.assertTrue(status["browser_transport_available"])
+
+
+class BrowserExtensionDisconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_disconnected_extension_fails_closed(self):
+        from starlette.websockets import WebSocketState
+
+        extension = mock.AsyncMock()
+        extension.client_state = WebSocketState.DISCONNECTED
+        pending_before = dict(main.pending)
+        with mock.patch.dict(main.extensions, {"disconnect-user": extension}):
+            result = await main._extension_browser_action(
+                "disconnect-user", mock.AsyncMock(), {"action": "screenshot"}
             )
+        self.assertIn("No live approved browser extension", result)
+        extension.send_json.assert_not_awaited()
+        self.assertEqual(main.pending, pending_before)
+
+    async def test_send_time_disconnect_cleans_pending_request(self):
+        from starlette.websockets import WebSocketState
+
+        extension = mock.AsyncMock()
+        extension.client_state = WebSocketState.CONNECTED
+        extension.send_json.side_effect = RuntimeError("socket closed")
+        pending_before = dict(main.pending)
+        with mock.patch.dict(main.extensions, {"disconnect-user": extension}):
+            result = await main._extension_browser_action(
+                "disconnect-user", mock.AsyncMock(), {"action": "screenshot"}
+            )
+        self.assertIn("browser extension disconnected", result)
+        self.assertEqual(main.pending, pending_before)
 
 
 class BrowserArgumentTests(unittest.TestCase):

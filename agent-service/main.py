@@ -25,6 +25,7 @@ import httpx
 from manus import create_manus_task, manus_configured
 from playwright.async_api import async_playwright
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
 from fastapi.responses import RedirectResponse
 from browser_config import build_catalog, normalize_config
 from jose import JWTError, jwt
@@ -378,15 +379,17 @@ async def close_browser_session(user: str) -> None:
 
 async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str:
     ws = extensions.get(user)
-    if not ws:
-        return "Isolated browser is not configured and no approved browser extension is connected."
+    if not ws or getattr(ws, "client_state", None) != WebSocketState.CONNECTED:
+        return "No live approved browser extension is connected."
     rid = uuid.uuid4().hex
     fut = asyncio.get_running_loop().create_future(); pending[rid] = fut
-    await ws.send_json({"id": rid, **args})
     try:
+        await ws.send_json({"id": rid, **args})
         res = await asyncio.wait_for(fut, timeout=60)
     except asyncio.TimeoutError:
         return "browser action timed out"
+    except (WebSocketDisconnect, RuntimeError) as exc:
+        return f"browser extension disconnected: {str(exc)[:160]}"
     finally:
         pending.pop(rid, None)
     res.pop("id", None)
@@ -408,7 +411,15 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
 async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
     if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
         return await _extension_browser_action(user, ui, args)
-    session = await _get_browser_session(user)
+    try:
+        session = await _get_browser_session(user)
+    except Exception as exc:
+        # A configured CDP URL is not proof that the browser is reachable.
+        # Fall back only to this user's authenticated, live extension socket.
+        ws = extensions.get(user)
+        if BROWSER_MODE == "cdp" and ws and getattr(ws, "client_state", None) == WebSocketState.CONNECTED:
+            return await _extension_browser_action(user, ui, args)
+        raise RuntimeError(f"isolated browser unavailable: {str(exc)[:200]}") from exc
     page = session["page"]
     stream_task = session.get("stream_task")
     if not stream_task or stream_task.done():
@@ -805,13 +816,27 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
 
 
 def browser_connection_status(user: str) -> dict:
-    """Report browser transport separately from the authenticated Agent UI socket."""
-    extension_connected = user in extensions
-    isolated_browser = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    """Report a live browser transport, not merely a configured backend."""
+    extension_socket = extensions.get(user)
+    extension_connected = bool(
+        extension_socket
+        and getattr(extension_socket, "client_state", None) == WebSocketState.CONNECTED
+    )
+    isolated_configured = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    session = browser_sessions.get(user)
+    isolated_connected = False
+    if session:
+        try:
+            isolated_connected = bool(session["browser"].is_connected())
+        except Exception:
+            isolated_connected = False
+    # Extension fallback is usable only in CDP mode, matching browser_action routing.
+    extension_fallback = extension_connected and BROWSER_MODE == "cdp"
+    use_extension = extension_fallback and not isolated_connected
     return {
         "extension_connected": extension_connected,
-        "browser_backend": "isolated" if isolated_browser else "extension",
-        "browser_transport_available": isolated_browser or extension_connected,
+        "browser_backend": "extension" if use_extension or not isolated_configured else "isolated",
+        "browser_transport_available": isolated_connected or extension_fallback,
     }
 
 
