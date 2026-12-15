@@ -661,7 +661,17 @@ async def llm_with_failover(
 
     if not candidates:
         if requested_model == "auto":
-            raise RuntimeError("No healthy free model is currently available. Enable a free-tier model in AI Models or try again later.")
+            if not any(item.get("free_tier") is True for item in catalog):
+                raise RuntimeError(
+                    "Auto mode has no free-tier model enabled in the connected model catalog. "
+                    "Select a Manual model to continue; provider usage may be billable. "
+                    "To enable Auto, verify the provider account's free-tier generation access "
+                    "for that exact model, then mark it free-tier eligible in AI Models."
+                )
+            raise RuntimeError(
+                "All eligible free-tier models are currently unavailable or cooling down. "
+                "Try again shortly or select a Manual model; provider usage may be billable."
+            )
         raise RuntimeError("The selected model and all eligible free fallback models are unavailable.")
 
     last_error: Exception | None = None
