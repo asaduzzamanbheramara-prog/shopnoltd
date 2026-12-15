@@ -280,6 +280,7 @@ async def list_owned_devices(claims: dict) -> str:
             "executor_enabled": item.get("executor_enabled") is True,
             "last_seen": item.get("last_seen"),
             "meshcentral_linked": bool(item.get("meshcentral_node_id")),
+            "access": "owner" if item.get("owner_id") == subject else "shared_view_only",
         })
     return json.dumps({"devices": visible, "count": len(visible)}, ensure_ascii=False)[:8000]
 
@@ -309,6 +310,15 @@ async def run_device_diagnostic(claims: dict, ui: WebSocket, device_id: str, ope
         raise ValueError("a valid device ID is required")
     if operation not in DEVICE_READ_ONLY_OPERATIONS:
         raise ValueError("operation is not in the fixed read-only allowlist")
+    # Shared devices are visible in the device list but the gateway job API is owner/admin-only.
+    devices = await device_gateway_request(claims, "GET", "/api/devices")
+    if not isinstance(devices, list):
+        raise RuntimeError("device gateway returned an unexpected device list")
+    subject = str(claims.get("sub") or "")
+    is_admin = "platform_admin" in set(claims.get("roles") or [])
+    device = next((item for item in devices if isinstance(item, dict) and str(item.get("id") or "") == device_id), None)
+    if device is None or (not is_admin and device.get("owner_id") != subject):
+        return "This device is not owned by your account for automation. Shared devices are view-only."
     approval = {"device_id": device_id, "operation": operation, "mode": "read-only"}
     if not await ask_approval(ui, "device_diagnostic", approval):
         return "User denied the read-only device diagnostic; no job was submitted."
