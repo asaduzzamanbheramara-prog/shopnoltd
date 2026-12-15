@@ -137,6 +137,17 @@ jobs:
       - name: Verify browser discovery gateway and UI contract
         working-directory: ${{ github.workspace }}
         run: python platform/remote-device/test_browser_profile_contract.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Shopno Agent extension auto-connect scripts
+        working-directory: ${{ github.workspace }}
+        run: |
+          node --check browser-extension/background.js
+          node --check browser-extension/popup.js
+          node -e "const m=JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json','utf8')); if(m.manifest_version!==3 || !m.externally_connectable?.matches?.includes('https://shopnoltd.dpdns.org/*') || !m.host_permissions?.includes('https://agent.shopnoltd.dpdns.org/*')) process.exit(1)"
+          grep -Fq 'chrome.runtime.onMessageExternal.addListener' browser-extension/background.js
+          grep -Fq 'SHOPNOLTD_AGENT_CONNECT' platform/web-portal/src/pages/AgentWorkspace.jsx
 
 
   agent-mcp-bridge-tests:
