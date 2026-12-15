@@ -1,4 +1,6 @@
+import asyncio
 import os
+import socket
 import tempfile
 import unittest
 from unittest import mock
@@ -61,6 +63,25 @@ class BrowserArgumentTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 main.validate_public_http_url(url)
 
+    def test_resolves_hostname_and_rejects_any_non_global_dns_answer(self):
+        answers = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fd00::8", 443, 0, 0)),
+        ]
+        with mock.patch("main.socket.getaddrinfo", return_value=answers):
+            with self.assertRaisesRegex(ValueError, "private and non-global"):
+                main.validate_public_http_url("https://mixed.example/")
+
+    def test_resolves_hostname_and_accepts_public_dns_answers(self):
+        answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        with mock.patch("main.socket.getaddrinfo", return_value=answers):
+            self.assertEqual(main.validate_public_http_url("https://example.com/"), "https://example.com/")
+
+    def test_rejects_hostname_when_dns_resolution_fails(self):
+        with mock.patch("main.socket.getaddrinfo", side_effect=socket.gaierror("no answer")):
+            with self.assertRaisesRegex(ValueError, "DNS could not be safely resolved"):
+                main.validate_public_http_url("https://unresolvable.example/")
+
     def test_requires_selector_for_wait_for(self):
         with self.assertRaisesRegex(ValueError, "selector required"):
             main.clean_browser_args({"action": "wait_for"})
@@ -74,6 +95,71 @@ class BrowserArgumentTests(unittest.TestCase):
     def test_rejects_unknown_browser_action(self):
         with self.assertRaisesRegex(ValueError, "unknown browser action"):
             main.clean_browser_args({"action": "download_all_secrets"})
+
+
+class BrowserDnsEgressTests(unittest.IsolatedAsyncioTestCase):
+    async def test_browser_route_aborts_private_dns_destination(self):
+        class Request:
+            url = "https://redirected.example/private"
+
+        class Route:
+            request = Request()
+            aborted = False
+            continued = False
+
+            async def abort(self, reason):
+                self.aborted = True
+
+            async def continue_(self):
+                self.continued = True
+
+        answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 443))]
+        route = Route()
+        with mock.patch("main.socket.getaddrinfo", return_value=answers):
+            await main.guard_browser_request(route)
+        self.assertTrue(route.aborted)
+        self.assertFalse(route.continued)
+
+    async def test_browser_route_fails_closed_when_dns_validation_times_out(self):
+        class Request:
+            url = "https://slow-dns.example/"
+
+        class Route:
+            request = Request()
+            aborted = False
+            continued = False
+
+            async def abort(self, reason):
+                self.aborted = True
+
+            async def continue_(self):
+                self.continued = True
+
+        route = Route()
+        with mock.patch("main.asyncio.to_thread", side_effect=asyncio.TimeoutError):
+            await main.guard_browser_request(route)
+        self.assertTrue(route.aborted)
+        self.assertFalse(route.continued)
+
+    async def test_browser_route_aborts_non_http_scheme(self):
+        class Request:
+            url = "file:///etc/passwd"
+
+        class Route:
+            request = Request()
+            aborted = False
+            continued = False
+
+            async def abort(self, reason):
+                self.aborted = True
+
+            async def continue_(self):
+                self.continued = True
+
+        route = Route()
+        await main.guard_browser_request(route)
+        self.assertTrue(route.aborted)
+        self.assertFalse(route.continued)
 
 
 class ModelFailoverTests(unittest.TestCase):

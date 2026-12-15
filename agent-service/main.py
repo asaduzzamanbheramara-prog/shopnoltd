@@ -18,7 +18,7 @@ UI protocol (client -> server):
   {"type":"auth","token"}                  first message; may be re-sent any time to extend the session
   {"goal":"...","model":"claude-sonnet"}   start a task
 """
-import asyncio, base64, ipaddress, json, os, re, time, uuid
+import asyncio, base64, ipaddress, json, os, re, socket, time, uuid
 from collections import deque
 from urllib.parse import urlparse
 import httpx
@@ -252,12 +252,39 @@ def validate_public_http_url(raw: str) -> str:
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".svc", ".cluster.local")):
         raise ValueError("private and local destinations are blocked")
     try:
-        address = ipaddress.ip_address(host)
+        addresses = {ipaddress.ip_address(host)}
     except ValueError:
-        address = None
-    if address is not None and not address.is_global:
+        try:
+            answers = socket.getaddrinfo(
+                host,
+                parsed.port or (443 if parsed.scheme == "https" else 80),
+                type=socket.SOCK_STREAM,
+            )
+            addresses = {ipaddress.ip_address(answer[4][0]) for answer in answers}
+        except (OSError, ValueError):
+            raise ValueError("destination DNS could not be safely resolved")
+    if not addresses or any(not address.is_global for address in addresses):
         raise ValueError("private and non-global IP destinations are blocked")
     return raw
+
+
+async def guard_browser_request(route) -> None:
+    """Reject unsafe schemes and destinations on every intercepted browser request."""
+    request_url = route.request.url
+    if urlparse(request_url).scheme.lower() not in ("http", "https"):
+        await route.abort("blockedbyclient")
+        return
+    try:
+        # DNS resolution is blocking; keep it off the event loop so a slow
+        # resolver cannot stall unrelated authenticated browser sessions.
+        await asyncio.wait_for(
+            asyncio.to_thread(validate_public_http_url, request_url),
+            timeout=5,
+        )
+    except (ValueError, asyncio.TimeoutError, OSError):
+        await route.abort("blockedbyclient")
+        return
+    await route.continue_()
 
 
 def clean_browser_args(args: dict) -> dict:
@@ -302,6 +329,7 @@ async def _get_browser_session(user: str) -> dict:
         context = await browser.new_context(
             accept_downloads=True,
             viewport={"width": 1440, "height": 900},
+            service_workers="block",
             locale=browser_config["locale"].replace("_", "-"),
             timezone_id=browser_config["timezone"],
             geolocation=(
@@ -311,6 +339,8 @@ async def _get_browser_session(user: str) -> dict:
         )
         if browser_config["geolocation_enabled"]:
             await context.grant_permissions(["geolocation"])
+        # Apply validation to navigations, redirects, and subresources.
+        await context.route("**/*", guard_browser_request)
         page = await context.new_page()
         session = {"playwright": playwright, "browser": browser, "context": context, "page": page}
         browser_sessions[user] = session
