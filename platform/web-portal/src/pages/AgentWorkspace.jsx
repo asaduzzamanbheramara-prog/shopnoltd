@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, Check, FileText, RefreshCw, Send, X, Plus, Globe, Code2, Terminal, HardDrive, ArrowLeftRight, ShieldCheck } from 'lucide-react'
+import { Bot, Check, FileText, RefreshCw, Send, X, Plus, Globe, Code2, Terminal, HardDrive, ArrowLeftRight, ShieldCheck, Monitor } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
@@ -614,6 +614,7 @@ export default function AgentWorkspace() {
         <button type="button" className="shopno-agent-sidebtn" aria-label="Agent browser" title="Agent browser" aria-current={workspaceMode==='agent'} onClick={()=>setWorkspaceMode('agent')}><Globe size={16}/><span>Agent browser</span></button>
         <button type="button" className="shopno-agent-sidebtn" aria-label="Code workspace" title="Code workspace" aria-current={workspaceMode==='code'} onClick={()=>setWorkspaceMode('code')}><Code2 size={16}/><span>Code workspace</span></button>
         <button type="button" className="shopno-agent-sidebtn" aria-label="Command runner" title="Command runner" aria-current={workspaceMode==='terminal'} onClick={()=>setWorkspaceMode('terminal')}><Terminal size={16}/><span>Command runner</span></button>
+        <button type="button" className="shopno-agent-sidebtn" aria-label="Connected devices" title="Connected devices" aria-current={workspaceMode==='devices'} onClick={()=>setWorkspaceMode('devices')}><Monitor size={16}/><span>My devices</span></button>
         <button type="button" className="shopno-agent-sidebtn" aria-label="RAM and storage optimizer" title="RAM &amp; Storage Optimizer" aria-current={workspaceMode==='resources'} onClick={()=>setWorkspaceMode('resources')}><HardDrive size={16}/><span>RAM &amp; Storage</span></button>
         <div style={{marginTop:'auto',padding:'10px 9px',fontSize:11,lineHeight:1.5,color:'#64748b'}}>Secure workspace<br/>Per-user session</div>
       </aside>
@@ -739,7 +740,8 @@ export default function AgentWorkspace() {
 
       <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '14px max(18px, calc((100% - 820px) / 2))' }}>
         {workspaceMode === 'resources' && <ResourceOptimizer />}
-        {workspaceMode !== 'resources' && <>
+        {workspaceMode === 'devices' && <div style={{padding:'14px 0 20px'}}><div style={{maxWidth:980,margin:'0 auto 12px',display:'flex',gap:10,alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'}}><div><h2 style={{margin:'0 0 4px',fontSize:18,color:'#111827'}}>My connected devices</h2><p style={{margin:0,fontSize:12,color:'#64748b'}}>Choose an enrolled, online device to run approved read-only diagnostics. Pairing and device control remain separately permissioned.</p></div><a href='/devices' style={{...smallBtn,textDecoration:'none',display:'inline-flex',alignItems:'center'}}>Add / pair device</a></div><RemoteDiagnostics /></div>}
+        {workspaceMode !== 'resources' && workspaceMode !== 'devices' && <>
         {(workspaceMode === 'code' || workspaceMode === 'terminal') && <div style={{ padding: '8px 0 20px' }}><LiveCodeRunner terminal={workspaceMode === 'terminal'} />{workspaceMode === 'terminal' && <RemoteDiagnostics />}</div>}
         {workspaceMode !== 'agent' && <div style={{fontSize:12,color:'#64748b',margin:'0 auto 12px',maxWidth:820}}>You are in {workspaceMode === 'code' ? 'Code workspace' : 'Command runner'} mode. Task execution remains subject to the connected Agent backend capabilities and approval policy.</div>}
         {!items.length && (
