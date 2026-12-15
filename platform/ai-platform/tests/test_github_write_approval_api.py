@@ -11,6 +11,7 @@ import uuid
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.api import connections
 
@@ -175,6 +176,28 @@ class GitHubWriteApprovalApiTests(unittest.TestCase):
             self.assertEqual(client.put_calls, [])
 
         asyncio.run(run())
+
+    def test_write_path_must_be_normalized_and_repository_relative(self):
+        for unsafe_path in (
+            "/etc/passwd",
+            "../outside.txt",
+            "docs/../outside.txt",
+            "docs//file.txt",
+            "docs/./file.txt",
+            r"docs\\..\\outside.txt",
+            "docs/file.txt?ref=main",
+            "docs/file.txt#fragment",
+            "docs/line\nfeed.txt",
+        ):
+            with self.subTest(path=unsafe_path), self.assertRaises(ValidationError):
+                connections.GithubWriteApprovalRequest(
+                    **{**self.operation, "path": unsafe_path}
+                )
+
+        valid = connections.GithubWriteApprovalRequest(
+            **{**self.operation, "path": "docs/release notes/বাংলা.md"}
+        )
+        self.assertEqual(valid.path, "docs/release notes/বাংলা.md")
 
     def test_modified_operation_has_a_different_digest(self):
         original = self._approval_request()
