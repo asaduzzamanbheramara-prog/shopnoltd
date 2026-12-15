@@ -208,7 +208,25 @@ def operation_memory_status():
 def operation_remote_device_status():
     return http_health_checks(["https://devices.shopnoltd.dpdns.org/healthz","https://remote.shopnoltd.dpdns.org/healthz","https://remote-engine.shopnoltd.dpdns.org/healthz"])
 
-OPERATIONS={"system.info":operation_system_info,"windows.info":operation_windows_info,"wsl.info":operation_wsl_info,"k3s.info":operation_k3s_info,"k8s.pods":operation_k8s_pods,"k8s.services":operation_k8s_services,"git.status":operation_git_status,"shopnoltd.health":operation_shopnoltd_health,"disk.status":operation_disk_status,"memory.status":operation_memory_status,"remote-device.status":operation_remote_device_status}
+
+def operation_host_diagnostics():
+    """Run a fixed, read-only host command bundle; never accepts caller-supplied shell text."""
+    if platform.system().lower() == "windows":
+        windows = run([
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference='SilentlyContinue'; '=== WINDOWS MEMORY ==='; Get-CimInstance Win32_OperatingSystem | Select-Object TotalVisibleMemorySize,FreePhysicalMemory | ConvertTo-Json -Compress; '=== TOP PROCESSES ==='; Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 ProcessName,Id,WorkingSet64,CPU | ConvertTo-Json -Compress"
+        ], 15)
+        wsl = run([
+            "wsl.exe", "-d", "Ubuntu", "-u", "root", "--", "sh", "-lc",
+            "echo '=== WSL MEMORY ==='; free -h; echo '=== WSL DISK ==='; df -h /; echo '=== K3S SERVICE ==='; systemctl show k3s -p ActiveState -p SubState -p MainPID; echo '=== CONTAINERD SOCKET ==='; test -S /run/k3s/containerd/containerd.sock && echo present || echo missing; echo '=== TOP PROCESSES ==='; ps -eo pid,comm,%cpu,%mem,rss --sort=-rss | head -12; echo '=== K3S NODES ==='; k3s kubectl --request-timeout=4s get nodes -o wide"
+        ], 22)
+        return {"windows": windows, "ubuntu_wsl": wsl}
+    return run([
+        "sh", "-lc",
+        "echo '=== MEMORY ==='; free -h; echo '=== DISK ==='; df -h /; echo '=== UPTIME ==='; uptime; echo '=== TOP PROCESSES ==='; ps -eo pid,comm,%cpu,%mem,rss --sort=-rss | head -12"
+    ], 15)
+
+OPERATIONS={"system.info":operation_system_info,"windows.info":operation_windows_info,"wsl.info":operation_wsl_info,"k3s.info":operation_k3s_info,"k8s.pods":operation_k8s_pods,"k8s.services":operation_k8s_services,"git.status":operation_git_status,"shopnoltd.health":operation_shopnoltd_health,"disk.status":operation_disk_status,"memory.status":operation_memory_status,"remote-device.status":operation_remote_device_status,"host.diagnostics":operation_host_diagnostics}
 
 
 def execute(job):
