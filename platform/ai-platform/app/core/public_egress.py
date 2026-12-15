@@ -3,10 +3,10 @@ import asyncio
 import ipaddress
 import socket
 
-import aiohttp
+from aiohttp.abc import AbstractResolver
 
 
-class PublicOnlyResolver(aiohttp.abc.AbstractResolver):
+class PublicOnlyResolver(AbstractResolver):
     """Resolve once per connection and return only globally routable numeric IPs.
 
     aiohttp connects to the returned numeric address but retains the request URL's
