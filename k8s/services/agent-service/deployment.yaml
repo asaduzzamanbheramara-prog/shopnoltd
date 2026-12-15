@@ -73,8 +73,12 @@ spec:
                   name: agent-service-manus-keys
                   key: MANUS_API_KEY_5
                   optional: true
-            - name: BROWSER_WS_ENDPOINT
-              value: ws://agent-browser.shopno-apps.svc.cluster.local:3000
+            # Run Chromium inside this isolated per-user Agent Service pod.
+            # This avoids depending on the currently unhealthy PC-1 Browserless worker.
+            - name: BROWSER_MODE
+              value: local
+            - name: BROWSER_CONCURRENCY
+              value: "1"
             - name: AI_MODEL_CATALOG_URL
               value: http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models
             - name: KEYCLOAK_ISSUER
@@ -105,8 +109,8 @@ spec:
             httpGet: {path: /health, port: http}
             initialDelaySeconds: 10
           resources:
-            requests: {cpu: 100m, memory: 128Mi}
-            limits: {cpu: 500m, memory: 512Mi}
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
