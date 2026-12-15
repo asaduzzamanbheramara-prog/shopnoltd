@@ -155,7 +155,7 @@ jobs:
           const deployment = fs.readFileSync('k8s/services/agent-service/deployment.yaml', 'utf8');
           const digest = crypto.createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest().subarray(0, 16);
           const extensionId = [...digest].map(byte => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 15))).join('');
-          const configured = deployment.match(/- name: EXTENSION_IDS\\s+value: ([a-p]{32})/);
+          const configured = deployment.match(/- name: EXTENSION_IDS\s+value: ([a-p]{32})/);
           const ui = fs.readFileSync('platform/web-portal/src/pages/AgentWorkspace.jsx', 'utf8');
           if (!configured || configured[1] !== extensionId || !ui.includes(`const AGENT_EXTENSION_ID = '${extensionId}'`)) {
             throw new Error(`Agent extension ID mismatch: manifest=${extensionId}, deployment=${configured?.[1] || 'missing'}`);
