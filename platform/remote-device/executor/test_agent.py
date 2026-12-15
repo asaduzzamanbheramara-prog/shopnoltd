@@ -122,5 +122,26 @@ class ExecutorEnrollmentTests(unittest.TestCase):
         self.assertIn('if [ "$status" -eq 78 ]; then exit 0; fi', installer)
 
 
+    def test_host_diagnostics_is_registered_as_fixed_operation(self):
+        self.assertIs(agent.OPERATIONS["host.diagnostics"], agent.operation_host_diagnostics)
+        result = agent.execute({"operation": "not-allowed"})
+        self.assertFalse(result["ok"])
+        self.assertIn("operation_not_allowed", result["error"])
+
+    def test_host_diagnostics_uses_static_argument_vectors(self):
+        with patch.object(agent.platform, "system", return_value="Windows"), patch.object(
+            agent, "run", side_effect=[
+                {"returncode": 0, "stdout": "windows", "stderr": ""},
+                {"returncode": 0, "stdout": "wsl", "stderr": ""},
+            ],
+        ) as run_command:
+            result = agent.operation_host_diagnostics()
+        self.assertEqual(result["windows"]["stdout"], "windows")
+        self.assertEqual(result["ubuntu_wsl"]["stdout"], "wsl")
+        self.assertEqual(run_command.call_count, 2)
+        for call in run_command.call_args_list:
+            self.assertIsInstance(call.args[0], list)
+
+
 if __name__ == "__main__":
     unittest.main()
