@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { tryRefresh } from '../lib/tokenRefresh'
+import { useLocale } from '../lib/i18n'
 import {
   Activity, ArrowUpRight, Bot, BriefcaseBusiness, Building2, Cloud,
   Globe2, HardDrive, Mail, Megaphone, MonitorPlay, Network,
@@ -308,6 +309,7 @@ function ComputerDiagnostics() {
 
 
 export default function AutomationCenter() {
+  const locale = useLocale()
   return (
     <main style={{ maxWidth: 1180, margin: '0 auto', padding: '28px 18px 56px', color: 'var(--text-primary, #172033)' }}>
       <header style={{ marginBottom: 22 }}>
@@ -386,7 +388,7 @@ export default function AutomationCenter() {
       </section>
 
       <section aria-label="Automation controls" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
-        {[...controls].sort((x,y)=>x.title.localeCompare(y.title,undefined,{sensitivity:'base',numeric:true})).map(item => <ActionCard key={item.title} item={item} />)}
+        {[...controls].sort((x,y)=>x.title.localeCompare(y.title,locale,{sensitivity:'base',numeric:true})).map(item => <ActionCard key={item.title} item={item} />)}
       </section>
 
 
