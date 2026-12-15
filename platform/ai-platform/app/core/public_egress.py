@@ -42,6 +42,8 @@ class PublicOnlyResolver(aiohttp.abc.AbstractResolver):
         for address in addresses:
             if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
                 address = address.ipv4_mapped
+            if isinstance(address, ipaddress.IPv6Address) and address in ipaddress.IPv6Network("64:ff9b::/96"):
+                raise OSError("NAT64 translation destinations are blocked")
             if not address.is_global:
                 raise OSError("Private and non-global IP destinations are blocked")
             normalized.add(address)
