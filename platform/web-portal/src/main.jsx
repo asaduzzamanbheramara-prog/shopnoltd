@@ -75,7 +75,7 @@ import GoogleTagLoader from './components/GoogleTagLoader'
 import GoogleTagManagerLoader from './components/GoogleTagManagerLoader'
 import ProfitOnContentAds from './components/ProfitOnContentAds'
 import { KEYCLOAK_CLIENT_ID, KEYCLOAK_REALM, KEYCLOAK_URL } from './config'
-import { getLocale, setLocale, translate } from './lib/i18n'
+import { getLocale, setLocale, translate, getRegionalPreferences, setRegionalPreferences, SUPPORTED_COUNTRIES } from './lib/i18n'
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -225,6 +225,13 @@ function Nav() {
           <option value="en">English</option><option value="bn">বাংলা</option>
         </select>
       </label>
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'white', fontSize: 13, padding: '6px 4px' }}>
+        <span>Country</span>
+        <select aria-label="Country" value={getRegionalPreferences().country} onChange={event => setRegionalPreferences({ country: event.target.value })} style={{ color: '#0f172a', background: 'white', border: '1px solid rgba(255,255,255,.65)', borderRadius: 6, padding: '6px 8px', maxWidth: 150 }}>
+          {SUPPORTED_COUNTRIES.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+        </select>
+      </label>
+      <span aria-label="Regional defaults" title={`Time zone: ${getRegionalPreferences().timezone}; display currency preference: ${getRegionalPreferences().currency}`} style={{ color: 'white', fontSize: 11, padding: '4px' }}>{getRegionalPreferences().timezone} · {getRegionalPreferences().currency}</span>
       <InstallPrompt locale={locale} />
       {!loggedIn && <>
         <Link to="/login" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }} >{translate('Login', locale)}</Link>
