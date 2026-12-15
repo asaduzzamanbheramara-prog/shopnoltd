@@ -24,6 +24,15 @@ test('Cloudflare status endpoint is GET-only', async () => {
   assert.equal(response.status, 405)
 })
 
+test('Cloudflare status endpoint reports a missing access secret as a generic configuration error', async () => {
+  const response = await onRequest({
+    request: new Request('https://example.test/api/cloudflare/status'),
+    env: { ...env, SHOPNOLTD_CF_STATUS_TOKEN: '' },
+  })
+  assert.equal(response.status, 503)
+  assert.deepEqual(await response.json(), { error: 'status_not_configured' })
+})
+
 test('Cloudflare status endpoint reports missing server-side configuration without calling Cloudflare', async () => {
   const response = await onRequest({
     request: new Request('https://example.test/api/cloudflare/status', {
