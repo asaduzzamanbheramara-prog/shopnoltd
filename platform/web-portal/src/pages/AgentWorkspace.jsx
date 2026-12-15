@@ -5,7 +5,7 @@ import { tryRefresh } from '../lib/tokenRefresh'
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
 const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
-const AGENT_EXTENSION_ID = 'jacajnhlbpbalifcjaifmdjpnbjcchcc'
+const AGENT_EXTENSION_ID = 'ljgfebpfnjjogghaglblhdkihblpcgja'
 
 function connectBrowserExtension(token) {
   const runtime = window.chrome?.runtime
@@ -723,10 +723,8 @@ export default function AgentWorkspace() {
                 {browserCatalog.ip_routes.map((item) => <option key={item.id} value={item.id} disabled={!item.available}>{item.label}{item.available ? '' : ' · not configured'}</option>)}
               </select>
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Device / worker
-              <select value="shopnoltd-pc-1" disabled style={smallBtn}>
-                {browserCatalog.device_targets.map((item) => <option key={item.id} value={item.id}>{item.label}{item.available ? '' : ' · offline / unregistered'}</option>)}
-              </select>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Active browser target
+              <input readOnly value={extensionConnected ? 'This browser profile · extension connected' : 'Isolated Chromium worker'} style={{ ...smallBtn, cursor: 'default' }} />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: '#4b5563' }}>Operating system
               <select value={browserConfig.operating_system} onChange={(e) => updateBrowserConfig('operating_system', e.target.value)} style={smallBtn}>
@@ -749,7 +747,7 @@ export default function AgentWorkspace() {
               </select>
             </label>
           </div>
-          <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Settings are saved in this browser for this signed-in account and restored to Agent Service when it connects; they do not sync across browsers/devices. Browser GPS affects only navigator.geolocation, not public IP, physical location, billing or shipping address. Address forms require approved browser actions.'}</div>
+          <div style={{ fontSize: 12, color: '#6b7280', paddingTop: 6 }}>{browserConfigStatus || 'Settings are saved in this browser for this signed-in account and restored to Agent Service when it connects; they do not sync across browsers/devices. Browser GPS affects only navigator.geolocation, not public IP, physical location, billing or shipping address. These emulation settings apply to isolated Chromium; a connected extension uses the real browser profile settings. Address forms require approved browser actions.'}</div>
         </details>
       )}
 
@@ -764,7 +762,7 @@ export default function AgentWorkspace() {
             <div style={{ width: 54, height: 54, margin: '0 auto 16px', borderRadius: 16, display: 'grid', placeItems: 'center', background: '#10a37f', color: '#fff' }}><Bot size={28} /></div>
             <h2 style={{ margin: '0 0 8px', color: '#111827' }}>Give the agent a goal</h2>
             <p style={{ margin: 0 }}>It plans the steps, works in its own workspace, and asks before it opens pages or clicks in your browser.</p>
-            <p style={{ margin: '10px 0 0', fontSize: 13 }}>Browser actions run in an isolated Shopnoltd Chromium session. Opening pages, clicking and typing require your approval.</p>
+            <p style={{ margin: '10px 0 0', fontSize: 13 }}>Browser actions use your connected Shopnoltd Agent extension when available; otherwise they use isolated Chromium. Opening pages, clicking and typing require your approval.</p>
           </div>
         )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
