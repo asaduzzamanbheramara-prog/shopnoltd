@@ -356,7 +356,7 @@ function ModelForm({ providers, initial, onClose, onSaved }) {
 
         <Field
           label="Capabilities"
-          hint="Only enable capabilities actually supported by this model."
+          hint="Only enable capabilities actually supported by this model. Mark Free-tier eligible only after verifying that this exact model has free generation quota on the connected provider account; model-list access alone does not prove this."
         >
           <div style={{
             display: 'grid',
@@ -583,6 +583,12 @@ function ModelRow({ model, onChange, onEdit, onDelete }) {
       <div style={{ fontSize: 12 }}>
         {model.is_active ? 'Active' : 'Inactive'}
         {model.is_default ? ' · Default' : ''}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 11 }}>
+        <span style={{ border: '1px solid #cbd5e1', borderRadius: 999, padding: '3px 8px', color: model.capabilities?.free_tier === true ? '#166534' : '#475569', background: model.capabilities?.free_tier === true ? '#f0fdf4' : '#f8fafc' }}>
+          {model.capabilities?.free_tier === true ? 'Free-tier flag enabled for Auto' : 'Auto disabled · manual selection only'}
+        </span>
+        {model.capabilities?.free_tier === true && <span style={{ color: '#64748b' }}>Provider quota and account eligibility still apply</span>}
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
