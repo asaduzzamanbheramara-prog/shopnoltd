@@ -9,6 +9,7 @@ import asyncio
 import os
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -91,25 +92,37 @@ async def _access_token(cfg: dict[str, str]) -> str:
 
 
 def _normalize_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    if not isinstance(payload, dict):
+        return []
     result = payload.get("searchResult") or payload.get("itemsResult") or {}
+    if not isinstance(result, dict):
+        return []
     items = result.get("items") or []
+    if not isinstance(items, list):
+        return []
     normalized = []
     for item in items:
         if not isinstance(item, dict):
             continue
-        title = ((item.get("itemInfo") or {}).get("title") or {}).get("displayValue")
-        image = (((item.get("images") or {}).get("primary") or {}).get("medium") or {}).get("url")
-        listings = ((item.get("offersV2") or {}).get("listings") or [])
+        item_info = item.get("itemInfo")
+        title_info = item_info.get("title") if isinstance(item_info, dict) else None
+        title = title_info.get("displayValue") if isinstance(title_info, dict) else None
+        images = item.get("images")
+        primary = images.get("primary") if isinstance(images, dict) else None
+        medium = primary.get("medium") if isinstance(primary, dict) else None
+        image = medium.get("url") if isinstance(medium, dict) else None
+        offers = item.get("offersV2")
+        listings = offers.get("listings") if isinstance(offers, dict) else None
         price = None
-        if listings:
-            money = (((listings[0] or {}).get("price") or {}).get("money") or {})
-            if money.get("amount") is not None and money.get("currency"):
+        if isinstance(listings, list) and listings and isinstance(listings[0], dict):
+            listing_price = listings[0].get("price")
+            money = listing_price.get("money") if isinstance(listing_price, dict) else None
+            if isinstance(money, dict) and money.get("amount") is not None and money.get("currency"):
                 price = {"amount": money["amount"], "currency": money["currency"]}
         url = item.get("detailPageURL")
-        # Only return Amazon product destinations and never trust arbitrary URLs.
+        # Only return Amazon US product destinations; never trust arbitrary URLs.
         if not isinstance(url, str):
             continue
-        from urllib.parse import urlsplit
         destination = urlsplit(url)
         if destination.scheme != "https" or destination.hostname != "www.amazon.com" or destination.username or destination.password:
             continue
