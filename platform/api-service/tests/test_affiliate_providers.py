@@ -119,8 +119,7 @@ def test_amazon_product_normalizer_handles_malformed_shapes(payload):
     assert _normalize_items(payload) == []
 
 
-@pytest.mark.asyncio
-async def test_amazon_oauth_uses_json_client_credentials(monkeypatch):
+def test_amazon_oauth_uses_json_client_credentials(monkeypatch):
     from app.api import affiliate_providers as provider
 
     captured = {}
@@ -150,10 +149,11 @@ async def test_amazon_oauth_uses_json_client_credentials(monkeypatch):
     monkeypatch.setattr(provider, "_token_value", None)
     monkeypatch.setattr(provider, "_token_expires_at", 0.0)
 
-    token = await provider._access_token({
+    import asyncio
+    token = asyncio.run(provider._access_token({
         "client_id": "test-client",
         "client_secret": "test-secret",
-    })
+    }))
 
     assert token == "test-access-token"
     assert captured["url"] == provider.TOKEN_URL
