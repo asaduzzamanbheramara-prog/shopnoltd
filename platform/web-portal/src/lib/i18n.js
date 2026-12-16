@@ -81,6 +81,11 @@ const CURRENCY_STORAGE_KEY = 'shopno_currency'
 const CHANGE_PREFERENCES_EVENT = 'shopno:regional-preferences-change'
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({ country: 'US', timezone: 'America/New_York', currency: 'USD', locale: 'en-US' })
 export const SUPPORTED_COUNTRIES = Object.freeze([{ code: 'US', label: 'United States', timezone: 'America/New_York', currency: 'USD' }, { code: 'BD', label: 'Bangladesh', timezone: 'Asia/Dhaka', currency: 'BDT' }])
+function getRegionalLocale(country) {
+  const language = getLocale()
+  return `${language}-${country === 'US' ? 'US' : 'BD'}`
+}
+
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
   try {
@@ -92,7 +97,7 @@ export function getRegionalPreferences() {
       country: supported.code,
       timezone: isValidTimeZone(savedTimezone) ? savedTimezone : supported.timezone,
       currency: isValidCurrency(savedCurrency) ? savedCurrency : supported.currency,
-      locale: supported.code === 'US' ? 'en-US' : 'en-BD',
+      locale: getRegionalLocale(supported.code),
     }
   } catch { return DEFAULT_REGIONAL_PREFERENCES }
 }
@@ -117,7 +122,7 @@ export function setRegionalPreferences({ country, timezone, currency } = {}) {
     country: supported.code,
     timezone: isValidTimeZone(timezone) ? timezone : (countryChanged ? supported.timezone : current.timezone),
     currency: isValidCurrency(currency) ? currency : (countryChanged ? supported.currency : current.currency),
-    locale: supported.code === 'US' ? 'en-US' : 'en-BD',
+    locale: getRegionalLocale(supported.code),
   }
   if (typeof window !== 'undefined') {
     try {
@@ -134,7 +139,11 @@ export function useRegionalPreferences() {
   useEffect(() => {
     const update = () => setPreferences(getRegionalPreferences())
     window.addEventListener(CHANGE_PREFERENCES_EVENT, update)
-    return () => window.removeEventListener(CHANGE_PREFERENCES_EVENT, update)
+    window.addEventListener(CHANGE_EVENT, update)
+    return () => {
+      window.removeEventListener(CHANGE_PREFERENCES_EVENT, update)
+      window.removeEventListener(CHANGE_EVENT, update)
+    }
   }, [])
   return preferences
 }
