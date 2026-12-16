@@ -651,9 +651,28 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
     if (!Recognition) { setComposerNotice('Voice dictation is not supported in this browser. Try Chrome or Edge.'); return }
     if (recognitionRef.current) { recognitionRef.current.stop(); recognitionRef.current = null; setVoiceActive(false); return }
     const recognition = new Recognition()
-    recognition.lang = 'en-US'; recognition.continuous = true; recognition.interimResults = true
-    recognition.onresult = event => { const transcript = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal).map(result => result[0]?.transcript || '').join(' '); if (transcript) setGoal(current => (current + (current ? ' ' : '') + transcript).slice(0, 4000)) }
-    recognition.onerror = event => { setComposerNotice('Voice input error: ' + (event.error || 'unavailable')); setVoiceActive(false); recognitionRef.current = null }
+    // Follow the workspace language preference so dictation works for the
+    // selected locale (including bn-BD), rather than forcing English.
+    recognition.lang = browserConfig?.locale?.replace('_', '-') || document.documentElement.lang || navigator.language || 'en-US'
+    recognition.continuous = true
+    recognition.interimResults = true
+    recognition.onresult = event => {
+      const transcript = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal).map(result => result[0]?.transcript || '').join(' ')
+      if (transcript) setGoal(current => (current + (current ? ' ' : '') + transcript).slice(0, 4000))
+    }
+    recognition.onerror = event => {
+      const messages = {
+        network: 'Voice service network error. Check your internet connection and retry; browser speech recognition may use an external speech service.',
+        'not-allowed': 'Microphone permission was denied. Allow microphone access for shopnoltd.dpdns.org in Chrome site settings.',
+        'service-not-allowed': 'The browser speech service is unavailable or blocked. Check browser policy/network access and retry.',
+        'audio-capture': 'No usable microphone was found. Check the selected input device and Windows microphone privacy settings.',
+        'no-speech': 'No speech was detected. Check microphone input and try again.',
+        aborted: 'Voice dictation was stopped.'
+      }
+      setComposerNotice(messages[event.error] || ('Voice input failed: ' + (event.error || 'unavailable')))
+      setVoiceActive(false)
+      recognitionRef.current = null
+    }
     recognition.onend = () => { setVoiceActive(false); recognitionRef.current = null }
     recognitionRef.current = recognition
     try { recognition.start(); setVoiceActive(true); setComposerNotice('Listening… speech is transcribed into the task prompt; audio is not stored.') }
