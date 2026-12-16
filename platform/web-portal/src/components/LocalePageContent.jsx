@@ -13,6 +13,8 @@ export default function LocalePageContent({ children }) {
   const rootRef = useRef(null)
   const originals = useRef(new WeakMap())
   const lastWritten = useRef(new WeakMap())
+  const attributeOriginals = useRef(new WeakMap())
+  const attributeLastWritten = useRef(new WeakMap())
 
   useEffect(() => {
     const root = rootRef.current
@@ -31,25 +33,45 @@ export default function LocalePageContent({ children }) {
       lastWritten.current.set(node, next)
     }
 
+    const translateAttributes = element => {
+      const names = ['placeholder', 'aria-label', 'title', 'alt']
+      for (const name of names) {
+        if (!element.hasAttribute(name)) continue
+        let originalsForElement = attributeOriginals.current.get(element)
+        if (!originalsForElement) { originalsForElement = new Map(); attributeOriginals.current.set(element, originalsForElement) }
+        let lastForElement = attributeLastWritten.current.get(element)
+        if (!lastForElement) { lastForElement = new Map(); attributeLastWritten.current.set(element, lastForElement) }
+        const current = element.getAttribute(name)
+        const last = lastForElement.get(name)
+        if (!originalsForElement.has(name) || (last !== undefined && current !== last)) originalsForElement.set(name, current)
+        const next = translate(originalsForElement.get(name), locale)
+        if (current !== next) element.setAttribute(name, next)
+        lastForElement.set(name, next)
+      }
+    }
+
     const scan = target => {
       if (target.nodeType === Node.TEXT_NODE) {
         translateNode(target)
         return
       }
       if (target.nodeType !== Node.ELEMENT_NODE && target !== root) return
-      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT)
+      if (target.nodeType === Node.ELEMENT_NODE) translateAttributes(target)
+      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement?.closest(SKIP_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT })
       let node
       while ((node = walker.nextNode())) translateNode(node)
+      if (target.querySelectorAll) target.querySelectorAll('*').forEach(translateAttributes)
     }
 
     scan(root)
     const observer = new MutationObserver(records => {
       for (const record of records) {
         if (record.type === 'characterData') translateNode(record.target)
+        if (record.type === 'attributes') translateAttributes(record.target)
         for (const added of record.addedNodes) scan(added)
       }
     })
-    observer.observe(root, { subtree: true, childList: true, characterData: true })
+    observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'aria-label', 'title', 'alt'] })
     return () => observer.disconnect()
   }, [locale])
 
