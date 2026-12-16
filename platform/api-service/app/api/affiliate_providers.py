@@ -51,8 +51,8 @@ def _require_config() -> dict[str, str]:
                 "missing": missing,
             },
         )
-    if cfg["marketplace"] not in {"www.amazon.com", "www.amazon.ca"}:
-        raise HTTPException(422, "Only the configured US and Canada marketplaces are supported.")
+    if cfg["marketplace"] != "www.amazon.com":
+        raise HTTPException(422, "This first connector release supports the US Amazon marketplace only. Configure a separate verified marketplace tag and adapter before enabling another locale.")
     return cfg
 
 
