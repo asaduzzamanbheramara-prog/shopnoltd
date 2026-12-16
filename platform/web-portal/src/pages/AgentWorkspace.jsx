@@ -539,7 +539,12 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
       runtime.sendMessage(SHOPNO_AGENT_EXTENSION_ID, { type: 'connect_from_site', token }, response => {
         const error = runtime.lastError
         if (error) setExtensionBridgeStatus('Extension not reachable. Check that Shopno Agent is installed and enabled.')
-        else if (response?.ok) setExtensionBridgeStatus('Connection request sent. Waiting for authenticated browser status…')
+        else if (response?.ok) {
+          setExtensionBridgeStatus('Connection request sent. Waiting for authenticated browser status…')
+          window.setTimeout(() => {
+            if (wsRef.current?.readyState === 1) wsRef.current.send(JSON.stringify({ type: 'status' }))
+          }, 1500)
+        }
         else setExtensionBridgeStatus(String(response?.error || 'Browser connection was not accepted.'))
       })
     } catch {
