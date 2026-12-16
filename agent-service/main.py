@@ -314,7 +314,9 @@ async def run_device_diagnostic(claims: dict, args: dict) -> str:
         created = await _device_api_request(
             client, claims, "POST", f"/api/devices/{device_id}/automation/jobs", {"operation": operation}
         )
-        job_id = str((created or {}).get("job_id") or "")
+        if not isinstance(created, dict):
+            raise RuntimeError("Device API returned an invalid job response.")
+        job_id = str(created.get("job_id") or "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", job_id):
             raise RuntimeError("Device API did not return a valid diagnostic job ID.")
         last = created
