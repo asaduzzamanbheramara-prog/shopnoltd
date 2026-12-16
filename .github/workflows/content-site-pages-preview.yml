@@ -81,3 +81,29 @@ jobs:
             --branch pr-1049 \
             --commit-hash "$GITHUB_SHA" \
             --commit-message "Editorial preview $GITHUB_SHA"
+
+      - name: Smoke-test isolated preview routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          preview="https://pr-1049.shopnoltd-content-site.pages.dev"
+          ready=0
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error "$preview/" --output /tmp/editorial-home.html; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = "1"
+          grep -Fq "Blog & Editorial" /tmp/editorial-home.html
+          grep -Fq 'href="https://shopnoltd.dpdns.org/"' /tmp/editorial-home.html
+          api_status="$(curl --silent --show-error --output /tmp/editorial-api.json --write-out '%{http_code}' "$preview/api/v2/blog")"
+          test "$api_status" = "200"
+          jq -e . /tmp/editorial-api.json >/dev/null
+          post_status="$(curl --silent --show-error --output /dev/null --dump-header /tmp/editorial-post.headers --write-out '%{http_code}' --request POST "$preview/api/v2/blog")"
+          test "$post_status" = "405"
+          grep -Eiq '^allow: GET, HEAD' /tmp/editorial-post.headers
+          curl --silent --show-error --dump-header /tmp/editorial-site.headers --output /dev/null "$preview/"
+          grep -Eiq '^content-security-policy:' /tmp/editorial-site.headers
+          echo "Editorial Pages preview root, API proxy, method guard, and CSP checks passed."
