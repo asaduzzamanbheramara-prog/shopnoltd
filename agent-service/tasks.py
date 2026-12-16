@@ -22,6 +22,12 @@ class TaskStore:
     def _key(self, user: str) -> str:
         return _user_key(user)
 
+    async def begin_task(self, user: str, task_id: str) -> None:
+        key = self._key(user)
+        await self.redis.delete(key + ":events", key + ":meta", key + ":screenshot")
+        await self.redis.hset(key + ":meta", mapping={"status": "running", "finished_at": "", "task_id": task_id})
+        await self.redis.expire(key + ":meta", STATE_TTL_SECONDS)
+
     async def save_history(self, user: str, history: list) -> None:
         await self.redis.set(
             self._key(user) + ":history",
