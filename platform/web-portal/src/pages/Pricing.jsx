@@ -1,4 +1,5 @@
 import React from 'react'
+import LocalePageContent from '../components/LocalePageContent'
 import { useNavigate } from 'react-router-dom'
 export default function Pricing() {
   const navigate = useNavigate()
@@ -10,7 +11,7 @@ export default function Pricing() {
     { name: 'Enterprise', price: 299, features: ['Unlimited users', 'Unlimited storage', 'Dedicated success manager'] },
   ]
   return (
-    <div style={{ maxWidth: 1100, margin: '0 auto', padding: 32, fontFamily: 'system-ui, sans-serif' }}>
+    <LocalePageContent><div style={{ maxWidth: 1100, margin: '0 auto', padding: 32, fontFamily: 'system-ui, sans-serif' }}>
       <h1>Pricing</h1>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
         {plans.map(p => (
@@ -27,6 +28,6 @@ export default function Pricing() {
           </div>
         ))}
       </div>
-    </div>
+    </div></LocalePageContent>
   )
 }
