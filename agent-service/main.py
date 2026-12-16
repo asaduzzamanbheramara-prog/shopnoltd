@@ -67,7 +67,7 @@ app = FastAPI(title="Shopno Agent")
 os.makedirs(WORKSPACE, exist_ok=True)
 AGENT_REDIS_URL = os.environ.get("AGENT_REDIS_URL", "redis://redis.shopno-data.svc.cluster.local:6379/5")
 redis_client = Redis.from_url(AGENT_REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
-task_store = TaskStore(redis_client)
+task_store = TaskStore(redis_client) if os.environ.get("AGENT_PERSIST_TASK_DATA", "false").lower() == "true" else None
 
 extensions: dict[str, WebSocket] = {}      # user id -> extension socket
 pending: dict[str, asyncio.Future] = {}    # request id -> future
