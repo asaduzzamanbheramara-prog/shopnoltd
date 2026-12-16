@@ -105,3 +105,10 @@ test('regional formatting follows both selected language and country', async () 
     else globalThis.window = previousWindow
   }
 })
+
+test('mobile navigation controls and locale selector accessible labels are translated', () => {
+  assert.equal(translate('Open navigation menu', 'bn'), 'নেভিগেশন মেনু খুলুন')
+  assert.equal(translate('Close navigation menu', 'bn'), 'নেভিগেশন মেনু বন্ধ করুন')
+  assert.equal(translate('and', 'bn'), 'এবং')
+  assert.equal(translate('and', 'en'), 'and')
+})
