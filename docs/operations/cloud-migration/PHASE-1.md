@@ -250,3 +250,53 @@ A bounded follow-up was attempted through the already-connected Windows Desktop 
 **Current operational status:** WSL service responsiveness is intermittent and host memory headroom is low. The previous Ready-node / Synced-Argo observation is historical evidence from an earlier inspection window, not a verified current state. Do not dispatch self-hosted audits, repeatedly probe the API, restart WSL/K3s, change `.wslconfig`, terminate processes, or restart/scale workloads while the host bridge is timing out. First restore stable host-side WSL responsiveness without disrupting the running distribution; then use one low-frequency, time-bounded read-only collection to establish node/pod state and correlate kubelet/containerd events. Do not treat a single successful `/livez` response as clearance for remediation.
 
 No runtime remediation was applied in this follow-up: no process or pod was stopped, restarted, scaled or patched; no WSL settings, databases, PVC/PVs, Render services, DNS, Cloudflare routes, OAuth or payment configuration were changed.
+
+
+### Live PC-1 host and K3s follow-up (2026-12-17 04:50 +0600)
+
+A new read-only observation was collected from the connected Windows PC-1 and its running Ubuntu WSL2 distribution. This is a point-in-time sample and supersedes the older host-level WSL timeout snapshot only for the measurements listed below. No runtime settings or workloads were changed.
+
+#### Windows and WSL storage/RAM
+
+| Measurement | Observed value | Interpretation |
+|---|---:|---|
+| Windows physical RAM | 15.83 GiB | Host capacity |
+| Windows free physical RAM | 0.70 GiB | Critically low host headroom |
+| Windows `vmmemWSL` working set | 4.70 GiB | WSL2 VM resident working set |
+| Ubuntu WSL memory | 7.8 GiB total; 6.9 GiB used; 77 MiB free; 898 MiB available | WSL remains under material memory pressure |
+| Ubuntu WSL swap | 1.9 GiB used of 4.0 GiB | Sustained swap activity |
+| WSL memory PSI | `some avg10=48.87`; `full avg10=37.20` | Severe short-window memory stall pressure |
+| Windows C: free space | 4.7 GB (232.3 GB used) | Host system volume is nearly full |
+| Ubuntu `/` filesystem | 1,007 GB total; 66 GB used; 891 GB available | Guest filesystem reports substantial free capacity; this does not relieve C: host-volume pressure by itself |
+| Ubuntu WSL `ext4.vhdx` file length | 129.29 GB | Windows-reported file length, not a verified reclaimable-byte count; do not compact, truncate, move, or unregister it based on this measurement |
+| Docker WSL `ext4.vhdx` file length | 0.10 GB | Separate Docker WSL data file |
+
+Windows reports Ubuntu registered at `C:\\Users\\asadu\\AppData\\Local\\wsl\\{30ff65a2-49a5-4463-901a-404db6b6b97c}` and Docker Desktop WSL data at `C:\\Users\\asadu\\AppData\\Local\\Docker\\wsl\\main`. These paths are inventory evidence only; no files were moved or modified. The Ubuntu WSL root filesystem's reported 891 GB free is not evidence that Windows C: has that capacity available.
+
+#### Current process and Kubernetes sample
+
+The largest Linux process RSS values in the sample were:
+
+| Process | RSS |
+|---|---:|
+| LiteLLM proxy | approximately 762 MiB |
+| Keycloak JVM | approximately 691 MiB |
+| K3s server | approximately 632 MiB |
+| Argo CD application controller | approximately 264 MiB |
+| Node.js process | approximately 225 MiB |
+
+The live deployment specs show LiteLLM requests 1 GiB and permits a 4 GiB memory limit; Keycloak requests 256 MiB and has a 1 GiB limit, with a configured JVM heap ceiling of 384 MiB; the Argo CD application controller has no explicit container requests/limits in its Deployment. These are configuration and process-RSS observations, not proof that lowering limits is safe. Do not reduce LiteLLM/Keycloak limits or alter Argo CD resources without load, native-memory, authentication, model-inference, reconciliation, and rollback tests.
+
+K3s reports node `shopnoltd` Ready on `v1.37.3+k3s1`. The read-only pod inventory showed 60+ listed workloads; all listed application pods were Ready except `kube-system/metrics-server`, which was Running but 0/1 Ready. `kubectl top pods -A` returned `Metrics API not available`, so live Kubernetes pod metrics are currently unavailable. The K3s embedded containerd process was present and running even though the separate host `containerd.service` unit reports inactive; do not interpret that systemd unit status as proof that the K3s runtime is stopped. The `cloudflared` Kubernetes pod was Ready even though a separate host systemd unit reports inactive.
+
+The memory PSI, swap use, low Windows free RAM, and 4.7 GB C: free space together confirm a live resource constraint. The high RSS processes are investigation priorities, not authorization to stop them. No pod, service, process, WSL distribution, container, database, PVC/PV, or host setting was changed.
+
+#### Storage and migration decision
+
+- GitHub remains the source/config/manifests/schema/CI/CD/metadata and encrypted-backup history location, subject to repository-size and per-file limits. It is not a live block-storage replacement for Ubuntu's `ext4.vhdx`, Kubernetes runtime files, databases, or container layers.
+- Do not upload the WSL VHDX, container images, or live database files to a Git repository; this would be unsafe, oversized, and operationally unusable. Keep encrypted, integrity-checked backup artifacts separate from source history and prove restore before retention changes.
+- Keep the existing Render static portal/API and Neon candidate roles as documented; do not repoint databases or routes until each service's database owner, schema head, connectivity, backup/restore, tenant boundary, and rollback are proven.
+- Do not compact/move the WSL VHDX, change `.wslconfig`, restart WSL/K3s, prune container images, delete volumes, scale workloads, or patch resource limits as an emergency cleanup step. Those operations can disrupt the live Shopnoltd stack and have not been backed by a verified restore/cutover plan.
+- Immediate implementation priority is to prepare a dependency-aware offload package for one stateless, low-memory service and run its tests in CI without deploying it. In parallel, restore Metrics API observability and collect PVC filesystem usage with read-only, bounded commands; no PVC capacity metadata should be treated as actual used bytes.
+
+**Result:** this follow-up establishes that current PC-1 RAM and Windows C: headroom are materially constrained, while the Ubuntu guest filesystem still reports free capacity. It does not establish a safe VHDX compaction target, a safe workload to stop, or a cloud destination ready for cutover. No production change or migration was performed.
