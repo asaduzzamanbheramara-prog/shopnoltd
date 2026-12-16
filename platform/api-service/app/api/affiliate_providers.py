@@ -34,7 +34,7 @@ def _config() -> dict[str, str]:
     }
 
 
-def _admin(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+async def _admin(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     # Keep the provider catalog private: it is an operator tool, not a public proxy.
     return await current_user(credentials)
 
