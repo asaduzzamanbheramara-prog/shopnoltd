@@ -134,6 +134,58 @@ class BrowserProfileContractTests(unittest.TestCase):
             GATEWAY.index('"/api/control/jobs"'),
         )
 
+    def test_automation_routes_check_device_before_registry_job_access(self):
+        tree = ast.parse(GATEWAY)
+        expected = {
+            "create_device_automation_job": "POST",
+            "get_device_automation_job": "GET",
+        }
+        functions = {
+            node.name: node
+            for node in tree.body
+            if isinstance(node, ast.AsyncFunctionDef)
+        }
+        for name, method in expected.items():
+            with self.subTest(route=name):
+                route = functions[name]
+                decorators = [
+                    decorator
+                    for decorator in route.decorator_list
+                    if isinstance(decorator, ast.Call)
+                ]
+                self.assertTrue(
+                    any(
+                        isinstance(item.func, ast.Attribute)
+                        and item.func.attr.lower() == method.lower()
+                        and item.args
+                        and isinstance(item.args[0], ast.Constant)
+                        and "/api/devices/{device_id}/automation/jobs" in str(item.args[0].value)
+                        for item in decorators
+                    ),
+                    f"{name} is not registered on the expected {method} route",
+                )
+                calls = [
+                    node
+                    for node in ast.walk(route)
+                    if isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                ]
+                guarded = [
+                    node for node in calls
+                    if node.func.id == "owned_executor_device"
+                ]
+                registry_calls = [
+                    node for node in calls
+                    if node.func.id == "registry_control_request"
+                ]
+                self.assertEqual(len(guarded), 1, f"{name} must call the ownership/heartbeat guard exactly once")
+                self.assertTrue(registry_calls, f"{name} must access the registry")
+                self.assertLess(
+                    guarded[0].lineno,
+                    min(node.lineno for node in registry_calls),
+                    f"{name} must verify ownership and heartbeat before registry job access",
+                )
+
     def test_gateway_heartbeat_helper_enforces_boundaries_at_runtime(self):
         checker = load_gateway_heartbeat_checker()
         now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
