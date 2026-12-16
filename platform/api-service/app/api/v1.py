@@ -230,6 +230,38 @@ async def payment_exchange_convert(body: dict, creds: HTTPAuthorizationCredentia
     return await call("POST", f"{PAYMENT}/api/v1/exchanges/convert", creds.credentials, json=payload)
 
 
+@router.get("/connections/overview")
+async def connections_overview(creds: HTTPAuthorizationCredentials = Depends(bearer)):
+    """Aggregate the signed-in user's existing platform connection data.
+
+    The social service remains the source of truth for provider readiness,
+    capabilities, and owner/tenant-scoped connections. This endpoint never
+    returns OAuth secrets or widens the downstream authorization scope.
+    """
+    token = await omnichannel_user_token(creds)
+    providers = await call("GET", f"{SOCIAL}/api/v1/omnichannel/providers", token)
+    connections = await call("GET", f"{SOCIAL}/api/v1/omnichannel/connections", token)
+    capabilities = await call("GET", f"{SOCIAL}/api/v1/omnichannel/capabilities", token)
+
+    provider_items = providers if isinstance(providers, list) else []
+    connection_items = connections if isinstance(connections, list) else []
+    capability_items = capabilities if isinstance(capabilities, list) else []
+    return {
+        "version": 1,
+        "scope": "authenticated_user",
+        "providers": provider_items,
+        "connections": connection_items,
+        "capabilities": capability_items,
+        "summary": {
+            "provider_count": len(provider_items),
+            "configured_provider_count": sum(1 for item in provider_items if item.get("configured")),
+            "connected_account_count": sum(1 for item in connection_items if item.get("status") == "connected"),
+            "connection_count": len(connection_items),
+            "capability_count": len(capability_items),
+        },
+    }
+
+
 @router.get("/omnichannel/oauth/authorize-url/{provider}/{platform}")
 async def omnichannel_oauth_authorize_url(provider: str, platform: str, creds: HTTPAuthorizationCredentials = Depends(bearer)):
     """Return the provider authorization URL to an authenticated dashboard client."""
