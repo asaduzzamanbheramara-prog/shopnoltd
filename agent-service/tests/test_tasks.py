@@ -13,6 +13,12 @@ class FakeRedis:
     async def set(self, key, value, ex=None):
         self.values[key] = value
 
+    async def delete(self, *keys):
+        for key in keys:
+            self.values.pop(key, None)
+            self.lists.pop(key, None)
+            self.hashes.pop(key, None)
+
     async def get(self, key):
         return self.values.get(key)
 
@@ -41,6 +47,15 @@ class TaskStoreTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.redis = FakeRedis()
         self.store = TaskStore(self.redis)
+
+    async def test_begin_task_clears_previous_task_events(self):
+        sink = TaskSink("user-a", store=self.store)
+        await sink.send_json({"type": "text", "text": "old task"})
+        await self.store.begin_task("user-a", "new-task")
+        restored = await TaskSink.restore("user-a", self.store)
+        self.assertEqual(restored.status, "running")
+        self.assertEqual(restored.task_id, "new-task")
+        self.assertEqual(restored.events, [])
 
     async def test_history_and_browser_config_are_scoped_and_restored(self):
         await self.store.save_history("user-a", [{"role": "user", "content": "hello"}])
