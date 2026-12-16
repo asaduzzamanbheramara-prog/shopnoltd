@@ -258,34 +258,8 @@ async function run(cmd) {
 }
 
 // ---------- messages from the popup only ----------
-// Only the signed-in Shopnoltd portal may hand the current access token to this extension.
-chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
-  let origin = "";
-  try { origin = new URL(sender.url || "").origin; } catch (_) {}
-  if (origin !== "https://shopnoltd.dpdns.org") {
-    reply({ status: "forbidden" });
-    return false;
-  }
-  if (message?.type !== "SHOPNOLTD_AGENT_CONNECT" || typeof message.token !== "string") {
-    reply({ status: "unsupported" });
-    return false;
-  }
-  const token = message.token.trim();
-  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) || token.length > 12000) {
-    reply({ status: "invalid_token" });
-    return false;
-  }
-  chrome.storage.session.get("manualDisconnect").then(({ manualDisconnect: disabled }) => {
-    if (disabled === true) {
-      reply({ status: "disconnected" });
-      return;
-    }
-    connect(token);
-    reply({ status: "connecting" });
-  });
-  return true;
-});
-
+// External token handoff is intentionally disabled until the one-time,
+// owner-bound connection-grant protocol is implemented and verified.
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   if (m.type === "connect") { connect(m.token); reply({ status: "connecting" }); }
@@ -316,7 +290,3 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   return true;
 });
 
-
-// Restore the authenticated connection after a Manifest V3 worker restart.
-chrome.runtime.onStartup.addListener(restoreConnection);
-restoreConnection();
