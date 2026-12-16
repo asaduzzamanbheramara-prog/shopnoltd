@@ -75,7 +75,8 @@ class TaskStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored.status, "interrupted")
         self.assertTrue(any(event.get("type") == "plan" for event in restored.events))
         self.assertTrue(any(event.get("type") == "error" and "restarted" in event.get("text", "") for event in restored.events))
-        self.assertTrue(any(event.get("type") == "screenshot" and event.get("image") == "data:image/png;base64,abc" for event in restored.events))
+        self.assertFalse(any(event.get("type") == "screenshot" and event.get("image") for event in restored.events))
+        self.assertNotIn(sink.key + ":screenshot", self.redis.values)
 
     async def test_completed_task_restores_as_done(self):
         sink = TaskSink("user-a", store=self.store)
