@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Contract checks preventing browser profiles from being misrepresented as native agents."""
+import ast
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -14,6 +16,29 @@ GATEWAY = (ROOT / "gateway/app.py").read_text(encoding="utf-8")
 GATEWAY_CONFIGMAP = (REPO / "k8s/services/remote-device/gateway-source-configmap.yaml").read_text(encoding="utf-8")
 REGISTRY_CONFIGMAP = (REPO / "k8s/services/remote-device/registry-configmap-v4.yaml").read_text(encoding="utf-8")
 LEGACY_UI = (REPO / "k8s/services/remote-device/ui-configmap-v2.yaml").read_text(encoding="utf-8")
+
+
+def load_gateway_heartbeat_checker():
+    """Compile the real gateway helper in isolation for deterministic unit tests."""
+    tree = ast.parse(GATEWAY)
+    function = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "executor_heartbeat_is_fresh"
+    )
+    isolated = ast.Module(
+        body=[
+            ast.ImportFrom(
+                module="datetime",
+                names=[ast.alias(name="datetime"), ast.alias(name="timezone")],
+                level=0,
+            ),
+            function,
+        ],
+        type_ignores=[],
+    )
+    namespace = {}
+    exec(compile(ast.fix_missing_locations(isolated), "<gateway-heartbeat-helper>", "exec"), namespace)
+    return namespace["executor_heartbeat_is_fresh"]
 
 
 class BrowserProfileContractTests(unittest.TestCase):
@@ -108,6 +133,35 @@ class BrowserProfileContractTests(unittest.TestCase):
             GATEWAY.index("if not executor_heartbeat_is_fresh(device):"),
             GATEWAY.index('"/api/control/jobs"'),
         )
+
+    def test_gateway_heartbeat_helper_enforces_boundaries_at_runtime(self):
+        checker = load_gateway_heartbeat_checker()
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+
+        def device_at(offset_seconds, **overrides):
+            seen = (now + timedelta(seconds=offset_seconds)).isoformat()
+            value = {"executor_enabled": True, "status": "online", "executor_last_seen": seen}
+            value.update(overrides)
+            return value
+
+        self.assertTrue(checker(device_at(0), now))
+        self.assertTrue(checker(device_at(-120), now))
+        self.assertFalse(checker(device_at(-121), now))
+        self.assertTrue(checker(device_at(30), now))
+        self.assertFalse(checker(device_at(31), now))
+        self.assertFalse(checker({"executor_enabled": True, "status": "online"}, now))
+        self.assertFalse(checker(device_at(0, status="offline"), now))
+        self.assertFalse(checker(device_at(0, executor_enabled=False), now))
+        self.assertFalse(checker(device_at(0, executor_last_seen="not-a-timestamp"), now))
+        self.assertFalse(checker(device_at(0, executor_last_seen="2026-12-16T12:00:00"), now))
+        self.assertFalse(checker(device_at(0), datetime(2026, 12, 16, 12, 0)))
+
+    def test_gateway_and_configmap_keep_the_same_heartbeat_guard(self):
+        helper_source = "def executor_heartbeat_is_fresh"
+        self.assertIn(helper_source, GATEWAY)
+        self.assertIn(helper_source, GATEWAY_CONFIGMAP)
+        self.assertIn("return -30 <= age_seconds <= 120", GATEWAY)
+        self.assertIn("return -30 <= age_seconds <= 120", GATEWAY_CONFIGMAP)
 
     def test_gateway_exposes_browser_session_routes(self):
         self.assertIn("/api/devices/{device_id}/browser-session/pairing", GATEWAY)
