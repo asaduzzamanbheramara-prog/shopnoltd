@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Cable, Monitor, Puzzle, Globe, Bot, ShieldCheck, ExternalLink } from 'lucide-react'
 import Devices from './Devices'
 import AIConnections from './AIConnections'
 import OmnichannelConnections from './OmnichannelConnections'
 import PlatformDirectory from './PlatformDirectory'
+import { platformApi } from '../lib/platformApi'
 
 const tabs = [
   { id: 'overview', label: 'Overview', icon: Cable },
@@ -19,6 +20,15 @@ const action = { display: 'inline-flex', alignItems: 'center', gap: 7, border: '
 
 export default function UniversalConnectionsHub() {
   const [tab, setTab] = useState('overview')
+  const [overview, setOverview] = useState(null)
+  const [overviewError, setOverviewError] = useState('')
+  useEffect(() => {
+    let active = true
+    platformApi.connectionsOverview()
+      .then(data => { if (active) setOverview(data) })
+      .catch(error => { if (active) setOverviewError(error.message || 'Could not load connection summary.') })
+    return () => { active = false }
+  }, [])
   return <main style={{ maxWidth: 1200, margin: '0 auto', padding: '26px 16px 80px', color: '#172033', fontFamily: 'system-ui,sans-serif' }}>
     <header style={{ marginBottom: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 9, color: '#0369a1', fontWeight: 700, fontSize: 13 }}><Cable size={17}/> SHOPNOLTD UNIVERSAL CONNECTIONS</div>
@@ -33,6 +43,25 @@ export default function UniversalConnectionsHub() {
       <section style={{ ...card, marginBottom: 16, background: '#f8fafc' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 750 }}><ShieldCheck size={19}/> One identity, separated permissions</div>
         <p style={{ margin: '8px 0 0', color: '#475569', lineHeight: 1.6 }}>You are the Platform Owner / Super Admin. Internal staff and external customers use their own Shopnoltd accounts and workspaces. Shopnoltd AI runs as a separate service identity. ChatGPT is an external assistant/provider, not a fabricated Shopnoltd user.</p>
+      </section>
+      <section style={{ ...card, marginBottom: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <h2 style={{ fontSize: 17, margin: 0 }}>Live account connection summary</h2>
+          <span role="status" style={{ color: overview ? '#047857' : overviewError ? '#b45309' : '#64748b', fontSize: 12 }}>
+            {overview ? 'Loaded from authenticated account' : overviewError ? 'Summary unavailable' : 'Loading account summary…'}
+          </span>
+        </div>
+        {overview ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10, marginTop: 13 }}>
+          {[
+            ['Providers', overview.summary?.provider_count ?? 0],
+            ['Ready providers', overview.summary?.configured_provider_count ?? 0],
+            ['Connected accounts', overview.summary?.connected_account_count ?? 0],
+            ['Capabilities', overview.summary?.capability_count ?? 0],
+          ].map(([label, value]) => <div key={label} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 12 }}>
+            <div style={{ color: '#64748b', fontSize: 12 }}>{label}</div>
+            <div style={{ fontSize: 25, fontWeight: 750, marginTop: 3 }}>{value}</div>
+          </div>)}
+        </div> : <p style={{ margin: '9px 0 0', color: '#64748b', fontSize: 13 }}>{overviewError || 'Reading this account’s provider and connection metadata.'}</p>}
       </section>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(235px,1fr))', gap: 12 }}>
         <section style={card}><Puzzle size={22}/><h2 style={{ fontSize: 18, margin: '9px 0 5px' }}>Browser extensions</h2><p style={{ color: '#64748b', fontSize: 13, lineHeight: 1.55 }}>Connect the Shopno Agent Browser extension for approved tab automation. Browser Profile presence pairing is a separate, limited integration.</p><button type="button" style={action} onClick={() => setTab('extensions')}>Manage browser</button></section>
