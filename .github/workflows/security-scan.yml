@@ -39,7 +39,6 @@ jobs:
           set +e
           gitleaks detect --source="$PWD" --no-git --redact --report-format json --report-path="$PWD/gitleaks-report.json" --exit-code 2
           status=$?
-          status=$?
           if [ ! -f gitleaks-report.json ]; then
             printf '[]\n' > gitleaks-report.json
           fi
@@ -91,7 +90,6 @@ jobs:
 
           gitleaks detect --source="$PWD" --no-git --report-format json --report-path="$PWD/.gitleaks-auto-remediation.json" --exit-code 2 || true
 
-          python3 - <<'PY'
           python3 - <<'PY'
           import json
           import re
