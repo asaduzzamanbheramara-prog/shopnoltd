@@ -27,6 +27,7 @@ on:
         required: true
         type: choice
         options:
+          - api-service
           - web-portal
           - agent-service
           - shopnoltd-web
@@ -35,10 +36,10 @@ on:
           - android-cloud-gateway
           - foundation-service
 
+# Default to read-only. Jobs that publish images or promote manifests
+# declare only the permissions they need.
 permissions:
-  contents: write
-  packages: write
-  actions: write
+  contents: read
 
 concurrency:
   group: platform-build-promote-${{ github.ref }}
@@ -163,7 +164,7 @@ jobs:
               affected = (
                   'ALL' in changed
                   or shared_changed
-                  or (service in {'web-portal', 'agent-service'} and '.github/workflows/build-platform.yml' in changed)
+                  or (service in {'api-service', 'web-portal', 'agent-service'} and '.github/workflows/build-platform.yml' in changed)
                   or any(
                       p == prefix or p.startswith(prefix + '/')
                       for p in changed
@@ -218,12 +219,14 @@ jobs:
               )
           PY
 
+  # Pull-request builds execute untrusted code without registry credentials or package-write access.
   build:
-    name: Build ${{ matrix.service }}
+    name: Validate build ${{ matrix.service }}
     needs: detect-changes
-    if: needs.detect-changes.outputs.has_services == 'true'
+    if: github.event_name == 'pull_request' && needs.detect-changes.outputs.has_services == 'true'
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.detect-changes.outputs.matrix) }}
@@ -235,34 +238,74 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           test -f '${{ matrix.dockerfile }}'
           test -d '${{ matrix.context }}'
 
           if [ '${{ matrix.service }}' = 'billing-engine' ]; then
             test -d billing-engine/app
           fi
-
           if [ '${{ matrix.service }}' = 'vpn-service' ]; then
             test -d services/vpn-service
           fi
-
           if [ '${{ matrix.service }}' = 'shopnoltd-web' ]; then
             python3 -c "import json; from pathlib import Path; root=Path('platform/shopnoltd-web/public'); page=(root/'software-os-center.html').read_text(encoding='utf-8'); guide=root/'offline-recovery-guide.html'; entries=json.loads((root/'catalogue.json').read_text(encoding='utf-8')); ids=[entry['id'] for entry in entries]; assert isinstance(entries,list) and entries, 'catalogue must be a non-empty JSON array'; assert len(ids)==len(set(ids)), 'catalogue IDs must be unique'; assert \"fetch('/catalogue.json'\" in page, 'catalogue page must load the packaged JSON'; assert guide.is_file() and guide.stat().st_size>0, 'offline recovery guide must be packaged'; print(f'Validated {len(entries)} catalogue entries and both recovery pages')"
           fi
 
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image without publishing
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          build-args: |
+            VITE_SOCIAL_LOGIN_GOOGLE=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
+            VITE_SOCIAL_LOGIN_FACEBOOK=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
+            VITE_SOCIAL_LOGIN_GITHUB=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
+          push: false
+          tags: ${{ matrix.image }}:${{ github.event.pull_request.head.sha }}
+
+  # Only trusted main-branch events may authenticate to registries and publish images.
+  publish:
+    name: Publish ${{ matrix.service }}
+    needs: detect-changes
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.detect-changes.outputs.has_services == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.detect-changes.outputs.matrix) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate build context
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f '${{ matrix.dockerfile }}'
+          test -d '${{ matrix.context }}'
+
+          if [ '${{ matrix.service }}' = 'billing-engine' ]; then
+            test -d billing-engine/app
+          fi
+          if [ '${{ matrix.service }}' = 'vpn-service' ]; then
+            test -d services/vpn-service
+          fi
+          if [ '${{ matrix.service }}' = 'shopnoltd-web' ]; then
+            python3 -c "import json; from pathlib import Path; root=Path('platform/shopnoltd-web/public'); page=(root/'software-os-center.html').read_text(encoding='utf-8'); guide=root/'offline-recovery-guide.html'; entries=json.loads((root/'catalogue.json').read_text(encoding='utf-8')); ids=[entry['id'] for entry in entries]; assert isinstance(entries,list) and entries, 'catalogue must be a non-empty JSON array'; assert len(ids)==len(set(ids)), 'catalogue IDs must be unique'; assert \"fetch('/catalogue.json'\" in page, 'catalogue page must load the packaged JSON'; assert guide.is_file() and guide.stat().st_size>0, 'offline recovery guide must be packaged'; print(f'Validated {len(entries)} catalogue entries and both recovery pages')"
+          fi
+
+      - name: Authenticate to GHCR
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Authenticate to Docker Hub when credentials are configured
-        if: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
 
       - name: Build and push immutable image
         uses: docker/build-push-action@v6
@@ -275,15 +318,20 @@ jobs:
             VITE_SOCIAL_LOGIN_GITHUB=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
           push: true
           tags: |
-            ${{ matrix.image }}:${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-            ${{ github.event_name != 'pull_request' && format('{0}:latest', matrix.image) || '' }}
+            ${{ matrix.image }}:${{ github.sha }}
+            ${{ matrix.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   promote:
     name: Promote built images to GitOps manifests
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.detect-changes.outputs.has_services == 'true'
-    needs: [detect-changes, build]
+    needs: [detect-changes, publish]
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: write
+      packages: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -296,12 +344,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Authenticate to Docker Hub when credentials are configured
-        if: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
 
       - name: Resolve published image digests
         id: resolve
