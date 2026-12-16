@@ -5,7 +5,7 @@ import time
 import uuid
 
 MAX_EVENTS = 2000
-STATE_TTL_SECONDS = 30 * 24 * 60 * 60
+STATE_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 def _user_key(user: str) -> str:
@@ -85,13 +85,8 @@ class TaskSink:
         try:
             event = dict(data)
             if event.get("type") == "screenshot":
-                image = event.get("image")
-                if image:
-                    await self.store.redis.set(
-                        self.key + ":screenshot",
-                        json.dumps(event, ensure_ascii=False),
-                        ex=STATE_TTL_SECONDS,
-                    )
+                # Screenshots may contain account or personal data. Keep them
+                # in memory for the live session, never in durable task storage.
                 event["image"] = None
             await self.store.redis.rpush(
                 self.key + ":events",
@@ -161,14 +156,6 @@ class TaskSink:
                     continue
                 if isinstance(event, dict):
                     sink.events.append(event)
-            screenshot = await store.redis.get(key + ":screenshot")
-            if screenshot:
-                try:
-                    latest = json.loads(screenshot)
-                    if isinstance(latest, dict):
-                        sink.events.append(latest)
-                except (TypeError, json.JSONDecodeError):
-                    pass
             sink.task_id = str(meta.get("task_id") or sink.task_id)
             sink.finished_at = float(meta["finished_at"]) if meta.get("finished_at") else None
             saved_status = str(meta.get("status") or "done")
