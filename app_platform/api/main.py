@@ -47,7 +47,7 @@ async def persist_state_after_request(request: Request, call_next):
     """Refresh durable state per request and serialize every mutation safely."""
     # Probe endpoints must remain available even when the persistence schema is
     # missing or PostgreSQL is unavailable. They perform no state operations.
-    if request.url.path in {"/health", "/readyz"}:
+    if request.url.path in {"/health", "/readyz", "/api/admin/database-identity"}:
         return await call_next(request)
 
     is_mutation = request.method not in {"GET", "HEAD", "OPTIONS"}
@@ -406,6 +406,25 @@ def readyz():
         "status": "ready",
         "service": "shopnoltd-platform",
         "persistence": "postgres",
+    }
+
+
+@app.get("/api/admin/database-identity")
+def database_identity():
+    """Return database name only; this route is protected by the admin API middleware."""
+    identity = state_store.identity()
+    if identity is None:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unavailable",
+                "persistence": "unavailable",
+            },
+        )
+    return {
+        "status": "connected",
+        "persistence": "postgres",
+        **identity,
     }
 
 
