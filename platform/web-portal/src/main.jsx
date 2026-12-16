@@ -162,7 +162,7 @@ function Nav() {
 
   if (isFilesHost) return null
 
-  return <nav aria-label="Main navigation" style={{
+  return <nav aria-label={t('Main navigation')} style={{
     display: 'flex',
     flexDirection: isMobile ? 'column' : 'row',
     alignItems: isMobile ? 'stretch' : 'center',
