@@ -12,7 +12,7 @@ let keepAlive = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
 let authToken = null;
-let manualDisconnect = false;
+let manualDisconnect = true;
 let connectionGeneration = 0;
 
 // ---------- agent tab registry (survives service-worker restarts) ----------
@@ -52,10 +52,9 @@ function scheduleReconnect() {
 function connect(token) {
   if (typeof token === "string" && token.trim()) {
     authToken = token.trim();
-    // Session storage survives MV3 service-worker restarts but clears with the
-    // browser session. It is not exposed to content scripts.
+    // Explicit popup connection only. Never persist bearer tokens or restore
+    // a privileged browser session automatically after a worker restart.
     manualDisconnect = false;
-    chrome.storage.session.set({ agentAuthToken: authToken, manualDisconnect: false });
   }
   if (!authToken) return;
   manualDisconnect = false;
@@ -103,12 +102,6 @@ function connect(token) {
   keepAlive = setInterval(() => {
     if (ws === socket && socket.readyState === 1) socket.send(JSON.stringify({ ping: 1 }));
   }, 20000);
-}
-
-async function restoreConnection() {
-  const saved = await chrome.storage.session.get(["agentAuthToken", "manualDisconnect"]);
-  manualDisconnect = saved.manualDisconnect === true;
-  if (saved.agentAuthToken && !manualDisconnect) connect(saved.agentAuthToken);
 }
 
 // ---------- helpers ----------
