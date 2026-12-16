@@ -396,6 +396,10 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
         res["note"] = "screenshot captured and shown to the user"
     if isinstance(res.get("text"), str):
         res["text"] = "<untrusted_web_content>\n" + res["text"][:7000] + "\n</untrusted_web_content>"
+    if isinstance(res.get("controls"), list):
+        res["controls"] = "<untrusted_web_content>\n" + json.dumps(res["controls"], ensure_ascii=False)[:7000] + "\n</untrusted_web_content>"
+    if isinstance(res.get("snapshot"), dict):
+        res["snapshot"] = "<untrusted_web_content>\n" + json.dumps(res["snapshot"], ensure_ascii=False)[:7000] + "\n</untrusted_web_content>"
     return json.dumps(res)[:8000]
 
 
