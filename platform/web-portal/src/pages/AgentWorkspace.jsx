@@ -59,6 +59,8 @@ ${args.selector}`
   if (args.action === 'type') return `Type into: ${args.selector}
 
 “${String(args.text || '').slice(0, 300)}”`
+  if (args.action === 'select') return `Select “${String(args.value || '')}” in: ${args.selector}`
+  if (args.action === 'check' || args.action === 'uncheck') return `${args.action === 'check' ? 'Check' : 'Uncheck'}: ${args.selector}`
   return JSON.stringify(args, null, 2).slice(0, 600)
 }
 
