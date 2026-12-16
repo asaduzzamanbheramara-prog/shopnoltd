@@ -898,7 +898,7 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
     hist = histories.get(user)
     if hist is None:
         try:
-            hist = await task_store.load_history(user)
+            hist = await task_store.load_history(user) if task_store else []
         except Exception:
             hist = []
         histories[user] = hist
@@ -951,10 +951,11 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
         running.discard(user)
         await close_browser_session(user)
         trim(hist)
-        try:
-            await task_store.save_history(user, hist)
-        except Exception:
-            sink.persistence_error = True
+        if task_store:
+            try:
+                await task_store.save_history(user, hist)
+            except Exception:
+                sink.persistence_error = True
         sink.status = "done"
         sink.finished_at = time.time()
         await sink.send_json({"type": "done"})
@@ -981,7 +982,7 @@ async def ui_socket(ws: WebSocket):
     await ws.send_json({"type": "models", "items": model_catalog, "error": model_catalog_error})
     if user not in user_browser_configs:
         try:
-            saved_config = await task_store.load_browser_config(user)
+            saved_config = await task_store.load_browser_config(user) if task_store else None
             if saved_config:
                 user_browser_configs[user] = normalize_config(saved_config)
         except Exception:
@@ -998,7 +999,7 @@ async def ui_socket(ws: WebSocket):
         if cur:
             await cur.attach(ws); attached = cur
             await ws.send_json({"type": "state", "running": cur.status == "running", "status": cur.status,
-                                "persistence_available": not cur.persistence_error})
+                                "persistence_available": bool(task_store) and not cur.persistence_error})
         while True:
             msg = await ws.receive_json()
             if not isinstance(msg, dict):
@@ -1029,13 +1030,14 @@ async def ui_socket(ws: WebSocket):
                     selected = normalize_config(msg.get("config") or {})
                     user_browser_configs[user] = selected
                     persisted = False
-                    try:
-                        await task_store.save_browser_config(user, selected)
-                        persisted = True
-                    except Exception:
-                        pass
+                    if task_store:
+                        try:
+                            await task_store.save_browser_config(user, selected)
+                            persisted = True
+                        except Exception:
+                            pass
                     await ws.send_json({"type": "browser_config_saved", "config": selected,
-                                        "persistence": "Redis (30-day retention)" if persisted else "memory only; Redis persistence unavailable"})
+                                        "persistence": "Redis (7-day retention)" if persisted else "memory only; durable storage disabled or unavailable"})
                 except ValueError as exc:
                     await ws.send_json({"type": "browser_config_error", "text": str(exc), "config": user_browser_configs.get(user) or normalize_config({})})
                 continue
@@ -1060,10 +1062,11 @@ async def ui_socket(ws: WebSocket):
             running.add(user)
             if attached: attached.detach(ws)
             sink = TaskSink(user, store=task_store)
-            try:
-                await task_store.begin_task(user, sink.task_id)
-            except Exception:
-                sink.persistence_error = True
+            if task_store:
+                try:
+                    await task_store.begin_task(user, sink.task_id)
+                except Exception:
+                    sink.persistence_error = True
             sinks[user] = sink
             await sink.attach(ws); attached = sink
             sink.task = asyncio.create_task(run_task(claims, sink, goal, model, catalog))
