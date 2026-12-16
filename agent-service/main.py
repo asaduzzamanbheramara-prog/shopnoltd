@@ -79,6 +79,8 @@ model_cooldowns: dict[str, float] = {}
 # approval needed in the UI before these browser actions run
 SENSITIVE_BROWSER = {"open", "click", "type"}
 BROWSER_ACTIONS = {"open", "get_text", "click", "type", "screenshot", "scroll", "wait_for"}
+# Reads and mutations both require an explicit one-time user approval.
+APPROVAL_BROWSER_ACTIONS = BROWSER_ACTIONS
 USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -377,6 +379,9 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
 
 
 async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
+    extension = extensions.get(user)
+    if extension and getattr(extension, "client_state", None) == WebSocketState.CONNECTED:
+        return await _extension_browser_action(user, ui, args)
     if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
         return await _extension_browser_action(user, ui, args)
     try:
@@ -524,7 +529,7 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
             return await affmine_admin_action(claims, ui, str(args.get("action", "")))
         if name == "browser_action":
             clean = clean_browser_args(args)
-            if clean["action"] in SENSITIVE_BROWSER:
+            if clean["action"] in APPROVAL_BROWSER_ACTIONS:
                 if not await ask_approval(ui, name, clean):
                     return "user denied this action"
             return await browser_action(user, ui, clean)
@@ -791,12 +796,10 @@ def browser_connection_status(user: str) -> dict:
             isolated_connected = bool(session["browser"].is_connected())
         except Exception:
             isolated_connected = False
-    # Extension actions are a fallback only in CDP mode. In local mode,
-    # an unrelated connected extension must not make the isolated transport
-    # appear ready because browser_action will not route actions to it.
-    extension_fallback = extension_connected and BROWSER_MODE == "cdp"
-    use_extension = extension_fallback and not isolated_connected
-    transport_available = isolated_connected or extension_fallback
+    # A live owner-authenticated extension takes precedence over the isolated
+    # browser. This lets the Agent use the user-approved Chrome/Edge profile.
+    use_extension = extension_connected
+    transport_available = isolated_connected or extension_connected
     return {
         "extension_connected": extension_connected,
         "browser_backend": "extension" if use_extension or not isolated_configured else "isolated",
