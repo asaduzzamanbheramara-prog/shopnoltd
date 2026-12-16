@@ -12,6 +12,7 @@ When creating a separate Cloudflare Pages project for validation, use:
 - Build command: none
 - Build output directory: `public`
 - Functions directory: `functions` (relative to the project root; Cloudflare Pages detects it automatically)
+- Function routes: `public/_routes.json` limits Function invocation to the editorial API collection and its nested paths, leaving static asset requests on the Pages asset path.
 - Environment variables: none required by this static editorial shell or proxy function.
 
 The Pages Function at `functions/api/v2/blog/[[path]].js` proxies only the public editorial API paths to `https://api.shopnoltd.dpdns.org`. It accepts GET/HEAD only, forwards only Accept and Accept-Language plus the fixed HTTPS forwarded-proto value, never forwards Authorization or Cookie, and strips Set-Cookie from the upstream response. It preserves the path and query string and does not add caching.
