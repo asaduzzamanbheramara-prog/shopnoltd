@@ -77,6 +77,7 @@ async def database_live_catalog(_: dict = Depends(require_admin)):
         return {
             "version": 2,
             "source": "live-postgresql",
+            "configured_database": result.get("configured_database"),
             "read_only": True,
             "summary": {
                 "live_databases": len(databases),

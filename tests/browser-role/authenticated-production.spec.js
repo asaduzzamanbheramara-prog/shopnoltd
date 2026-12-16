@@ -145,7 +145,12 @@ test('admin can inspect database schema inventory while protected row reads stay
   expect(response.status(), 'live database inventory must not return an error').toBe(200)
   const payload = await response.json()
   expect(Array.isArray(payload.databases), 'live inventory must return database results').toBe(true)
+  expect(
+    typeof payload.configured_database,
+    'live inventory must identify the database configured for this API service',
+  ).toBe('string')
   const database = payload.databases.find(item =>
+    item.database === payload.configured_database &&
     item.classification === 'application' && item.reachable === true &&
     Array.isArray(item.tables) && item.tables.some(table =>
       Array.isArray(table.columns) && table.columns.length > 0 && table.capability?.protected_reason,
