@@ -103,7 +103,10 @@ function isValidTimeZone(value) {
 
 function isValidCurrency(value) {
   if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) return false
-  try { new Intl.NumberFormat('en-US', { style: 'currency', currency: value }); return true } catch { return false }
+  const supported = typeof Intl.supportedValuesOf === 'function'
+    ? Intl.supportedValuesOf('currency')
+    : SUPPORTED_COUNTRIES.map(item => item.currency)
+  return supported.includes(value)
 }
 
 export function setRegionalPreferences({ country, timezone, currency } = {}) {
