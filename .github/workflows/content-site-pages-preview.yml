@@ -1,0 +1,83 @@
+name: Deploy isolated editorial site preview
+
+on:
+  push:
+    branches:
+      - feat/content-site-pages-offload-preview-20261217
+    paths:
+      - 'platform/content-site/**'
+      - '.github/workflows/content-site-pages-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-content-site-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    name: Deploy editorial Pages preview (separate project)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
+      PAGES_PROJECT: shopnoltd-content-site
+    steps:
+      - name: Checkout editorial branch
+        uses: actions/checkout@v4
+
+      - name: Validate Pages credentials
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "::error::Set CLOUDFLARE_PAGES_API_TOKEN or CLOUDFLARE_API_TOKEN in repository Actions secrets."
+            exit 1
+          }
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+
+      - name: Create isolated Pages project if absent
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PAGES_PROJECT"
+          status="$(curl --silent --show-error --output /tmp/pages-project.json --write-out '%{http_code}' \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api")"
+          if [ "$status" = "200" ]; then
+            jq -e '.success == true' /tmp/pages-project.json >/dev/null
+            echo "Existing isolated Pages project found."
+          elif [ "$status" = "404" ]; then
+            curl --fail-with-body --silent --show-error \
+              --request POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects" \
+              --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              --header "Content-Type: application/json" \
+              --data "{\"name\":\"$PAGES_PROJECT\",\"production_branch\":\"main\"}" \
+              --output /tmp/pages-project-create.json
+            jq -e '.success == true' /tmp/pages-project-create.json >/dev/null
+            echo "Created isolated Pages project with main as production branch; this workflow deploys preview branches only."
+          else
+            cat /tmp/pages-project.json
+            echo "::error::Could not safely inspect Pages project (HTTP $status)."
+            exit 1
+          fi
+
+      - name: Validate editorial Pages structure
+        run: |
+          test -s platform/content-site/public/index.html
+          test -s platform/content-site/public/_routes.json
+          test -s platform/content-site/functions/api/v2/blog/[[path]].js
+          test -s platform/content-site/functions/api/v2/blog/index.js
+          node --check 'platform/content-site/functions/api/v2/blog/[[path]].js'
+          node --check platform/content-site/functions/api/v2/blog/index.js
+          node platform/content-site/tests/test-pages-function.mjs
+          sh platform/content-site/tests/verify-pages-adapter.sh
+
+      - name: Deploy isolated preview with Pages Functions
+        working-directory: platform/content-site
+        run: |
+          npx --yes wrangler@4 pages deploy public \
+            --project-name "$PAGES_PROJECT" \
+            --branch pr-1049 \
+            --commit-hash "$GITHUB_SHA" \
+            --commit-message "Editorial preview $GITHUB_SHA"
