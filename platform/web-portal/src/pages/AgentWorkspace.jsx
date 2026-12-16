@@ -380,7 +380,7 @@ function ResourceOptimizer() {
  </div>
 }
 
-export default function AgentWorkspace() {
+export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBackToChat } = {}) {
   const [status, setStatus] = useState('connecting')
   const [extensionConnected, setExtensionConnected] = useState(false)
   const [browserBackend, setBrowserBackend] = useState('extension')
@@ -607,7 +607,7 @@ export default function AgentWorkspace() {
 
   return (
     <div className="shopno-agent-shell" style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', background: '#f8fafc', color: '#111827' }}>
-      <style>{`.shopno-agent-sidebar{width:228px;flex:0 0 228px;background:#f8fafc;border-right:1px solid #e5e7eb;display:flex;flex-direction:column;padding:14px 10px;gap:8px}.shopno-agent-sidebtn{display:flex;align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;border-radius:9px;background:transparent;color:#334155;text-align:left;font:600 13px system-ui;cursor:pointer}.shopno-agent-sidebtn[aria-current=true]{background:#e8edf5;color:#0f172a}.shopno-agent-main{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column;background:#fff}.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}@media(max-width:760px){.shopno-agent-sidebar{width:54px;flex-basis:54px;padding:10px 6px}.shopno-agent-sidebtn{justify-content:center;padding:11px 5px}.shopno-agent-sidebtn span{display:none}.shopno-agent-brand{display:none}}`}</style>
+      <style>{`.shopno-agent-sidebar{width:64px;flex:0 0 64px;background:#f8fafc;border-right:1px solid #e5e7eb;display:flex;flex-direction:column;padding:12px 6px;gap:8px}.shopno-agent-sidebar .shopno-agent-brand{display:none}.shopno-agent-sidebtn{justify-content:center;padding:11px 5px}.shopno-agent-sidebtn span{display:none}.shopno-agent-sidebtn{display:flex;align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;border-radius:9px;background:transparent;color:#334155;text-align:left;font:600 13px system-ui;cursor:pointer}.shopno-agent-sidebtn[aria-current=true]{background:#e8edf5;color:#0f172a}.shopno-agent-main{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column;background:#fff}.shopno-agent-toolbar{min-width:0;flex-wrap:wrap}.shopno-agent-model-label{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex:0 1 auto}.shopno-agent-model-select{width:100%;min-width:0;max-width:min(58vw,280px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-tool-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shopno-agent-plan-title{min-width:0;overflow-wrap:anywhere}@media(max-width:760px){.shopno-agent-sidebar{width:54px;flex-basis:54px;padding:10px 6px}.shopno-agent-sidebtn{justify-content:center;padding:11px 5px}.shopno-agent-sidebtn span{display:none}.shopno-agent-brand{display:none}}`}</style>
       <aside className="shopno-agent-sidebar" aria-label="Workspace navigation">
         <div className="shopno-agent-brand" style={{display:'flex',alignItems:'center',gap:9,padding:'5px 8px 16px',fontWeight:800,fontSize:15}}><span style={{width:30,height:30,borderRadius:9,display:'grid',placeItems:'center',background:'#111827',color:'#fff'}}><Bot size={18}/></span>Shopno Agent</div>
         <button type="button" className="shopno-agent-sidebtn" aria-label="New task" title="New task" onClick={()=>{setItems([]);setPlan([]);setGoal('');setWorkspaceMode('agent')}}><Plus size={16}/><span>New task</span></button>
@@ -619,7 +619,9 @@ export default function AgentWorkspace() {
         <div style={{marginTop:'auto',padding:'10px 9px',fontSize:11,lineHeight:1.5,color:'#64748b'}}>Secure workspace<br/>Per-user session</div>
       </aside>
       <div className="shopno-agent-main">
-      <div className="shopno-agent-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 18px', borderBottom: '1px solid #e5e7eb', flexWrap: 'wrap' }}>
+      <div className="shopno-agent-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', borderBottom: '1px solid #e5e7eb', flexWrap: 'wrap' }}>
+        <button type="button" onClick={onBackToChat} style={smallBtn} aria-label="Return to AI chat">Chat</button>
+        <button type="button" onClick={onFocusToggle} style={smallBtn} aria-label={focusMode ? 'Exit full screen workspace' : 'Expand workspace'}>{focusMode ? 'Exit full screen' : 'Expand workspace'}</button>
         <span style={{ width: 9, height: 9, borderRadius: 99, background: connected ? '#10a37f' : status === 'connecting' ? '#f59e0b' : '#ef4444' }} />
         <span style={{ fontSize: 13, color: '#4b5563', marginRight: 'auto' }}>{STATUS_LABEL[status] || status}</span>
         <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : '#fffbeb' }}>
