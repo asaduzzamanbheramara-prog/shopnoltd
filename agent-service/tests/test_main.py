@@ -403,3 +403,34 @@ class AffmineInspectionRoutingTests(unittest.TestCase):
         self.assertIn("draft: 12", summary)
         self.assertIn("Incentive-enabled offers: 0", summary)
         self.assertIn("No sync", summary)
+
+
+class ExtensionOriginAllowlistTests(unittest.TestCase):
+    def test_empty_extension_allowlist_denies_all_extensions(self):
+        self.assertFalse(main.extension_origin_allowed(
+            "chrome-extension://ljgfebpfnjjogghaglblhdkihblpcgja", []
+        ))
+
+    def test_exact_configured_extension_id_is_allowed(self):
+        extension_id = "ljgfebpfnjjogghaglblhdkihblpcgja"
+        self.assertTrue(main.extension_origin_allowed(
+            "chrome-extension://" + extension_id, [extension_id]
+        ))
+
+    def test_unconfigured_extension_id_is_denied(self):
+        self.assertFalse(main.extension_origin_allowed(
+            "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            ["ljgfebpfnjjogghaglblhdkihblpcgja"],
+        ))
+
+    def test_non_extension_and_malformed_origins_are_denied(self):
+        for origin in (
+            "https://shopnoltd.dpdns.org",
+            "chrome-extension://",
+            "chrome-extension://not-an-extension-id",
+            "chrome-extension://ljgfebpfnjjogghaglblhdkihblpcgja.evil",
+        ):
+            with self.subTest(origin=origin):
+                self.assertFalse(main.extension_origin_allowed(
+                    origin, ["ljgfebpfnjjogghaglblhdkihblpcgja"]
+                ))
