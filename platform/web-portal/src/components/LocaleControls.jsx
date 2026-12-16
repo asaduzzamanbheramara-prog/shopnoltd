@@ -16,7 +16,7 @@ export default function LocaleControls() {
   const locale = useLocale()
   const preferences = useRegionalPreferences()
   return (
-    <div aria-label={`${translate('Language', locale)} ও ${translate('Country', locale)}`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '4px 0' }}>
+    <div aria-label={`${translate('Language', locale)} ${translate('and', locale)} ${translate('Country', locale)}`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '4px 0' }}>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'white', fontSize: 12 }}>
         <span>{translate('Language', locale)}</span>
         <select aria-label={translate('Language', locale)} value={locale} onChange={event => setLocale(event.target.value)} style={controlStyle}>
