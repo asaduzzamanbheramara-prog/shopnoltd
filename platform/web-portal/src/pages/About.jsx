@@ -1,5 +1,4 @@
 import React from 'react'
-import LocalePageContent from '../components/LocalePageContent'
 import { Link } from 'react-router-dom'
 import LocalePageContent from '../components/LocalePageContent'
 
