@@ -19,6 +19,7 @@ UI protocol (client -> server):
   {"goal":"...","model":"claude-sonnet"}   start a task
 """
 import asyncio, base64, ipaddress, json, os, re, time, uuid
+from datetime import datetime, timezone, timedelta
 from collections import deque
 from urllib.parse import quote, urlparse
 import httpx
@@ -304,6 +305,36 @@ async def get_device_job_status(claims: dict, device_id: str, job_id: str) -> st
     }, ensure_ascii=False)[:8000]
 
 
+def device_diagnostic_ineligibility(device: dict, now: datetime | None = None) -> str | None:
+    """Return a fail-closed reason unless an owned executor has a fresh heartbeat."""
+    if not isinstance(device, dict):
+        return "Device record is invalid."
+    if device.get("executor_enabled") is not True:
+        return "This device's executor is not enabled."
+    if str(device.get("status") or "").strip().lower() != "online":
+        return "This device is not currently online."
+    if str(device.get("platform") or "").strip().lower() not in {"windows", "linux", "macos"}:
+        return "This device platform is not supported for diagnostics."
+    raw_seen = device.get("executor_last_seen") or device.get("last_seen")
+    if not isinstance(raw_seen, str) or not raw_seen.strip():
+        return "This device has no valid executor heartbeat."
+    try:
+        seen_at = datetime.fromisoformat(raw_seen.strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return "This device has an invalid executor heartbeat."
+    if seen_at.tzinfo is None or seen_at.utcoffset() is None:
+        return "This device heartbeat has no timezone and cannot be trusted."
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    age = (current.astimezone(timezone.utc) - seen_at.astimezone(timezone.utc)).total_seconds()
+    if age < -30:
+        return "This device heartbeat is in the future; diagnostics are blocked."
+    if age > 120:
+        return "This device heartbeat is stale; wait for a fresh heartbeat."
+    return None
+
+
 async def run_device_diagnostic(claims: dict, ui: WebSocket, device_id: str, operation: str) -> str:
     device_id = str(device_id or "").strip()
     if not device_id or len(device_id) > 128:
@@ -319,6 +350,9 @@ async def run_device_diagnostic(claims: dict, ui: WebSocket, device_id: str, ope
     device = next((item for item in devices if isinstance(item, dict) and str(item.get("id") or "") == device_id), None)
     if device is None or (not is_admin and device.get("owner_id") != subject):
         return "This device is not owned by your account for automation. Shared devices are view-only."
+    ineligibility = device_diagnostic_ineligibility(device)
+    if ineligibility:
+        return ineligibility + " No approval was requested and no job was submitted."
     approval = {"device_id": device_id, "operation": operation, "mode": "read-only"}
     if not await ask_approval(ui, "device_diagnostic", approval):
         return "User denied the read-only device diagnostic; no job was submitted."
