@@ -141,6 +141,7 @@ def test_live_database_catalog_attaches_fail_closed_table_capabilities(monkeypat
     result = asyncio.run(database_control_plane.database_live_catalog({}))
 
     assert result["source"] == "live-postgresql"
+    assert result["configured_database"] == "testdb"
     assert result["read_only"] is True
     assert result["summary"]["reachable_databases"] == 1
     table = result["databases"][0]["tables"][0]
