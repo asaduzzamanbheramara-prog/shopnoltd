@@ -96,6 +96,7 @@ function ActionCard({ item }) {
 
 const DEVICE_API = 'https://devices.shopnoltd.dpdns.org'
 const DIAGNOSTIC_OPERATIONS = [
+  ['browser.discovery', 'Browser installation & dedicated profile inventory (Windows, read-only)'],
   ['system.info', 'System information'],
   ['disk.status', 'Disk usage'],
   ['memory.status', 'Memory usage'],
@@ -256,9 +257,11 @@ function ComputerDiagnostics() {
   const selectedDevice = devices.find(d => d.id === selected)
   const selectedPlatform = String(selectedDevice?.platform || '').toLowerCase()
   const supportsHostAudit = ['windows', 'linux', 'macos'].includes(selectedPlatform)
+  const supportsBrowserDiscovery = selectedPlatform === 'windows'
   useEffect(() => {
     if (!supportsHostAudit && operation === 'host.diagnostics') setOperation('system.info')
-  }, [supportsHostAudit, operation])
+    if (!supportsBrowserDiscovery && operation === 'browser.discovery') setOperation('system.info')
+  }, [supportsHostAudit, supportsBrowserDiscovery, operation])
   return (
     <section aria-label="Shopnoltd computer diagnostics" style={{ ...panel, marginTop: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -279,7 +282,7 @@ function ComputerDiagnostics() {
         <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700 }}>
           Read-only operation
           <select value={operation} onChange={e => setOperation(e.target.value)} disabled={busy} style={{ padding: 10, border: '1px solid var(--border, #cbd5e1)', borderRadius: 8, background: 'var(--surface, #fff)', color: 'inherit' }}>
-            {DIAGNOSTIC_OPERATIONS.map(([value, label]) => <option key={value} value={value} disabled={value === 'host.diagnostics' && !supportsHostAudit}>{value === 'host.diagnostics' && !supportsHostAudit ? label + ' — desktop host only' : label}</option>)}
+            {DIAGNOSTIC_OPERATIONS.map(([value, label]) => <option key={value} value={value} disabled={(value === 'host.diagnostics' && !supportsHostAudit) || (value === 'browser.discovery' && !supportsBrowserDiscovery)}>{value === 'host.diagnostics' && !supportsHostAudit ? label + ' — desktop host only' : value === 'browser.discovery' && !supportsBrowserDiscovery ? label + ' — Windows only' : label}</option>)}
           </select>
         </label>
       </div>

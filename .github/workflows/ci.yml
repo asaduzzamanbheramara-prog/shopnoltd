@@ -16,13 +16,16 @@ jobs:
         run: |
           node --check browser-extension/background.js
           node --check browser-extension/popup.js
-          node -e "const m=JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json','utf8')); if(m.manifest_version!==3 || !m.permissions.includes('activeTab') || !m.permissions.includes('scripting') || !m.permissions.includes('storage')) process.exit(1)"
+          node -e "const m=JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json','utf8')); if(JSON.stringify(m.externally_connectable?.matches)!==JSON.stringify(['https://shopnoltd.dpdns.org/*'])) process.exit(1)"
+          node -e "const m=JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json','utf8')); if(m.manifest_version!==3 || !m.permissions.includes('activeTab') || !m.permissions.includes('scripting') || !m.permissions.includes('storage') || !m.host_permissions?.includes('https://agent.shopnoltd.dpdns.org/*')) process.exit(1)"
       - name: Assert Agent endpoint, reconnect and extension allowlist contract
         run: |
           grep -Fq 'wss://agent.shopnoltd.dpdns.org/ws/ext' browser-extension/background.js
           grep -Fq 'function scheduleReconnect()' browser-extension/background.js
           grep -Fq 'chrome.storage.session' browser-extension/background.js
           grep -Fq 'function waitVisible' browser-extension/background.js
+          grep -Fq 'chrome.runtime.onMessageExternal.addListener' browser-extension/background.js
+          grep -Fq 'SHOPNOLTD_AGENT_CONNECT' platform/web-portal/src/pages/AgentWorkspace.jsx
           grep -Fq 'if (!tab.active' browser-extension/background.js
           ! grep -Fq 'chrome.tabs.update(tabId, { active: true })' browser-extension/background.js
           grep -Fq '_stream_browser_preview' agent-service/main.py

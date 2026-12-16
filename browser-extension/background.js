@@ -54,7 +54,8 @@ function connect(token) {
     authToken = token.trim();
     // Session storage survives MV3 service-worker restarts but clears with the
     // browser session. It is not exposed to content scripts.
-    chrome.storage.session.set({ agentAuthToken: authToken });
+    manualDisconnect = false;
+    chrome.storage.session.set({ agentAuthToken: authToken, manualDisconnect: false });
   }
   if (!authToken) return;
   manualDisconnect = false;
@@ -106,7 +107,8 @@ function connect(token) {
 }
 
 async function restoreConnection() {
-  const saved = await chrome.storage.session.get("agentAuthToken");
+  const saved = await chrome.storage.session.get(["agentAuthToken", "manualDisconnect"]);
+  manualDisconnect = saved.manualDisconnect === true;
   if (saved.agentAuthToken && !manualDisconnect) connect(saved.agentAuthToken);
 }
 
@@ -170,8 +172,16 @@ async function run(cmd) {
     await waitLoad(t.id);
     const t2 = await chrome.tabs.get(t.id);
     const image = await capturePreview(t.id);
-    await log({ action: "open", host: new URL(t2.url || cmd.url).host, ok: true });
-    return { tabId: t.id, url: t2.url, title: t2.title || "", image };
+    const siteAccessGranted = await siteAllowed(t2.url || cmd.url);
+    await log({ action: "open", host: new URL(t2.url || cmd.url).host, ok: true, site_access_granted: siteAccessGranted });
+    return {
+      tabId: t.id,
+      url: t2.url,
+      title: t2.title || "",
+      image,
+      site_access_granted: siteAccessGranted,
+      note: siteAccessGranted ? "Site permission is active." : "Open the Shopno Agent extension popup on this tab and choose Allow this website before page reading or interaction."
+    };
   }
 
   const { last } = await chrome.storage.session.get("last");
@@ -248,11 +258,40 @@ async function run(cmd) {
 }
 
 // ---------- messages from the popup only ----------
+// Only the signed-in Shopnoltd portal may hand the current access token to this extension.
+chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
+  let origin = "";
+  try { origin = new URL(sender.url || "").origin; } catch (_) {}
+  if (origin !== "https://shopnoltd.dpdns.org") {
+    reply({ status: "forbidden" });
+    return false;
+  }
+  if (message?.type !== "SHOPNOLTD_AGENT_CONNECT" || typeof message.token !== "string") {
+    reply({ status: "unsupported" });
+    return false;
+  }
+  const token = message.token.trim();
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) || token.length > 12000) {
+    reply({ status: "invalid_token" });
+    return false;
+  }
+  chrome.storage.session.get("manualDisconnect").then(({ manualDisconnect: disabled }) => {
+    if (disabled === true) {
+      reply({ status: "disconnected" });
+      return;
+    }
+    connect(token);
+    reply({ status: "connecting" });
+  });
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   if (m.type === "connect") { connect(m.token); reply({ status: "connecting" }); }
   else if (m.type === "disconnect") {
     manualDisconnect = true;
+    chrome.storage.session.set({ manualDisconnect: true });
     authToken = null;
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = null;

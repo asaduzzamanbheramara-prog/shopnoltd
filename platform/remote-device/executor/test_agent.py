@@ -143,5 +143,35 @@ class ExecutorEnrollmentTests(unittest.TestCase):
             self.assertIsInstance(call.args[0], list)
 
 
+    def test_browser_discovery_is_fixed_read_only_windows_inventory(self):
+        with patch.object(agent.platform, "system", return_value="Windows"), patch.dict(
+            os.environ,
+            {
+                "LOCALAPPDATA": r"C:\\Users\\test\\AppData\\Local",
+                "ProgramFiles": r"C:\\Program Files",
+                "ProgramFiles(x86)": r"C:\\Program Files (x86)",
+                "SHOPNOLTD_BROWSER_PROFILE_ROOT": r"C:\\Shopnoltd\\BrowserProfiles",
+            },
+            clear=False,
+        ), patch.object(agent.Path, "is_file", autospec=True, side_effect=lambda path: str(path).endswith("chrome.exe")), patch.object(
+            agent.Path, "is_dir", autospec=True, side_effect=lambda path: str(path).endswith("Chrome/Shopnoltd-Agent")
+        ):
+            result = agent.operation_browser_discovery()
+        self.assertTrue(result["supported"])
+        self.assertFalse(result["automation_ready"])
+        chrome = next(item for item in result["browsers"] if item["id"] == "chrome")
+        self.assertTrue(chrome["installed"])
+        self.assertTrue(chrome["dedicated_profile_exists"])
+        self.assertEqual(result["profile_root"], r"C:\\Shopnoltd\\BrowserProfiles")
+        self.assertIs(agent.OPERATIONS["browser.discovery"], agent.operation_browser_discovery)
+
+    def test_browser_discovery_fails_closed_off_windows(self):
+        with patch.object(agent.platform, "system", return_value="Linux"):
+            result = agent.operation_browser_discovery()
+        self.assertFalse(result["supported"])
+        self.assertNotIn("browsers", result)
+
+
+
 if __name__ == "__main__":
     unittest.main()

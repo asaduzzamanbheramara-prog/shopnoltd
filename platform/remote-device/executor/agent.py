@@ -155,6 +155,64 @@ def system_profile():
     return {"hostname":socket.gethostname(),"system":platform.system(),"device_platform":reported_platform(),"platform":platform.platform(),"release":platform.release(),"machine":platform.machine(),"python":platform.python_version(),"time":time.time()}
 
 
+def operation_browser_discovery():
+    """Read-only inventory of installed browsers and Shopnoltd-owned profile directories."""
+    if platform.system().lower() != "windows":
+        return {"supported": False, "reason": "Browser discovery currently targets Windows hosts."}
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    program_files = os.environ.get("ProgramFiles", r"C:\\Program Files")
+    program_files_x86 = os.environ.get("ProgramFiles(x86)", r"C:\\Program Files (x86)")
+    candidates = {
+        "chrome": [
+            str(Path(program_files) / "Google/Chrome/Application/chrome.exe"),
+            str(Path(program_files_x86) / "Google/Chrome/Application/chrome.exe"),
+            str(Path(local) / "Google/Chrome/Application/chrome.exe"),
+        ],
+        "edge": [
+            str(Path(program_files_x86) / "Microsoft/Edge/Application/msedge.exe"),
+            str(Path(program_files) / "Microsoft/Edge/Application/msedge.exe"),
+            str(Path(local) / "Microsoft/Edge/Application/msedge.exe"),
+        ],
+        "brave": [
+            str(Path(program_files) / "BraveSoftware/Brave-Browser/Application/brave.exe"),
+            str(Path(local) / "BraveSoftware/Brave-Browser/Application/brave.exe"),
+        ],
+        "opera": [
+            str(Path(local) / "Programs/Opera/opera.exe"),
+            str(Path(program_files) / "Opera/launcher.exe"),
+        ],
+        "vivaldi": [
+            str(Path(local) / "Vivaldi/Application/vivaldi.exe"),
+            str(Path(program_files) / "Vivaldi/Application/vivaldi.exe"),
+        ],
+        "firefox": [
+            str(Path(program_files) / "Mozilla Firefox/firefox.exe"),
+            str(Path(program_files_x86) / "Mozilla Firefox/firefox.exe"),
+            str(Path(local) / "Mozilla Firefox/firefox.exe"),
+        ],
+    }
+    profile_root = Path(os.environ.get("SHOPNOLTD_BROWSER_PROFILE_ROOT") or (Path(local) / "Shopnoltd" / "BrowserProfiles"))
+    browsers = []
+    for name, paths in candidates.items():
+        executable = next((p for p in paths if Path(p).is_file()), None)
+        profile = profile_root / name.title() / "Shopnoltd-Agent"
+        browsers.append({
+            "id": name,
+            "installed": executable is not None,
+            "executable": executable,
+            "dedicated_profile_path": str(profile),
+            "dedicated_profile_exists": profile.is_dir(),
+        })
+    return {
+        "supported": True,
+        "host": socket.gethostname(),
+        "profile_root": str(profile_root),
+        "browsers": browsers,
+        "automation_ready": False,
+        "note": "Inventory only. This operation does not launch browsers or enable browser control.",
+    }
+
+
 def operation_system_info(): return system_profile()
 def operation_windows_info(): return run(["powershell.exe","-NoProfile","-NonInteractive","-Command","$o=[ordered]@{ComputerName=$env:COMPUTERNAME;OS=(Get-CimInstance Win32_OperatingSystem).Caption;Version=(Get-CimInstance Win32_OperatingSystem).Version;Architecture=(Get-CimInstance Win32_OperatingSystem).OSArchitecture};$o|ConvertTo-Json -Compress"])
 def operation_wsl_info(): return run(["wsl.exe","--status"])
@@ -226,7 +284,7 @@ def operation_host_diagnostics():
         "echo '=== MEMORY ==='; free -h; echo '=== DISK ==='; df -h /; echo '=== UPTIME ==='; uptime; echo '=== TOP PROCESSES ==='; ps -eo pid,comm,%cpu,%mem,rss --sort=-rss | head -12"
     ], 15)
 
-OPERATIONS={"system.info":operation_system_info,"windows.info":operation_windows_info,"wsl.info":operation_wsl_info,"k3s.info":operation_k3s_info,"k8s.pods":operation_k8s_pods,"k8s.services":operation_k8s_services,"git.status":operation_git_status,"shopnoltd.health":operation_shopnoltd_health,"disk.status":operation_disk_status,"memory.status":operation_memory_status,"remote-device.status":operation_remote_device_status,"host.diagnostics":operation_host_diagnostics}
+OPERATIONS={"browser.discovery":operation_browser_discovery,"system.info":operation_system_info,"windows.info":operation_windows_info,"wsl.info":operation_wsl_info,"k3s.info":operation_k3s_info,"k8s.pods":operation_k8s_pods,"k8s.services":operation_k8s_services,"git.status":operation_git_status,"shopnoltd.health":operation_shopnoltd_health,"disk.status":operation_disk_status,"memory.status":operation_memory_status,"remote-device.status":operation_remote_device_status,"host.diagnostics":operation_host_diagnostics}
 
 
 def execute(job):

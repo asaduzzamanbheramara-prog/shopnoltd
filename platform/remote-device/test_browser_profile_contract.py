@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Contract checks preventing browser profiles from being misrepresented as native agents."""
+import base64
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -10,6 +12,8 @@ MANIFEST = json.loads((ROOT / "platform-support.json").read_text(encoding="utf-8
 COMPATIBILITY = (ROOT / "PLATFORM-COMPATIBILITY.md").read_text(encoding="utf-8")
 DEVICES_UI = (REPO / "platform/web-portal/src/pages/Devices.jsx").read_text(encoding="utf-8")
 INTEGRATION = (ROOT / "BROWSER-SESSION-INTEGRATION.md").read_text(encoding="utf-8")
+AGENT_WORKSPACE = (REPO / "platform/web-portal/src/pages/AgentWorkspace.jsx").read_text(encoding="utf-8")
+AUTOMATION_CENTER = (REPO / "platform/web-portal/src/pages/AutomationCenter.jsx").read_text(encoding="utf-8")
 GATEWAY = (ROOT / "gateway/app.py").read_text(encoding="utf-8")
 GATEWAY_CONFIGMAP = (REPO / "k8s/services/remote-device/gateway-source-configmap.yaml").read_text(encoding="utf-8")
 REGISTRY_CONFIGMAP = (REPO / "k8s/services/remote-device/registry-configmap-v4.yaml").read_text(encoding="utf-8")
@@ -72,6 +76,49 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn('Unlimited while the extension is active', LEGACY_UI)
         self.assertIn('session_mode:sessionMode', LEGACY_UI)
         self.assertIn('async function revokeBrowserSession(id)', LEGACY_UI)
+
+    def test_shopno_agent_extension_auto_connect_is_origin_scoped(self):
+        extension = REPO / "browser-extension"
+        manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest.get("externally_connectable", {}).get("matches"),
+            ["https://shopnoltd.dpdns.org/*"],
+        )
+        background = (extension / "background.js").read_text(encoding="utf-8")
+        popup = (extension / "popup.js").read_text(encoding="utf-8")
+        self.assertIn("chrome.runtime.onMessageExternal.addListener", background)
+        self.assertIn('origin !== "https://shopnoltd.dpdns.org"', background)
+        self.assertIn("SHOPNOLTD_AGENT_CONNECT", background)
+        self.assertIn("manualDisconnect: true", background)
+        self.assertIn("chrome.storage.session.get([\"agentAuthToken\", \"manualDisconnect\"])", background)
+        self.assertIn("chrome.storage.session.set({ agentAuthToken: authToken, manualDisconnect: false })", background)
+        self.assertIn("chrome.permissions.request", popup)
+        self.assertIn("AGENT_EXTENSION_ID", AGENT_WORKSPACE)
+        self.assertIn("SHOPNOLTD_AGENT_CONNECT", AGENT_WORKSPACE)
+        digest = hashlib.sha256(base64.b64decode(manifest["key"])).digest()[:16]
+        extension_id = "".join(chr(97 + (byte >> 4)) + chr(97 + (byte & 15)) for byte in digest)
+        self.assertIn(f"const AGENT_EXTENSION_ID = '{extension_id}'", AGENT_WORKSPACE)
+        self.assertEqual(manifest.get("host_permissions"), ["https://agent.shopnoltd.dpdns.org/*"])
+
+    def test_dedicated_profile_launcher_never_uses_personal_browser_profile(self):
+        launcher = (ROOT / "launch-agent-browser.ps1").read_text(encoding="utf-8")
+        self.assertIn("Shopnoltd\\BrowserProfiles", launcher)
+        self.assertIn("--user-data-dir", launcher)
+        self.assertIn("--load-extension", launcher)
+        self.assertIn("https://shopnoltd.dpdns.org/ai", launcher)
+        self.assertNotIn("Default\\", launcher)
+        self.assertNotIn("User Data\\Default", launcher)
+
+    def test_pc1_browser_discovery_is_read_only_and_wired_end_to_end(self):
+        for source in (GATEWAY, GATEWAY_CONFIGMAP):
+            start = source.index("READ_ONLY_DEVICE_OPERATIONS = {")
+            end = source.index("async def owned_executor_device", start)
+            self.assertIn('"browser.discovery"', source[start:end])
+        self.assertIn("'browser.discovery'", AGENT_WORKSPACE)
+        self.assertIn("DIAGNOSTIC_OPERATIONS", AUTOMATION_CENTER)
+        self.assertIn("browser.discovery", AUTOMATION_CENTER)
+        self.assertIn("supportsBrowserDiscovery = selectedPlatform === 'windows'", AUTOMATION_CENTER)
+        self.assertIn('"automation_ready": False', (ROOT / "executor/agent.py").read_text(encoding="utf-8"))
 
     def test_future_integration_requires_separate_auth_and_consent(self):
         self.assertIn("derive ownership from the verified identity", INTEGRATION)
