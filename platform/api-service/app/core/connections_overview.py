@@ -4,7 +4,19 @@
 def build_connections_overview(providers, connections, capabilities):
     """Build a summary from already user-scoped downstream results."""
     provider_items = providers if isinstance(providers, list) else []
-    connection_items = connections if isinstance(connections, list) else []
+    raw_connections = connections if isinstance(connections, list) else []
+    # Keep this aggregate endpoint deliberately narrower than the legacy
+    # account-management API: never echo token references or arbitrary metadata.
+    safe_connection_fields = {
+        "id", "platform", "account_type", "platform_account_id", "username",
+        "display_name", "status", "scopes", "token_expires_at",
+        "connected_at", "last_sync_at",
+    }
+    connection_items = [
+        {key: value for key, value in item.items() if key in safe_connection_fields}
+        for item in raw_connections
+        if isinstance(item, dict)
+    ]
     capability_items = capabilities if isinstance(capabilities, list) else []
     return {
         "version": 1,
