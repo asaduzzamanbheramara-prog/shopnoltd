@@ -57,7 +57,7 @@ const controls = [
     to: '/automation/browser',
     status: 'Open browser workspace',
     tone: 'neutral',
-    description: 'Use an isolated browser session with task progress, screenshots and approval prompts when the browser service is connected.',
+    description: 'Connect your approved Chrome/Edge tabs to Shopno Agent, or use isolated Playwright as a fallback; every browser action requires approval.',
   },
 ]
 
@@ -398,7 +398,7 @@ export default function AutomationCenter() {
           <li>Open the extension source and download the repository files.</li>
           <li>In Chrome / Edge, open Extensions, enable Developer mode, and choose Load unpacked.</li>
           <li>Select the repository <code>browser-extension</code> folder.</li>
-          <li>Return to <Link to="/ai">Shopnoltd AI</Link>, click Connect Chrome / Edge, then grant access to each site and attach only the tabs you want the Agent to use.</li>
+          <li>Open <Link to="/automation/browser">the Agent Browser workspace</Link> (or switch to Agent mode in <Link to="/ai">Shopnoltd AI</Link>), click Connect Chrome / Edge, then grant access to each site and attach only the tabs you want the Agent to use.</li>
         </ol>
         <a href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/browser-extension" target="_blank" rel="noopener noreferrer" style={{ color: '#0369a1', fontWeight: 700, fontSize: 13 }}>Open Shopnoltd Agent Browser source →</a>
         <p style={{ ...muted, fontSize: 12, marginBottom: 0 }}>The separate Browser Profile pairing on Devices is presence-only; it does not grant browser tab control.</p>
