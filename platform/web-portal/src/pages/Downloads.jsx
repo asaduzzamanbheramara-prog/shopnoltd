@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import LocalePageContent from '../components/LocalePageContent'
 import { AdsterraResponsiveBanner } from '../components/AdsterraAds'
 
 const GITHUB = 'https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/download/shopnoltd-desktop-latest'
@@ -32,7 +33,7 @@ function Card({ icon, name, href, file, note }) {
 
 export default function Downloads() {
   return (
-    <main style={{ maxWidth: 1180, margin: '0 auto', padding: 'clamp(28px,6vw,52px) clamp(14px,4vw,24px) 80px', boxSizing: 'border-box', fontFamily: 'system-ui,sans-serif' }}>
+    <LocalePageContent><main style={{ maxWidth: 1180, margin: '0 auto', padding: 'clamp(28px,6vw,52px) clamp(14px,4vw,24px) 80px', boxSizing: 'border-box', fontFamily: 'system-ui,sans-serif' }}>
       <section style={{ padding: '30px clamp(20px,5vw,44px)', borderRadius: 22, background: 'linear-gradient(135deg,#0ea5e9,#0369a1)', color: 'white' }}>
         <div style={{ fontSize: 42 }}>⬇️</div>
         <h1 style={{ fontSize: 'clamp(34px,5vw,52px)', margin: '8px 0 12px' }}>Shopnoltd Downloads</h1>
@@ -94,6 +95,6 @@ export default function Downloads() {
         <p style={{ color: '#475569', lineHeight: 1.65, marginBottom: 8 }}>Desktop releases include a SHA-256 checksum manifest. Android releases also publish checksum files. Verify a downloaded installer against the published SHA-256 value when distributing builds outside the browser.</p>
         <p style={{ color: '#475569', lineHeight: 1.65, marginBottom: 0 }}>iPhone/iPad CI currently validates the unsigned simulator build. No public iOS distribution download is shown until a signed distribution artifact exists.</p>
       </section>
-    </main>
+    </main></LocalePageContent>
   )
 }
