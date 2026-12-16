@@ -98,6 +98,17 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn('result.status !== "connected"', background)
         self.assertNotIn("executeScript", background + popup)
 
+    def test_gateway_requires_fresh_executor_heartbeat_before_job_creation(self):
+        for source in (GATEWAY, GATEWAY_CONFIGMAP):
+            self.assertIn("def executor_heartbeat_is_fresh", source)
+            self.assertIn('device.get("status") != "online"', source)
+            self.assertIn("return -30 <= age_seconds <= 120", source)
+            self.assertIn("device executor heartbeat is missing, stale, or invalid", source)
+        self.assertLess(
+            GATEWAY.index("if not executor_heartbeat_is_fresh(device):"),
+            GATEWAY.index('"/api/control/jobs"'),
+        )
+
     def test_gateway_exposes_browser_session_routes(self):
         self.assertIn("/api/devices/{device_id}/browser-session/pairing", GATEWAY)
         self.assertIn("/api/browser-session/consume", GATEWAY)
