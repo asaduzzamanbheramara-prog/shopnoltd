@@ -405,6 +405,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
   const [composerNotice, setComposerNotice] = useState('')
   const [voiceActive, setVoiceActive] = useState(false)
   const recognitionRef = useRef(null)
+  useEffect(() => () => { try { recognitionRef.current?.stop() } catch {} }, [])
   const [workspaceMode, setWorkspaceMode] = useState('agent')
   const [running, setRunning] = useState(false)
   const [plan, setPlan] = useState([])
@@ -652,7 +653,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
     if (recognitionRef.current) { recognitionRef.current.stop(); recognitionRef.current = null; setVoiceActive(false); return }
     const recognition = new Recognition()
     recognition.lang = 'en-US'; recognition.continuous = true; recognition.interimResults = true
-    recognition.onresult = event => { const transcript = Array.from(event.results).slice(event.resultIndex).map(result => result[0]?.transcript || '').join(' '); if (transcript) setGoal(current => (current + (current ? ' ' : '') + transcript).slice(0, 4000)) }
+    recognition.onresult = event => { const transcript = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal).map(result => result[0]?.transcript || '').join(' '); if (transcript) setGoal(current => (current + (current ? ' ' : '') + transcript).slice(0, 4000)) }
     recognition.onerror = event => { setComposerNotice('Voice input error: ' + (event.error || 'unavailable')); setVoiceActive(false); recognitionRef.current = null }
     recognition.onend = () => { setVoiceActive(false); recognitionRef.current = null }
     recognitionRef.current = recognition
