@@ -37,6 +37,5 @@ Unsupported IP routes, browser engines, operating systems, platforms, and persis
 
 The Agent Service extension WebSocket accepts only explicitly configured extension IDs.
 Set `EXTENSION_IDS` to a comma-separated list of the exact published Chrome/Edge extension IDs
-(for the current Shopno Agent package, verify the ID against the signed release manifest before
-configuration). An unset or empty value intentionally denies all extension WebSocket connections.
+(the current website integration expects `ljgfebpfnjjogghaglblhdkihblpcgja`; verify it against the signed release manifest before configuration). An unset or empty value intentionally denies all extension WebSocket connections.
 Do not use a wildcard, optional allowlist, or a default that silently trusts every extension.
