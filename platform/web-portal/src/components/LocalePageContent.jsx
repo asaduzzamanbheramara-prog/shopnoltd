@@ -39,6 +39,8 @@ export default function LocalePageContent({ children }) {
     }
 
     const translateAttributes = element => {
+      // Honor the same opt-out boundary for attributes as for text nodes.
+      if (element.closest(SKIP_TEXT)) return
       const names = ['placeholder', 'aria-label', 'title', 'alt']
       for (const name of names) {
         if (!element.hasAttribute(name)) continue
