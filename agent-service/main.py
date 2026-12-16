@@ -91,6 +91,21 @@ USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 # ---------------------------------------------------------------- auth
+def extension_origin_allowed(origin: str, allowed_ids: list[str]) -> bool:
+    """Allow only explicitly configured Chrome/Edge extension origins.
+
+    An empty allowlist is a deny-all configuration, never an allow-all fallback.
+    """
+    prefix = "chrome-extension://"
+    if not isinstance(origin, str) or not origin.startswith(prefix):
+        return False
+    extension_id = origin[len(prefix):]
+    if not re.fullmatch(r"[a-p]{32}", extension_id):
+        return False
+    configured = {item.strip() for item in allowed_ids if isinstance(item, str) and item.strip()}
+    return bool(configured) and extension_id in configured
+
+
 async def _jwks(force=False) -> dict:
     global _jwks_cache
     if force or _jwks_cache is None:
@@ -127,10 +142,9 @@ async def authenticate(ws: WebSocket, kind: str) -> dict | None:
     origin = ws.headers.get("origin", "")
     if kind == "ui" and origin not in UI_ORIGINS:
         await ws.close(code=4403); return None
-    if kind == "ext":
-        ext_id = origin.removeprefix("chrome-extension://")
-        if not origin.startswith("chrome-extension://") or (EXT_IDS and ext_id not in EXT_IDS):
-            await ws.close(code=4403); return None
+    if kind == "ext" and not extension_origin_allowed(origin, EXT_IDS):
+        # Fail closed: an empty allowlist must never mean "allow every extension".
+        await ws.close(code=4403); return None
     await ws.accept()
     try:
         first = await asyncio.wait_for(ws.receive_json(), timeout=10)
