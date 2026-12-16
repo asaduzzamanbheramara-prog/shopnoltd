@@ -8,7 +8,7 @@ This Manifest V3 extension connects the signed-in Shopnoltd Agent Workspace to t
 2. Open `chrome://extensions` or `edge://extensions`.
 3. Enable **Developer mode** and choose **Load unpacked**.
 4. Select this repository's `browser-extension/` folder.
-5. Open `https://shopnoltd.dpdns.org/ai` and click **Connect Chrome / Edge**.
+5. Open `https://shopnoltd.dpdns.org/automation/browser` (or switch to Agent mode in `/ai`) and click **Connect Chrome / Edge**.
 6. Open the extension popup on each website you want the Agent to access. Choose **Grant access to this site**.
 7. Choose **Attach current tab** only for a tab you explicitly want the Agent to use.
 
