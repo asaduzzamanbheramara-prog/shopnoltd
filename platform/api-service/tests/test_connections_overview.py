@@ -7,7 +7,7 @@ def test_connections_overview_summarizes_user_scoped_provider_data():
         {"provider": "microsoft", "configured": False},
     ]
     connections = [
-        {"id": "one", "status": "connected"},
+        {"id": "one", "status": "connected", "access_token_ref": "secret-ref", "metadata": {"private": True}},
         {"id": "two", "status": "pending"},
     ]
     capabilities = [{"platform": "gmail", "action": "read"}]
@@ -17,7 +17,12 @@ def test_connections_overview_summarizes_user_scoped_provider_data():
     assert result["version"] == 1
     assert result["scope"] == "authenticated_user"
     assert result["providers"] == providers
-    assert result["connections"] == connections
+    assert result["connections"] == [
+        {"id": "one", "status": "connected"},
+        {"id": "two", "status": "pending"},
+    ]
+    assert "access_token_ref" not in result["connections"][0]
+    assert "metadata" not in result["connections"][0]
     assert result["capabilities"] == capabilities
     assert result["summary"] == {
         "provider_count": 2,
