@@ -497,7 +497,7 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
                         const label = el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '';
                         return {ref: 'c' + (i + 1), role: el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag),
                           label: String(label || el.innerText || el.textContent || '').trim().slice(0, 180), type: el.getAttribute('type') || '', selector};
-                      }).filter(Boolean)"""))[:120]}
+                      }).filter(Boolean)""")[:120]}
     elif action == "get_text":
         result = {"url": page.url, "title": await page.title(),
                   "text": (await page.locator("body").inner_text(timeout=15000))[:20000]}
