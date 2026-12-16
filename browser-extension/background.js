@@ -352,6 +352,28 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 });
 
 
+// The Shopnoltd website may hand off the current signed-in access token only
+// after the user clicks Connect in Agent Workspace. Reject every other origin.
+chrome.runtime.onMessageExternal.addListener((m, sender, reply) => {
+  let origin = sender.origin || "";
+  if (!origin && sender.url) {
+    try { origin = new URL(sender.url).origin; } catch {}
+  }
+  if (origin !== "https://shopnoltd.dpdns.org") {
+    reply({ ok: false, error: "untrusted website origin" });
+    return false;
+  }
+  if (m?.type !== "connect_from_site") return false;
+  const token = typeof m.token === "string" ? m.token : "";
+  if (token.length < 100 || token.length > 16000 || token.split(".").length !== 3) {
+    reply({ ok: false, error: "invalid access token" });
+    return false;
+  }
+  connect(token);
+  reply({ ok: true, status: "connecting" });
+  return false;
+});
+
 // Restore the authenticated connection after a Manifest V3 worker restart.
 chrome.runtime.onStartup.addListener(restoreConnection);
 restoreConnection();
