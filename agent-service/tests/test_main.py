@@ -177,7 +177,11 @@ class DeviceAutomationExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({item["id"] for item in payload["devices"]}, {"owned-pc", "shared-pc"})
 
     async def test_device_diagnostic_never_submits_without_ui_approval(self):
-        request = mock.AsyncMock(return_value=[{"id": "pc-1", "owner_id": "user-a", "status": "online"}])
+        request = mock.AsyncMock(return_value=[{
+            "id": "pc-1", "owner_id": "user-a", "status": "online",
+            "platform": "windows", "executor_enabled": True,
+            "executor_last_seen": main.datetime.now(main.timezone.utc).isoformat(),
+        }])
         with mock.patch.object(main, "ask_approval", new=mock.AsyncMock(return_value=False)), \
              mock.patch.object(main, "device_gateway_request", new=request):
             result = await main.run_device_diagnostic(
@@ -186,6 +190,21 @@ class DeviceAutomationExecutionTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIn("denied", result.lower())
         request.assert_awaited_once_with({"sub": "user-a", "_access_token": "test-token"}, "GET", "/api/devices")
+
+    async def test_offline_device_is_rejected_before_approval_and_job_creation(self):
+        claims = {"sub": "user-a", "_access_token": "test-token", "roles": []}
+        gateway = mock.AsyncMock(return_value=[{
+            "id": "pc-1", "owner_id": "user-a", "status": "offline",
+            "platform": "windows", "executor_enabled": True,
+            "executor_last_seen": "2020-01-01T00:00:00+00:00",
+        }])
+        approval = mock.AsyncMock(return_value=True)
+        with mock.patch.object(main, "device_gateway_request", new=gateway), \
+             mock.patch.object(main, "ask_approval", new=approval):
+            result = await main.run_device_diagnostic(claims, mock.AsyncMock(), "pc-1", "system.info")
+        self.assertIn("not currently online", result)
+        approval.assert_not_awaited()
+        gateway.assert_awaited_once_with(claims, "GET", "/api/devices")
 
     async def test_shared_device_is_view_only_and_never_requests_approval(self):
         gateway = mock.AsyncMock(return_value=[{"id": "shared-pc", "owner_id": "user-b", "shared_access": True, "status": "online"}])
