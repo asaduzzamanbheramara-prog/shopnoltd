@@ -96,13 +96,15 @@ class HealthReadinessTests(unittest.TestCase):
             store.enabled = True
             store.identity.return_value = {"database": "shopnoltd_db", "state_table_exists": True}
             store.load.side_effect = AssertionError("identity probe must not load application state")
-            with patch.object(self.main, "verify_admin_token"):
+            with patch.object(self.main, "verify_admin_token") as verify_admin:
                 with TestClient(self.main.app) as client:
                     denied = client.get("/api/admin/database-identity")
                     allowed = client.get(
                         "/api/admin/database-identity",
                         headers={"Authorization": "Bearer test-admin-token"},
                     )
+
+        verify_admin.assert_called_once_with("test-admin-token")
 
         self.assertEqual(denied.status_code, 401)
         self.assertEqual(allowed.status_code, 200)
