@@ -77,8 +77,10 @@ _jwks_cache: dict | None = None
 model_cooldowns: dict[str, float] = {}
 
 # approval needed in the UI before these browser actions run
-SENSITIVE_BROWSER = {"open", "click", "type"}
-BROWSER_ACTIONS = {"open", "get_text", "click", "type", "screenshot", "scroll", "wait_for"}
+SENSITIVE_BROWSER = {"open", "click", "type", "select", "check", "uncheck"}
+BROWSER_ACTIONS = {"open", "snapshot", "get_text", "click", "type", "select", "check", "uncheck", "screenshot", "scroll", "wait_for"}
+# Reads and mutations both require an explicit one-time user approval.
+APPROVAL_BROWSER_ACTIONS = BROWSER_ACTIONS
 USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -178,10 +180,10 @@ TOOLS = [
     _fn("write_file", "Write a file in the workspace.", {"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]),
     _fn("read_file", "Read a file from the workspace.", {"path": {"type": "string"}}, ["path"]),
     _fn("list_files", "List files in the workspace (optionally under a folder).", {"path": {"type": "string"}}, []),
-    _fn("browser_action", "Control the user's isolated Chromium browser session. Start with action=open. "
-        "Actions: open|get_text|click|type|screenshot|scroll|wait_for.",
+    _fn("browser_action", "Control the user-approved Chrome/Edge browser or isolated Chromium session. Start with action=open. "
+        "Actions: open|snapshot|get_text|click|type|select|check|uncheck|screenshot|scroll|wait_for. Use snapshot before selecting controls; never enter passwords or payment details.",
         {"action": {"type": "string", "enum": sorted(BROWSER_ACTIONS)},
-         "url": {"type": "string"}, "selector": {"type": "string"}, "text": {"type": "string"}}, ["action"]),
+         "url": {"type": "string"}, "selector": {"type": "string"}, "text": {"type": "string"}, "value": {"type": "string"}}, ["action"]),
     _fn("affmine_admin", "Shopnoltd platform_admin only. Inspect the Shopnoltd Affmine offer inventory, or request an explicitly approved server-side campaign sync. Never activate offers or enable incentives.",
         {"action": {"type": "string", "enum": ["inspect", "sync"]}}, ["action"]),
 ]
@@ -261,6 +263,23 @@ def validate_public_http_url(raw: str) -> str:
     return raw
 
 
+SENSITIVE_AUTOCOMPLETE = frozenset({
+    "current-password", "new-password", "one-time-code",
+    "cc-number", "cc-csc", "cc-exp", "cc-exp-month", "cc-exp-year",
+})
+
+
+def is_sensitive_browser_field(field_type: str, autocomplete: str, field_name: str) -> bool:
+    """Keep credentials, OTPs, and payment data out of agent-typed browser fields."""
+    return (
+        str(field_type or "").lower() == "password"
+        or str(autocomplete or "").lower() in SENSITIVE_AUTOCOMPLETE
+        or bool(re.search(
+            r"(password|passcode|otp|one.?time|card.?number|cvv|cvc|security.?code)",
+            str(field_name or "").lower(),
+        ))
+    )
+
 def clean_browser_args(args: dict) -> dict:
     action = args.get("action")
     if action not in BROWSER_ACTIONS:
@@ -268,12 +287,16 @@ def clean_browser_args(args: dict) -> dict:
     out = {"action": action}
     if action == "open":
         out["url"] = validate_public_http_url(str(args.get("url", ""))[:2000])
-    if action in ("click", "type", "wait_for"):
+    if action in ("click", "type", "select", "check", "uncheck", "wait_for"):
         out["selector"] = str(args.get("selector", ""))[:500]
         if not out["selector"]:
             raise ValueError("selector required")
     if action == "type":
         out["text"] = str(args.get("text", ""))[:5000]
+    if action == "select":
+        out["value"] = str(args.get("value", ""))[:1000]
+        if not out["value"]:
+            raise ValueError("select value required")
     return out
 
 
@@ -373,20 +396,22 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
         res["note"] = "screenshot captured and shown to the user"
     if isinstance(res.get("text"), str):
         res["text"] = "<untrusted_web_content>\n" + res["text"][:7000] + "\n</untrusted_web_content>"
+    if isinstance(res.get("controls"), list):
+        res["controls"] = "<untrusted_web_content>\n" + json.dumps(res["controls"], ensure_ascii=False)[:7000] + "\n</untrusted_web_content>"
+    if isinstance(res.get("snapshot"), dict):
+        res["snapshot"] = "<untrusted_web_content>\n" + json.dumps(res["snapshot"], ensure_ascii=False)[:7000] + "\n</untrusted_web_content>"
     return json.dumps(res)[:8000]
 
 
 async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
+    extension = extensions.get(user)
+    if extension and getattr(extension, "client_state", None) == WebSocketState.CONNECTED:
+        return await _extension_browser_action(user, ui, args)
     if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
         return await _extension_browser_action(user, ui, args)
     try:
         session = await _get_browser_session(user)
     except Exception as exc:
-        # A configured CDP URL is not proof that the remote browser is reachable.
-        # Fall back only to this user's authenticated, live extension socket.
-        ws = extensions.get(user)
-        if BROWSER_MODE == "cdp" and ws and getattr(ws, "client_state", None) == WebSocketState.CONNECTED:
-            return await _extension_browser_action(user, ui, args)
         raise RuntimeError(f"isolated browser unavailable: {str(exc)[:200]}") from exc
     page = session["page"]
     action = args["action"]
@@ -394,6 +419,25 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
     if action == "open":
         response = await page.goto(args["url"], wait_until="domcontentloaded", timeout=45000)
         result = {"url": page.url, "title": await page.title(), "status": response.status if response else None}
+    elif action == "snapshot":
+        result = {"url": page.url, "title": await page.title(),
+                  "text": (await page.locator("body").inner_text(timeout=15000))[:16000],
+                  "controls": await page.locator("a[href],button,input:not([type=password]),textarea,select,[role=button],[contenteditable=true]").evaluate_all(
+                      """els => els.slice(0, 120).map((el, i) => {
+                        if (!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)) return null;
+                        const tag = el.tagName.toLowerCase();
+                        const selector = el.id ? '#' + CSS.escape(el.id) :
+                          el.getAttribute('name') ? tag + '[name="' + el.getAttribute('name').replace(/"/g, '\\"') + '"]' :
+                          (() => { let node = el, path = []; while (node && node.nodeType === 1 && path.length < 5) {
+                            const name = node.tagName.toLowerCase();
+                            let index = 1, sib = node;
+                            while ((sib = sib.previousElementSibling)) if (sib.tagName === node.tagName) index++;
+                            path.unshift(name + ':nth-of-type(' + index + ')'); node = node.parentElement;
+                          } return path.join(' > '); })();
+                        const label = el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '';
+                        return {ref: 'c' + (i + 1), role: el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag),
+                          label: String(label || el.innerText || el.textContent || '').trim().slice(0, 180), type: el.getAttribute('type') || '', selector};
+                      }).filter(Boolean)""")[:120]}
     elif action == "get_text":
         result = {"url": page.url, "title": await page.title(),
                   "text": (await page.locator("body").inner_text(timeout=15000))[:20000]}
@@ -401,8 +445,36 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         await page.locator(args["selector"]).first.click(timeout=15000)
         result = {"clicked": True, "url": page.url, "title": await page.title()}
     elif action == "type":
-        await page.locator(args["selector"]).first.fill(args["text"], timeout=15000)
+        locator = page.locator(args["selector"]).first
+        field_type = (await locator.get_attribute("type") or "").lower()
+        autocomplete = (await locator.get_attribute("autocomplete") or "").lower()
+        field_name = " ".join([
+            await locator.get_attribute("name") or "",
+            await locator.get_attribute("id") or "",
+            await locator.get_attribute("aria-label") or "",
+        ]).lower()
+        if is_sensitive_browser_field(field_type, autocomplete, field_name):
+            raise ValueError("typing passwords, one-time codes, and payment details is blocked")
+        await locator.fill(args["text"], timeout=15000)
         result = {"typed": True, "selector": args["selector"]}
+    elif action == "select":
+        locator = page.locator(args["selector"]).first
+        option_value = await locator.evaluate(
+            """(el, target) => {
+              if (!(el instanceof HTMLSelectElement)) return null;
+              const option = [...el.options].find(item => item.value === target || item.label === target || item.textContent.trim() === target);
+              return option && !option.disabled ? option.value : null;
+            }""",
+            args["value"],
+        )
+        if option_value is None:
+            raise ValueError("select option not found or disabled")
+        await locator.select_option(value=option_value, timeout=15000)
+        result = {"selected": True, "selector": args["selector"], "value": args["value"]}
+    elif action in ("check", "uncheck"):
+        locator = page.locator(args["selector"]).first
+        await (locator.check(timeout=15000) if action == "check" else locator.uncheck(timeout=15000))
+        result = {action + "ed": True, "selector": args["selector"]}
     elif action == "scroll":
         await page.evaluate("window.scrollBy(0, Math.max(300, window.innerHeight * 0.8))")
         result = {"scrolled": True, "url": page.url}
@@ -413,8 +485,24 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
         image = await page.screenshot(type="jpeg", quality=60, full_page=False)
         await ui.send_json({"type": "screenshot", "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")})
         result = {"captured": True, "url": page.url, "note": "screenshot shown to the user"}
+    if action != "screenshot":
+        try:
+            image = await page.screenshot(type="jpeg", quality=55, full_page=False)
+            await ui.send_json({
+                "type": "screenshot",
+                "image": "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii"),
+                "url": page.url,
+                "title": await page.title(),
+                "captured_at": time.time(),
+            })
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        except Exception:
+            pass
     if isinstance(result.get("text"), str):
         result["text"] = "<untrusted_web_content>\n" + result["text"][:7000] + "\n</untrusted_web_content>"
+    if isinstance(result.get("controls"), list):
+        result["controls"] = "<untrusted_web_content>\n" + json.dumps(result["controls"], ensure_ascii=False)[:7000] + "\n</untrusted_web_content>"
     return json.dumps(result)[:8000]
 
 async def affmine_admin_action(claims: dict, ui: WebSocket, action: str) -> str:
@@ -524,7 +612,7 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
             return await affmine_admin_action(claims, ui, str(args.get("action", "")))
         if name == "browser_action":
             clean = clean_browser_args(args)
-            if clean["action"] in SENSITIVE_BROWSER:
+            if clean["action"] in APPROVAL_BROWSER_ACTIONS:
                 if not await ask_approval(ui, name, clean):
                     return "user denied this action"
             return await browser_action(user, ui, clean)
@@ -791,12 +879,10 @@ def browser_connection_status(user: str) -> dict:
             isolated_connected = bool(session["browser"].is_connected())
         except Exception:
             isolated_connected = False
-    # Extension actions are a fallback only in CDP mode. In local mode,
-    # an unrelated connected extension must not make the isolated transport
-    # appear ready because browser_action will not route actions to it.
-    extension_fallback = extension_connected and BROWSER_MODE == "cdp"
-    use_extension = extension_fallback and not isolated_connected
-    transport_available = isolated_connected or extension_fallback
+    # A live owner-authenticated extension takes precedence over the isolated
+    # browser. This lets the Agent use the user-approved Chrome/Edge profile.
+    use_extension = extension_connected
+    transport_available = isolated_connected or extension_connected
     return {
         "extension_connected": extension_connected,
         "browser_backend": "extension" if use_extension or not isolated_configured else "isolated",
