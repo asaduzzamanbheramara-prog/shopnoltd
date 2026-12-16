@@ -156,7 +156,7 @@ console.log("2 + 2 =", 2 + 2);`)
       const clean = value => { try { return typeof value === 'string' ? value : JSON.stringify(value); } catch { return String(value); } };
       ['log','info','warn','error','debug'].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(' ')); });
       const runnerScript = document.createElement('script');
-      runnerScript.textContent = "(async () => { try { await (async () => {\\n" + userCode + "\\n})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } finally { parent.postMessage({ type: 'shopno-runner-output', lines: lines.join('\\\\n').slice(0, 8000) || 'Code finished with no console output.' }, '*'); runnerScript.remove(); } })();";
+      runnerScript.textContent = "(async () => { try { await (async () => {\n" + userCode + "\n})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } finally { parent.postMessage({ type: 'shopno-runner-output', lines: lines.join('\n').slice(0, 8000) || 'Code finished with no console output.' }, '*'); runnerScript.remove(); } })();";
       document.body.appendChild(runnerScript);
     </script>`
     const onMessage = (event) => {
