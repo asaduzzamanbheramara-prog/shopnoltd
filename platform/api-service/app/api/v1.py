@@ -9,6 +9,7 @@ from fastapi.responses import Response
 
 from app.core.financial_registry import GATEWAY_REGISTRY, PAYOUT_PROVIDERS
 from app.core.security import verify_token
+from app.core.connections_overview import build_connections_overview
 
 router = APIRouter()
 bearer = HTTPBearer()
@@ -228,6 +229,21 @@ async def payment_exchange_convert(body: dict, creds: HTTPAuthorizationCredentia
     if not payload.get("idempotency_key"):
         raise HTTPException(status_code=422, detail="idempotency_key is required")
     return await call("POST", f"{PAYMENT}/api/v1/exchanges/convert", creds.credentials, json=payload)
+
+
+@router.get("/connections/overview")
+async def connections_overview(creds: HTTPAuthorizationCredentials = Depends(bearer)):
+    """Aggregate the signed-in user's existing platform connection data.
+
+    The social service remains the source of truth for provider readiness,
+    capabilities, and owner/tenant-scoped connections. This endpoint never
+    returns OAuth secrets or widens the downstream authorization scope.
+    """
+    token = await omnichannel_user_token(creds)
+    providers = await call("GET", f"{SOCIAL}/api/v1/omnichannel/providers", token)
+    connections = await call("GET", f"{SOCIAL}/api/v1/omnichannel/connections", token)
+    capabilities = await call("GET", f"{SOCIAL}/api/v1/omnichannel/capabilities", token)
+    return build_connections_overview(providers, connections, capabilities)
 
 
 @router.get("/omnichannel/oauth/authorize-url/{provider}/{platform}")
