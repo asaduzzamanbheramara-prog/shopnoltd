@@ -67,17 +67,20 @@ async def _access_token(cfg: dict[str, str]) -> str:
         now = time.monotonic()
         if _token_value and now < _token_expires_at - 60:
             return _token_value
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-            response = await client.post(
-                TOKEN_URL,
-                data={
-                    "grant_type": "client_credentials",
-                    "client_id": cfg["client_id"],
-                    "client_secret": cfg["client_secret"],
-                    "scope": "creatorsapi::default",
-                },
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-            )
+        try:
+            async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+                response = await client.post(
+                    TOKEN_URL,
+                    data={
+                        "grant_type": "client_credentials",
+                        "client_id": cfg["client_id"],
+                        "client_secret": cfg["client_secret"],
+                        "scope": "creatorsapi::default",
+                    },
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+        except httpx.RequestError as exc:
+            raise HTTPException(503, "Amazon authentication service is temporarily unavailable.") from exc
         if response.status_code != 200:
             # Never return upstream bodies: they may contain sensitive diagnostics.
             raise HTTPException(502, "Amazon Creators API authentication failed; check server-side credentials and access.")
@@ -181,16 +184,19 @@ async def search_amazon_products(
             "offersV2.listings.price",
         ],
     }
-    async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
-        response = await client.post(
-            f"{CREATORS_API}/catalog/v1/searchItems",
-            json=payload,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-                "x-marketplace": cfg["marketplace"],
-            },
-        )
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+            response = await client.post(
+                f"{CREATORS_API}/catalog/v1/searchItems",
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                    "x-marketplace": cfg["marketplace"],
+                },
+            )
+    except httpx.RequestError as exc:
+        raise HTTPException(503, "Amazon product search is temporarily unavailable.") from exc
     if response.status_code == 403:
         raise HTTPException(
             403,
