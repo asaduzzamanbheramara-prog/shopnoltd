@@ -132,6 +132,14 @@ test('every real user: login via impersonation + read-only functionality checks'
       const rr = await request.get(`${admin}/users/${u.id}/role-mappings/realm/composite`, { headers, timeout: 15000 })
       const roles = rr.ok() ? (await rr.json()).map(x => x.name) : []
       await page.goto(`${app}/admin`, { waitUntil: 'domcontentloaded', timeout: 20000 })
+      // React Router's AdminRoute redirects after the SPA hydrates. Do not
+      // classify the initial document URL as authorization success/failure;
+      // wait for the client-side guard to settle before checking access.
+      if (!roles.includes(adminRole)) {
+        await page.waitForURL(url => url.pathname === '/dashboard', { timeout: 15000 })
+      } else {
+        await page.waitForURL(url => url.pathname === '/admin' || url.pathname.startsWith('/admin/'), { timeout: 15000 })
+      }
       const onAdmin = new URL(page.url()).pathname.startsWith('/admin')
       if (roles.includes(adminRole) && !onAdmin) throw new Error('admin role but /admin not accessible')
       if (!roles.includes(adminRole) && onAdmin) throw new Error('non-admin can open /admin')
