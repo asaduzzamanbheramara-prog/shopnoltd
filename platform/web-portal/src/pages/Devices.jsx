@@ -271,8 +271,8 @@ export default function Devices({ admin = false }) {
       <button type="button" style={{ ...button, marginTop: 10 }} onClick={() => copy(tokenResult)}><Copy size={15}/> Copy</button>
       <button type="button" style={{ ...button, marginTop: 10, marginLeft: 8, background: '#475569' }} onClick={() => { setTokenResult(''); setEnrollmentDevice(null) }}>Hide</button>
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'browser' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
-        <h3 style={{ margin: '0 0 6px' }}>Browser Extension · Presence-only MVP</h3>
-        <p style={{ color: '#64748b', fontSize: 13 }}>Install the Shopnoltd Browser Session Connector extension from the repository's browser-extension folder using your browser's developer-mode Load unpacked option. Enter the Device ID and this one-time code in the extension popup. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
+        <h3 style={{ margin: '0 0 6px' }}>Browser Profile Presence · Separate from Agent Browser</h3>
+        <p style={{ color: '#64748b', fontSize: 13 }}>This one-time pairing reports browser-profile presence only; it does not connect the AI Agent to your tabs. For live browser automation, install the Shopnoltd Agent Browser extension from Automation Center, open AI Workspace, and use Connect Chrome / Edge. The Agent can only use tabs you open or explicitly attach and site permissions you grant.</p>
         <p style={{ color: '#64748b', fontSize: 12 }}>{enrollmentDevice?.sessionMode === 'renewable' ? 'Unlimited mode: the extension renews the 12-hour rolling lease while it is running and sending heartbeats. If the browser stays offline for 12 hours, the session expires. You can revoke it here at any time.' : 'Fixed mode: the session expires after 12 hours. You can revoke it here at any time.'} This is a connection/presence test, not remote browser control.</p>
       </div>}
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'windows' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>

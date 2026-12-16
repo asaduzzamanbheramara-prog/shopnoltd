@@ -23,6 +23,10 @@ jobs:
           grep -Fq 'function scheduleReconnect()' browser-extension/background.js
           grep -Fq 'chrome.storage.session' browser-extension/background.js
           grep -Fq 'function waitVisible' browser-extension/background.js
+          grep -Fq 'chrome.runtime.onMessageExternal.addListener' browser-extension/background.js
+          grep -Fq 'chrome.permissions.request' browser-extension/popup.js
+          grep -Fq 'Connect Chrome / Edge' platform/web-portal/src/pages/AgentWorkspace.jsx
+          grep -Fq 'APPROVAL_BROWSER_ACTIONS = BROWSER_ACTIONS' agent-service/main.py
           grep -Fq 'if (!tab.active' browser-extension/background.js
           ! grep -Fq 'chrome.tabs.update(tabId, { active: true })' browser-extension/background.js
           grep -Fq '_stream_browser_preview' agent-service/main.py
@@ -33,6 +37,7 @@ jobs:
           const crypto = require('node:crypto');
           const manifest = JSON.parse(fs.readFileSync('browser-extension/manifest.json', 'utf8'));
           const deployment = fs.readFileSync('k8s/services/agent-service/deployment.yaml', 'utf8');
+          if (!manifest.externally_connectable?.matches?.includes('https://shopnoltd.dpdns.org/*')) throw new Error('Shopnoltd website bridge origin is not allowlisted');
           if (!manifest.key) throw new Error('Published extension manifest key is missing');
           const digest = crypto.createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest().subarray(0, 16);
           const extensionId = [...digest].map(byte => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 15))).join('');

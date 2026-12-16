@@ -5,6 +5,7 @@ import { tryRefresh } from '../lib/tokenRefresh'
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
 const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
+const SHOPNO_AGENT_EXTENSION_ID = 'ljgfebpfnjjogghaglblhdkihblpcgja'
 const CHATGPT_MCP_URL = 'https://agent.shopnoltd.dpdns.org/mcp/'
 const CHATGPT_APPS_URL = 'https://chatgpt.com/'
 const STATUS_LABEL = {
@@ -385,6 +386,7 @@ function ResourceOptimizer() {
 export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBackToChat } = {}) {
   const [status, setStatus] = useState('connecting')
   const [extensionConnected, setExtensionConnected] = useState(false)
+  const [extensionBridgeStatus, setExtensionBridgeStatus] = useState('')
   const [browserBackend, setBrowserBackend] = useState('extension')
   const [browserTransportAvailable, setBrowserTransportAvailable] = useState(false)
   const [browserPreview, setBrowserPreview] = useState(null)
@@ -425,6 +427,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         break
       case 'agent_status':
         setExtensionConnected(m.extension_connected === true)
+        if (m.extension_connected === true) setExtensionBridgeStatus('Shopno Agent browser extension is authenticated.')
         setBrowserBackend(m.browser_backend === 'isolated' ? 'isolated' : 'extension')
         setBrowserTransportAvailable(m.browser_transport_available === true)
         break
@@ -522,6 +525,32 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
     }
     ws.onerror = () => {}
   }, [handle])
+
+  const connectAgentBrowser = useCallback(async () => {
+    setExtensionBridgeStatus('Connecting this browser to Shopnoltd Agent…')
+    const token = await freshToken()
+    if (!token) { setExtensionBridgeStatus('Please sign in again before connecting the browser.'); return }
+    const runtime = globalThis.chrome?.runtime
+    if (!runtime?.sendMessage) {
+      setExtensionBridgeStatus('Shopno Agent extension is not detected. Install the extension, then refresh this page.')
+      return
+    }
+    try {
+      runtime.sendMessage(SHOPNO_AGENT_EXTENSION_ID, { type: 'connect_from_site', token }, response => {
+        const error = runtime.lastError
+        if (error) setExtensionBridgeStatus('Extension not reachable. Check that Shopno Agent is installed and enabled.')
+        else if (response?.ok) {
+          setExtensionBridgeStatus('Connection request sent. Waiting for authenticated browser status…')
+          window.setTimeout(() => {
+            if (wsRef.current?.readyState === 1) wsRef.current.send(JSON.stringify({ type: 'status' }))
+          }, 1500)
+        }
+        else setExtensionBridgeStatus(String(response?.error || 'Browser connection was not accepted.'))
+      })
+    } catch {
+      setExtensionBridgeStatus('Could not contact Shopno Agent extension. Check installation and reload the page.')
+    }
+  }, [])
 
   useEffect(() => {
     aliveRef.current = true
@@ -631,6 +660,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : '#fffbeb' }}>
           {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser connected' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
         </span>
+        <button type="button" onClick={connectAgentBrowser} disabled={status !== 'connected'} style={{ ...smallBtn, background: '#0f766e', color: '#fff', borderColor: '#0f766e' }} title="Send the signed-in session to the Shopno Agent extension after this click">Connect Chrome / Edge</button>
         <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
           <select className="shopno-agent-model-select" value={model} onChange={(event) => setModel(event.target.value)} disabled={running} aria-label="Agent model" style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontWeight: 600, width: 'min(58vw, 280px)', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <option value="auto">Auto · free models first</option>
@@ -647,6 +677,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         <a href={CHATGPT_MCP_URL} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: '#2563eb' }}>MCP endpoint · supported clients</a>
       </div>
       {mcpConnectStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{mcpConnectStatus} <button type="button" onClick={() => setMcpConnectStatus('')} style={{ ...smallBtn, marginLeft: 8 }}>Dismiss</button></div>}
+      {extensionBridgeStatus && <div role="status" style={{ padding: '8px 18px', borderBottom: '1px solid #e5e7eb', fontSize: 12, color: '#374151', overflowWrap: 'anywhere' }}>{extensionBridgeStatus}</div>}
       {browserPreview && (
         <section aria-label="Live browser preview" style={{ padding: '10px 18px', borderBottom: '1px solid #e5e7eb', background: '#f8fafc' }}>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 7, fontSize: 12, color: '#475569' }}>

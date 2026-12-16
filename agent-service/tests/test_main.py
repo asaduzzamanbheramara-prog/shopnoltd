@@ -36,9 +36,17 @@ class BrowserConnectionStatusTests(unittest.TestCase):
 
     def test_isolated_browser_backend_does_not_require_extension(self):
         with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            main.extensions.pop("user-a", None)
             self.assertEqual(
                 main.browser_connection_status("user-a"),
                 {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": True},
+            )
+
+    def test_connected_extension_takes_precedence_over_isolated_browser(self):
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), mock.patch.dict(main.extensions, {"user-a": object()}):
+            self.assertEqual(
+                main.browser_connection_status("user-a"),
+                {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
             )
 
 
@@ -92,6 +100,12 @@ class BrowserArgumentTests(unittest.TestCase):
     def test_form_mutations_require_approval(self):
         for action in ("select", "check", "uncheck"):
             self.assertIn(action, main.SENSITIVE_BROWSER)
+
+    def test_every_browser_action_requires_per_action_approval(self):
+        self.assertEqual(main.APPROVAL_BROWSER_ACTIONS, main.BROWSER_ACTIONS)
+        for action in main.BROWSER_ACTIONS:
+            with self.subTest(action=action):
+                self.assertIn(action, main.APPROVAL_BROWSER_ACTIONS)
 
     def test_sensitive_browser_fields_are_never_agent_typed(self):
         self.assertTrue(main.is_sensitive_browser_field("password", "", ""))
