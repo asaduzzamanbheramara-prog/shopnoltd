@@ -12,7 +12,7 @@ let keepAlive = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
 let authToken = null;
-let manualDisconnect = false;
+let manualDisconnect = true;
 let connectionGeneration = 0;
 
 // ---------- agent tab registry (survives service-worker restarts) ----------
@@ -52,9 +52,7 @@ function scheduleReconnect() {
 function connect(token) {
   if (typeof token === "string" && token.trim()) {
     authToken = token.trim();
-    // Session storage survives MV3 service-worker restarts but clears with the
-    // browser session. It is not exposed to content scripts.
-    chrome.storage.session.set({ agentAuthToken: authToken });
+    // Keep the bearer token in memory only; an MV3 worker restart requires an explicit reconnect.
   }
   if (!authToken) return;
   manualDisconnect = false;
@@ -94,7 +92,6 @@ function connect(token) {
     keepAlive = null;
     if (event.code === 4401 || event.code === 4403) {
       authToken = null;
-      chrome.storage.session.remove("agentAuthToken");
       return;
     }
     scheduleReconnect();
@@ -103,11 +100,6 @@ function connect(token) {
   keepAlive = setInterval(() => {
     if (ws === socket && socket.readyState === 1) socket.send(JSON.stringify({ ping: 1 }));
   }, 20000);
-}
-
-async function restoreConnection() {
-  const saved = await chrome.storage.session.get("agentAuthToken");
-  if (saved.agentAuthToken && !manualDisconnect) connect(saved.agentAuthToken);
 }
 
 // ---------- helpers ----------
@@ -352,28 +344,4 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 });
 
 
-// The Shopnoltd website may hand off the current signed-in access token only
-// after the user clicks Connect in Agent Workspace. Reject every other origin.
-chrome.runtime.onMessageExternal.addListener((m, sender, reply) => {
-  let origin = sender.origin || "";
-  if (!origin && sender.url) {
-    try { origin = new URL(sender.url).origin; } catch {}
-  }
-  if (origin !== "https://shopnoltd.dpdns.org") {
-    reply({ ok: false, error: "untrusted website origin" });
-    return false;
-  }
-  if (m?.type !== "connect_from_site") return false;
-  const token = typeof m.token === "string" ? m.token : "";
-  if (token.length < 100 || token.length > 16000 || token.split(".").length !== 3) {
-    reply({ ok: false, error: "invalid access token" });
-    return false;
-  }
-  connect(token);
-  reply({ ok: true, status: "connecting" });
-  return false;
-});
-
-// Restore the authenticated connection after a Manifest V3 worker restart.
-chrome.runtime.onStartup.addListener(restoreConnection);
-restoreConnection();
+// Website-to-extension token handoff is disabled until the one-time, owner-bound grant protocol is implemented.
