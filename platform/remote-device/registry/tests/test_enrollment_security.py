@@ -153,7 +153,7 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
         ).isoformat()
         self.module.save_devices(stored)
         self.assertEqual(self.module.public_device(stored[0]).status, "offline")
-    
+
     def test_executor_heartbeat_rejects_far_future_timestamp(self):
         created = self.new_device()
         self.module.executor_enroll(
