@@ -194,7 +194,7 @@ class WebSocketAuthenticationDisconnectTests(unittest.IsolatedAsyncioTestCase):
 
         ws = AuthenticatedSocket()
         with mock.patch.object(
-            main, "verify_token", new=mock.AsyncMock(return_value={"sub": "user-a"})
+            main, "verify_token", new=mock.AsyncMock(return_value={"sub": "user-a", "exp": 4102444800})
         ):
             claims = await main.authenticate(ws, "ui")
 
