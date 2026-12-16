@@ -51,7 +51,8 @@
         "heartbeat": "candidate_requires_validation",
         "inventory": "candidate_requires_validation",
         "approved_diagnostics": "candidate_requires_validation",
-        "screen_control": "meshcentral_separate_agent"
+        "screen_control": "meshcentral_separate_agent",
+        "approved_automation": "read_only_diagnostics_via_enrolled_executor"
       }
     },
     {
@@ -99,7 +100,8 @@
         "heartbeat": "candidate_requires_validation",
         "inventory": "candidate_requires_validation",
         "approved_diagnostics": "candidate_requires_validation",
-        "screen_control": "meshcentral_separate_agent"
+        "screen_control": "meshcentral_separate_agent",
+        "approved_automation": "read_only_diagnostics_via_enrolled_executor"
       }
     },
     {
@@ -129,7 +131,8 @@
         "heartbeat": "candidate_requires_validation",
         "inventory": "candidate_requires_validation",
         "approved_diagnostics": "candidate_requires_validation",
-        "screen_control": "meshcentral_separate_agent"
+        "screen_control": "meshcentral_separate_agent",
+        "approved_automation": "read_only_diagnostics_via_enrolled_executor"
       }
     },
     {
@@ -323,8 +326,43 @@
       },
       "capabilities": {
         "browser_session": "presence_only_candidate_requires_validation",
-        "native_agent": "not_applicable"
-      }
+        "native_agent": "not_applicable",
+        "tab_metadata": "not_implemented",
+        "tab_control": "not_implemented",
+        "page_interaction": "not_implemented",
+        "live_screen": "not_implemented",
+        "approved_automation": "not_implemented"
+      },
+      "browser_engines": [
+        {
+          "id": "chromium",
+          "browsers": [
+            "Google Chrome",
+            "Microsoft Edge",
+            "Brave",
+            "Opera",
+            "Vivaldi"
+          ],
+          "status": "candidate_requires_validation",
+          "extension_format": "Chromium Manifest V3"
+        },
+        {
+          "id": "gecko",
+          "browsers": [
+            "Mozilla Firefox"
+          ],
+          "status": "candidate_requires_validation",
+          "extension_format": "WebExtensions"
+        },
+        {
+          "id": "webkit",
+          "browsers": [
+            "Apple Safari"
+          ],
+          "status": "candidate_requires_validation",
+          "extension_format": "Safari Web Extension"
+        }
+      ]
     },
     {
       "id": "render_service",
@@ -368,5 +406,44 @@
       },
       "capabilities": {}
     }
-  ]
+  ],
+  "operator_contract": {
+    "version": 1,
+    "principle": "one owner-authenticated control plane; platform-specific adapters; capability-based authorization",
+    "device_families": [
+      "desktop",
+      "mobile",
+      "tv",
+      "web",
+      "cloud_service",
+      "other"
+    ],
+    "capability_states": [
+      "supported_verified",
+      "candidate_requires_validation",
+      "experimental",
+      "not_implemented",
+      "not_supported",
+      "not_applicable"
+    ],
+    "security": {
+      "owner_scope": "derive from verified OIDC identity on every request",
+      "least_privilege": true,
+      "explicit_consent_for_interactive_control": true,
+      "per_device_revocation": true,
+      "audit_every_action": true,
+      "no_arbitrary_shell_from_browser_or_mobile": true,
+      "no_cross_device_credential_reuse": true
+    },
+    "adapter_contract": [
+      "identify",
+      "enroll",
+      "heartbeat",
+      "inventory",
+      "capabilities",
+      "execute_approved_action",
+      "revoke"
+    ],
+    "action_policy": "Each adapter advertises only capabilities implemented and release-tested on that exact platform/version. UI must hide or disable actions not advertised as supported_verified."
+  }
 }

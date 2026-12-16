@@ -43,12 +43,17 @@ async function request(path, options = {}) {
   return data
 }
 
-function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowserPair, onBrowserRevoke, onConnect }) {
+function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowserPair, onBrowserRevoke, onConnect, onRunDiagnostic }) {
   const [busy, setBusy] = useState(false)
+  const [diagnosticBusy, setDiagnosticBusy] = useState(false)
+  const [diagnosticOperation, setDiagnosticOperation] = useState('system.info')
+  const [diagnosticResult, setDiagnosticResult] = useState(null)
   const platform = String(device.platform || '').toLowerCase()
   const mobile = ['android', 'ios', 'termux'].includes(platform)
   const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
   const browserProfileOnly = platform === 'browser'
+  const desktopExecutorOnline = ['windows', 'linux', 'macos'].includes(platform) && device.executor_enabled && device.status === 'online'
+  const canRunDiagnostics = desktopExecutorOnline && (!device.shared_access || admin)
   return <article style={card}>
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <Monitor size={22} color="#0369a1" />
@@ -62,7 +67,8 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       <div><dt style={{ color: '#64748b' }}>Device ID</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.id}</dd></div>
       {admin && <div><dt style={{ color: '#64748b' }}>Owner subject</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.owner_id || 'Unavailable'}</dd></div>}
       <div><dt style={{ color: '#64748b' }}>Hostname</dt><dd style={{ margin: '3px 0' }}>{device.hostname || 'Not reported'}</dd></div>
-      <div><dt style={{ color: '#64748b' }}>MeshCentral</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not available for browser profiles' : mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'Linked' : 'Not linked'}</dd></div>
+      <div><dt style={{ color: '#64748b' }}>Live screen</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not implemented for browser profiles' : mobile ? 'Not implemented for this mobile agent' : device.meshcentral_node_id ? 'MeshCentral linked; open session to verify live stream' : 'Unavailable · MeshCentral agent not linked'}</dd></div>
+      <div><dt style={{ color: '#64748b' }}>Automation</dt><dd style={{ margin: '3px 0' }}>{canRunDiagnostics ? 'Read-only diagnostics available' : 'Not ready · owner/admin and enrolled online desktop agent required'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {!admin && !device.shared_access && browserProfileOnly && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device) } finally { setBusy(false) } }}>Pair Browser Extension</button>}
@@ -70,9 +76,16 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles use a separate extension presence session; no host or tab control is granted.' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
-      {device.meshcentral_node_id && !mobile && !browserProfileOnly && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Connect</button>}
+      {device.meshcentral_node_id && !mobile && !browserProfileOnly && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Open Live Screen (MeshCentral)</button>}
+      {canRunDiagnostics && <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <select aria-label={'Approved diagnostic for ' + (device.name || 'device')} value={diagnosticOperation} onChange={event => setDiagnosticOperation(event.target.value)} style={{ ...input, padding: '8px 9px' }}>
+          <option value="system.info">System information</option><option value="memory.status">Memory status</option><option value="disk.status">Disk status</option><option value="shopnoltd.health">Shopnoltd health</option><option value="remote-device.status">Remote service health</option>
+        </select>
+        <button type="button" style={{ ...button, background: '#0f766e' }} disabled={diagnosticBusy} onClick={async () => { setDiagnosticBusy(true); setDiagnosticResult(null); try { setDiagnosticResult(await onRunDiagnostic(device, diagnosticOperation)) } catch (error) { setDiagnosticResult({ status: 'error', error: error.message }) } finally { setDiagnosticBusy(false) } }}>{diagnosticBusy ? 'Running…' : 'Run read-only automation'}</button>
+      </div>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
     </div>
+    {diagnosticResult && <pre role="status" style={{ marginTop: 12, padding: 12, borderRadius: 8, background: '#0f172a', color: '#e2e8f0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12, maxHeight: 280, overflow: 'auto' }}>{JSON.stringify(diagnosticResult, null, 2)}</pre>}
   </article>
 }
 
@@ -80,6 +93,8 @@ export default function Devices({ admin = false }) {
   const platformAdmin = isPlatformAdmin()
   const adminView = admin && platformAdmin
   const [devices, setDevices] = useState([])
+  const [platformCatalog, setPlatformCatalog] = useState([])
+  const [operatorContract, setOperatorContract] = useState(null)
   const [name, setName] = useState('')
   const [platform, setPlatform] = useState('windows')
   const [clientProfile, setClientProfile] = useState({ os: 'Unknown', osVersion: 'Not reported', browser: 'Unknown', browserVersion: 'Not reported', architecture: 'Browser cannot reliably report this' })
@@ -96,6 +111,15 @@ export default function Devices({ admin = false }) {
     try {
       const result = await request('/api/devices')
       setDevices(Array.isArray(result) ? result : [])
+      // Keep existing device inventory usable during a staggered frontend/backend rollout.
+      try {
+        const catalog = await request('/api/platforms')
+        setPlatformCatalog(Array.isArray(catalog?.platforms) ? catalog.platforms : [])
+        setOperatorContract(catalog?.operator_contract || null)
+      } catch {
+        setPlatformCatalog([])
+        setOperatorContract(null)
+      }
     } catch (e) { setError(e.message) } finally { if (!quiet) setLoading(false) }
   }, [])
 
@@ -130,7 +154,15 @@ export default function Devices({ admin = false }) {
       const pc2 = current.find(d => platformOf(d) === 'windows' && /pc\s*[- ]?\s*2/i.test(profileText(d)))
       const linux = current.find(d => platformOf(d) === 'linux' && /(ubuntu|wsl)/i.test(profileText(d)))
       const android = current.find(d => platformOf(d) === 'android' && /(realme|android)/i.test(profileText(d)))
-      const browser = current.find(d => platformOf(d) === 'browser' && /(chatgpt|browser agent)/i.test(profileText(d)))
+      const browserProfiles = current.filter(d => platformOf(d) === 'browser')
+      // Known profile labels include ChatGPT Browser Agent; user-named browser profiles are also supported.\n      // A browser profile can be named by the user (for example "Shopnoltd Chrome"),
+      // so do not require the words "ChatGPT" or "Browser Agent" to discover it.
+      // Prefer an already-connected profile, then a recognizable browser-agent label.
+      // If neither is available, select only when exactly one browser profile exists;
+      // never silently pair an arbitrary profile when the account has several.
+      const browser = browserProfiles.find(d => d.browser_session_status === 'connected')
+        || browserProfiles.find(d => /(chatgpt|browser agent|shopnoltd browser|chrome browser|edge browser)/i.test(profileText(d)))
+        || (browserProfiles.length === 1 ? browserProfiles[0] : null)
       const render = current.find(d => platformOf(d) === 'render_service' || /render/i.test(profileText(d)))
       const status = []
       if (pc1?.executor_enabled && pc1.status === 'online') status.push('PC-1 Windows: online; existing connection preserved.')
@@ -141,9 +173,10 @@ export default function Devices({ admin = false }) {
         else if (device.executor_enabled && device.status === 'online') status.push(label + ': online.')
         else status.push(label + ': waiting for enrollment on that target device.')
       }
-      if (browser?.browser_session_status === 'connected') status.push('ChatGPT Browser Agent: presence session connected; extension still grants presence only, not tab control.')
-      else if (browser) status.push('ChatGPT Browser Agent: select Pair Browser Extension on its card to complete the extension handshake.')
-      else status.push('ChatGPT Browser Agent: browser profile not found.')
+      if (browser?.browser_session_status === 'connected') status.push('Browser profile: presence session connected; extension still grants presence only, not tab control.')
+      else if (browser) status.push('Browser profile: select Pair Browser Extension on its card to complete the extension handshake.')
+      else if (browserProfiles.length > 1) status.push('Browser profiles: multiple profiles found; choose the intended profile manually. Connect All did not guess or pair one.')
+      else status.push('Browser profile: no registered profile found.')
       if (render) status.push('Render: cloud service detected; do not install a Windows/Linux host agent into the Render service. It needs its dedicated cloud integration.')
       const nextNative = [linux, pc2, android, pc1].find(d => d && !(d.executor_enabled && d.status === 'online'))
       if (nextNative) {
@@ -200,18 +233,20 @@ export default function Devices({ admin = false }) {
   }
 
   async function createBrowserPairing(device) {
-    const choice = window.prompt('Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Unlimited while the extension is active (auto-renews; expires 12 hours after the last heartbeat; can be revoked any time)', '2')
+    const choice = window.prompt('Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Renewable while active (12-hour idle expiry; revocable)', '2')
     if (choice === null) return
     if (!['1', '2'].includes(choice.trim())) return setError('Choose 1 or 2 for the browser session duration.')
     const sessionMode = choice.trim() === '2' ? 'renewable' : 'fixed'
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({ session_mode: sessionMode }) })
-      setTokenResult(result.pairing_secret || '')
+      if (result?.ok !== true || result.device_id !== device.id || typeof result.pairing_secret !== 'string' || result.pairing_secret.length < 32) throw new Error('The server did not return a valid one-time browser pairing grant.')
+      // Never pass a pairing secret through window.postMessage: any same-origin
+      // page script can observe it. The user enters it only in the extension popup.
+      setTokenResult(result.pairing_secret)
       setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
-      setNotice(sessionMode === 'renewable' ? 'Unlimited renewable Browser Extension session selected. It stays active while heartbeats continue and can be revoked any time.' : '12-hour Browser Extension session selected. Pairing code expires in 10 minutes and can be used once.')
+      setNotice('Pairing code created. Please enter it manually in the Shopnoltd Browser Extension popup. The server has not confirmed a connected browser session until its first authenticated heartbeat.')
     } catch (e) { setError(e.message) }
   }
-
   async function revokeBrowserSession(device) {
     if (!window.confirm('Disconnect and revoke this browser session?')) return
     try { await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session', { method: 'DELETE' }); setNotice('Browser session revoked.'); await load() }
@@ -232,6 +267,7 @@ export default function Devices({ admin = false }) {
   }
 
   async function connectDevice(device) {
+    if (!window.confirm('Open the separately installed MeshCentral remote session for ' + (device.name || 'this device') + '? Screen viewing/control is available only if its remote agent and permissions are active.')) return
     const popup = window.open('about:blank', '_blank')
     if (popup) popup.opener = null
     try {
@@ -243,6 +279,23 @@ export default function Devices({ admin = false }) {
       if (popup) popup.close()
       setError(e.message)
     }
+  }
+
+  async function runApprovedDiagnostic(device, operation) {
+    const allowed = ['system.info', 'memory.status', 'disk.status', 'shopnoltd.health', 'remote-device.status']
+    if (!allowed.includes(operation)) throw new Error('This operation is not in the read-only automation allowlist.')
+    const created = await request('/api/devices/' + encodeURIComponent(device.id) + '/automation/jobs', {
+      method: 'POST', body: JSON.stringify({ operation })
+    })
+    if (!created?.job_id || created.device_id !== device.id) throw new Error('The gateway did not return a valid automation job.')
+    let latest = created
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      if (['completed', 'failed', 'cancelled'].includes(latest.status)) return latest
+      await new Promise(resolve => window.setTimeout(resolve, 1200))
+      latest = await request('/api/devices/' + encodeURIComponent(device.id) + '/automation/jobs/' + encodeURIComponent(created.job_id))
+      if (latest?.device_id !== device.id || latest?.id !== created.job_id) throw new Error('Automation job identity could not be verified.')
+    }
+    return { ...latest, notice: 'Still running; refresh and retry the status check later. No additional job was submitted.' }
   }
 
   async function copy(value) {
@@ -262,6 +315,21 @@ export default function Devices({ admin = false }) {
     </div>
 
     <section style={{ ...card, background: '#f8fafc' }} aria-label="Detected client compatibility"><b>Detected this browser</b><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 8, fontSize: 13 }}><span>OS: {clientProfile.os}</span><span>Browser: {clientProfile.browser} {clientProfile.browserVersion}</span><span>OS version: {clientProfile.osVersion}</span><span>Architecture: {clientProfile.architecture}</span></div><p style={{ margin: '8px 0 0', color: '#64748b', fontSize: 12 }}>Browser detection is advisory only. The installed agent reports the authoritative OS version and CPU architecture. TV, iOS, browser and Render profiles do not get native host installers until their dedicated integrations exist.</p></section>
+    <section style={card} aria-label="Universal platform capabilities">
+      <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>Universal Platform Compatibility</h2>
+      <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: 13 }}>One Shopnoltd account across device families. Availability below comes from the authenticated platform manifest; a registered or online device does not imply remote-control capability.</p>
+      {platformCatalog.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 9 }}>
+        {platformCatalog.map(item => <div key={item.id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 11 }}>
+          <b>{item.label || item.id}</b>
+          <div style={{ color: '#64748b', fontSize: 12, marginTop: 4 }}>{item.family || 'platform'} · {item.installer?.status || 'capability status not reported'}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
+            {Object.entries(item.capabilities || {}).map(([key, value]) => <span key={key} title={key + ': ' + value} style={{ background: value === 'supported_verified' ? '#dcfce7' : value === 'experimental' ? '#fef3c7' : '#f1f5f9', borderRadius: 6, padding: '3px 6px', fontSize: 11 }}>{key.replace(/_/g, ' ')}: {value}</span>)}
+          </div>
+          {item.browser_engines?.length > 0 && <div style={{ color: '#475569', fontSize: 12, marginTop: 8 }}>Browsers: {item.browser_engines.flatMap(engine => engine.browsers || []).join(', ')}</div>}
+        </div>)}
+      </div> : <p style={{ color: '#64748b', fontSize: 13 }}>Platform capability manifest unavailable. Device inventory remains available; compatibility is not assumed.</p>}
+      {operatorContract && <p style={{ color: '#64748b', fontSize: 11, margin: '12px 0 0' }}>Operator contract v{operatorContract.version || '—'} · least privilege · explicit consent · per-device revocation · audited actions</p>}
+    </section>
     {error && <div role="alert" style={{ ...card, borderColor: '#fecaca', color: '#991b1b' }}>{error}</div>}
     {notice && <div role="status" style={{ ...card, borderColor: '#bbf7d0', color: '#166534' }}>{notice}</div>}
     {tokenResult && <div style={{ ...card, borderColor: '#93c5fd' }}>
@@ -272,7 +340,7 @@ export default function Devices({ admin = false }) {
       <button type="button" style={{ ...button, marginTop: 10, marginLeft: 8, background: '#475569' }} onClick={() => { setTokenResult(''); setEnrollmentDevice(null) }}>Hide</button>
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'browser' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Browser Extension · Presence-only MVP</h3>
-        <p style={{ color: '#64748b', fontSize: 13 }}>Install the Shopnoltd Browser Session Connector extension from the repository's browser-extension folder using your browser's developer-mode Load unpacked option. Enter the Device ID and this one-time code in the extension popup. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
+        <p style={{ color: '#64748b', fontSize: 13 }}>Install the updated Browser Session Connector in this browser profile, then enter the device ID and one-time code in its popup. The website does not pass pairing secrets to page scripts. The extension only sends a session heartbeat; it cannot read or control tabs, pages, files, or the host computer.</p>
         <p style={{ color: '#64748b', fontSize: 12 }}>{enrollmentDevice?.sessionMode === 'renewable' ? 'Unlimited mode: the extension renews the 12-hour rolling lease while it is running and sending heartbeats. If the browser stays offline for 12 hours, the session expires. You can revoke it here at any time.' : 'Fixed mode: the session expires after 12 hours. You can revoke it here at any time.'} This is a connection/presence test, not remote browser control.</p>
       </div>}
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'windows' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
@@ -308,7 +376,7 @@ export default function Devices({ admin = false }) {
     </form>}
 
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '18px 0 12px', color: '#475569' }}><ShieldCheck size={17}/><b>{devices.length} {adminView ? 'registered devices across Shopnoltd' : 'devices available to your account'}</b></div>
-    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onBrowserPair={createBrowserPairing} onBrowserRevoke={revokeBrowserSession} onConnect={connectDevice}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
+    {loading ? <div style={card}>Loading devices…</div> : devices.length ? devices.map(device => <DeviceCard key={device.id} device={device} admin={adminView} onDelete={deleteDevice} onShare={shareDevice} onAutoConnect={createPairing} onBrowserPair={createBrowserPairing} onBrowserRevoke={revokeBrowserSession} onConnect={connectDevice} onRunDiagnostic={runApprovedDiagnostic}/>) : <div style={card}><h2 style={{ marginTop: 0 }}>No devices registered</h2><p style={{ color: '#64748b' }}>Add a device above to create its account-owned enrollment record. An agent must be installed separately before the device can report online.</p></div>}
     <p style={{ color: '#64748b', fontSize: 12, lineHeight: 1.6 }}>Security: ownership is assigned by the authenticated gateway, not by browser-supplied user IDs. Remote control is available only after a device agent is enrolled and linked. Android Termux enrollment is experimental and limited to heartbeat, network inventory and approved diagnostics; it does not provide screen control. iOS native-agent support is not yet available. Desktop remote screen access requires a separately authorized MeshCentral agent.</p>
   </main>
 }

@@ -24,7 +24,8 @@ function Card({ service, admin = false }) {
 }
 
 function PreviewSection({ title, description, items, limit = 6, admin = false, href = '/services' }) {
-  return <section style={{ marginTop: 48 }}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', gap: 12, flexWrap: 'wrap' }}><div><h2 style={{ marginBottom: 6 }}>{title}</h2><p style={{ color: '#64748b', marginTop: 0 }}>{description}</p></div>{!admin && (href.endsWith('.html') ? <a href={href} style={{ color: '#0369a1', fontWeight: 700, textDecoration: 'none' }}>View all →</a> : <Link to={href} style={{ color: '#0369a1', fontWeight: 700, textDecoration: 'none' }}>View all →</Link>)}</div><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 16 }}>{items.slice(0, limit).map(item => <Card key={item.name} service={item} admin={admin} />)}</div></section>
+  const sortedItems = [...items].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base', numeric: true }))
+  return <section style={{ marginTop: 48 }}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', gap: 12, flexWrap: 'wrap' }}><div><h2 style={{ marginBottom: 6 }}>{title}</h2><p style={{ color: '#64748b', marginTop: 0 }}>{description}</p></div>{!admin && (href.endsWith('.html') ? <a href={href} style={{ color: '#0369a1', fontWeight: 700, textDecoration: 'none' }}>View all →</a> : <Link to={href} style={{ color: '#0369a1', fontWeight: 700, textDecoration: 'none' }}>View all →</Link>)}</div><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 16 }}>{sortedItems.slice(0, limit).map(item => <Card key={item.name} service={item} admin={admin} />)}</div></section>
 }
 
 function PaymentAccounts() {
@@ -59,7 +60,7 @@ function PaymentAccounts() {
     {!loading && error && <div style={{ padding: 18, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 14, color: '#9a3412' }}>Payment accounts are temporarily unavailable.</div>}
     {!loading && !error && !accounts.length && <div style={{ padding: 18, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 14, color: '#64748b' }}>Online payment options are not configured yet. Please check back later.</div>}
     {!loading && !error && accounts.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 16 }}>
-      {accounts.map((account) => <article key={account.id} style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 16, padding: 20, boxShadow: '0 3px 12px rgba(15,23,42,.06)' }}>
+      {[...accounts].sort((a, b) => (a.account_label || a.provider || '').localeCompare(b.account_label || b.provider || '', 'en', { sensitivity: 'base', numeric: true })).map((account) => <article key={account.id} style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 16, padding: 20, boxShadow: '0 3px 12px rgba(15,23,42,.06)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}><div><div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: .7, color: '#64748b', fontWeight: 800 }}>{account.provider}</div><h3 style={{ margin: '6px 0' }}>{account.account_label}</h3></div><span style={{ padding: '4px 8px', borderRadius: 999, background: '#ecfdf5', color: '#047857', fontSize: 11, fontWeight: 800 }}>{account.currency}</span></div>
         {account.display_name && <div style={{ marginTop: 10, fontWeight: 600 }}>{account.display_name}</div>}
         {account.masked_account && <div style={{ marginTop: 8, fontFamily: 'ui-monospace,monospace', letterSpacing: .4 }}>{account.masked_account}</div>}

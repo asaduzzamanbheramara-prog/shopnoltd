@@ -24,6 +24,66 @@ permissions:
   contents: read
 
 jobs:
+  browser-extension:
+    name: Validate and package Browser Session Connector
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate extension JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd platform/remote-device/browser-extension
+          node --check background.js
+          node --check popup.js
+      - name: Validate browser extension pairing contract
+        run: python3 platform/remote-device/test_browser_profile_contract.py
+      - name: Package least-privilege extension
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path("platform/remote-device/browser-extension")
+          manifest = json.loads((root / "manifest.json").read_text())
+          assert manifest["manifest_version"] == 3
+          assert manifest["version"] == "0.2.1"
+          assert set(manifest["permissions"]) == {"storage", "alarms"}
+          assert manifest["host_permissions"] == ["https://devices.shopnoltd.dpdns.org/*"]
+          assert "content_scripts" not in manifest
+          files = [
+              "manifest.json", "background.js",
+              "popup.html", "popup.js",
+              "icons/icon16.png", "icons/icon32.png",
+              "icons/icon48.png", "icons/icon128.png",
+          ]
+          output = Path("dist/shopnoltd-browser-session-connector-0.2.1.zip")
+          with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+              for name in files:
+                  source = root / name
+                  if not source.is_file():
+                      raise SystemExit(f"Missing extension runtime file: {name}")
+                  archive.write(source, name)
+          with ZipFile(output) as archive:
+              if sorted(archive.namelist()) != sorted(files):
+                  raise SystemExit("Extension ZIP contains unexpected or missing files")
+          print(f"Packaged {len(files)} runtime files into {output}")
+          PY
+      - name: Upload browser extension package
+        uses: actions/upload-artifact@v4
+        with:
+          name: shopnoltd-browser-session-connector-0.2.1
+          path: dist/shopnoltd-browser-session-connector-0.2.1.zip
+          if-no-files-found: error
+          retention-days: 14
+
   contract:
     name: Validate full browser/API contract
     runs-on: ubuntu-latest
