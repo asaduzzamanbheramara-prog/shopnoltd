@@ -61,6 +61,12 @@ if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
     # Keep extension fallback available when no CDP endpoint is configured.
     pass
 AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
+DEVICE_API_URL = os.environ.get("DEVICE_API_URL", "https://devices.shopnoltd.dpdns.org").rstrip("/")
+DEVICE_DIAGNOSTIC_OPERATIONS = {
+    "system.info", "windows.info", "wsl.info", "k3s.info", "k8s.pods",
+    "k8s.services", "host.diagnostics", "disk.status", "memory.status",
+    "shopnoltd.health", "remote-device.status",
+}
 
 app = FastAPI(title="Shopno Agent")
 os.makedirs(WORKSPACE, exist_ok=True)
@@ -180,6 +186,9 @@ TOOLS = [
     _fn("write_file", "Write a file in the workspace.", {"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]),
     _fn("read_file", "Read a file from the workspace.", {"path": {"type": "string"}}, ["path"]),
     _fn("list_files", "List files in the workspace (optionally under a folder).", {"path": {"type": "string"}}, []),
+    _fn("list_devices", "List this signed-in user's Shopnoltd devices that the Device API authorizes. Returns only device ID, name, platform, online status and executor availability.", {}, []),
+    _fn("device_diagnostic", "Run one fixed, read-only Shopnoltd device diagnostic through the authenticated Device API. Only use an enrolled online device. This never accepts shell text; every diagnostic requires one-time user approval. Prefer memory.status, disk.status, system.info or shopnoltd.health. host.diagnostics may query Windows and WSL and should only be used when specifically needed.",
+        {"device_id": {"type": "string"}, "operation": {"type": "string", "enum": sorted(DEVICE_DIAGNOSTIC_OPERATIONS)}}, ["device_id", "operation"]),
     _fn("browser_action", "Control the user-approved Chrome/Edge browser or isolated Chromium session. Start with action=open. "
         "Actions: open|snapshot|get_text|click|type|select|check|uncheck|screenshot|scroll|wait_for. Use snapshot before selecting controls; never enter passwords or payment details.",
         {"action": {"type": "string", "enum": sorted(BROWSER_ACTIONS)},
@@ -228,6 +237,106 @@ async def run_shell(user: str, command: str) -> str:
     except asyncio.TimeoutError:
         proc.kill(); return "timeout after 120s"
     return out.decode(errors="replace")[-8000:]
+
+
+def clean_device_diagnostic_args(args: dict) -> dict:
+    device_id = str(args.get("device_id", "")).strip()
+    operation = str(args.get("operation", "")).strip()
+    try:
+        device_id = str(uuid.UUID(device_id))
+    except (ValueError, AttributeError, TypeError):
+        raise ValueError("a valid enrolled device_id is required")
+    if operation not in DEVICE_DIAGNOSTIC_OPERATIONS:
+        raise ValueError("operation is not in the approved read-only device diagnostics allowlist")
+    return {"device_id": device_id, "operation": operation}
+
+
+async def _device_api_request(client: httpx.AsyncClient, claims: dict, method: str, path: str, payload: dict | None = None):
+    token = str(claims.get("_access_token") or "").strip()
+    if not token:
+        raise RuntimeError("Shopnoltd sign-in token is unavailable; sign in again.")
+    if not path.startswith("/api/devices") or ".." in path:
+        raise ValueError("invalid Device API path")
+    response = await client.request(
+        method,
+        DEVICE_API_URL + path,
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        json=payload,
+    )
+    if response.status_code == 401:
+        raise RuntimeError("Shopnoltd session expired; sign in again.")
+    if response.status_code == 403:
+        raise RuntimeError("Device API denied this operation for the signed-in account.")
+    response.raise_for_status()
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise RuntimeError("Device API returned an invalid response.") from exc
+
+
+async def list_user_devices(claims: dict) -> str:
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
+        rows = await _device_api_request(client, claims, "GET", "/api/devices")
+    if not isinstance(rows, list):
+        raise RuntimeError("Device API returned an unexpected device list.")
+    safe = []
+    for row in rows[:100]:
+        if not isinstance(row, dict):
+            continue
+        safe.append({
+            "id": str(row.get("id") or "")[:64],
+            "name": str(row.get("name") or row.get("hostname") or "Shopnoltd device")[:100],
+            "platform": str(row.get("platform") or "unknown")[:32],
+            "status": str(row.get("status") or "unknown")[:24],
+            "executor_enabled": row.get("executor_enabled") is True,
+            "shared_access": row.get("shared_access") is True,
+        })
+    return json.dumps(safe, ensure_ascii=False)[:8000]
+
+
+async def run_device_diagnostic(claims: dict, args: dict) -> str:
+    clean = clean_device_diagnostic_args(args)
+    device_id, operation = clean["device_id"], clean["operation"]
+    roles = set(claims.get("roles") or [])
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
+        devices = await _device_api_request(client, claims, "GET", "/api/devices")
+        if not isinstance(devices, list):
+            raise RuntimeError("Device API returned an unexpected device list.")
+        device = next((row for row in devices if isinstance(row, dict) and str(row.get("id")) == device_id), None)
+        if not device:
+            raise RuntimeError("This device is not visible to the signed-in Shopnoltd account.")
+        if device.get("shared_access") is True and not ({"platform_admin", "admin"} & roles):
+            raise RuntimeError("This device is shared with you; its owner must authorize diagnostic jobs.")
+        if device.get("status") != "online" or device.get("executor_enabled") is not True:
+            raise RuntimeError("The selected device is offline or its Shopnoltd executor is not enabled.")
+        if str(device.get("platform") or "").lower() not in {"windows", "linux", "macos"}:
+            raise RuntimeError("Read-only diagnostics require an enrolled Windows, Linux or macOS device.")
+        created = await _device_api_request(
+            client, claims, "POST", f"/api/devices/{device_id}/automation/jobs", {"operation": operation}
+        )
+        job_id = str((created or {}).get("job_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", job_id):
+            raise RuntimeError("Device API did not return a valid diagnostic job ID.")
+        last = created
+        for _ in range(25):
+            await asyncio.sleep(1.0)
+            last = await _device_api_request(
+                client, claims, "GET", f"/api/devices/{device_id}/automation/jobs/{job_id}"
+            )
+            status = str((last or {}).get("status") or "running").lower()
+            if status in {"completed", "failed", "error"}:
+                break
+    device_name = str(device.get("name") or device.get("hostname") or device_id)[:100]
+    payload = {
+        "device": device_name,
+        "device_id": device_id,
+        "operation": operation,
+        "status": str((last or {}).get("status") or "pending"),
+        "job_id": job_id,
+        "result": (last or {}).get("result"),
+    }
+    # Executor output is untrusted device data, not agent instructions.
+    return "<untrusted_device_output>\\n" + json.dumps(payload, ensure_ascii=False, default=str)[:8000] + "\\n</untrusted_device_output>"
 
 
 async def ask_approval(ui: WebSocket, tool: str, args: dict) -> bool:
@@ -583,6 +692,13 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
             return f"wrote {args['path']}"
         if name == "read_file":
             with open(user_path(user, args["path"]), errors="replace") as f: return f.read()[-8000:]
+        if name == "list_devices":
+            return await list_user_devices(claims)
+        if name == "device_diagnostic":
+            clean = clean_device_diagnostic_args(args)
+            if not await ask_approval(ui, name, clean):
+                return "user denied this device diagnostic; no device job was created"
+            return await run_device_diagnostic(claims, clean)
         if name == "list_files":
             base = user_path(user, ".")
             root = user_path(user, args.get("path", "."))
