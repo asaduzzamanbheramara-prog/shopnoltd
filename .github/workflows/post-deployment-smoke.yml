@@ -89,7 +89,12 @@ jobs:
               exit 0
             fi
           fi
-          echo "Waiting for GitOps reconciliation at revision $expected_sha"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "Push-triggered deploys rely on the root Argo CD Application automated sync/self-heal policy."
+            echo "Do not wait for the manual-only self-hosted workflow_dispatch job; public service health checks below verify the live result."
+            exit 0
+          fi
+          echo "Waiting for explicitly requested GitOps reconciliation at revision $expected_sha"
           deadline=$((SECONDS + 3000))
           while [ "$SECONDS" -lt "$deadline" ]; do
             response=""
@@ -105,7 +110,7 @@ jobs:
               sleep 15
               continue
             fi
-            runs="$(jq -r --arg sha "$expected_sha" '[.workflow_runs[]? | select(.head_sha == $sha and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.created_at) | reverse | .[0] // empty' <<<"$response")"
+            runs="$(jq -r --arg sha "$expected_sha" '[.workflow_runs[]? | select(.head_sha == $sha and .event == "workflow_dispatch")] | sort_by(.created_at) | reverse | .[0] // empty' <<<"$response")"
             if [ -n "$runs" ]; then
               run_id="$(jq -r '.id' <<<"$runs")"
               status="$(jq -r '.status' <<<"$runs")"
@@ -116,11 +121,11 @@ jobs:
                 exit 0
               fi
             else
-              echo "Waiting for GitOps run for $expected_sha"
+              echo "Waiting for explicitly dispatched GitOps run for $expected_sha"
             fi
             sleep 15
           done
-          echo "Timed out waiting for GitOps reconciliation at $expected_sha"
+          echo "Timed out waiting for explicit GitOps reconciliation at $expected_sha"
           exit 1
 
   verify-required-services:
@@ -195,6 +200,9 @@ jobs:
             mode: web
           - name: api
             url: https://api.shopnoltd.dpdns.org/health
+            mode: health
+          - name: agent-service
+            url: https://agent.shopnoltd.dpdns.org/health
             mode: health
           - name: auth
             url: https://auth.shopnoltd.dpdns.org
