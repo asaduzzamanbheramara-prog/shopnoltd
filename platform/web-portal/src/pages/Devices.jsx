@@ -180,23 +180,7 @@ export default function Devices({ admin = false }) {
   }
 
   async function createPairing(device) {
-    const platform = String(device.platform || '').toLowerCase()
-    // The authenticated gateway binds pairing to the registered target platform.
-    // Browser OS is advisory and must not block pairing from a different host (e.g. Windows Chrome -> WSL/Linux).
-    if (!['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)) {
-      setError(platform === 'ios' ? 'iOS does not permit this background native-agent workflow.' : 'Browser and this device type do not support a native Shopnoltd executor.')
-      return
-    }
-    if (!/^[A-Za-z0-9_-]{10,100}$/.test(String(device.id || ''))) { setError('Device ID format is invalid; refresh the device list.'); return }
-    try {
-      const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/pairing', {
-        method: 'POST',
-        body: JSON.stringify({ platform: String(device.platform || '').toLowerCase() }),
-      })
-      setTokenResult(result.pairing_secret || '')
-      setEnrollmentDevice({ id: device.id, name: device.name, platform: device.platform })
-      setNotice('A one-time pairing code was created. It expires in 10 minutes and is consumed by the target device installer.')
-    } catch (e) { setError(e.message) }
+    setError('Website-first native Auto Connect is temporarily paused while Shopnoltd closes a browser-visible pairing-credential security gap. No native pairing credential has been issued. Existing Browser Extension pairing remains available and separate.');
   }
 
   async function createBrowserPairing(device) {
