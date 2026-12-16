@@ -152,25 +152,16 @@ console.log("2 + 2 =", 2 + 2);`)
     frame.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;top:-10px;border:0;opacity:0"
     frameRef.current = frame
     const safeSource = JSON.stringify(source.slice(0, 12000)).replace(/</g, "\\u003c")
-    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><script>
+    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; navigate-to 'none'"><script>
       const userCode = ${safeSource};
-      const workerSource = [
-        "const lines = [];",
-        "const clean = value => { try { return typeof value === 'string' ? value : JSON.stringify(value); } catch { return String(value); } };",
-        "['log','info','warn','error','debug'].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(' ')); });",
-        "Promise.resolve().then(async () => { try { await (async () => {",
-        userCode,
-        "})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => postMessage({ type: 'shopno-runner-output', lines: lines.join('\\n').slice(0, 8000) || 'Code finished with no console output.' }));"
-      ].join("\\n");
-      const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
-      try {
-        const worker = new Worker(workerUrl);
-        worker.onmessage = event => { parent.postMessage(event.data, "*"); worker.terminate(); URL.revokeObjectURL(workerUrl); };
-        worker.onerror = () => { parent.postMessage({ type: "shopno-runner-output", lines: "JavaScript worker failed to run this code." }, "*"); worker.terminate(); URL.revokeObjectURL(workerUrl); };
-      } catch (error) {
-        URL.revokeObjectURL(workerUrl);
-        parent.postMessage({ type: "shopno-runner-output", lines: "Isolated worker unavailable in this browser." }, "*");
-      }
+      const lines = [];
+      const clean = value => { try { return typeof value === 'string' ? value : JSON.stringify(value); } catch { return String(value); } };
+      ['log','info','warn','error','debug'].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(' ')); });
+      Promise.resolve().then(async () => {
+        try { await (0, eval)(userCode); }
+        catch (error) { console.error(error && error.stack ? error.stack : error); }
+        finally { parent.postMessage({ type: 'shopno-runner-output', lines: lines.join('\\n').slice(0, 8000) || 'Code finished with no console output.' }, '*'); }
+      });
     </script>`
     const onMessage = (event) => {
       if (event.source !== frame.contentWindow || event.data?.type !== "shopno-runner-output") return
@@ -191,7 +182,7 @@ console.log("2 + 2 =", 2 + 2);`)
   return (
     <section style={{ maxWidth: 980, margin: "0 auto", border: "1px solid #263244", borderRadius: 14, overflow: "hidden", background: "#0b1220", color: "#e5edf8", boxShadow: "0 12px 34px rgba(15,23,42,.12)" }}>
       <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 16px", borderBottom: "1px solid #263244" }}>
-        <div><div style={{ fontWeight: 700, fontSize: 14 }}>{terminal ? "Live code console" : "Live code runner"}</div><div style={{ color: "#94a3b8", fontSize: 11, marginTop: 3 }}>JavaScript · isolated browser sandbox · 2s limit · no network access</div></div>
+        <div><div style={{ fontWeight: 700, fontSize: 14 }}>{terminal ? "Live code console" : "Live code runner"}</div><div style={{ color: "#94a3b8", fontSize: 11, marginTop: 3 }}>JavaScript · local isolated sandbox · separate from remote browser worker · 2s limit · no network access</div></div>
         <button type="button" onClick={run} disabled={busy} style={{ ...smallBtn, background: busy ? "#475569" : "#10a37f", color: "#fff", borderColor: "transparent" }}>{busy ? "Running…" : "▶ Run code"}</button>
       </header>
       <label style={{ display: "block", padding: "12px 14px 6px", color: "#94a3b8", fontSize: 11 }}>main.js</label>
@@ -627,7 +618,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         <span style={{ width: 9, height: 9, borderRadius: 99, background: connected ? '#10a37f' : status === 'connecting' ? '#f59e0b' : '#ef4444' }} />
         <span style={{ fontSize: 13, color: '#4b5563', marginRight: 'auto' }}>{STATUS_LABEL[status] || status}</span>
         <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : '#fffbeb' }}>
-          {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser connected' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
+          {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Remote browser worker connected' : 'Remote browser worker unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
         </span>
         <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
           <select className="shopno-agent-model-select" value={model} onChange={(event) => setModel(event.target.value)} disabled={running} aria-label="Agent model" style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontWeight: 600, width: 'min(58vw, 280px)', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
