@@ -76,6 +76,7 @@ import GoogleTagLoader from './components/GoogleTagLoader'
 import GoogleTagManagerLoader from './components/GoogleTagManagerLoader'
 import ProfitOnContentAds from './components/ProfitOnContentAds'
 import { KEYCLOAK_CLIENT_ID, KEYCLOAK_REALM, KEYCLOAK_URL } from './config'
+import { getLocale, setLocale, translate, getRegionalPreferences, setRegionalPreferences, SUPPORTED_COUNTRIES, useRegionalPreferences } from './lib/i18n'
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -83,7 +84,7 @@ if ('serviceWorker' in navigator) {
   })
 }
 
-function InstallPrompt() {
+function InstallPrompt({ locale = 'en' }) {
   const [prompt, setPrompt] = React.useState(null)
   React.useEffect(() => {
     const handler = (event) => {
@@ -94,11 +95,29 @@ function InstallPrompt() {
     return () => window.removeEventListener('beforeinstallprompt', handler)
   }, [])
   if (!prompt) return null
-  return <button type="button" onClick={async () => { await prompt.prompt(); setPrompt(null) }} style={{ color: 'white', background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '5px 12px', cursor: 'pointer', whiteSpace: 'nowrap' }}>Install Shopnoltd</button>
+  return <button type="button" onClick={async () => { await prompt.prompt(); setPrompt(null) }} style={{ color: 'white', background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '5px 12px', cursor: 'pointer', whiteSpace: 'nowrap' }}>{translate('Install Shopnoltd', locale)}</button>
 }
 
 const PUBLIC_LINKS = [['Connect Device', 'https://devices.shopnoltd.dpdns.org/'], ['About', '/about'], ['Services', '/services'], ['Pricing', '/pricing'], ['Advertise', '/ads'], ['Profiles', '/profiles'], ['Interior', '/profile/interior-business'], ['VPN', '/vpn'], ['Create Website', '/create-website'], ['Discover', '/discover'], ['Feed', '/feed'], ['Work', '/work'], ['Automation', '/automation'], ['Blog', '/blog'], ['AI', '/ai'], ['Phone', '/phone'], ['Domains', '/domain-registration'], ['Downloads', '/downloads'], ['Affiliate & Tools', '/affiliate'], ['Offers', '/offers'], ['Android Cloud', '/android-cloud'], ['Release Review', '/release-readiness'], ['Contact', '/contact']]
 const STANDALONE_APP_PATHS = new Set(['/android-cloud'])
+
+const ACCOUNT_LINKS = [
+  ['Account', '/account'], ['Connect Device', '/devices'], ['Create Work', '/create-work'],
+  ['Dashboard', '/dashboard'], ['Exchange', '/exchange'], ['My Active Works', '/my-active-work'],
+  ['My Blog', '/my-blog'], ['My Created Work', '/my-created-work'], ['My Domains', '/domain-management'],
+  ['My Submission', '/my-submission'], ['Notifications', '/notifications'],
+  ['Platform Accounts', '/connections'], ['Platform Directory', '/platforms'],
+  ['Refer & Earn', '/referrals'], ['Transactions', '/transactions'], ['Wallet', '/wallet'],
+  ['Work Review', '/work-review'],
+]
+const ADMIN_LINKS = [
+  ['Admin', '/admin'], ['Advertising Control', '/admin/advertising'], ['Analytics', '/admin/analytics'],
+  ['Authorized Devices', '/admin/devices'], ['Database', '/admin/database'],
+  ['Infrastructure', '/admin/infrastructure'], ['Payment Accounts', '/admin/payment-accounts'],
+  ['Profile Videos', '/admin/profile-videos'], ['Referral Rewards', '/admin/referrals'],
+  ['Service Orders', '/admin/service-orders'], ['Task Rates', '/admin/task-rates'],
+  ['Work Marketplace', '/admin/work-marketplace'],
+]
 
 function Nav() {
   const isFilesHost = window.location.hostname === 'files.shopnoltd.dpdns.org'
@@ -110,6 +129,14 @@ function Nav() {
   const isTenantOwnerUser = loggedIn && isTenantOwner()
   const [isMobile, setIsMobile] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
   const [menuOpen, setMenuOpen] = React.useState(false)
+  const [locale, setLocaleState] = React.useState(() => getLocale())
+  const regionalPreferences = useRegionalPreferences()
+  const sortedPublicLinks = [...PUBLIC_LINKS].sort((a, b) => translate(a[0], locale).localeCompare(translate(b[0], locale), locale, { sensitivity: 'base' }))
+  React.useEffect(() => {
+    document.documentElement.lang = locale
+    document.documentElement.dir = 'ltr'
+  }, [locale])
+  function handleLocaleChange(event) { setLocaleState(setLocale(event.target.value)) }
 
   React.useEffect(() => {
     const media = window.matchMedia('(max-width: 760px)')
@@ -157,7 +184,7 @@ function Nav() {
 
   if (isFilesHost) return null
 
-  return <nav aria-label="Main navigation" style={{
+  return <nav aria-label={translate("Main navigation", locale)} style={{
     display: 'flex',
     flexDirection: isMobile ? 'column' : 'row',
     alignItems: isMobile ? 'stretch' : 'center',
@@ -174,7 +201,7 @@ function Nav() {
       <Link to="/" style={{ color: 'white', display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 20, textDecoration: 'none', whiteSpace: 'nowrap', minWidth: 0 }}>
         <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="Shopnoltd" style={{ height: 28, width: 28, objectFit: 'contain', flexShrink: 0 }} />Shopnoltd
       </Link>
-      {isMobile && <button type="button" aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)} style={{ color: 'white', background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.55)', borderRadius: 8, padding: '8px 12px', font: 'inherit', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>{menuOpen ? 'Close ✕' : 'Menu ☰'}</button>}
+      {isMobile && <button type="button" aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)} style={{ color: 'white', background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.55)', borderRadius: 8, padding: '8px 12px', font: 'inherit', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>{menuOpen ? `${translate('Close', locale)} ✕` : `${translate('Menu', locale)} ☰`}</button>}
     </div>
     <div style={{
       display: isMobile && !menuOpen ? 'none' : 'flex',
@@ -193,45 +220,29 @@ function Nav() {
       touchAction: isMobile ? 'pan-y' : 'auto',
       overscrollBehaviorY: 'contain',
     }}>
-      {PUBLIC_LINKS.map(([label, path]) => renderPublicLink(label, path))}
-      <InstallPrompt />
+      {sortedPublicLinks.map(([label, path]) => renderPublicLink(translate(label, locale), path))}
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'white', fontSize: 13, padding: '6px 4px' }}>
+        <span>{translate('Language', locale)}</span>
+        <select aria-label="Language" value={locale} onChange={handleLocaleChange} style={{ color: '#0f172a', background: 'white', border: '1px solid rgba(255,255,255,.65)', borderRadius: 6, padding: '6px 8px', maxWidth: 132 }}>
+          <option value="en">English</option><option value="bn">বাংলা</option>
+        </select>
+      </label>
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'white', fontSize: 13, padding: '6px 4px' }}>
+        <span>Country</span>
+        <select aria-label="Country" value={regionalPreferences.country} onChange={event => setRegionalPreferences({ country: event.target.value })} style={{ color: '#0f172a', background: 'white', border: '1px solid rgba(255,255,255,.65)', borderRadius: 6, padding: '6px 8px', maxWidth: 150 }}>
+          {SUPPORTED_COUNTRIES.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+        </select>
+      </label>
+      <span aria-label="Regional defaults" title={`Time zone: ${regionalPreferences.timezone}; display currency preference: ${regionalPreferences.currency}; IP region is not modified by this preference`} style={{ color: 'white', fontSize: 11, padding: '4px' }}>{regionalPreferences.timezone} · {regionalPreferences.currency} · IP unchanged</span>
+      <InstallPrompt locale={locale} />
       {!loggedIn && <>
-        <Link to="/login" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Login</Link>
-        <Link to="/register" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Register</Link>
+        <Link to="/login" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }} >{translate('Login', locale)}</Link>
+        <Link to="/register" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }} >{translate('Register', locale)}</Link>
       </>}
       {loggedIn && <>
-        <Link to="/dashboard" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Dashboard</Link>
-        <Link to="/connections" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Platform Accounts</Link>
-        <Link to="/platforms" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Platform Directory</Link>
-        <Link to="/create-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Create Work</Link>
-        <Link to="/my-created-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Created Work</Link>
-        <Link to="/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Refer & Earn</Link>
-        <Link to="/wallet" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Wallet</Link>
-        <Link to="/transactions" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Transactions</Link>
-        <Link to="/exchange" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Exchange</Link>
-        <Link to="/notifications" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Notifications</Link>
-        <Link to="/account" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Account</Link>
-        <Link to="/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/devices' ? 700 : 400 }}>Connect Device</Link>
-        <Link to="/domain-management" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Domains</Link>
-        <Link to="/my-active-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Active Works</Link>
-        <Link to="/my-submission" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Submission</Link>
-        <Link to="/work-review" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Work Review</Link>
-        <Link to="/my-blog" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Blog</Link>
-        {isAdmin && <>
-          <Link to="/admin" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: 700 }}>Admin</Link>
-          <Link to="/admin/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/devices' ? 700 : 400 }}>Authorized Devices</Link>
-          <Link to="/admin/analytics" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Analytics</Link>
-          <Link to="/admin/advertising" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/advertising' ? 700 : 400 }}>Advertising Control</Link>
-          <Link to="/admin/payment-accounts" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Payment Accounts</Link>
-          <Link to="/admin/database" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Database</Link>
-          <Link to="/admin/task-rates" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Task Rates</Link>
-          <Link to="/admin/work-marketplace" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Work Marketplace</Link>
-          <Link to="/admin/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Referral Rewards</Link>
-          <Link to="/admin/infrastructure" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Infrastructure</Link>
-          <Link to="/admin/profile-videos" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Profile Videos</Link>
-        </>}
-        {(isAdmin || isTenantOwnerUser) && <Link to="/admin/service-orders" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Service Orders</Link>}
-        <button onClick={handleLogout} style={{ alignSelf: isMobile ? 'flex-start' : 'auto', color: 'white', background: 'transparent', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '8px 12px', cursor: 'pointer' }}>Logout</button>
+        {[...ACCOUNT_LINKS].sort((a, b) => translate(a[0], locale).localeCompare(translate(b[0], locale), locale, { sensitivity: 'base' })).map(([label, path]) => <Link key={path} to={path} style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === path ? 700 : 400 }}>{translate(label, locale)}</Link>)}
+        {(isAdmin || isTenantOwnerUser) && [...ADMIN_LINKS].filter(([label]) => label !== 'Service Orders' || isAdmin || isTenantOwnerUser).sort((a, b) => translate(a[0], locale).localeCompare(translate(b[0], locale), locale, { sensitivity: 'base' })).map(([label, path]) => <Link key={path} to={path} style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === path || label === 'Admin' ? 700 : 400 }}>{translate(label, locale)}</Link>)}
+        <button onClick={handleLogout} style={{ alignSelf: isMobile ? 'flex-start' : 'auto', color: 'white', background: 'transparent', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '8px 12px', cursor: 'pointer' }}>{translate('Logout', locale)}</button>
       </>}
     </div>
   </nav>
