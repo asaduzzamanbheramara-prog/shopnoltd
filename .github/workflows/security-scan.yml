@@ -25,7 +25,7 @@ jobs:
           set +e
           docker run --rm \
             -v "$PWD:/repo:rw" \
-            zricethezav/gitleaks:latest \
+            ghcr.io/gitleaks/gitleaks:latest \
             detect --source=/repo --no-git --redact --report-format json --report-path=/repo/gitleaks-report.json --exit-code 2
           status=$?
           if [ ! -f gitleaks-report.json ]; then
@@ -65,7 +65,7 @@ jobs:
 
           docker run --rm \
             -v "$PWD:/repo:rw" \
-            zricethezav/gitleaks:latest \
+            ghcr.io/gitleaks/gitleaks:latest \
             detect --source=/repo --no-git --report-format json --report-path=/repo/.gitleaks-auto-remediation.json --exit-code 2 || true
 
           python3 - <<'PY'
