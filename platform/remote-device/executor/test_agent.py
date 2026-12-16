@@ -153,8 +153,8 @@ class ExecutorEnrollmentTests(unittest.TestCase):
                 "SHOPNOLTD_BROWSER_PROFILE_ROOT": r"C:\\Shopnoltd\\BrowserProfiles",
             },
             clear=False,
-        ), patch.object(agent.Path, "is_file", side_effect=lambda path: str(path).endswith("chrome.exe")), patch.object(
-            agent.Path, "is_dir", side_effect=lambda path: str(path).endswith("Chrome/Shopnoltd-Agent")
+        ), patch.object(agent.Path, "is_file", autospec=True, side_effect=lambda path: str(path).endswith("chrome.exe")), patch.object(
+            agent.Path, "is_dir", autospec=True, side_effect=lambda path: str(path).endswith("Chrome/Shopnoltd-Agent")
         ):
             result = agent.operation_browser_discovery()
         self.assertTrue(result["supported"])
