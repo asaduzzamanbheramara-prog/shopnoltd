@@ -5,20 +5,6 @@ import { tryRefresh } from '../lib/tokenRefresh'
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
 const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
-const AGENT_EXTENSION_ID = 'ljgfebpfnjjogghaglblhdkihblpcgja'
-
-function connectBrowserExtension(token) {
-  const runtime = window.chrome?.runtime
-  if (!runtime?.sendMessage || typeof token !== 'string' || !token) return
-  try {
-    runtime.sendMessage(AGENT_EXTENSION_ID, { type: 'SHOPNOLTD_AGENT_CONNECT', token }, () => {
-      // Consume lastError when the extension is not installed in this profile.
-      void runtime.lastError
-    })
-  } catch {
-    // Extension is optional; isolated Chromium remains the fallback.
-  }
-}
 const CHATGPT_MCP_URL = 'https://agent.shopnoltd.dpdns.org/mcp/'
 const CHATGPT_APPS_URL = 'https://chatgpt.com/'
 const STATUS_LABEL = {
@@ -513,7 +499,7 @@ export default function AgentWorkspace() {
     if (!token) { setStatus('auth_failed'); return }
     const ws = new WebSocket(AGENT_WS_URL)
     wsRef.current = ws
-    ws.onopen = () => { setItems([]); setPlan([]); ws.send(JSON.stringify({ type: 'auth', token })); connectBrowserExtension(token) }
+    ws.onopen = () => { setItems([]); setPlan([]); ws.send(JSON.stringify({ type: 'auth', token })) }
     ws.onmessage = (event) => {
       let message
       try { message = JSON.parse(event.data) } catch { return }
@@ -556,7 +542,7 @@ export default function AgentWorkspace() {
       const ws = wsRef.current
       if (ws?.readyState !== 1) return
       const token = await freshToken()
-      if (token && ws.readyState === 1) { ws.send(JSON.stringify({ type: 'auth', token })); connectBrowserExtension(token) }
+      if (token && ws.readyState === 1) ws.send(JSON.stringify({ type: 'auth', token }))
     }, 4 * 60 * 1000)
     const browserStatus = setInterval(() => {
       const ws = wsRef.current
