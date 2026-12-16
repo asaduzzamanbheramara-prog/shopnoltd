@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import httpx
@@ -896,6 +897,25 @@ READ_ONLY_DEVICE_OPERATIONS = {
 }
 
 
+def executor_heartbeat_is_fresh(device: dict, now: datetime | None = None) -> bool:
+    if device.get("executor_enabled") is not True or device.get("status") != "online":
+        return False
+    last_seen = device.get("executor_last_seen") or device.get("last_seen")
+    if not isinstance(last_seen, str) or not last_seen.strip():
+        return False
+    try:
+        seen_at = datetime.fromisoformat(last_seen)
+    except ValueError:
+        return False
+    if seen_at.tzinfo is None or seen_at.utcoffset() is None:
+        return False
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        return False
+    age_seconds = (current - seen_at).total_seconds()
+    return -30 <= age_seconds <= 120
+
+
 async def owned_executor_device(device_id: str, request: Request) -> tuple[dict, dict]:
     identity = await verify_user(request)
     devices = await registry_control_request(
@@ -921,6 +941,11 @@ async def owned_executor_device(device_id: str, request: Request) -> tuple[dict,
         raise HTTPException(
             status_code=409,
             detail="approved live diagnostics are currently available for enrolled Windows, Linux and macOS executors",
+        )
+    if not executor_heartbeat_is_fresh(device):
+        raise HTTPException(
+            status_code=409,
+            detail="device executor heartbeat is missing, stale, or invalid; reconnect the device agent",
         )
     return identity, device
 
