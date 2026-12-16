@@ -42,7 +42,7 @@ export default function UniversalConnectionsHub() {
     {tab === 'overview' && <>
       <section style={{ ...card, marginBottom: 16, background: '#f8fafc' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 750 }}><ShieldCheck size={19}/> One identity, separated permissions</div>
-        <p style={{ margin: '8px 0 0', color: '#475569', lineHeight: 1.6 }}>You are the Platform Owner / Super Admin. Internal staff and external customers use their own Shopnoltd accounts and workspaces. Shopnoltd AI runs as a separate service identity. ChatGPT is an external assistant/provider, not a fabricated Shopnoltd user.</p>
+        <p style={{ margin: '8px 0 0', color: '#475569', lineHeight: 1.6 }}>The Platform Owner / Super Admin manages platform policy and authorized administration. Internal staff and external customers use their own Shopnoltd accounts and workspaces, with connections isolated to each signed-in account. Shopnoltd AI runs as a separate service identity. ChatGPT is an external assistant/provider, not a fabricated Shopnoltd user.</p>
       </section>
       <section style={{ ...card, marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
