@@ -1,5 +1,7 @@
 import React from 'react'
+import LocalePageContent from '../components/LocalePageContent'
 import { Link } from 'react-router-dom'
+import LocalePageContent from '../components/LocalePageContent'
 
 const areas = [
   ['Profiles and marketplace', 'Public profiles, professional services, work and task listings, submissions, ratings, and discovery tools help people present skills and collaborate.'],
@@ -8,7 +10,7 @@ const areas = [
 ]
 
 export default function About() {
-  return <main style={{ maxWidth: 1050, margin: '0 auto', padding: '48px 20px 80px', lineHeight: 1.7, color: '#172033', fontFamily: 'system-ui,sans-serif' }}>
+  return <LocalePageContent><main style={{ maxWidth: 1050, margin: '0 auto', padding: '48px 20px 80px', lineHeight: 1.7, color: '#172033', fontFamily: 'system-ui,sans-serif' }}>
     <header style={{ maxWidth: 820, marginBottom: 42 }}>
       <div style={{ color: '#0284c7', fontWeight: 800, letterSpacing: .6 }}>ABOUT SHOPNOLTD</div>
       <h1 style={{ fontSize: 'clamp(36px,6vw,60px)', lineHeight: 1.08, margin: '12px 0 18px' }}>A practical digital-services platform for people and businesses.</h1>
@@ -24,5 +26,5 @@ export default function About() {
         <Link to="/services">Services →</Link><Link to="/pricing">Pricing →</Link><Link to="/profiles">Profiles →</Link><Link to="/blog">Blog →</Link><Link to="/privacy">Privacy →</Link><Link to="/terms">Terms →</Link><Link to="/contact">Contact →</Link>
       </div>
     </section>
-  </main>
+  </main></LocalePageContent>
 }
