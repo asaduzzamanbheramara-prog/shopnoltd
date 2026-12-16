@@ -29,6 +29,9 @@ test('core public-page labels have Bangla translations', () => {
     'Saved articles',
     'Pricing',
     'Choose',
+    'Country',
+    'A practical digital-services platform for people and businesses.',
+    'Shopnoltd is designed to bring useful online services, professional profiles, marketplace activity, business tools, communication, and digital infrastructure into a single website. The goal is straightforward: make commonly used services easier to discover, understand, and use without hiding important conditions behind a login.',
   ]) {
     assert.notEqual(translate(label, 'bn'), label, `missing Bangla translation: ${label}`)
   }
