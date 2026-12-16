@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+fn="$root/functions/api/v2/blog/[[path]].js"
+headers="$root/public/_headers"
+
+test -s "$fn"
+test -s "$headers"
+grep -q 'request.method !== "GET" && request.method !== "HEAD"' "$fn"
+grep -q 'Allow: "GET, HEAD"' "$fn"
+grep -q 'https://api.shopnoltd.dpdns.org' "$fn"
+grep -q 'incoming.pathname' "$fn"
+grep -q 'incoming.search' "$fn"
+grep -q 'responseHeaders.delete("set-cookie")' "$fn"
+grep -q 'responseHeaders.delete("set-cookie2")' "$fn"
+grep -q 'request.headers.get(name)' "$fn"
+grep -q 'for (const name of \["accept", "accept-language"\])' "$fn"
+! grep -Eiq 'request\.headers\.get\(["\x27](authorization|cookie)|headers\.set\(["\x27](authorization|cookie)' "$fn"
+grep -q "script-src 'self' https://nap5k.com" "$headers"
+grep -q "connect-src 'self'" "$headers"
+grep -q "frame-src https://www.youtube-nocookie.com" "$headers"
+grep -q "frame-ancestors 'none'" "$headers"
+echo "Cloudflare Pages editorial proxy and security-header checks passed"
