@@ -192,6 +192,8 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
+      - name: Configure Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
       - name: Install dependencies
         run: npm ci
       - name: Sync Capacitor Android project
@@ -202,12 +204,12 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
-            if bash ./gradlew --no-daemon --refresh-dependencies assembleDebug; then
+            if bash ./gradlew --no-daemon assembleDebug; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
-              echo "Gradle build failed on attempt $attempt; retrying dependency resolution in 15 seconds..."
-              sleep 15
+              echo "Gradle build failed on attempt $attempt; retrying cached dependency resolution in 30 seconds..."
+              sleep 30
             fi
           done
           echo "Android build failed after 3 attempts"
