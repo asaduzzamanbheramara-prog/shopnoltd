@@ -19,14 +19,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+      - name: Install pinned Gitleaks binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="8.30.1"
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${version}"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "${base}/${archive}" -o "/tmp/${archive}"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "${base}/gitleaks_${version}_checksums.txt" -o /tmp/gitleaks-checksums.txt
+          (cd /tmp && grep -F "  ${archive}" gitleaks-checksums.txt | sha256sum --check --status)
+          tar -xzf "/tmp/${archive}" -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
       - name: Gitleaks
         shell: bash
         run: |
           set +e
-          docker run --rm \
-            -v "$PWD:/repo:rw" \
-            zricethezav/gitleaks:latest \
-            detect --source=/repo --no-git --redact --report-format json --report-path=/repo/gitleaks-report.json --exit-code 2
+          gitleaks detect --source="$PWD" --no-git --redact --report-format json --report-path="$PWD/gitleaks-report.json" --exit-code 2
+          status=$?
           status=$?
           if [ ! -f gitleaks-report.json ]; then
             printf '[]\n' > gitleaks-report.json
@@ -56,6 +68,20 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 1
 
+      - name: Install pinned Gitleaks binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="8.30.1"
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${version}"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "${base}/${archive}" -o "/tmp/${archive}"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "${base}/gitleaks_${version}_checksums.txt" -o /tmp/gitleaks-checksums.txt
+          (cd /tmp && grep -F "  ${archive}" gitleaks-checksums.txt | sha256sum --check --status)
+          tar -xzf "/tmp/${archive}" -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
       - name: Detect and remediate safe findings
         id: remediate
         shell: bash
@@ -63,11 +89,9 @@ jobs:
           set -euo pipefail
           rm -f .gitleaks-auto-remediation.json /tmp/gitleaks-findings.txt
 
-          docker run --rm \
-            -v "$PWD:/repo:rw" \
-            zricethezav/gitleaks:latest \
-            detect --source=/repo --no-git --report-format json --report-path=/repo/.gitleaks-auto-remediation.json --exit-code 2 || true
+          gitleaks detect --source="$PWD" --no-git --report-format json --report-path="$PWD/.gitleaks-auto-remediation.json" --exit-code 2 || true
 
+          python3 - <<'PY'
           python3 - <<'PY'
           import json
           import re
