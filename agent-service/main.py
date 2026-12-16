@@ -443,6 +443,8 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
         res["note"] = "screenshot captured and shown to the user"
     if isinstance(res.get("text"), str):
         res["text"] = "<untrusted_web_content>\n" + res["text"][:7000] + "\n</untrusted_web_content>"
+    if isinstance(res.get("snapshot"), dict):
+        res["snapshot"] = "<untrusted_web_content>\n" + json.dumps(res["snapshot"], ensure_ascii=False)[:7000] + "\n</untrusted_web_content>"
     return json.dumps(res)[:8000]
 
 
@@ -521,6 +523,8 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
             pass
     if isinstance(result.get("text"), str):
         result["text"] = "<untrusted_web_content>\n" + result["text"][:7000] + "\n</untrusted_web_content>"
+    if isinstance(result.get("controls"), list):
+        result["controls"] = "<untrusted_web_content>\n" + json.dumps(result["controls"], ensure_ascii=False)[:7000] + "\n</untrusted_web_content>"
     return json.dumps(result)[:8000]
 
 async def affmine_admin_action(claims: dict, ui: WebSocket, action: str) -> str:
