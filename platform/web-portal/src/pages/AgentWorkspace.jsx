@@ -165,8 +165,8 @@ console.log("2 + 2 =", 2 + 2);`)
         "['log','info','warn','error','debug'].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(' ')); });",
         "Promise.resolve().then(async () => { try { await (async () => {",
         userCode,
-        "})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => postMessage({ type: 'shopno-runner-output', lines: lines.join('\\n').slice(0, 8000) || 'Code finished with no console output.' }));"
-      ].join("\\n");
+        "})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => postMessage({ type: 'shopno-runner-output', lines: lines.join('\n').slice(0, 8000) || 'Code finished with no console output.' }));"
+      ].join("\n");
       const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
       try {
         const worker = new Worker(workerUrl);
@@ -629,20 +629,20 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
     const files = Array.from(event.target.files || [])
     event.target.value = ''
     if (!files.length) return
-    const allowed = /\\.(txt|md|csv|json|xml|ya?ml|js|jsx|ts|tsx|py|go|rs|java|css|html|sql|sh|log|toml|ini)$/i
+    const allowed = /\.(txt|md|csv|json|xml|ya?ml|js|jsx|ts|tsx|py|go|rs|java|css|html|sql|sh|log|toml|ini)$/i
     let total = attachedFiles.reduce((sum, item) => sum + item.content.length, 0)
     const accepted = []
     for (const file of files) {
       if (!allowed.test(file.name)) { setComposerNotice(file.name + ': unsupported file type. Attach text/code files only.'); continue }
       if (file.size > 48 * 1024 || total + file.size > 48 * 1024) { setComposerNotice('Text/code attachments are limited to 48 KB total per task. Use main AI Chat for larger documents or media.'); continue }
-      try { const content = await file.text(); if (content.includes('\\u0000')) { setComposerNotice(file.name + ': binary files are not supported here.'); continue }; accepted.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2), name: file.name, content }); total += file.size }
+      try { const content = await file.text(); if (content.includes('\u0000')) { setComposerNotice(file.name + ': binary files are not supported here.'); continue }; accepted.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2), name: file.name, content }); total += file.size }
       catch { setComposerNotice(file.name + ': could not read this file.') }
     }
     if (accepted.length) { setAttachedFiles(current => [...current, ...accepted]); setComposerNotice(accepted.length + ' text/code file(s) attached to the next task.') }
   }
 
   async function pasteIntoGoal() {
-    try { const value = await navigator.clipboard.readText(); if (value) setGoal(current => (current + (current ? '\\n' : '') + value).slice(0, 4000)); setComposerNotice(value ? 'Clipboard text pasted.' : 'Clipboard is empty.') }
+    try { const value = await navigator.clipboard.readText(); if (value) setGoal(current => (current + (current ? '\n' : '') + value).slice(0, 4000)); setComposerNotice(value ? 'Clipboard text pasted.' : 'Clipboard is empty.') }
     catch { setComposerNotice('Clipboard read permission is unavailable in this browser.') }
   }
 
@@ -664,7 +664,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
     const text = goal.trim()
     const ws = wsRef.current
     if ((!text && !attachedFiles.length) || running || status !== 'connected' || ws?.readyState !== 1) return
-    const fileContext = attachedFiles.map(file => '\\n\\n[Attached text file: ' + file.name + ']\\n```\\n' + file.content + '\\n```').join('')
+    const fileContext = attachedFiles.map(file => '\n\n[Attached text file: ' + file.name + ']\n```\n' + file.content + '\n```').join('')
     const fullGoal = (text || 'Please inspect the attached files.') + fileContext
     setPlan([]); setRunning(true)
     ws.send(JSON.stringify({ goal: fullGoal.slice(0, 56000), model }))
