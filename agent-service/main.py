@@ -76,8 +76,8 @@ _jwks_cache: dict | None = None
 model_cooldowns: dict[str, float] = {}
 
 # approval needed in the UI before these browser actions run
-SENSITIVE_BROWSER = {"open", "click", "type"}
-BROWSER_ACTIONS = {"open", "get_text", "click", "type", "screenshot", "scroll", "wait_for"}
+SENSITIVE_BROWSER = {"open", "click", "type", "select", "check", "uncheck"}
+BROWSER_ACTIONS = {"open", "snapshot", "get_text", "click", "type", "select", "check", "uncheck", "screenshot", "scroll", "wait_for"}
 USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -178,9 +178,9 @@ TOOLS = [
     _fn("read_file", "Read a file from the workspace.", {"path": {"type": "string"}}, ["path"]),
     _fn("list_files", "List files in the workspace (optionally under a folder).", {"path": {"type": "string"}}, []),
     _fn("browser_action", "Control the user's isolated Chromium browser session. Start with action=open. "
-        "Actions: open|get_text|click|type|screenshot|scroll|wait_for.",
+        "Actions: open|snapshot|get_text|click|type|select|check|uncheck|screenshot|scroll|wait_for. Use snapshot before selecting controls; never enter passwords or payment details.",
         {"action": {"type": "string", "enum": sorted(BROWSER_ACTIONS)},
-         "url": {"type": "string"}, "selector": {"type": "string"}, "text": {"type": "string"}}, ["action"]),
+         "url": {"type": "string"}, "selector": {"type": "string"}, "text": {"type": "string"}, "value": {"type": "string"}}, ["action"]),
     _fn("affmine_admin", "Shopnoltd platform_admin only. Inspect the Shopnoltd Affmine offer inventory, or request an explicitly approved server-side campaign sync. Never activate offers or enable incentives.",
         {"action": {"type": "string", "enum": ["inspect", "sync"]}}, ["action"]),
 ]
@@ -301,12 +301,16 @@ def clean_browser_args(args: dict) -> dict:
     out = {"action": action}
     if action == "open":
         out["url"] = validate_public_http_url(str(args.get("url", ""))[:2000])
-    if action in ("click", "type", "wait_for"):
+    if action in ("click", "type", "select", "check", "uncheck", "wait_for"):
         out["selector"] = str(args.get("selector", ""))[:500]
         if not out["selector"]:
             raise ValueError("selector required")
     if action == "type":
         out["text"] = str(args.get("text", ""))[:5000]
+    if action == "select":
+        out["value"] = str(args.get("value", ""))[:1000]
+        if not out["value"]:
+            raise ValueError("select value required")
     return out
 
 
@@ -455,6 +459,26 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
     if action == "open":
         response = await page.goto(args["url"], wait_until="domcontentloaded", timeout=45000)
         result = {"url": page.url, "title": await page.title(), "status": response.status if response else None}
+    elif action == "snapshot":
+        result = {"url": page.url, "title": await page.title(),
+                  "text": (await page.locator("body").inner_text(timeout=15000))[:16000],
+                  "controls": await page.locator("a[href],button,input:not([type=password]),textarea,select,[role=button],[contenteditable=true]").evaluate_all(
+                      """els => els.slice(0, 120).map((el, i) => {
+                        if (!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)) return null;
+                        const tag = el.tagName.toLowerCase();
+                        const selector = el.id ? '#' + CSS.escape(el.id) :
+                          el.getAttribute('name') ? tag + '[name="' + el.getAttribute('name').replace(/"/g, '\\"') + '"]' :
+                          (() => { let node = el, path = []; while (node && node.nodeType === 1 && path.length < 5) {
+                            const name = node.tagName.toLowerCase();
+                            let index = 1, sib = node;
+                            while ((sib = sib.previousElementSibling)) if (sib.tagName === node.tagName) index++;
+                            path.unshift(name + ':nth-of-type(' + index + ')'); node = node.parentElement;
+                          } return path.join(' > '); })();
+                        const label = el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '';
+                        return {ref: 'c' + (i + 1), role: el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag),
+                          label: String(label || el.innerText || el.textContent || '').trim().slice(0, 180), type: el.getAttribute('type') || '', selector};
+                      }).filter(Boolean)
+                    )[:120]}
     elif action == "get_text":
         result = {"url": page.url, "title": await page.title(),
                   "text": (await page.locator("body").inner_text(timeout=15000))[:20000]}
@@ -464,6 +488,13 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
     elif action == "type":
         await page.locator(args["selector"]).first.fill(args["text"], timeout=15000)
         result = {"typed": True, "selector": args["selector"]}
+    elif action == "select":
+        await page.locator(args["selector"]).first.select_option(label=args["value"], timeout=15000)
+        result = {"selected": True, "selector": args["selector"], "value": args["value"]}
+    elif action in ("check", "uncheck"):
+        locator = page.locator(args["selector"]).first
+        await (locator.check(timeout=15000) if action == "check" else locator.uncheck(timeout=15000))
+        result = {action + "ed": True, "selector": args["selector"]}
     elif action == "scroll":
         await page.evaluate("window.scrollBy(0, Math.max(300, window.innerHeight * 0.8))")
         result = {"scrolled": True, "url": page.url}
