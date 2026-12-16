@@ -114,6 +114,21 @@ class ExtensionBrowserActionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BrowserTransportFallbackTests(unittest.IsolatedAsyncioTestCase):
+    async def test_local_mode_prefers_connected_user_extension(self):
+        from starlette.websockets import WebSocketState
+        socket = mock.Mock()
+        socket.client_state = WebSocketState.CONNECTED
+        ui = mock.AsyncMock()
+        args = {"action": "snapshot"}
+        with mock.patch.object(main, "BROWSER_MODE", "local"), mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""):
+            with mock.patch.dict(main.extensions, {"user-a": socket}):
+                with mock.patch.object(main, "_extension_browser_action", new=mock.AsyncMock(return_value="extension result")) as extension_action:
+                    with mock.patch.object(main, "_get_browser_session", new=mock.AsyncMock()) as isolated:
+                        result = await main.browser_action("user-a", ui, args)
+        self.assertEqual(result, "extension result")
+        extension_action.assert_awaited_once_with("user-a", ui, args)
+        isolated.assert_not_awaited()
+
     async def test_unreachable_cdp_uses_authenticated_live_extension(self):
         from starlette.websockets import WebSocketState
         socket = mock.Mock()
