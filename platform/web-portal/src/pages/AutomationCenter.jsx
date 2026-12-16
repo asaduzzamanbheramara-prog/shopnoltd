@@ -208,9 +208,12 @@ function ComputerDiagnostics() {
     setError('')
     try {
       const rows = await deviceRequest('/api/devices')
+      // The gateway's live diagnostic job API currently accepts desktop executors only.
+      // Android remains on its separately supported limited-capability path.
       const eligible = (Array.isArray(rows) ? rows : []).filter(d =>
-        d.executor_enabled && d.status === 'online' &&
-        ['windows', 'linux', 'macos', 'android'].includes(String(d.platform || '').toLowerCase())
+        d.executor_enabled &&
+        String(d.status || '').toLowerCase() === 'online' &&
+        ['windows', 'linux', 'macos'].includes(String(d.platform || '').toLowerCase())
       )
       setDevices(eligible)
       setSelected(current => {
@@ -222,7 +225,7 @@ function ComputerDiagnostics() {
           || eligible[0]
         return preferred?.id || ''
       })
-      setNotice(eligible.length ? '' : 'কোনো enrolled ও online Windows/Linux/macOS/Android executor পাওয়া যায়নি। Devices থেকে agent pair করুন।')
+      setNotice(eligible.length ? '' : 'কোনো enrolled ও online Windows/Linux/macOS executor পাওয়া যায়নি। Devices থেকে agent pair করুন।')
     } catch (e) { setError(e.message) }
     finally { setRefreshing(false) }
   }, [])
