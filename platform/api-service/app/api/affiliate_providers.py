@@ -71,13 +71,13 @@ async def _access_token(cfg: dict[str, str]) -> str:
             async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
                 response = await client.post(
                     TOKEN_URL,
-                    data={
+                    json={
                         "grant_type": "client_credentials",
                         "client_id": cfg["client_id"],
                         "client_secret": cfg["client_secret"],
                         "scope": "creatorsapi::default",
                     },
-                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    headers={"Content-Type": "application/json"},
                 )
         except httpx.RequestError as exc:
             raise HTTPException(503, "Amazon authentication service is temporarily unavailable.") from exc
