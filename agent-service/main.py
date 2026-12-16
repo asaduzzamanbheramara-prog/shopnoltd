@@ -294,6 +294,24 @@ async def _guard_browser_request(route, request) -> None:
     await route.continue_()
 
 
+SENSITIVE_AUTOCOMPLETE = frozenset({
+    "current-password", "new-password", "one-time-code",
+    "cc-number", "cc-csc", "cc-exp", "cc-exp-month", "cc-exp-year",
+})
+
+
+def is_sensitive_browser_field(field_type: str, autocomplete: str, field_name: str) -> bool:
+    """Keep credentials, OTPs, and payment data out of agent-typed browser fields."""
+    return (
+        str(field_type or "").lower() == "password"
+        or str(autocomplete or "").lower() in SENSITIVE_AUTOCOMPLETE
+        or bool(re.search(
+            r"(password|passcode|otp|one.?time|card.?number|cvv|cvc|security.?code)",
+            str(field_name or "").lower(),
+        ))
+    )
+
+
 def clean_browser_args(args: dict) -> dict:
     action = args.get("action")
     if action not in BROWSER_ACTIONS:
@@ -496,13 +514,23 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
             await locator.get_attribute("id") or "",
             await locator.get_attribute("aria-label") or "",
         ]).lower()
-        sensitive_autocomplete = {"current-password", "new-password", "one-time-code", "cc-number", "cc-csc", "cc-exp", "cc-exp-month", "cc-exp-year"}
-        if field_type == "password" or autocomplete in sensitive_autocomplete or re.search(r"(password|passcode|otp|one.?time|card.?number|cvv|cvc|security.?code)", field_name):
+        if is_sensitive_browser_field(field_type, autocomplete, field_name):
             raise ValueError("typing passwords, one-time codes, and payment details is blocked")
         await locator.fill(args["text"], timeout=15000)
         result = {"typed": True, "selector": args["selector"]}
     elif action == "select":
-        await page.locator(args["selector"]).first.select_option(label=args["value"], timeout=15000)
+        locator = page.locator(args["selector"]).first
+        option_value = await locator.evaluate(
+            """(el, target) => {
+              if (!(el instanceof HTMLSelectElement)) return null;
+              const option = [...el.options].find(item => item.value === target || item.label === target || item.textContent.trim() === target);
+              return option && !option.disabled ? option.value : null;
+            }""",
+            args["value"],
+        )
+        if option_value is None:
+            raise ValueError("select option not found or disabled")
+        await locator.select_option(value=option_value, timeout=15000)
         result = {"selected": True, "selector": args["selector"], "value": args["value"]}
     elif action in ("check", "uncheck"):
         locator = page.locator(args["selector"]).first
