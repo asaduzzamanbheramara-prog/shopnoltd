@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../functions/api/v2/blog/[[path]].js", import.meta.url), "utf8");
 const { onRequest } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 const indexSource = await readFile(new URL("../functions/api/v2/blog/index.js", import.meta.url), "utf8");
-assert.match(indexSource, /export \\{ onRequest \\} from "\.\/\\[\\[path\\]\\]\.js";/);
+assert.ok(indexSource.includes('export { onRequest } from "./[[path]].js";'));
 
 let calls = [];
 globalThis.fetch = async (url, options) => {
