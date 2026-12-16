@@ -31,3 +31,12 @@ Current settings are held in Agent Service memory and reset when the service res
 ## Safety
 
 Unsupported IP routes, browser engines, operating systems, platforms, and persistent profiles are rejected by the service. No production database, payment data, or credentials are changed by this feature.
+
+
+## Browser extension origin allowlist
+
+The Agent Service extension WebSocket accepts only explicitly configured extension IDs.
+Set `EXTENSION_IDS` to a comma-separated list of the exact published Chrome/Edge extension IDs
+(for the current Shopno Agent package, verify the ID against the signed release manifest before
+configuration). An unset or empty value intentionally denies all extension WebSocket connections.
+Do not use a wildcard, optional allowlist, or a default that silently trusts every extension.
