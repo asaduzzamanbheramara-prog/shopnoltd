@@ -1,4 +1,6 @@
-FROM node:20-alpine AS build
+# Use the AWS Public ECR mirror of the official Docker Library images.
+# This avoids Docker Hub token/rate-limit failures in CI builds.
+FROM public.ecr.aws/docker/library/node:20-alpine AS build
 WORKDIR /app
 ARG VITE_API_URL=https://api.shopnoltd.dpdns.org
 ARG VITE_API_BASE_URL=https://api.shopnoltd.dpdns.org
@@ -24,7 +26,7 @@ COPY platform/web-portal/ ./
 # The prebuild script shares the same static assets with the Render CDN build.
 COPY platform/shopnoltd-web/public/ /shopnoltd-web/public/
 RUN npm run build
-FROM nginx:1.27-alpine
+FROM public.ecr.aws/docker/library/nginx:1.27-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY platform/web-portal/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 3000

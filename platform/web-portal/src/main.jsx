@@ -77,6 +77,8 @@ import GoogleTagLoader from './components/GoogleTagLoader'
 import GoogleTagManagerLoader from './components/GoogleTagManagerLoader'
 import ProfitOnContentAds from './components/ProfitOnContentAds'
 import { KEYCLOAK_CLIENT_ID, KEYCLOAK_REALM, KEYCLOAK_URL } from './config'
+import LocaleControls from './components/LocaleControls'
+import { useLocale, translate } from './lib/i18n'
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -102,6 +104,8 @@ const PUBLIC_LINKS = [['Connect Device', 'https://devices.shopnoltd.dpdns.org/']
 const STANDALONE_APP_PATHS = new Set(['/android-cloud'])
 
 function Nav() {
+  const locale = useLocale()
+  const t = (label) => translate(label, locale)
   const isFilesHost = window.location.hostname === 'files.shopnoltd.dpdns.org'
   const navigate = useNavigate()
   const location = useLocation()
@@ -152,13 +156,13 @@ function Nav() {
       borderBottom: isMobile ? '1px solid rgba(255,255,255,.18)' : 'none',
     }
     return /^https:\/\//i.test(path) || STANDALONE_APP_PATHS.has(path)
-      ? <a key={path} href={path} style={style} target={/^https:\/\//i.test(path) ? '_blank' : undefined} rel={/^https:\/\//i.test(path) ? 'noopener noreferrer' : undefined}>{label}</a>
-      : <Link key={path} to={path} style={style}>{label}</Link>
+      ? <a key={path} href={path} style={style} target={/^https:\/\//i.test(path) ? '_blank' : undefined} rel={/^https:\/\//i.test(path) ? 'noopener noreferrer' : undefined}>{t(label)}</a>
+      : <Link key={path} to={path} style={style}>{t(label)}</Link>
   }
 
   if (isFilesHost) return null
 
-  return <nav aria-label="Main navigation" style={{
+  return <nav aria-label={t('Main navigation')} style={{
     display: 'flex',
     flexDirection: isMobile ? 'column' : 'row',
     alignItems: isMobile ? 'stretch' : 'center',
@@ -175,7 +179,7 @@ function Nav() {
       <Link to="/" style={{ color: 'white', display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 20, textDecoration: 'none', whiteSpace: 'nowrap', minWidth: 0 }}>
         <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="Shopnoltd" style={{ height: 28, width: 28, objectFit: 'contain', flexShrink: 0 }} />Shopnoltd
       </Link>
-      {isMobile && <button type="button" aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)} style={{ color: 'white', background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.55)', borderRadius: 8, padding: '8px 12px', font: 'inherit', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>{menuOpen ? 'Close ✕' : 'Menu ☰'}</button>}
+      {isMobile && <button type="button" aria-label={t(menuOpen ? 'Close navigation menu' : 'Open navigation menu')} aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)} style={{ color: 'white', background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.55)', borderRadius: 8, padding: '8px 12px', font: 'inherit', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>{menuOpen ? `${t('Close')} ✕` : `${t('Menu')} ☰`}</button>}
     </div>
     <div style={{
       display: isMobile && !menuOpen ? 'none' : 'flex',
@@ -196,43 +200,44 @@ function Nav() {
     }}>
       {PUBLIC_LINKS.map(([label, path]) => renderPublicLink(label, path))}
       <InstallPrompt />
+      <LocaleControls />
       {!loggedIn && <>
-        <Link to="/login" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Login</Link>
-        <Link to="/register" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Register</Link>
+        <Link to="/login" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Login')}</Link>
+        <Link to="/register" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Register')}</Link>
       </>}
       {loggedIn && <>
-        <Link to="/dashboard" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Dashboard</Link>
-        <Link to="/connections" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname.startsWith('/connections') ? 700 : 400 }}>Connections Hub</Link>
-        <Link to="/platforms" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Platform Directory</Link>
-        <Link to="/create-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Create Work</Link>
-        <Link to="/my-created-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Created Work</Link>
-        <Link to="/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Refer & Earn</Link>
-        <Link to="/wallet" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Wallet</Link>
-        <Link to="/transactions" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Transactions</Link>
-        <Link to="/exchange" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Exchange</Link>
-        <Link to="/notifications" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Notifications</Link>
-        <Link to="/account" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Account</Link>
-        <Link to="/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/devices' ? 700 : 400 }}>Connect Device</Link>
-        <Link to="/domain-management" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Domains</Link>
-        <Link to="/my-active-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Active Works</Link>
-        <Link to="/my-submission" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Submission</Link>
-        <Link to="/work-review" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Work Review</Link>
-        <Link to="/my-blog" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>My Blog</Link>
+        <Link to="/dashboard" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Dashboard')}</Link>
+        <Link to="/connections" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname.startsWith('/connections') ? 700 : 400 }}>{t('Connections Hub')}</Link>
+        <Link to="/platforms" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Platform Directory')}</Link>
+        <Link to="/create-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Create Work')}</Link>
+        <Link to="/my-created-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('My Created Work')}</Link>
+        <Link to="/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Refer & Earn')}</Link>
+        <Link to="/wallet" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Wallet')}</Link>
+        <Link to="/transactions" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Transactions')}</Link>
+        <Link to="/exchange" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Exchange')}</Link>
+        <Link to="/notifications" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Notifications')}</Link>
+        <Link to="/account" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Account')}</Link>
+        <Link to="/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/devices' ? 700 : 400 }}>{t('Connect Device')}</Link>
+        <Link to="/domain-management" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('My Domains')}</Link>
+        <Link to="/my-active-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('My Active Works')}</Link>
+        <Link to="/my-submission" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('My Submission')}</Link>
+        <Link to="/work-review" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Work Review')}</Link>
+        <Link to="/my-blog" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('My Blog')}</Link>
         {isAdmin && <>
-          <Link to="/admin" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: 700 }}>Admin</Link>
-          <Link to="/admin/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/devices' ? 700 : 400 }}>Authorized Devices</Link>
-          <Link to="/admin/analytics" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Analytics</Link>
-          <Link to="/admin/advertising" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/advertising' ? 700 : 400 }}>Advertising Control</Link>
-          <Link to="/admin/payment-accounts" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Payment Accounts</Link>
-          <Link to="/admin/database" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Database</Link>
-          <Link to="/admin/task-rates" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Task Rates</Link>
-          <Link to="/admin/work-marketplace" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Work Marketplace</Link>
-          <Link to="/admin/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Referral Rewards</Link>
-          <Link to="/admin/infrastructure" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Infrastructure</Link>
-          <Link to="/admin/profile-videos" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Profile Videos</Link>
+          <Link to="/admin" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: 700 }}>{t('Admin')}</Link>
+          <Link to="/admin/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/devices' ? 700 : 400 }}>{t('Authorized Devices')}</Link>
+          <Link to="/admin/analytics" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Analytics')}</Link>
+          <Link to="/admin/advertising" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/advertising' ? 700 : 400 }}>{t('Advertising Control')}</Link>
+          <Link to="/admin/payment-accounts" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Payment Accounts')}</Link>
+          <Link to="/admin/database" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Database')}</Link>
+          <Link to="/admin/task-rates" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Task Rates')}</Link>
+          <Link to="/admin/work-marketplace" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Work Marketplace')}</Link>
+          <Link to="/admin/referrals" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Referral Rewards')}</Link>
+          <Link to="/admin/infrastructure" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Infrastructure')}</Link>
+          <Link to="/admin/profile-videos" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Profile Videos')}</Link>
         </>}
-        {(isAdmin || isTenantOwnerUser) && <Link to="/admin/service-orders" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Service Orders</Link>}
-        <button onClick={handleLogout} style={{ alignSelf: isMobile ? 'flex-start' : 'auto', color: 'white', background: 'transparent', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '8px 12px', cursor: 'pointer' }}>Logout</button>
+        {(isAdmin || isTenantOwnerUser) && <Link to="/admin/service-orders" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>{t('Service Orders')}</Link>}
+        <button onClick={handleLogout} style={{ alignSelf: isMobile ? 'flex-start' : 'auto', color: 'white', background: 'transparent', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '8px 12px', cursor: 'pointer' }}>{t('Logout')}</button>
       </>}
     </div>
   </nav>

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import LocalePageContent from '../components/LocalePageContent'
 
 const SUPPORT_EMAIL = 'support@shopnoltd.dpdns.org'
 
@@ -29,7 +30,7 @@ export default function Contact() {
     window.location.href = mailto
   }
 
-  return <main style={{ maxWidth: 900, margin: '0 auto', padding: '48px 20px 80px', lineHeight: 1.7, color: '#172033', fontFamily: 'system-ui,sans-serif' }}>
+  return <LocalePageContent><main style={{ maxWidth: 900, margin: '0 auto', padding: '48px 20px 80px', lineHeight: 1.7, color: '#172033', fontFamily: 'system-ui,sans-serif' }}>
     <header style={{ marginBottom: 32 }}>
       <div style={{ color: '#0284c7', fontWeight: 800 }}>SHOPNOLTD</div>
       <h1 style={{ fontSize: 'clamp(34px,6vw,52px)', lineHeight: 1.1, margin: '12px 0' }}>Contact Shopnoltd</h1>
@@ -58,5 +59,5 @@ export default function Contact() {
     </section>
 
     <section style={{ marginTop: 32 }}><h2>Useful pages</h2><p><Link to="/about">About Shopnoltd</Link> · <Link to="/services">Services</Link> · <Link to="/blog">Blog</Link> · <Link to="/privacy">Privacy Policy</Link> · <Link to="/terms">Terms of Service</Link></p></section>
-  </main>
+  </main></LocalePageContent>
 }
