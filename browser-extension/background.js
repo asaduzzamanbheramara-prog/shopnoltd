@@ -95,7 +95,6 @@ function connect(token) {
     keepAlive = null;
     if (event.code === 4401 || event.code === 4403) {
       authToken = null;
-      chrome.storage.session.remove("agentAuthToken");
       return;
     }
     scheduleReconnect();
@@ -269,7 +268,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     authToken = null;
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = null;
-    chrome.storage.session.remove("agentAuthToken");
     const socket = ws;
     ws = null;
     authed = false;
