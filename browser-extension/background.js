@@ -273,7 +273,10 @@ async function run(cmd) {
     case "type": {
       const r = await inPage(tabId, (sel, txt) => {
         const el = document.querySelector(sel); if (!el) return "not_found";
-        if (el.type === "password") return "password_blocked";
+        const autocomplete = String(el.getAttribute("autocomplete") || "").toLowerCase();
+        const fieldName = [el.name, el.id, el.getAttribute("aria-label")].join(" ").toLowerCase();
+        if (el.type === "password" || ["current-password", "new-password", "one-time-code", "cc-number", "cc-csc", "cc-exp", "cc-exp-month", "cc-exp-year"].includes(autocomplete) || /(password|passcode|otp|one.?time|card.?number|cvv|cvc|security.?code)/.test(fieldName)) return "sensitive_field_blocked";
+        if (el.disabled || el.readOnly || !(el.offsetWidth || el.offsetHeight || el.getClientRects().length)) return "field_not_editable";
         el.focus();
         if (el.isContentEditable) {
           el.textContent = txt;
