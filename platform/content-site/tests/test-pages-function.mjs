@@ -3,6 +3,9 @@ import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../functions/api/v2/blog/[[path]].js", import.meta.url), "utf8");
 const { onRequest } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const indexSource = await readFile(new URL("../functions/api/v2/blog/index.js", import.meta.url), "utf8");
+const indexModule = await import(`data:text/javascript;base64,${Buffer.from(indexSource).toString("base64")}`);
+assert.equal(indexModule.onRequest, onRequest);
 
 let calls = [];
 globalThis.fetch = async (url, options) => {
