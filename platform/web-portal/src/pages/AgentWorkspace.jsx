@@ -142,6 +142,10 @@ console.log("2 + 2 =", 2 + 2);`)
 
   useEffect(() => () => cleanup(), [cleanup])
 
+  async function copySource() { try { await navigator.clipboard.writeText(source); setOutput('Code copied to clipboard.') } catch { setOutput('Clipboard permission is unavailable.') } }
+  async function pasteSource() { try { const value = await navigator.clipboard.readText(); if (value) setSource(value.slice(0, 12000)) } catch { setOutput('Clipboard read permission is unavailable.') } }
+  function downloadSource() { const blob = new Blob([source], { type: 'text/javascript;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = terminal ? 'shopno-console.js' : 'main.js'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
+
   function run() {
     cleanup()
     setBusy(true)
@@ -193,7 +197,7 @@ console.log("2 + 2 =", 2 + 2);`)
     <section style={{ maxWidth: 980, margin: "0 auto", border: "1px solid #263244", borderRadius: 14, overflow: "hidden", background: "#0b1220", color: "#e5edf8", boxShadow: "0 12px 34px rgba(15,23,42,.12)" }}>
       <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 16px", borderBottom: "1px solid #263244" }}>
         <div><div style={{ fontWeight: 700, fontSize: 14 }}>{terminal ? "Live code console" : "Live code runner"}</div><div style={{ color: "#94a3b8", fontSize: 11, marginTop: 3 }}>JavaScript · isolated browser sandbox · 2s limit · no network access</div></div>
-        <button type="button" onClick={run} disabled={busy} style={{ ...smallBtn, background: busy ? "#475569" : "#10a37f", color: "#fff", borderColor: "transparent" }}>{busy ? "Running…" : "▶ Run code"}</button>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><button type="button" onClick={pasteSource} style={smallBtn}>Paste</button><button type="button" onClick={copySource} style={smallBtn}>Copy code</button><button type="button" onClick={downloadSource} style={smallBtn}>Download</button><button type="button" onClick={run} disabled={busy} style={{ ...smallBtn, background: busy ? "#475569" : "#10a37f", color: "#fff", borderColor: "transparent" }}>{busy ? "Running…" : "▶ Run code"}</button></div>
       </header>
       <label style={{ display: "block", padding: "12px 14px 6px", color: "#94a3b8", fontSize: 11 }}>main.js</label>
       <textarea aria-label="JavaScript code" spellCheck="false" value={source} onChange={event => setSource(event.target.value)} disabled={busy} style={{ display: "block", width: "100%", minHeight: 190, boxSizing: "border-box", resize: "vertical", border: 0, outline: 0, padding: "10px 16px 16px", background: "#0b1220", color: "#dbeafe", font: "13px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace" }} />
@@ -397,6 +401,10 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
   const [browserConfig, setBrowserConfig] = useState(null)
   const [browserConfigStatus, setBrowserConfigStatus] = useState('')
   const [goal, setGoal] = useState('')
+  const [attachedFiles, setAttachedFiles] = useState([])
+  const [composerNotice, setComposerNotice] = useState('')
+  const [voiceActive, setVoiceActive] = useState(false)
+  const recognitionRef = useRef(null)
   const [workspaceMode, setWorkspaceMode] = useState('agent')
   const [running, setRunning] = useState(false)
   const [plan, setPlan] = useState([])
@@ -617,14 +625,50 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
     if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'cancel' }))
   }
 
+  async function addAgentFiles(event) {
+    const files = Array.from(event.target.files || [])
+    event.target.value = ''
+    if (!files.length) return
+    const allowed = /\\.(txt|md|csv|json|xml|ya?ml|js|jsx|ts|tsx|py|go|rs|java|css|html|sql|sh|log|toml|ini)$/i
+    let total = attachedFiles.reduce((sum, item) => sum + item.content.length, 0)
+    const accepted = []
+    for (const file of files) {
+      if (!allowed.test(file.name)) { setComposerNotice(file.name + ': unsupported file type. Attach text/code files only.'); continue }
+      if (file.size > 48 * 1024 || total + file.size > 48 * 1024) { setComposerNotice('Text/code attachments are limited to 48 KB total per task. Use main AI Chat for larger documents or media.'); continue }
+      try { const content = await file.text(); if (content.includes('\\u0000')) { setComposerNotice(file.name + ': binary files are not supported here.'); continue }; accepted.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2), name: file.name, content }); total += file.size }
+      catch { setComposerNotice(file.name + ': could not read this file.') }
+    }
+    if (accepted.length) { setAttachedFiles(current => [...current, ...accepted]); setComposerNotice(accepted.length + ' text/code file(s) attached to the next task.') }
+  }
+
+  async function pasteIntoGoal() {
+    try { const value = await navigator.clipboard.readText(); if (value) setGoal(current => (current + (current ? '\\n' : '') + value).slice(0, 4000)); setComposerNotice(value ? 'Clipboard text pasted.' : 'Clipboard is empty.') }
+    catch { setComposerNotice('Clipboard read permission is unavailable in this browser.') }
+  }
+
+  function toggleVoiceInput() {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) { setComposerNotice('Voice dictation is not supported in this browser. Try Chrome or Edge.'); return }
+    if (recognitionRef.current) { recognitionRef.current.stop(); recognitionRef.current = null; setVoiceActive(false); return }
+    const recognition = new Recognition()
+    recognition.lang = 'en-US'; recognition.continuous = true; recognition.interimResults = true
+    recognition.onresult = event => { const transcript = Array.from(event.results).slice(event.resultIndex).map(result => result[0]?.transcript || '').join(' '); if (transcript) setGoal(current => (current + (current ? ' ' : '') + transcript).slice(0, 4000)) }
+    recognition.onerror = event => { setComposerNotice('Voice input error: ' + (event.error || 'unavailable')); setVoiceActive(false); recognitionRef.current = null }
+    recognition.onend = () => { setVoiceActive(false); recognitionRef.current = null }
+    recognitionRef.current = recognition
+    try { recognition.start(); setVoiceActive(true); setComposerNotice('Listening… speech is transcribed into the task prompt; audio is not stored.') }
+    catch { setVoiceActive(false); recognitionRef.current = null; setComposerNotice('Could not start microphone. Check browser permission.') }
+  }
+
   function send() {
     const text = goal.trim()
     const ws = wsRef.current
-    if (!text || running || status !== 'connected' || ws?.readyState !== 1) return
-    setPlan([])
-    setRunning(true)
-    ws.send(JSON.stringify({ goal: text, model }))
-    setGoal('')
+    if ((!text && !attachedFiles.length) || running || status !== 'connected' || ws?.readyState !== 1) return
+    const fileContext = attachedFiles.map(file => '\\n\\n[Attached text file: ' + file.name + ']\\n```\\n' + file.content + '\\n```').join('')
+    const fullGoal = (text || 'Please inspect the attached files.') + fileContext
+    setPlan([]); setRunning(true)
+    ws.send(JSON.stringify({ goal: fullGoal.slice(0, 56000), model }))
+    setGoal(''); setAttachedFiles([]); setComposerNotice('')
   }
 
   const connected = status === 'connected'
@@ -807,11 +851,18 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
       </div>
 
       {workspaceMode !== 'resources' && <div style={{ padding: '10px max(18px, calc((100% - 820px) / 2)) 16px', borderTop: '1px solid #f3f4f6' }}>
+        {attachedFiles.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>{attachedFiles.map(file => <span key={file.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: '1px solid #d1d5db', borderRadius: 9, padding: '5px 8px', fontSize: 12, background: '#f8fafc' }}><FileText size={13}/>{file.name}<button type="button" onClick={() => setAttachedFiles(current => current.filter(item => item.id !== file.id))} aria-label={'Remove ' + file.name} style={{ border: 0, background: 'transparent', cursor: 'pointer' }}>×</button></span>)}</div>}
         <form onSubmit={(event) => { event.preventDefault(); send() }} style={{ position: 'relative', border: '1px solid #d1d5db', borderRadius: 16, boxShadow: '0 2px 8px rgba(0,0,0,.06)', background: '#fff' }}>
           <textarea value={goal} onChange={(event) => setGoal(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() } }} rows={2} maxLength={4000} placeholder={connected ? 'Describe what the agent should do…' : 'Waiting for connection…'} disabled={!connected || running} style={{ display: 'block', width: '100%', boxSizing: 'border-box', border: 0, outline: 0, resize: 'none', borderRadius: 16, padding: '14px 56px 14px 16px', font: 'inherit', lineHeight: 1.45 }} />
-          <button type="submit" disabled={!connected || running || !goal.trim()} aria-label="Send goal" title="Send" style={{ position: 'absolute', right: 9, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: !connected || running || !goal.trim() ? '#d1d5db' : '#111827', color: '#fff', cursor: 'pointer' }}><Send size={17} /></button>
+          <button type="submit" disabled={!connected || running || (!goal.trim() && !attachedFiles.length)} aria-label="Send goal" title="Send" style={{ position: 'absolute', right: 9, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: !connected || running || (!goal.trim() && !attachedFiles.length) ? '#d1d5db' : '#111827', color: '#fff', cursor: 'pointer' }}><Send size={17} /></button>
         </form>
-        <div style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Enter to send · Auto uses active free-tier models first and switches on quota or provider failures · Opening pages, clicking and typing always ask first</div>
+        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 8, alignItems: 'center' }}>
+          <label title="Attach text or code files (48 KB per task)" style={{ ...smallBtn, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}><Plus size={14}/> Upload file<input type="file" multiple accept=".txt,.md,.csv,.json,.xml,.yaml,.yml,.js,.jsx,.ts,.tsx,.py,.go,.rs,.java,.css,.html,.sql,.sh,.log,.toml,.ini" onChange={addAgentFiles} style={{ display: 'none' }}/></label>
+          <button type="button" onClick={toggleVoiceInput} disabled={!connected || running} style={{ ...smallBtn, background: voiceActive ? '#fee2e2' : '#fff', color: voiceActive ? '#b91c1c' : '#374151' }}>{voiceActive ? 'Stop voice' : 'Voice dictation'}</button>
+          <button type="button" onClick={pasteIntoGoal} disabled={!connected || running} style={smallBtn}>Paste</button>
+          {composerNotice && <span role="status" style={{ fontSize: 11, color: '#64748b' }}>{composerNotice}</span>}
+        </div>
+        <div style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Enter to send · Shift+Enter for a new line · Text/code attachments up to 48 KB are included in the task prompt · Voice dictation uses browser speech recognition · Browser/device actions still require approval</div>
       </div>}
       </div>
     </div>
