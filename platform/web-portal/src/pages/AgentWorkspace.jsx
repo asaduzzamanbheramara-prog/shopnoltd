@@ -165,8 +165,8 @@ console.log("2 + 2 =", 2 + 2);`)
         "['log','info','warn','error','debug'].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(' ')); });",
         "Promise.resolve().then(async () => { try { await (async () => {",
         userCode,
-        "})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => postMessage({ type: 'shopno-runner-output', lines: lines.join('\n').slice(0, 8000) || 'Code finished with no console output.' }));"
-      ].join("\n");
+        "})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => postMessage({ type: 'shopno-runner-output', lines: lines.join('\\n').slice(0, 8000) || 'Code finished with no console output.' }));"
+      ].join("\\n");
       const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
       try {
         const worker = new Worker(workerUrl);
