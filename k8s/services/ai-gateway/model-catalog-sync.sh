@@ -1,7 +1,7 @@
 #!/bin/sh
 # Generates the LiteLLM config from the ai_providers / ai_models tables.
 # - Anthropic: one deployment per API key (ANTHROPIC_API_KEY + _1.._N) => key rotation
-# - "auto" group: models with is_default = true or capabilities.auto = true
+# - "auto" group: only models explicitly marked capabilities.free_tier = true
 # - Unknown providers are skipped with a warning instead of failing the pod
 set -eu
 
@@ -11,18 +11,20 @@ set -eu
 PSQL_DATABASE_URL="$(printf '%s' "$AI_DATABASE_URL" | sed 's/^postgresql+asyncpg:/postgresql:/')"
 ANTHROPIC_KEY_COUNT="${ANTHROPIC_KEY_COUNT:-5}"
 
-out=/generated/config.yaml
-body=/generated/body.yaml
-auto=/generated/auto.yaml
-fb=/generated/fallbacks.yaml
-rows_file=/generated/rows.txt
+generated_dir="${GENERATED_DIR:-/generated}"
+mkdir -p "$generated_dir"
+out="$generated_dir/config.yaml"
+body="$generated_dir/body.yaml"
+auto="$generated_dir/auto.yaml"
+fb="$generated_dir/fallbacks.yaml"
+rows_file="$generated_dir/rows.txt"
 : > "$body"
 : > "$auto"
 : > "$fb"
 
 psql "$PSQL_DATABASE_URL" -AtF '|' -c "
   SELECT p.name, p.provider_type::text, COALESCE(p.base_url, ''), m.model_name,
-         (m.is_default OR COALESCE(m.capabilities->>'auto', '') = 'true')::text
+         (COALESCE(m.capabilities->>'free_tier', 'false') = 'true')::text
   FROM ai_models m
   JOIN ai_providers p ON p.id = m.provider_id
   WHERE m.is_active = true
