@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/api-service:5ac4477b1e0f36b3acd3020cf6a79809ad00cdd8
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/api-service:91a158e5d4d051dacf155f014523898839321fa9
           imagePullPolicy: Always
           ports:
             - name: http
