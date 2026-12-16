@@ -23,6 +23,10 @@ jobs:
           grep -Fq 'function scheduleReconnect()' browser-extension/background.js
           grep -Fq 'chrome.storage.session' browser-extension/background.js
           grep -Fq 'function waitVisible' browser-extension/background.js
+          grep -Fq 'chrome.runtime.onMessageExternal.addListener' browser-extension/background.js
+          grep -Fq 'chrome.permissions.request' browser-extension/popup.js
+          grep -Fq 'Connect Chrome / Edge' platform/web-portal/src/pages/AgentWorkspace.jsx
+          grep -Fq 'APPROVAL_BROWSER_ACTIONS = BROWSER_ACTIONS' agent-service/main.py
           grep -Fq 'if (!tab.active' browser-extension/background.js
           ! grep -Fq 'chrome.tabs.update(tabId, { active: true })' browser-extension/background.js
           grep -Fq '_stream_browser_preview' agent-service/main.py
