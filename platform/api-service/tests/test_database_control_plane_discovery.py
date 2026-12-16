@@ -123,6 +123,7 @@ def test_live_database_catalog_attaches_fail_closed_table_capabilities(monkeypat
 
     async def fake_discover_postgres():
         return {
+            "configured_database": "testdb",
             "databases": [{
                 "database": "testdb",
                 "kind": "postgresql",
