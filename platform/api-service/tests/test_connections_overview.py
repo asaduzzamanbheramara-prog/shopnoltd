@@ -1,4 +1,4 @@
-from app.api.v1 import build_connections_overview
+from app.core.connections_overview import build_connections_overview
 
 
 def test_connections_overview_summarizes_user_scoped_provider_data():
