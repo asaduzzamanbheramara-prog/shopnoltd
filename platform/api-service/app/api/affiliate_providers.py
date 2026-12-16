@@ -41,7 +41,8 @@ async def _admin(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
 
 def _require_config() -> dict[str, str]:
     cfg = _config()
-    missing = [key for key, value in cfg.items() if not value]
+    required = ("client_id", "client_secret", "partner_tag")
+    missing = [key for key in required if not cfg[key]]
     if missing:
         raise HTTPException(
             status_code=503,
@@ -106,12 +107,21 @@ def _normalize_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 price = {"amount": money["amount"], "currency": money["currency"]}
         url = item.get("detailPageURL")
         # Only return Amazon product destinations and never trust arbitrary URLs.
-        if not isinstance(url, str) or not url.startswith("https://www.amazon."):
+        if not isinstance(url, str):
             continue
+        from urllib.parse import urlsplit
+        destination = urlsplit(url)
+        if destination.scheme != "https" or destination.hostname != "www.amazon.com" or destination.username or destination.password:
+            continue
+        image_url = None
+        if isinstance(image, str):
+            image_parts = urlsplit(image)
+            if image_parts.scheme == "https" and image_parts.hostname in {"m.media-amazon.com", "images-na.ssl-images-amazon.com"} and not image_parts.username and not image_parts.password:
+                image_url = image
         normalized.append({
-            "asin": item.get("asin"),
+            "asin": item.get("asin") if isinstance(item.get("asin"), str) else None,
             "title": title if isinstance(title, str) else None,
-            "image_url": image if isinstance(image, str) and image.startswith("https://") else None,
+            "image_url": image_url,
             "price": price,
             "url": url,
         })
@@ -172,12 +182,19 @@ async def search_amazon_products(
         raise HTTPException(429, "Amazon Creators API rate limit reached. Please retry later.")
     if response.status_code != 200:
         raise HTTPException(502, f"Amazon Creators API returned HTTP {response.status_code}.")
-    data = response.json()
-    if data.get("errors") and not data.get("searchResult", {}).get("items"):
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise HTTPException(502, "Amazon Creators API returned an invalid JSON response.") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(502, "Amazon Creators API returned an unexpected response.")
+    search_result = data.get("searchResult")
+    if data.get("errors") and not (isinstance(search_result, dict) and search_result.get("items")):
         raise HTTPException(502, "Amazon could not complete this product search.")
+    items = _normalize_items(data)
     return {
         "provider": "amazon",
         "marketplace": cfg["marketplace"],
-        "count": len(_normalize_items(data)),
-        "items": _normalize_items(data),
+        "count": len(items),
+        "items": items,
     }
