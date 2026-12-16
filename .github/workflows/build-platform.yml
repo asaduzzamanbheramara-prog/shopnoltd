@@ -257,8 +257,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/setup-buildx-action@v3
-
       - name: Build and push immutable image
         uses: docker/build-push-action@v6
         with:
@@ -272,8 +270,6 @@ jobs:
           tags: |
             ${{ matrix.image }}:${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
             ${{ github.event_name != 'pull_request' && format('{0}:latest', matrix.image) || '' }}
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   promote:
     name: Promote built images to GitOps manifests
@@ -292,8 +288,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/setup-buildx-action@v3
 
       - name: Resolve published image digests
         id: resolve
