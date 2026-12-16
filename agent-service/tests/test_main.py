@@ -93,6 +93,13 @@ class BrowserArgumentTests(unittest.TestCase):
         for action in ("select", "check", "uncheck"):
             self.assertIn(action, main.SENSITIVE_BROWSER)
 
+    def test_sensitive_browser_fields_are_never_agent_typed(self):
+        self.assertTrue(main.is_sensitive_browser_field("password", "", ""))
+        self.assertTrue(main.is_sensitive_browser_field("text", "one-time-code", "verification"))
+        self.assertTrue(main.is_sensitive_browser_field("text", "", "credit_card_number"))
+        self.assertTrue(main.is_sensitive_browser_field("text", "cc-csc", "security"))
+        self.assertFalse(main.is_sensitive_browser_field("text", "email", "contact_email"))
+
     def test_rejects_unknown_browser_action(self):
         with self.assertRaisesRegex(ValueError, "unknown browser action"):
             main.clean_browser_args({"action": "download_all_secrets"})
