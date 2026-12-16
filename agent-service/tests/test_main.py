@@ -107,6 +107,52 @@ class DeviceAutomationPolicyTests(unittest.TestCase):
         self.assertNotIn("run_shell", names)
 
 
+class DeviceDiagnosticEligibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.now = main.datetime(2026, 12, 16, 12, 0, tzinfo=main.timezone.utc)
+        self.device = {
+            "id": "pc-1", "owner_id": "user-a", "platform": "windows",
+            "status": "online", "executor_enabled": True,
+            "executor_last_seen": "2026-12-16T11:59:30+00:00",
+        }
+
+    def test_fresh_heartbeat_is_eligible(self):
+        self.assertIsNone(main.device_diagnostic_ineligibility(self.device, self.now))
+
+    def test_missing_heartbeat_is_ineligible(self):
+        device = {**self.device, "executor_last_seen": None, "last_seen": None}
+        self.assertIn("no valid", main.device_diagnostic_ineligibility(device, self.now))
+
+    def test_malformed_heartbeat_is_ineligible(self):
+        device = {**self.device, "executor_last_seen": "not-a-timestamp"}
+        self.assertIn("invalid", main.device_diagnostic_ineligibility(device, self.now))
+
+    def test_timezone_naive_heartbeat_is_ineligible(self):
+        device = {**self.device, "executor_last_seen": "2026-12-16T11:59:30"}
+        self.assertIn("no timezone", main.device_diagnostic_ineligibility(device, self.now))
+
+    def test_stale_heartbeat_is_ineligible(self):
+        device = {**self.device, "executor_last_seen": "2026-12-16T11:57:59+00:00"}
+        self.assertIn("stale", main.device_diagnostic_ineligibility(device, self.now))
+
+    def test_future_heartbeat_beyond_clock_skew_is_ineligible(self):
+        device = {**self.device, "executor_last_seen": "2026-12-16T12:00:31+00:00"}
+        self.assertIn("future", main.device_diagnostic_ineligibility(device, self.now))
+
+    def test_future_heartbeat_within_clock_skew_is_eligible(self):
+        device = {**self.device, "executor_last_seen": "2026-12-16T12:00:20+00:00"}
+        self.assertIsNone(main.device_diagnostic_ineligibility(device, self.now))
+
+    def test_disabled_executor_offline_and_unsupported_platform_are_ineligible(self):
+        for patch, expected in (
+            ({"executor_enabled": False}, "not enabled"),
+            ({"status": "offline"}, "not currently online"),
+            ({"platform": "android"}, "not supported"),
+        ):
+            with self.subTest(patch=patch):
+                self.assertIn(expected, main.device_diagnostic_ineligibility({**self.device, **patch}, self.now))
+
+
 class DeviceAutomationExecutionTests(unittest.IsolatedAsyncioTestCase):
     async def test_device_list_is_scoped_to_owner(self):
         rows = [
