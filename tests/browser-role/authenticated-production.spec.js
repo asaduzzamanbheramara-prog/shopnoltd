@@ -151,7 +151,20 @@ test('admin can inspect database schema inventory while protected row reads stay
       Array.isArray(table.columns) && table.columns.length > 0 && table.capability?.protected_reason,
     ),
   )
-  expect(database, 'at least one reachable application database must expose protected schema metadata').toBeTruthy()
+  expect(
+    database,
+    'at least one reachable application database must expose protected schema metadata; ' +
+      JSON.stringify(payload.databases.map(item => ({
+        database: item.database,
+        classification: item.classification,
+        reachable: item.reachable,
+        error_type: item.error_type,
+        table_count: Array.isArray(item.tables) ? item.tables.length : null,
+        tables_with_columns: Array.isArray(item.tables)
+          ? item.tables.filter(table => Array.isArray(table.columns) && table.columns.length > 0).length
+          : null,
+      }))),
+  ).toBeTruthy()
   const table = database.tables.find(item =>
     Array.isArray(item.columns) && item.columns.length > 0 && item.capability?.protected_reason,
   )
