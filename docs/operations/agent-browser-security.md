@@ -11,7 +11,7 @@ The Agent browser uses a separate Playwright browser context for each authentica
 - The same policy is applied to every browser request, including redirects, frames and subresources, not only the first URL supplied by the model.
 - Non-HTTP browser-internal schemes such as `data:` and `blob:` are left to Chromium; they do not create a network destination.
 
-This is defense in depth against browser-based access to private services and cloud metadata endpoints. It is not a substitute for an infrastructure egress firewall: production deployments should additionally deny RFC1918, loopback, link-local, IPv6 unique-local and cloud metadata ranges at the pod/network layer.
+This is defense in depth against browser-based access to private services and cloud metadata endpoints, but DNS validation and Chromium's subsequent connection are not atomically pinned; a DNS-rebinding time-of-check/time-of-use race is still possible. It is not a substitute for an infrastructure egress firewall: production deployments should deny RFC1918, loopback, link-local, IPv6 unique-local and cloud metadata ranges (including cloud metadata endpoints) at the pod/network layer.
 
 ## Execution boundary
 
