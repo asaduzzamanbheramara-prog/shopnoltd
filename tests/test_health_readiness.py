@@ -92,7 +92,7 @@ class HealthReadinessTests(unittest.TestCase):
         self.assertEqual(response.json()["persistence"], "unavailable")
 
     def test_database_identity_is_admin_protected_and_redacts_connection_details(self):
-        with patch.object(self.main.state_store) as store:
+        with patch.object(self.main, "state_store") as store:
             store.enabled = True
             store.identity.return_value = {"database": "shopnoltd_db", "state_table_exists": True}
             store.load.side_effect = AssertionError("identity probe must not load application state")
