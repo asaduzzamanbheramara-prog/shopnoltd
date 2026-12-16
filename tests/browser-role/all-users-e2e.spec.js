@@ -132,6 +132,9 @@ test('every real user: login via impersonation + read-only functionality checks'
       const rr = await request.get(`${admin}/users/${u.id}/role-mappings/realm/composite`, { headers, timeout: 15000 })
       const roles = rr.ok() ? (await rr.json()).map(x => x.name) : []
       await page.goto(`${app}/admin`, { waitUntil: 'domcontentloaded', timeout: 20000 })
+      // The document can reach DOMContentLoaded before the React SPA mounts.
+      // Wait for the root app to render before evaluating its client-side route guard.
+      await expect(page.locator('#root')).not.toBeEmpty()
       // React Router's AdminRoute redirects after the SPA hydrates. Do not
       // classify the initial document URL as authorization success/failure;
       // wait for the client-side guard to settle before checking access.
