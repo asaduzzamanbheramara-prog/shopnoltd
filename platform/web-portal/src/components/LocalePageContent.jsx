@@ -29,8 +29,8 @@ export default function LocalePageContent({ children }) {
         originals.current.set(node, current)
       }
       const original = originals.current.get(node)
-      const leading = original.match(/^\\s*/u)?.[0] || ''
-      const trailing = original.match(/\\s*$/u)?.[0] || ''
+      const leading = original.match(/^\s*/u)?.[0] || ''
+      const trailing = original.match(/\s*$/u)?.[0] || ''
       const core = original.slice(leading.length, original.length - trailing.length || undefined)
       if (!core) return
       const next = leading + translate(core, locale) + trailing
