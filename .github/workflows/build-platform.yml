@@ -164,7 +164,7 @@ jobs:
               affected = (
                   'ALL' in changed
                   or shared_changed
-                  or (service in {'web-portal', 'agent-service'} and '.github/workflows/build-platform.yml' in changed)
+                  or (service in {'api-service', 'web-portal', 'agent-service'} and '.github/workflows/build-platform.yml' in changed)
                   or any(
                       p == prefix or p.startswith(prefix + '/')
                       for p in changed
