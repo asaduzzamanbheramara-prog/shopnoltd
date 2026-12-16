@@ -390,14 +390,18 @@ export default function AutomationCenter() {
       </section>
 
 
-      <section aria-label="Browser extension download" style={{ ...panel, marginTop: 18, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', gap: 16 }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MonitorPlay size={20} /><h2 style={{ margin: 0, fontSize: 20 }}>Shopnoltd Browser Session Connector</h2></div>
-          <p style={{ ...muted, marginBottom: 8 }}>Install the Chrome / Edge extension to pair this browser profile with your Shopnoltd device record and report connection presence. It does not read or control tabs, pages, files or the host computer.</p>
-          <p style={{ ...muted, marginTop: 0 }}>Version 0.1.1 · Free · Chromium Manifest V3 · One-time pairing from the Devices page</p>
-          <Link to="/devices" style={{ color: '#0369a1', fontWeight: 700, fontSize: 13 }}>Open Devices to create a pairing code →</Link>
-        </div>
-        <a href="/browser-session-connector-0.1.1.zip" download="Shopnoltd-Browser-Session-Connector-0.1.1.zip" style={{ display: 'inline-flex', justifyContent: 'center', alignItems: 'center', gap: 8, padding: '12px 18px', borderRadius: 10, background: '#0369a1', color: 'white', fontWeight: 800, textDecoration: 'none', whiteSpace: 'nowrap' }}>↓ Download ZIP</a>
+      <section aria-label="Shopnoltd Agent browser extension" style={{ ...panel, marginTop: 18 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MonitorPlay size={20} /><h2 style={{ margin: 0, fontSize: 20 }}>Shopnoltd Agent Browser · Chrome / Edge</h2></div>
+        <p style={{ ...muted, marginBottom: 8 }}>This is the browser-control extension for the AI Agent. It connects to the authenticated Agent API, works only in tabs opened by the Agent or tabs you explicitly attach, and checks site permission before reading or changing a page. Every Agent browser action asks for your approval.</p>
+        <p style={{ ...muted, marginTop: 0 }}>Free · Chromium Manifest V3 · Optional site access · No host shell or filesystem access.</p>
+        <ol style={{ ...muted, paddingLeft: 20 }}>
+          <li>Open the extension source and download the repository files.</li>
+          <li>In Chrome / Edge, open Extensions, enable Developer mode, and choose Load unpacked.</li>
+          <li>Select the repository <code>browser-extension</code> folder.</li>
+          <li>Return to <Link to="/ai">Shopnoltd AI</Link>, click Connect Chrome / Edge, then grant access to each site and attach only the tabs you want the Agent to use.</li>
+        </ol>
+        <a href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/browser-extension" target="_blank" rel="noopener noreferrer" style={{ color: '#0369a1', fontWeight: 700, fontSize: 13 }}>Open Shopnoltd Agent Browser source →</a>
+        <p style={{ ...muted, fontSize: 12, marginBottom: 0 }}>The separate Browser Profile pairing on Devices is presence-only; it does not grant browser tab control.</p>
       </section>
 
       <section id="auto-country" style={{ ...panel, marginTop: 18, scrollMarginTop: 20 }}>
