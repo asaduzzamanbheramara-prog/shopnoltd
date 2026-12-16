@@ -18,7 +18,7 @@ UI protocol (client -> server):
   {"type":"auth","token"}                  first message; may be re-sent any time to extend the session
   {"goal":"...","model":"claude-sonnet"}   start a task
 """
-import asyncio, base64, ipaddress, json, os, re, time, uuid
+import asyncio, base64, ipaddress, json, os, re, socket, time, uuid
 from collections import deque
 from urllib.parse import urlparse
 import httpx
@@ -245,6 +245,12 @@ async def ask_approval(ui: WebSocket, tool: str, args: dict) -> bool:
 
 
 def validate_public_http_url(raw: str) -> str:
+    """Reject non-public URLs and hostnames resolving to any non-global address.
+
+    This is applied to the initial URL and every browser network request so a
+    redirect or subresource cannot silently reach a private service. DNS is
+    checked at request time as well as before navigation.
+    """
     parsed = urlparse(raw)
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("only public http(s) URLs without embedded credentials may be opened")
@@ -253,11 +259,39 @@ def validate_public_http_url(raw: str) -> str:
         raise ValueError("private and local destinations are blocked")
     try:
         address = ipaddress.ip_address(host)
+        addresses = [address]
     except ValueError:
-        address = None
-    if address is not None and not address.is_global:
+        try:
+            resolved = socket.getaddrinfo(
+                host,
+                parsed.port or (443 if parsed.scheme == "https" else 80),
+                type=socket.SOCK_STREAM,
+            )
+        except OSError as exc:
+            raise ValueError("destination hostname could not be resolved") from exc
+        addresses = []
+        for item in resolved:
+            try:
+                addresses.append(ipaddress.ip_address(item[4][0].split("%", 1)[0]))
+            except (IndexError, ValueError):
+                continue
+    if not addresses or any(not address.is_global for address in addresses):
         raise ValueError("private and non-global IP destinations are blocked")
     return raw
+
+
+async def _guard_browser_request(route, request) -> None:
+    """Block browser requests (including redirects/subresources) to private IPs."""
+    parsed = urlparse(request.url)
+    if parsed.scheme not in ("http", "https"):
+        await route.continue_()
+        return
+    try:
+        await asyncio.to_thread(validate_public_http_url, request.url)
+    except ValueError:
+        await route.abort("blockedbyclient")
+        return
+    await route.continue_()
 
 
 def clean_browser_args(args: dict) -> dict:
@@ -311,6 +345,9 @@ async def _get_browser_session(user: str) -> dict:
         )
         if browser_config["geolocation_enabled"]:
             await context.grant_permissions(["geolocation"])
+        # Enforce the same public-destination policy on redirects, frames and
+        # subresources, not just the model-supplied initial navigation URL.
+        await context.route("**/*", _guard_browser_request)
         page = await context.new_page()
         session = {"playwright": playwright, "browser": browser, "context": context, "page": page}
         browser_sessions[user] = session
