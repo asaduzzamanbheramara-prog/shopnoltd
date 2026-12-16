@@ -21,7 +21,7 @@ export async function onRequest(context) {
 
   // Forward only public representation preferences. Never forward browser
   // credentials, cookies, origin, or arbitrary client-supplied headers.
-  const headers = new Headers();
+  const headers = new Headers({ "X-Forwarded-Proto": "https" });
   for (const name of ["accept", "accept-language"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
