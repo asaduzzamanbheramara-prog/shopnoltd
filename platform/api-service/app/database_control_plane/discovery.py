@@ -150,8 +150,15 @@ async def _inspect_database(database: str) -> dict[str, Any]:
     finally:
         await conn.close()
 async def discover_postgres() -> dict[str, Any]:
-    """Return live PostgreSQL inventory reconciled with declared capabilities."""
-    conn = await _connect(make_url(settings.database_url).database or "postgres")
+    """Return the configured PostgreSQL database inventory and safe peer metadata.
+
+    Render's DATABASE_URL identifies the database actually used by this API.
+    Inspecting every sibling database adds cross-database connection attempts
+    and can exceed the HTTP proxy deadline. Only inspect the configured
+    database; report other database names/sizes as uninspected metadata.
+    """
+    configured_database = make_url(settings.database_url).database or "postgres"
+    conn = await _connect(configured_database)
     try:
         rows = await conn.fetch(
             """select datname, pg_size_pretty(pg_database_size(datname)) as size,
@@ -164,7 +171,6 @@ async def discover_postgres() -> dict[str, Any]:
         await conn.close()
 
     declared = _declared_by_database(DatastoreKind.POSTGRESQL)
-    semaphore = asyncio.Semaphore(3)
 
     async def inspect(row: Any) -> dict[str, Any]:
         name = row["datname"]
@@ -179,15 +185,28 @@ async def discover_postgres() -> dict[str, Any]:
         if name in _SYSTEM_DATABASES:
             item["classification"] = "system"
             item["reachable"] = True
+            item["inspection_status"] = "system_database"
             return item
-        async with semaphore:
-            try:
-                # Catalog inspection performs several metadata queries per table; a 12-second
-                # whole-database deadline incorrectly classified larger live databases as unreachable.
-                item.update(await asyncio.wait_for(_inspect_database(name), timeout=45.0))
-                item["classification"] = "application"
-            except Exception as exc:
-                item.update({"reachable": False, "error_type": type(exc).__name__})
+        if name != configured_database:
+            item.update({
+                "classification": "uninspected",
+                "reachable": False,
+                "inspection_status": "not_inspected",
+            })
+            return item
+        try:
+            # Bound the one configured-database metadata scan below common
+            # reverse-proxy request deadlines. No application rows are read.
+            item.update(await asyncio.wait_for(_inspect_database(name), timeout=20.0))
+            item["classification"] = "application"
+            item["inspection_status"] = "inspected"
+        except Exception as exc:
+            item.update({
+                "classification": "application",
+                "reachable": False,
+                "inspection_status": "inspection_failed",
+                "error_type": type(exc).__name__,
+            })
         return item
 
     databases = list(await asyncio.gather(*(inspect(row) for row in rows)))
@@ -197,7 +216,11 @@ async def discover_postgres() -> dict[str, Any]:
         for name, services in sorted(declared.items())
         if not any(d["database"] == name for d in databases)
     ]
-    return {"databases": databases, "declared_not_live": declared_only}
+    return {
+        "configured_database": configured_database,
+        "databases": databases,
+        "declared_not_live": declared_only,
+    }
 async def _kubernetes_secret(namespace: str, secret: str, key: str) -> str:
     token = open(_KUBE_TOKEN, encoding="utf-8").read().strip()
     host = os.environ["KUBERNETES_SERVICE_HOST"]

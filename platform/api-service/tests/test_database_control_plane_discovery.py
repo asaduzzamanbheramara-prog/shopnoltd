@@ -123,6 +123,7 @@ def test_live_database_catalog_attaches_fail_closed_table_capabilities(monkeypat
 
     async def fake_discover_postgres():
         return {
+            "configured_database": "testdb",
             "databases": [{
                 "database": "testdb",
                 "kind": "postgresql",
@@ -141,6 +142,7 @@ def test_live_database_catalog_attaches_fail_closed_table_capabilities(monkeypat
     result = asyncio.run(database_control_plane.database_live_catalog({}))
 
     assert result["source"] == "live-postgresql"
+    assert result["configured_database"] == "testdb"
     assert result["read_only"] is True
     assert result["summary"]["reachable_databases"] == 1
     table = result["databases"][0]["tables"][0]
@@ -148,3 +150,53 @@ def test_live_database_catalog_attaches_fail_closed_table_capabilities(monkeypat
     assert table["capability"]["readable"] is False
     assert table["capability"]["writable"] is False
     assert table["capability"]["protected_reason"]
+
+
+def test_discover_postgres_inspects_only_configured_database(monkeypatch):
+    import asyncio
+
+    class FakeConnection:
+        async def fetch(self, query):
+            assert "from pg_database" in query
+            return [
+                {"datname": "neondb", "size": "11 MB", "size_bytes": 11534336},
+                {"datname": "postgres", "size": "8 MB", "size_bytes": 8388608},
+                {"datname": "shopnoltd_db", "size": "11 MB", "size_bytes": 11534336},
+            ]
+
+        async def close(self):
+            return None
+
+    inspected = []
+
+    async def fake_connect(database):
+        assert database == "shopnoltd_db"
+        return FakeConnection()
+
+    async def fake_inspect(database):
+        inspected.append(database)
+        return {
+            "database": database,
+            "reachable": True,
+            "schemas": ["public"],
+            "tables": [{"schema": "public", "name": "users", "columns": [{"column_name": "id"}]}],
+        }
+
+    monkeypatch.setattr(
+        discovery.settings,
+        "database_url",
+        "postgresql+asyncpg://test:test@localhost/shopnoltd_db",
+    )
+    monkeypatch.setattr(discovery, "_connect", fake_connect)
+    monkeypatch.setattr(discovery, "_inspect_database", fake_inspect)
+
+    result = asyncio.run(discovery.discover_postgres())
+    databases = {item["database"]: item for item in result["databases"]}
+
+    assert result["configured_database"] == "shopnoltd_db"
+    assert inspected == ["shopnoltd_db"]
+    assert databases["shopnoltd_db"]["reachable"] is True
+    assert databases["shopnoltd_db"]["inspection_status"] == "inspected"
+    assert databases["neondb"]["classification"] == "uninspected"
+    assert databases["neondb"]["inspection_status"] == "not_inspected"
+    assert databases["postgres"]["classification"] == "system"
