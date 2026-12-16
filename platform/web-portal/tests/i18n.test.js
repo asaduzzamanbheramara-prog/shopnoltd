@@ -51,3 +51,19 @@ test('regional preferences default to USA conventions and format dates in the se
   assert.match(formatCurrency(12), /12/)
   assert.match(formatDateTime('2026-12-15T12:00:00Z'), /2026/)
 })
+
+
+test('regional preferences reject invalid time zones and unsupported currency codes', async () => {
+  const { setRegionalPreferences, DEFAULT_REGIONAL_PREFERENCES } = await import('../src/lib/i18n.js')
+  const invalid = setRegionalPreferences({ timezone: 'Not/A_Timezone', currency: 'ZZZ' })
+  assert.equal(invalid.timezone, DEFAULT_REGIONAL_PREFERENCES.timezone)
+  assert.equal(invalid.currency, DEFAULT_REGIONAL_PREFERENCES.currency)
+})
+
+test('changing country resets invalid overrides to that country defaults', async () => {
+  const { setRegionalPreferences } = await import('../src/lib/i18n.js')
+  const bangladesh = setRegionalPreferences({ country: 'BD', timezone: 'Invalid/Zone', currency: 'ZZZ' })
+  assert.equal(bangladesh.country, 'BD')
+  assert.equal(bangladesh.timezone, 'Asia/Dhaka')
+  assert.equal(bangladesh.currency, 'BDT')
+})
