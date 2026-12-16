@@ -5,7 +5,6 @@ import { tryRefresh } from '../lib/tokenRefresh'
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
 const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
-const SHOPNO_AGENT_EXTENSION_ID = 'ljgfebpfnjjogghaglblhdkihblpcgja'
 const CHATGPT_MCP_URL = 'https://agent.shopnoltd.dpdns.org/mcp/'
 const CHATGPT_APPS_URL = 'https://chatgpt.com/'
 const STATUS_LABEL = {
