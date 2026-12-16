@@ -88,9 +88,7 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertNotIn("agentAuthToken", background)
         self.assertNotIn("SHOPNOLTD_AGENT_CONNECT", AGENT_WORKSPACE)
         self.assertIn("chrome.permissions.request", popup)
-        digest = hashlib.sha256(base64.b64decode(manifest["key"])).digest()[:16]
-        extension_id = "".join(chr(97 + (byte >> 4)) + chr(97 + (byte & 15)) for byte in digest)
-        self.assertIn(f"const AGENT_EXTENSION_ID = '{extension_id}'", AGENT_WORKSPACE)
+        self.assertNotIn("AGENT_EXTENSION_ID", AGENT_WORKSPACE)
         self.assertEqual(manifest.get("host_permissions"), ["https://agent.shopnoltd.dpdns.org/*"])
 
     def test_dedicated_profile_launcher_never_uses_personal_browser_profile(self):
