@@ -80,21 +80,14 @@ class BrowserProfileContractTests(unittest.TestCase):
     def test_shopno_agent_extension_auto_connect_is_origin_scoped(self):
         extension = REPO / "browser-extension"
         manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            manifest.get("externally_connectable", {}).get("matches"),
-            ["https://shopnoltd.dpdns.org/*"],
-        )
+        self.assertNotIn("externally_connectable", manifest)
         background = (extension / "background.js").read_text(encoding="utf-8")
         popup = (extension / "popup.js").read_text(encoding="utf-8")
-        self.assertIn("chrome.runtime.onMessageExternal.addListener", background)
-        self.assertIn('origin !== "https://shopnoltd.dpdns.org"', background)
-        self.assertIn("SHOPNOLTD_AGENT_CONNECT", background)
         self.assertIn("manualDisconnect: true", background)
-        self.assertIn("chrome.storage.session.get([\"agentAuthToken\", \"manualDisconnect\"])", background)
-        self.assertIn("chrome.storage.session.set({ agentAuthToken: authToken, manualDisconnect: false })", background)
+        self.assertNotIn("chrome.runtime.onMessageExternal.addListener", background)
+        self.assertNotIn("agentAuthToken", background)
+        self.assertNotIn("SHOPNOLTD_AGENT_CONNECT", AGENT_WORKSPACE)
         self.assertIn("chrome.permissions.request", popup)
-        self.assertIn("AGENT_EXTENSION_ID", AGENT_WORKSPACE)
-        self.assertIn("SHOPNOLTD_AGENT_CONNECT", AGENT_WORKSPACE)
         digest = hashlib.sha256(base64.b64decode(manifest["key"])).digest()[:16]
         extension_id = "".join(chr(97 + (byte >> 4)) + chr(97 + (byte & 15)) for byte in digest)
         self.assertIn(f"const AGENT_EXTENSION_ID = '{extension_id}'", AGENT_WORKSPACE)
