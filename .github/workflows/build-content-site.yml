@@ -30,6 +30,7 @@ jobs:
           sh platform/content-site/tests/verify-isolation.sh
           sh -n platform/content-site/tests/verify-pages-adapter.sh
           node --check 'platform/content-site/functions/api/v2/blog/[[path]].js'
+          node --check platform/content-site/functions/api/v2/blog/index.js
           node platform/content-site/tests/test-pages-function.mjs
           sh platform/content-site/tests/verify-pages-adapter.sh
       - uses: docker/setup-buildx-action@v3
