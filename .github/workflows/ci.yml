@@ -69,7 +69,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run role guard regression tests
+      - name: Install web portal dependencies
+        working-directory: platform/web-portal
+        run: npm ci
+      - name: Run role guard and locale regression tests
         working-directory: platform/web-portal
         run: npm run test:authz
   test-remote-device-registry:
