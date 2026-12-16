@@ -26,3 +26,4 @@ jobs:
           node --check 'platform/content-site/functions/api/v2/blog/[[path]].js'
           sh platform/content-site/tests/verify-isolation.sh
           sh platform/content-site/tests/verify-pages-adapter.sh
+          node platform/content-site/tests/test-pages-function.mjs
