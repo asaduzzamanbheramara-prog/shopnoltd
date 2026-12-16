@@ -1,3 +1,4 @@
+import asyncio
 import os
 import socket
 import unittest
@@ -52,6 +53,46 @@ class PublicBrowserDestinationTests(unittest.TestCase):
     def test_embedded_credentials_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "without embedded credentials"):
             main.validate_public_http_url("https://user:pass@example.com/")
+
+    def test_request_guard_aborts_private_redirect_or_subresource(self):
+        class FakeRoute:
+            def __init__(self):
+                self.aborted = False
+                self.continued = False
+
+            async def abort(self, reason):
+                self.aborted = True
+
+            async def continue_(self):
+                self.continued = True
+
+        class FakeRequest:
+            url = "http://127.0.0.1/admin"
+
+        route = FakeRoute()
+        asyncio.run(main._guard_browser_request(route, FakeRequest()))
+        self.assertTrue(route.aborted)
+        self.assertFalse(route.continued)
+
+    def test_request_guard_continues_public_destination(self):
+        class FakeRoute:
+            def __init__(self):
+                self.aborted = False
+                self.continued = False
+
+            async def abort(self, reason):
+                self.aborted = True
+
+            async def continue_(self):
+                self.continued = True
+
+        class FakeRequest:
+            url = "https://8.8.8.8/"
+
+        route = FakeRoute()
+        asyncio.run(main._guard_browser_request(route, FakeRequest()))
+        self.assertFalse(route.aborted)
+        self.assertTrue(route.continued)
 
 
 if __name__ == "__main__":
