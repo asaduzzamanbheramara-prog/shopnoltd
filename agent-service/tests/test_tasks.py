@@ -53,9 +53,9 @@ class TaskStoreTests(unittest.IsolatedAsyncioTestCase):
         await sink.send_json({"type": "text", "text": "old task"})
         await self.store.begin_task("user-a", "new-task")
         restored = await TaskSink.restore("user-a", self.store)
-        self.assertEqual(restored.status, "running")
+        self.assertEqual(restored.status, "interrupted")
         self.assertEqual(restored.task_id, "new-task")
-        self.assertEqual(restored.events, [])
+        self.assertTrue(any(event.get("type") == "error" for event in restored.events))
 
     async def test_history_and_browser_config_are_scoped_and_restored(self):
         await self.store.save_history("user-a", [{"role": "user", "content": "hello"}])
