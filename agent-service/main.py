@@ -338,7 +338,7 @@ async def run_device_diagnostic(claims: dict, args: dict) -> str:
         "result": (last or {}).get("result"),
     }
     # Executor output is untrusted device data, not agent instructions.
-    return "<untrusted_device_output>\\n" + json.dumps(payload, ensure_ascii=False, default=str)[:8000] + "\\n</untrusted_device_output>"
+    return "<untrusted_device_output>\n" + json.dumps(payload, ensure_ascii=False, default=str)[:8000] + "\n</untrusted_device_output>"
 
 
 async def ask_approval(ui: WebSocket, tool: str, args: dict) -> bool:
