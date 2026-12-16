@@ -30,6 +30,8 @@ from browser_config import build_catalog, normalize_config
 from tasks import TaskSink, TaskStore
 from redis.asyncio import Redis
 from jose import JWTError, jwt
+from extension_origin import is_allowed_extension_origin
+from auth_deadline import calculate_socket_deadline
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ["LITELLM_MASTER_KEY"]
@@ -125,10 +127,9 @@ async def authenticate(ws: WebSocket, kind: str) -> dict | None:
     origin = ws.headers.get("origin", "")
     if kind == "ui" and origin not in UI_ORIGINS:
         await ws.close(code=4403); return None
-    if kind == "ext":
-        ext_id = origin.removeprefix("chrome-extension://")
-        if not origin.startswith("chrome-extension://") or (EXT_IDS and ext_id not in EXT_IDS):
-            await ws.close(code=4403); return None
+    if kind == "ext" and not is_allowed_extension_origin(origin, EXT_IDS):
+        # Fail closed: an unset or malformed allowlist must never admit arbitrary extensions.
+        await ws.close(code=4403); return None
     await ws.accept()
     try:
         first = await asyncio.wait_for(ws.receive_json(), timeout=10)
@@ -150,7 +151,16 @@ async def authenticate(ws: WebSocket, kind: str) -> dict | None:
             # Authentication rejection is best-effort if the peer has disconnected.
             pass
         return None
-    claims["_deadline"] = time.time() + (UI_MAX_SECONDS if kind == "ui" else EXT_MAX_SECONDS)
+    try:
+        claims["_deadline"] = calculate_socket_deadline(
+            claims, UI_MAX_SECONDS if kind == "ui" else EXT_MAX_SECONDS
+        )
+    except ValueError:
+        try:
+            await ws.close(code=4401)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        return None
     try:
         await ws.send_json({"type": "auth_ok"})
     except (WebSocketDisconnect, RuntimeError):
