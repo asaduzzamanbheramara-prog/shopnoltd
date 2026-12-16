@@ -410,8 +410,16 @@ def readyz():
 
 
 @app.get("/api/admin/database-identity")
-def database_identity():
-    """Return database name only; this route is protected by the admin API middleware."""
+def database_identity(authorization: str = Header(default="")):
+    """Return database identity only after Keycloak administrator authorization."""
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Bearer token required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    verify_admin_token(token.strip())
     identity = state_store.identity()
     if identity is None:
         return JSONResponse(
