@@ -28,7 +28,12 @@ export default function LocalePageContent({ children }) {
       if (!originals.current.has(node) || (last !== undefined && current !== last)) {
         originals.current.set(node, current)
       }
-      const next = translate(originals.current.get(node), locale)
+      const original = originals.current.get(node)
+      const leading = original.match(/^\\s*/u)?.[0] || ''
+      const trailing = original.match(/\\s*$/u)?.[0] || ''
+      const core = original.slice(leading.length, original.length - trailing.length || undefined)
+      if (!core) return
+      const next = leading + translate(core, locale) + trailing
       if (current !== next) node.nodeValue = next
       lastWritten.current.set(node, next)
     }
