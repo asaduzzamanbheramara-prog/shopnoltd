@@ -1069,6 +1069,10 @@ async def ui_socket(ws: WebSocket):
                     sink.persistence_error = True
             sinks[user] = sink
             await sink.attach(ws); attached = sink
+            if not task_store:
+                await sink.send_json({"type": "text", "text": "Note: durable task history is disabled. This run and browser preferences are kept in session memory only."})
+            elif sink.persistence_error:
+                await sink.send_json({"type": "text", "text": "Note: durable storage is unavailable. This run will continue in session memory only."})
             sink.task = asyncio.create_task(run_task(claims, sink, goal, model, catalog))
     except (WebSocketDisconnect, RuntimeError):
         pass
