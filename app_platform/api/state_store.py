@@ -79,6 +79,22 @@ class PostgresStateStore:
                     (key, Json(value)),
                 )
 
+    def identity(self) -> dict[str, Any] | None:
+        """Return a minimal database identity for authenticated diagnostics only."""
+        if not self.enabled:
+            return None
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT current_database(), "
+                    "to_regclass('public.shopnoltd_api_state') IS NOT NULL"
+                )
+                row = cur.fetchone()
+            if not row:
+                return None
+            return {"database": str(row[0]), "state_table_exists": bool(row[1])}
+        except Exception:
+            return None
     def health(self) -> str:
         if not self.enabled:
             return "memory"

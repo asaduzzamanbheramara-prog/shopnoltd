@@ -15,7 +15,6 @@ class StateStoreTests(unittest.TestCase):
         self.assertFalse(store.enabled)
         self.assertEqual(store.health(), "memory")
         self.assertEqual(store.load(["wallets"]), {})
-        store.initialize()
         store.save({"wallets": {"w1": {"balance": 10}}})
 
     def test_serialize_state_round_trips_unicode_and_json_values(self):
@@ -27,7 +26,7 @@ class StateStoreTests(unittest.TestCase):
         self.assertIsNot(encoded, state)
 
     @patch.dict(os.environ, {"DATABASE_URL": "postgresql://example.invalid/shopnoltd"})
-    def test_initialize_load_and_save_use_postgres_contract(self):
+    def test_load_and_save_use_postgres_contract(self):
         from app_platform.api.state_store import PostgresStateStore
 
         store = PostgresStateStore()
@@ -41,7 +40,6 @@ class StateStoreTests(unittest.TestCase):
         connection.__enter__.return_value = connection
 
         with patch.object(store, "_connect", return_value=connection):
-            store.initialize()
             loaded = store.load(["wallets"])
             store.save({"wallets": {"w1": {"balance": 5}}})
             self.assertEqual(store.health(), "postgres")
@@ -94,6 +92,21 @@ class StateStoreTests(unittest.TestCase):
         self.assertEqual(main.wallets_db, original_wallets)
         failing_store.save.assert_called_once()
 
+    @patch.dict(os.environ, {"DATABASE_URL": "postgresql://example.invalid/shopnoltd"})
+    def test_identity_returns_only_database_name_and_schema_presence(self):
+        from app_platform.api.state_store import PostgresStateStore
+
+        store = PostgresStateStore()
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = ("shopnoltd_db", True)
+        connection.__enter__.return_value = connection
+
+        with patch.object(store, "_connect", return_value=connection):
+            identity = store.identity()
+
+        self.assertEqual(identity, {"database": "shopnoltd_db", "state_table_exists": True})
+        self.assertNotIn("DATABASE_URL", str(identity))
 
 if __name__ == "__main__":
     unittest.main()
