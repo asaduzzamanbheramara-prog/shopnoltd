@@ -70,3 +70,26 @@ test('changing country resets invalid overrides to that country defaults', async
   assert.equal(bangladesh.timezone, 'Asia/Dhaka')
   assert.equal(bangladesh.currency, 'BDT')
 })
+
+test('regional formatting follows both selected language and country', async () => {
+  const { setLocale, setRegionalPreferences, getRegionalPreferences } = await import('../src/lib/i18n.js')
+  const previousWindow = globalThis.window
+  const values = new Map()
+  globalThis.window = {
+    localStorage: {
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    },
+    dispatchEvent: () => {},
+  }
+  try {
+    setLocale('bn')
+    assert.equal(setRegionalPreferences({ country: 'BD' }).locale, 'bn-BD')
+    assert.equal(getRegionalPreferences().locale, 'bn-BD')
+    setLocale('en')
+    assert.equal(getRegionalPreferences().locale, 'en-BD')
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
+})
