@@ -321,6 +321,39 @@ async function run(cmd) {
   }
 }
 
+// ---------- authenticated website-to-extension handoff ----------
+// Only the Shopnoltd main website may request a connection, and only after
+// the signed-in user explicitly presses the Connect browser button. The access
+// token is kept in extension session storage and is never written to logs.
+chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
+  let origin = "";
+  try { origin = new URL(sender.url || "").origin; } catch (_) {}
+  if (origin !== "https://shopnoltd.dpdns.org") {
+    reply({ status: "rejected", reason: "untrusted website origin" });
+    return false;
+  }
+  if (message?.type !== "SHOPNOLTD_AGENT_CONNECT") return false;
+  const token = typeof message.token === "string" ? message.token : "";
+  const parts = token.split(".");
+  if (token.length > 8192 || parts.length !== 3 || parts.some(part => !part)) {
+    reply({ status: "rejected", reason: "invalid session token" });
+    return false;
+  }
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (!Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now()) {
+      reply({ status: "rejected", reason: "session token expired" });
+      return false;
+    }
+  } catch (_) {
+    reply({ status: "rejected", reason: "invalid session token" });
+    return false;
+  }
+  connect(token);
+  reply({ status: "connecting" });
+  return false;
+});
+
 // ---------- messages from the popup only ----------
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;

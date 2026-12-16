@@ -7,6 +7,7 @@ import { tryRefresh } from '../lib/tokenRefresh'
 const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
 const CHATGPT_MCP_URL = 'https://agent.shopnoltd.dpdns.org/mcp/'
 const CHATGPT_APPS_URL = 'https://chatgpt.com/'
+const SHOPNO_AGENT_EXTENSION_ID = 'ljgfebpfnjjogghaglblhdkihblpcgja'
 const STATUS_LABEL = {
   connecting: 'Connecting…',
   connected: 'Connected',
@@ -600,6 +601,33 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
 
   const connected = status === 'connected'
 
+  function connectBrowserExtension() {
+    const tokenPromise = freshToken()
+    tokenPromise.then(token => {
+      if (!token) {
+        setMcpConnectStatus('Please sign in again before connecting the browser extension.')
+        return
+      }
+      const runtime = window.chrome?.runtime
+      if (!runtime?.sendMessage) {
+        setMcpConnectStatus('Shopno Agent extension is not available in this browser. Install or enable the Shopno Agent extension, then retry.')
+        return
+      }
+      runtime.sendMessage(SHOPNO_AGENT_EXTENSION_ID, { type: 'SHOPNOLTD_AGENT_CONNECT', token }, response => {
+        const error = runtime.lastError
+        if (error) {
+          setMcpConnectStatus('Could not reach Shopno Agent extension. Check that it is installed and enabled, then retry.')
+          return
+        }
+        if (response?.status === 'connecting') {
+          setMcpConnectStatus('Browser connection requested. Waiting for the Agent service to confirm the authenticated extension session…')
+        } else {
+          setMcpConnectStatus(response?.reason || 'Browser extension rejected the connection request.')
+        }
+      })
+    }).catch(() => setMcpConnectStatus('Could not refresh your Shopnoltd sign-in. Please sign in again.'))
+  }
+
   function startChatGPTConnection() {
     // ChatGPT Free cannot register a custom MCP server. Open both products as
     // separate tabs and explain the honest copy/paste workflow instead of
@@ -631,6 +659,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : '#fffbeb' }}>
           {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser connected' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
         </span>
+        <button type="button" onClick={connectBrowserExtension} disabled={!connected} style={{ ...smallBtn, background: browserTransportAvailable ? '#ecfdf5' : '#0f766e', color: browserTransportAvailable ? '#166534' : '#fff', borderColor: browserTransportAvailable ? '#86efac' : '#0f766e' }} title="Connect this signed-in Shopnoltd browser to Agent Browser">{browserTransportAvailable ? 'Browser connected' : 'Connect browser'}</button>
         <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
           <select className="shopno-agent-model-select" value={model} onChange={(event) => setModel(event.target.value)} disabled={running} aria-label="Agent model" style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontWeight: 600, width: 'min(58vw, 280px)', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <option value="auto">Auto · free models first</option>
