@@ -9,6 +9,7 @@ from fastapi.responses import Response
 
 from app.core.financial_registry import GATEWAY_REGISTRY, PAYOUT_PROVIDERS
 from app.core.security import verify_token
+from app.core.connections_overview import build_connections_overview
 
 router = APIRouter()
 bearer = HTTPBearer()
@@ -228,27 +229,6 @@ async def payment_exchange_convert(body: dict, creds: HTTPAuthorizationCredentia
     if not payload.get("idempotency_key"):
         raise HTTPException(status_code=422, detail="idempotency_key is required")
     return await call("POST", f"{PAYMENT}/api/v1/exchanges/convert", creds.credentials, json=payload)
-
-
-def build_connections_overview(providers, connections, capabilities):
-    """Build a safe summary from already user-scoped social-service results."""
-    provider_items = providers if isinstance(providers, list) else []
-    connection_items = connections if isinstance(connections, list) else []
-    capability_items = capabilities if isinstance(capabilities, list) else []
-    return {
-        "version": 1,
-        "scope": "authenticated_user",
-        "providers": provider_items,
-        "connections": connection_items,
-        "capabilities": capability_items,
-        "summary": {
-            "provider_count": len(provider_items),
-            "configured_provider_count": sum(1 for item in provider_items if isinstance(item, dict) and item.get("configured")),
-            "connected_account_count": sum(1 for item in connection_items if isinstance(item, dict) and item.get("status") == "connected"),
-            "connection_count": len(connection_items),
-            "capability_count": len(capability_items),
-        },
-    }
 
 
 @router.get("/connections/overview")
