@@ -104,6 +104,7 @@ class ExtensionBrowserActionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("captured_at", sent)
 
     async def test_extension_snapshot_controls_are_marked_untrusted(self):
+        # Webpage-provided control labels are untrusted model input.
         from starlette.websockets import WebSocketState
         extension = mock.AsyncMock()
         extension.client_state = WebSocketState.CONNECTED
