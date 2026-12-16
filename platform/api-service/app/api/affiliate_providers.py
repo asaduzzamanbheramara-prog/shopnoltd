@@ -70,21 +70,26 @@ async def _access_token(cfg: dict[str, str]) -> str:
         async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
             response = await client.post(
                 TOKEN_URL,
-                json={
+                data={
                     "grant_type": "client_credentials",
                     "client_id": cfg["client_id"],
                     "client_secret": cfg["client_secret"],
                     "scope": "creatorsapi::default",
                 },
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
         if response.status_code != 200:
             # Never return upstream bodies: they may contain sensitive diagnostics.
             raise HTTPException(502, "Amazon Creators API authentication failed; check server-side credentials and access.")
-        payload = response.json()
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise HTTPException(502, "Amazon returned an invalid authentication response.") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(502, "Amazon returned an invalid authentication response.")
         token = payload.get("access_token")
         expires_in = payload.get("expires_in", 3600)
-        if not isinstance(token, str) or not token or not isinstance(expires_in, (int, float)):
+        if not isinstance(token, str) or not token or isinstance(expires_in, bool) or not isinstance(expires_in, (int, float)) or expires_in <= 0:
             raise HTTPException(502, "Amazon returned an invalid authentication response.")
         _token_value = token
         _token_expires_at = time.monotonic() + max(60, int(expires_in))
