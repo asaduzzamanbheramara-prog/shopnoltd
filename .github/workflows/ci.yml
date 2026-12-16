@@ -162,7 +162,7 @@ jobs:
       - name: Test provider catalogue and readiness metadata
         env:
           PYTHONPATH: platform/api-service
-        run: python -m pytest platform/api-service/tests/test_integration_catalog.py -q
+        run: python -m pytest platform/api-service/tests/test_integration_catalog.py platform/api-service/tests/test_connections_overview.py -q
 
   test-render-api-health-readiness:
     name: Test Render API health and readiness probes
