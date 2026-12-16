@@ -83,6 +83,8 @@ model_cooldowns: dict[str, float] = {}
 # approval needed in the UI before these browser actions run
 SENSITIVE_BROWSER = {"open", "click", "type", "select", "check", "uncheck"}
 BROWSER_ACTIONS = {"open", "snapshot", "get_text", "click", "type", "select", "check", "uncheck", "screenshot", "scroll", "wait_for"}
+# The user approved a per-action confirmation model: reads and mutations both require approval.
+APPROVAL_BROWSER_ACTIONS = BROWSER_ACTIONS
 USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -472,6 +474,10 @@ async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str
 
 
 async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
+    # Prefer the owner-authenticated browser extension when it is connected; keep
+    # isolated Chromium as the no-extension fallback on the local backend.
+    if user in extensions:
+        return await _extension_browser_action(user, ui, args)
     if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
         return await _extension_browser_action(user, ui, args)
     session = await _get_browser_session(user)
@@ -677,7 +683,7 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
             return await affmine_admin_action(claims, ui, str(args.get("action", "")))
         if name == "browser_action":
             clean = clean_browser_args(args)
-            if clean["action"] in SENSITIVE_BROWSER:
+            if clean["action"] in APPROVAL_BROWSER_ACTIONS:
                 if not await ask_approval(ui, name, clean):
                     return "user denied this action"
             return await browser_action(user, ui, clean)
@@ -965,9 +971,10 @@ def browser_connection_status(user: str) -> dict:
     """Report browser transport separately from the authenticated Agent UI socket."""
     extension_connected = user in extensions
     isolated_browser = BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT)
+    backend = "extension" if extension_connected else ("isolated" if isolated_browser else "extension")
     return {
         "extension_connected": extension_connected,
-        "browser_backend": "isolated" if isolated_browser else "extension",
+        "browser_backend": backend,
         "browser_transport_available": isolated_browser or extension_connected,
     }
 
