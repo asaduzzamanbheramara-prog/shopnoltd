@@ -27,6 +27,7 @@ on:
         required: true
         type: choice
         options:
+          - api-service
           - web-portal
           - agent-service
           - shopnoltd-web
