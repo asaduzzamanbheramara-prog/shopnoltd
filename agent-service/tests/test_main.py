@@ -67,7 +67,7 @@ class BrowserConnectionStatusTests(unittest.TestCase):
                     {"extension_connected": False, "browser_backend": "isolated", "browser_transport_available": False},
                 )
 
-    def test_local_mode_does_not_claim_extension_fallback_is_usable(self):
+    def test_local_mode_prefers_a_live_approved_extension(self):
         from starlette.websockets import WebSocketState
         extension = mock.Mock()
         extension.client_state = WebSocketState.CONNECTED
@@ -77,7 +77,7 @@ class BrowserConnectionStatusTests(unittest.TestCase):
                     main.browser_sessions.pop("user-a", None)
                     self.assertEqual(
                         main.browser_connection_status("user-a"),
-                        {"extension_connected": True, "browser_backend": "isolated", "browser_transport_available": False},
+                        {"extension_connected": True, "browser_backend": "extension", "browser_transport_available": True},
                     )
 
 class ExtensionBrowserActionTests(unittest.IsolatedAsyncioTestCase):
@@ -137,6 +137,12 @@ class BrowserTransportFallbackTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BrowserArgumentTests(unittest.TestCase):
+    def test_every_supported_browser_action_requires_approval(self):
+        self.assertEqual(main.APPROVAL_BROWSER_ACTIONS, main.BROWSER_ACTIONS)
+        for action in main.BROWSER_ACTIONS:
+            with self.subTest(action=action):
+                self.assertIn(action, main.APPROVAL_BROWSER_ACTIONS)
+
     def test_accepts_public_http_url(self):
         self.assertEqual(
             main.validate_public_http_url("https://example.com/path"),
