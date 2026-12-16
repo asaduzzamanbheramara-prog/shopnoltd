@@ -153,6 +153,56 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
         ).isoformat()
         self.module.save_devices(stored)
         self.assertEqual(self.module.public_device(stored[0]).status, "offline")
+    
+    def test_executor_heartbeat_rejects_far_future_timestamp(self):
+        created = self.new_device()
+        self.module.executor_enroll(
+            created.id,
+            self.module.ExecutorEnroll(
+                enrollment_token=created.enrollment_token,
+                hostname="ci-host",
+                platform="windows",
+            ),
+        )
+        stored = self.module.load_devices()
+        stored[0]["executor_last_seen"] = (
+            datetime.now(timezone.utc) + timedelta(seconds=31)
+        ).isoformat()
+        self.module.save_devices(stored)
+        self.assertEqual(self.module.public_device(stored[0]).status, "offline")
+
+    def test_executor_heartbeat_allows_small_clock_skew(self):
+        created = self.new_device()
+        self.module.executor_enroll(
+            created.id,
+            self.module.ExecutorEnroll(
+                enrollment_token=created.enrollment_token,
+                hostname="ci-host",
+                platform="windows",
+            ),
+        )
+        stored = self.module.load_devices()
+        stored[0]["executor_last_seen"] = (
+            datetime.now(timezone.utc) + timedelta(seconds=20)
+        ).isoformat()
+        self.module.save_devices(stored)
+        self.assertEqual(self.module.public_device(stored[0]).status, "online")
+
+    def test_executor_heartbeat_rejects_naive_and_malformed_timestamps(self):
+        created = self.new_device()
+        self.module.executor_enroll(
+            created.id,
+            self.module.ExecutorEnroll(
+                enrollment_token=created.enrollment_token,
+                hostname="ci-host",
+                platform="windows",
+            ),
+        )
+        for timestamp in ("2026-12-16T12:00:00", "not-a-timestamp"):
+            stored = self.module.load_devices()
+            stored[0]["executor_last_seen"] = timestamp
+            self.module.save_devices(stored)
+            self.assertEqual(self.module.public_device(stored[0]).status, "offline")
 
 
     def test_pairing_session_secret_is_hashed_and_single_use(self):
