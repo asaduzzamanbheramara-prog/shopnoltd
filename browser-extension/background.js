@@ -185,6 +185,38 @@ async function run(cmd) {
   const host = new URL(tab.url).host;
 
   switch (cmd.action) {
+    case "snapshot": {
+      const snapshot = await inPage(tabId, () => {
+        const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+        const selectorFor = el => {
+          if (el.id) return "#" + CSS.escape(el.id);
+          const name = el.getAttribute("name");
+          if (name) return el.tagName.toLowerCase() + '[name="' + name.replace(/"/g, '\\"') + '"]';
+          const path = [];
+          let node = el;
+          while (node && node.nodeType === 1 && path.length < 5) {
+            const tag = node.tagName.toLowerCase();
+            let index = 1, sibling = node;
+            while ((sibling = sibling.previousElementSibling)) if (sibling.tagName === node.tagName) index++;
+            path.unshift(tag + ":nth-of-type(" + index + ")");
+            node = node.parentElement;
+          }
+          return path.join(" > ");
+        };
+        const controls = [...document.querySelectorAll('a[href],button,input:not([type="password"]),textarea,select,[role="button"],[contenteditable="true"]')]
+          .filter(visible).slice(0, 120).map((el, index) => {
+            const tag = el.tagName.toLowerCase();
+            const label = el.labels?.[0]?.innerText || el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.innerText || el.textContent || "";
+            return { ref: "c" + (index + 1), role: el.getAttribute("role") || (tag === "a" ? "link" : tag === "button" ? "button" : tag),
+              label: String(label).trim().slice(0, 180), type: el.getAttribute("type") || "", selector: selectorFor(el) };
+          });
+        return { headings: [...document.querySelectorAll("h1,h2,h3")].filter(visible).slice(0, 30).map(x => x.innerText.trim().slice(0, 180)),
+          controls, text: document.body.innerText.slice(0, 12000) };
+      }, []);
+      const image = await capturePreview(tabId);
+      await log({ action: "snapshot", host, controls: snapshot.controls.length, ok: true });
+      return { url: tab.url, title: tab.title || "", snapshot, image };
+    }
     case "get_text": {
       const text = await inPage(tabId, () => document.body.innerText.slice(0, 20000), []);
       const image = await capturePreview(tabId);
@@ -198,6 +230,45 @@ async function run(cmd) {
       const image = await capturePreview(tabId);
       await log({ action: "click", host, selector: String(cmd.selector).slice(0, 100), ok: clicked });
       return { clicked, url: tab.url, title: tab.title || "", image };
+    }
+    case "select": {
+      const r = await inPage(tabId, (sel, value) => {
+        const el = document.querySelector(sel);
+        if (!(el instanceof HTMLSelectElement)) return "not_a_select";
+        const option = [...el.options].find(item => item.value === value || item.label === value || item.textContent.trim() === value);
+        if (!option || option.disabled) return "option_not_found";
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+        if (!setter) return "not_selectable";
+        setter.call(el, option.value);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return "ok";
+      }, [String(cmd.selector).slice(0, 500), String(cmd.value).slice(0, 1000)]);
+      if (r !== "ok") throw new Error("select failed: " + r);
+      const image = await capturePreview(tabId);
+      await log({ action: "select", host, selector: String(cmd.selector).slice(0, 100), ok: true });
+      return { selected: true, url: tab.url, title: tab.title || "", image };
+    }
+    case "check":
+    case "uncheck": {
+      const desired = cmd.action === "check";
+      const r = await inPage(tabId, (sel, checked) => {
+        const el = document.querySelector(sel);
+        if (!(el instanceof HTMLInputElement) || !["checkbox", "radio"].includes(el.type)) return "not_a_checkbox_or_radio";
+        if (el.disabled) return "disabled";
+        if (el.checked !== checked) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")?.set;
+          if (!setter) return "not_checkable";
+          setter.call(el, checked);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        return "ok";
+      }, [String(cmd.selector).slice(0, 500), desired]);
+      if (r !== "ok") throw new Error(cmd.action + " failed: " + r);
+      const image = await capturePreview(tabId);
+      await log({ action: cmd.action, host, selector: String(cmd.selector).slice(0, 100), ok: true });
+      return { [cmd.action + "ed"]: true, url: tab.url, title: tab.title || "", image };
     }
     case "type": {
       const r = await inPage(tabId, (sel, txt) => {
