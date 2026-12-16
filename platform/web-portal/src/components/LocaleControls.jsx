@@ -1,5 +1,5 @@
 import React from 'react'
-import { SUPPORTED_LOCALES, SUPPORTED_COUNTRIES, useLocale, setLocale, useRegionalPreferences, setRegionalPreferences } from '../lib/i18n'
+import { SUPPORTED_LOCALES, SUPPORTED_COUNTRIES, useLocale, setLocale, useRegionalPreferences, setRegionalPreferences, translate } from '../lib/i18n'
 
 const controlStyle = {
   color: '#0f172a',
@@ -18,13 +18,13 @@ export default function LocaleControls() {
   return (
     <div aria-label="Language and region preferences" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '4px 0' }}>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'white', fontSize: 12 }}>
-        <span>Language</span>
+        <span>{translate('Language', locale)}</span>
         <select aria-label="Language" value={locale} onChange={event => setLocale(event.target.value)} style={controlStyle}>
-          {SUPPORTED_LOCALES.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+          {SUPPORTED_LOCALES.map(item => <option key={item.code} value={item.code}>{locale === 'bn' && item.code === 'US' ? 'যুক্তরাষ্ট্র' : locale === 'bn' && item.code === 'BD' ? 'বাংলাদেশ' : item.label}</option>)}
         </select>
       </label>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'white', fontSize: 12 }}>
-        <span>Country</span>
+        <span>{translate('Country', locale)}</span>
         <select aria-label="Country" value={preferences.country} onChange={event => setRegionalPreferences({ country: event.target.value })} style={controlStyle}>
           {SUPPORTED_COUNTRIES.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
         </select>
