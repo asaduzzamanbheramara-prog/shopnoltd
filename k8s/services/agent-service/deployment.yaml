@@ -75,6 +75,10 @@ spec:
                   optional: true
             # Run Chromium inside this isolated per-user Agent Service pod.
             # This avoids depending on the currently unhealthy PC-1 Browserless worker.
+            - name: AGENT_PERSIST_TASK_DATA
+              value: "true"
+            - name: AGENT_REDIS_URL
+              value: redis://redis.shopno-data.svc.cluster.local:6379/5
             - name: BROWSER_MODE
               value: local
             - name: BROWSER_CONCURRENCY

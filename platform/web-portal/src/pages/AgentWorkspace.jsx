@@ -415,6 +415,8 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
       case 'state':
         setRunning(m.running === true)
         setItems((cur) => cur.map((it, i) => (it.kind === 'approval' && it.state === 'pending' && !(m.running === true && i === cur.length - 1) ? { ...it, state: 'expired' } : it)))
+        if (m.status === 'interrupted') push({ kind: 'error', text: 'The previous task was interrupted by an Agent Service restart. Saved progress is shown above; no browser actions were automatically repeated.' })
+        if (m.persistence_available === false) push({ kind: 'text', text: 'Durable task history is disabled or unavailable. This task is retained only in the current Agent session.' })
         break
       case 'auth_ok':
         setStatus('connected')
@@ -500,7 +502,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
     if (!token) { setStatus('auth_failed'); return }
     const ws = new WebSocket(AGENT_WS_URL)
     wsRef.current = ws
-    ws.onopen = () => { setItems([]); setPlan([]); ws.send(JSON.stringify({ type: 'auth', token })) }
+    ws.onopen = () => { setItems([]); setPlan([]); setBrowserPreview(null); ws.send(JSON.stringify({ type: 'auth', token })) }
     ws.onmessage = (event) => {
       let message
       try { message = JSON.parse(event.data) } catch { return }

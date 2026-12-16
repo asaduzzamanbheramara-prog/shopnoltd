@@ -27,6 +27,8 @@ from playwright.async_api import async_playwright
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
 from browser_config import build_catalog, normalize_config
+from tasks import TaskSink, TaskStore
+from redis.asyncio import Redis
 from jose import JWTError, jwt
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
@@ -63,6 +65,9 @@ AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shop
 
 app = FastAPI(title="Shopno Agent")
 os.makedirs(WORKSPACE, exist_ok=True)
+AGENT_REDIS_URL = os.environ.get("AGENT_REDIS_URL", "redis://redis.shopno-data.svc.cluster.local:6379/5")
+redis_client = Redis.from_url(AGENT_REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
+task_store = TaskStore(redis_client) if os.environ.get("AGENT_PERSIST_TASK_DATA", "false").lower() == "true" else None
 
 extensions: dict[str, WebSocket] = {}      # user id -> extension socket
 pending: dict[str, asyncio.Future] = {}    # request id -> future
@@ -884,14 +889,19 @@ def rate_ok(user: str) -> bool:
 
 
 # ---------------------------------------------------------------- sockets
-from tasks import TaskSink
 sinks: dict[str, TaskSink] = {}
 TASK_MAX_SECONDS = int(os.environ.get("TASK_MAX_SECONDS", "1800"))
 
 
 async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog: list):
     user = claims["sub"]
-    hist = histories.setdefault(user, [])
+    hist = histories.get(user)
+    if hist is None:
+        try:
+            hist = await task_store.load_history(user) if task_store else []
+        except Exception:
+            hist = []
+        histories[user] = hist
     failed_models: set[str] = set()
     active_model: str | None = None
     start = len(hist)
@@ -941,6 +951,11 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
         running.discard(user)
         await close_browser_session(user)
         trim(hist)
+        if task_store:
+            try:
+                await task_store.save_history(user, hist)
+            except Exception:
+                sink.persistence_error = True
         sink.status = "done"
         sink.finished_at = time.time()
         await sink.send_json({"type": "done"})
@@ -965,14 +980,26 @@ async def ui_socket(ws: WebSocket):
     dog = asyncio.create_task(watchdog(ws, claims))
     model_catalog, model_catalog_error = await get_model_catalog(claims)
     await ws.send_json({"type": "models", "items": model_catalog, "error": model_catalog_error})
+    if user not in user_browser_configs:
+        try:
+            saved_config = await task_store.load_browser_config(user) if task_store else None
+            if saved_config:
+                user_browser_configs[user] = normalize_config(saved_config)
+        except Exception:
+            pass
     await ws.send_json({"type": "browser_catalog", "catalog": build_catalog(),
                         "config": user_browser_configs.get(user) or normalize_config({})})
     attached: TaskSink | None = None
     try:
         cur = sinks.get(user)
+        if cur is None:
+            cur = await TaskSink.restore(user, task_store)
+            if cur is not None:
+                sinks[user] = cur
         if cur:
             await cur.attach(ws); attached = cur
-            await ws.send_json({"type": "state", "running": cur.status == "running"})
+            await ws.send_json({"type": "state", "running": cur.status == "running", "status": cur.status,
+                                "persistence_available": bool(task_store) and not cur.persistence_error})
         while True:
             msg = await ws.receive_json()
             if not isinstance(msg, dict):
@@ -1002,8 +1029,15 @@ async def ui_socket(ws: WebSocket):
                 try:
                     selected = normalize_config(msg.get("config") or {})
                     user_browser_configs[user] = selected
+                    persisted = False
+                    if task_store:
+                        try:
+                            await task_store.save_browser_config(user, selected)
+                            persisted = True
+                        except Exception:
+                            pass
                     await ws.send_json({"type": "browser_config_saved", "config": selected,
-                                        "persistence": "connection memory; resets when Agent Service restarts"})
+                                        "persistence": "Redis (7-day retention)" if persisted else "memory only; durable storage disabled or unavailable"})
                 except ValueError as exc:
                     await ws.send_json({"type": "browser_config_error", "text": str(exc), "config": user_browser_configs.get(user) or normalize_config({})})
                 continue
@@ -1027,9 +1061,18 @@ async def ui_socket(ws: WebSocket):
                 await ws.send_json({"type": "error", "text": "too many tasks this hour"}); continue
             running.add(user)
             if attached: attached.detach(ws)
-            sink = TaskSink(user)
+            sink = TaskSink(user, store=task_store)
+            if task_store:
+                try:
+                    await task_store.begin_task(user, sink.task_id)
+                except Exception:
+                    sink.persistence_error = True
             sinks[user] = sink
             await sink.attach(ws); attached = sink
+            if not task_store:
+                await sink.send_json({"type": "text", "text": "Note: durable task history is disabled. This run and browser preferences are kept in session memory only."})
+            elif sink.persistence_error:
+                await sink.send_json({"type": "text", "text": "Note: durable storage is unavailable. This run will continue in session memory only."})
             sink.task = asyncio.create_task(run_task(claims, sink, goal, model, catalog))
     except (WebSocketDisconnect, RuntimeError):
         pass
