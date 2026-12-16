@@ -39,6 +39,11 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: agent-browser}}
       ports:
         - {port: 3000, protocol: TCP}
+    - to:   # Durable per-user task events, history and browser preferences
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: shopno-data}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: redis}}
+      ports:
+        - {port: 6379, protocol: TCP}
     - to:   # Keycloak JWKS (public HTTPS; private ranges excluded so the agent cannot reach cluster services)
         - ipBlock:
             cidr: 0.0.0.0/0
