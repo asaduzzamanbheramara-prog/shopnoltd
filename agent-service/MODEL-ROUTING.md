@@ -2,7 +2,7 @@
 
 The Shopnoltd agent supports two model-selection modes:
 
-- **Auto** selects only active models whose AI Model record has `capabilities.free_tier=true`.
+- **Auto** selects only active models whose AI Model record has `capabilities.free_tier=true`. The LiteLLM `auto` alias group is generated from that same flag; a default model or `capabilities.auto` flag alone must never put a model into Auto.
 - **Manual** uses the active model explicitly selected by the user.
 
 When a selected model hits a provider quota, timeout, network failure, or transient upstream outage, the agent marks that model temporarily unavailable for 90 seconds and tries the next eligible free-tier model. A manually selected paid model may be used because the user explicitly chose it, but automatic fallback candidates remain free-tier models only.
