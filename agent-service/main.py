@@ -1060,6 +1060,10 @@ async def ui_socket(ws: WebSocket):
             running.add(user)
             if attached: attached.detach(ws)
             sink = TaskSink(user, store=task_store)
+            try:
+                await task_store.begin_task(user, sink.task_id)
+            except Exception:
+                sink.persistence_error = True
             sinks[user] = sink
             await sink.attach(ws); attached = sink
             sink.task = asyncio.create_task(run_task(claims, sink, goal, model, catalog))
