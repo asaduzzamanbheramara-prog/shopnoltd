@@ -29,6 +29,11 @@ def test_manual_lead_rejects_missing_source_attestation():
         LeadCreate(**valid_payload(source_attestation=False))
 
 
+def test_manual_lead_rejects_blank_name():
+    with pytest.raises(ValidationError):
+        LeadCreate(**valid_payload(lead_name="   "))
+
+
 @pytest.mark.parametrize("url", [
     "javascript:alert(1)",
     "file:///etc/passwd",
