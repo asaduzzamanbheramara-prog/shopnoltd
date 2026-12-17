@@ -206,6 +206,7 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertFalse(checker(device_at(0, executor_enabled=False), now))
         self.assertFalse(checker(device_at(0, executor_last_seen="not-a-timestamp"), now))
         self.assertFalse(checker(device_at(0, executor_last_seen="2026-12-16T12:00:00"), now))
+        self.assertFalse(checker({"executor_enabled": True, "status": "online", "last_seen": now.isoformat()}, now))
         self.assertFalse(checker(device_at(0), datetime(2026, 12, 16, 12, 0)))
 
     def test_gateway_and_configmap_keep_the_same_heartbeat_guard(self):
