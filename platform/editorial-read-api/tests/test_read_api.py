@@ -23,6 +23,15 @@ class FakePool:
         }]
         self.calls = []
 
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
     async def close(self):
         self.closed = True
 
@@ -36,6 +45,8 @@ class FakePool:
 
     async def fetchval(self, query, *args):
         self.calls.append((query, args))
+        if query.strip() == "SELECT 1":
+            return 1
         return args == ("published-article",)
 
 
