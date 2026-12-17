@@ -228,7 +228,8 @@ jobs:
 
   mobile-ios:
     name: Mobile (iPhone/iPad)
-    runs-on: macos-latest
+    # Use the standard Intel macOS pool to avoid the congested ARM64 macos-latest queue.
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: apps/mobile-shell
