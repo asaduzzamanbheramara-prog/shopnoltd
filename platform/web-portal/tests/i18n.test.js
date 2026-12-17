@@ -51,3 +51,32 @@ test('regional preferences default to USA conventions and format dates in the se
   assert.match(formatCurrency(12), /12/)
   assert.match(formatDateTime('2026-12-15T12:00:00Z'), /2026/)
 })
+
+test('partial regional updates preserve country and reject invalid Intl settings', async () => {
+  const { getRegionalPreferences, setRegionalPreferences, formatCurrency } = await import('../src/lib/i18n.js')
+  const previousWindow = globalThis.window
+  const values = new Map()
+  globalThis.window = {
+    localStorage: {
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    },
+    dispatchEvent: () => true,
+  }
+  try {
+    assert.deepEqual(setRegionalPreferences({ country: 'BD' }), {
+      country: 'BD', timezone: 'Asia/Dhaka', currency: 'BDT', locale: 'en-BD',
+    })
+    assert.deepEqual(setRegionalPreferences({ timezone: 'Asia/Kolkata' }), {
+      country: 'BD', timezone: 'Asia/Kolkata', currency: 'BDT', locale: 'en-BD',
+    })
+    assert.deepEqual(setRegionalPreferences({ currency: 'AAA', timezone: 'Not/A_Timezone' }), {
+      country: 'BD', timezone: 'Asia/Kolkata', currency: 'BDT', locale: 'en-BD',
+    })
+    assert.equal(getRegionalPreferences().country, 'BD')
+    assert.doesNotThrow(() => formatCurrency(12))
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
+})
