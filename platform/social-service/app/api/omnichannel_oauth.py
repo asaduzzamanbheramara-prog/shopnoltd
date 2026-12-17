@@ -759,12 +759,19 @@ async def _google_report_token(platform: str, user: dict, account_id: str | None
         raise HTTPException(401, "authenticated user identity is missing")
     async with SessionLocal() as session:
         rows = (await session.execute(text(
-            """SELECT provider_account_id, encrypted_access_token, encrypted_refresh_token,
-                      token_expires_at, status
-               FROM omnichannel_oauth_tokens
-               WHERE tenant_id=:tenant AND user_id=:user
-                 AND provider='google' AND platform=:platform
-               ORDER BY display_name, provider_account_id"""
+            """SELECT t.provider_account_id, t.encrypted_access_token,
+                      t.encrypted_refresh_token, t.token_expires_at, t.status
+               FROM omnichannel_oauth_tokens AS t
+               JOIN social_connections AS c
+                 ON c.tenant_id=t.tenant_id
+                AND c.platform=t.platform
+                AND c.platform_account_id=t.provider_account_id
+                AND c.owner_user_id=t.user_id
+                AND c.status='connected'
+                AND c.metadata->>'provider'='google'
+               WHERE t.tenant_id=:tenant AND t.user_id=:user
+                 AND t.provider='google' AND t.platform=:platform
+               ORDER BY t.display_name, t.provider_account_id"""
         ), {"tenant": tenant, "user": user_id, "platform": platform})).mappings().all()
     if account_id:
         rows = [row for row in rows if str(row["provider_account_id"]) == account_id]
