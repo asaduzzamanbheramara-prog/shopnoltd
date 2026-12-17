@@ -907,7 +907,7 @@ data:
     def executor_heartbeat_is_fresh(device: dict, now: datetime | None = None) -> bool:
         if device.get("executor_enabled") is not True or device.get("status") != "online":
             return False
-        last_seen = device.get("executor_last_seen") or device.get("last_seen")
+        last_seen = device.get("executor_last_seen")
         if not isinstance(last_seen, str) or not last_seen.strip():
             return False
         try:
