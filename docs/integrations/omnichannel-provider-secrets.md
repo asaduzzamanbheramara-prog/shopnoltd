@@ -18,7 +18,7 @@ Store only the keys needed for providers you are enabling. Existing keys in `soc
 |---|---|---|
 | Facebook | `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET` | OAuth; keep the separate Shopno Business Connection Meta app. |
 | Instagram | `INSTAGRAM_CLIENT_ID`, `INSTAGRAM_CLIENT_SECRET` (optional if reusing Facebook app) | Meta OAuth; eligible professional account/Page linkage and permissions required. |
-| Google / Gmail / YouTube | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth; enable Gmail API and YouTube Data API and request only required scopes. |
+| Google / Gmail / YouTube / GA4 / Search Console | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth; enable only the APIs used: Gmail API, YouTube Data API, Google Analytics Admin API, Google Analytics Data API, and/or Search Console API. GA4 requests `analytics.readonly`; Search Console requests `webmasters.readonly`. Grant the Google identity Viewer/Read access to the GA4 property and the required Search Console property permission. |
 | Microsoft / Outlook | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Microsoft Entra app + delegated Graph permissions and admin consent if required. |
 | LinkedIn | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | OAuth; product/API access and member/org permissions depend on action. |
 | X | `X_CLIENT_ID`, `X_CLIENT_SECRET` | OAuth 2.0; X API access/tier and write permissions required for posting. |
