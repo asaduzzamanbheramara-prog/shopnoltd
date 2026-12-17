@@ -35,10 +35,10 @@ jobs:
           elif [ -x /usr/local/bin/k3s ]; then
             wrapper_dir="$RUNNER_TEMP/shopnoltd-social-kubectl"
             mkdir -p "$wrapper_dir"
-            printf '%s\\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
+            printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
             chmod 0755 "$wrapper_dir/kubectl"
             echo "$wrapper_dir" >> "$GITHUB_PATH"
-            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+            if [ -z "\${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
               echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
             fi
           else
@@ -46,7 +46,7 @@ jobs:
             exit 1
           fi
           command -v curl
-          test -s "${KUBECONFIG:-$HOME/.kube/config}"
+          test -s "\${KUBECONFIG:-$HOME/.kube/config}"
 
       - name: Verify exact single-resource manifest and cluster access
         shell: bash
@@ -63,9 +63,9 @@ jobs:
               r"(?m)^kind: Deployment$",
               r"(?m)^  name: social-service$",
               r"(?m)^  namespace: shopno-platform$",
-              r"(?m)^          image: ghcr\\.io/asaduzzamanbheramara-prog/shopnoltd/social-service:[0-9a-f]{40}$",
+              r"(?m)^          image: ghcr\.io/asaduzzamanbheramara-prog/shopnoltd/social-service:[0-9a-f]{40}$",
           ]
-          if text.count("\\nkind: ") + text.startswith("kind: ") != 1:
+          if text.count("\nkind: ") + text.startswith("kind: ") != 1:
               raise SystemExit("Refusing: manifest must contain exactly one Kubernetes resource.")
           for pattern in required:
               if not re.search(pattern, text):
