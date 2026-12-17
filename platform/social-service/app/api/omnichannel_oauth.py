@@ -768,7 +768,7 @@ async def _google_report_token(platform: str, user: dict, account_id: str | None
                 AND c.platform_account_id=t.provider_account_id
                 AND c.owner_user_id=t.user_id
                 AND c.status='connected'
-                AND c.metadata->>'provider'='google'
+                AND COALESCE(c.metadata->>'provider', t.provider)=t.provider
                WHERE t.tenant_id=:tenant AND t.user_id=:user
                  AND t.provider='google' AND t.platform=:platform
                ORDER BY t.display_name, t.provider_account_id"""
