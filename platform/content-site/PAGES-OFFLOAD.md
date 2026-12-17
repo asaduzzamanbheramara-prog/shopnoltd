@@ -34,3 +34,11 @@ The `public/_headers` file preserves the content origin's security policy, inclu
 Do not attach `content.shopnoltd.dpdns.org`, change DNS, change Cloudflare Tunnel/Ingress, remove the Kubernetes service, or disable the current origin as part of preview validation. A separate, explicitly reviewed cutover must first prove the Pages preview behavior and define a rollback that restores the existing origin. The main Shopnoltd application, authentication, database, secrets, monetization configuration, and service worker are out of scope.
 
 This PR does not deploy a Pages project or change production traffic. It only adds a testable hosting adapter and preview instructions.
+
+## Runtime boundary: static hosting is not full PC-1 offload
+
+This preview moves only the static editorial shell/assets to Cloudflare Pages. The Pages Function still calls `https://api.shopnoltd.dpdns.org` for editorial API reads. The currently verified production route for that API is Cloudflare Tunnel/Ingress to the K3s `platform/api-service` on PC-1; therefore the API request path and its backend compute are **not** offloaded by this Pages preview. Do not describe this preview as a complete editorial runtime migration or as verified PC-1 RAM relief.
+
+Before claiming end-to-end offload, a separate migration must provide a remote, persistent editorial API origin and prove that the Pages Function targets it without routing through the PC-1 tunnel/K3s path. The candidate origin must pass read-only parity checks for published listing/article reads, query strings, media/canonical URLs, and expected error behavior. It must not require moving the live Neon database, credentials, authentication, monetization, or unrelated Shopnoltd APIs as part of this preview. Do not change the upstream URL, production DNS, Pages custom domains, ingress, tunnel, or current K3s origin until the replacement is independently deployed, reviewed, and has a tested rollback.
+
+The separate Pages project and GitHub-hosted preview workflow avoid using the PC-1 self-hosted runner, but that only removes the preview build/deploy job from PC-1; it does not stop or replace existing PC-1 workloads.
