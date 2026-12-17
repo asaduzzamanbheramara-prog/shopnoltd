@@ -154,7 +154,7 @@ def test_router_registers_customer_and_admin_service_order_endpoints():
     assert '/service-orders/admin/list' in paths
     assert '/service-orders/admin/{order_id}/quote' in paths
 
- 
+
 def test_quote_acceptance_audit_snapshot_preserves_exact_accepted_terms():
     quoted_at = datetime(2026, 12, 1, 10, 30)
     expires_at = datetime(2026, 12, 8, 10, 30)
