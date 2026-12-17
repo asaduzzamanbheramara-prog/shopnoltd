@@ -51,6 +51,7 @@ def client(monkeypatch):
     monkeypatch.setenv("EDITORIAL_DATABASE_URL", "postgresql://readonly:test@localhost/editorial")
     monkeypatch.setattr("app.main.asyncpg.create_pool", fake_create_pool)
     with TestClient(app) as test_client:
+        assert captured["ssl"] == "require"
         assert captured["max_size"] == 3
         assert captured["server_settings"]["default_transaction_read_only"] == "on"
         yield test_client
