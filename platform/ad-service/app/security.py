@@ -53,9 +53,13 @@ async def current_user(
 
 
 def _claim_roles(user: dict[str, Any]) -> set[str]:
-    roles = set(user.get("roles", []))
-    roles.update(user.get("realm_access", {}).get("roles", []))
-    # Client-scoped roles are not platform or service administration roles.
+    # Prefer the explicit verified realm-role claim when present. The flat
+    # roles claim is the configured realm mapper only for older tokens.
+    roles = set(user.get("realm_roles", []) or [])
+    if "realm_roles" not in user:
+        roles.update(user.get("roles", []) or [])
+    roles.update((user.get("realm_access") or {}).get("roles", []) or [])
+    # Never read resource_access: client roles cannot grant platform admin.
     return roles
 
 
