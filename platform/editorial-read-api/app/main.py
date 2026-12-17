@@ -5,7 +5,7 @@ from datetime import datetime
 import os
 
 import asyncpg
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 
@@ -15,7 +15,7 @@ SELECT id, title, slug, excerpt, content, cover_image, status,
 FROM blog_posts
 WHERE status = 'published'
 ORDER BY published_at DESC
-LIMIT $1 OFFSET $2
+LIMIT 20 OFFSET 0
 """
 
 DETAIL_SQL = """
@@ -110,13 +110,11 @@ async def readyz(request: Request):
 @app.api_route("/api/v2/blog", methods=["GET", "HEAD"], response_model=list[BlogPostOut])
 async def list_published_posts(
     request: Request,
-    limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0, le=100000),
 ):
     if request.method == "HEAD":
         return Response(status_code=200)
     try:
-        rows = await request.app.state.pool.fetch(LIST_SQL, limit, offset)
+        rows = await request.app.state.pool.fetch(LIST_SQL)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Editorial content temporarily unavailable") from exc
     return [dict(row) for row in rows]
