@@ -65,7 +65,7 @@ jobs:
               r"(?m)^  namespace: shopno-platform$",
               r"(?m)^          image: ghcr\.io/asaduzzamanbheramara-prog/shopnoltd/social-service:[0-9a-f]{40}$",
           ]
-          if text.count("\nkind: ") + text.startswith("kind: ") != 1:
+          if len(re.findall(r"(?m)^kind: ", text)) != 1 or re.search(r"(?m)^---\\s*$", text):
               raise SystemExit("Refusing: manifest must contain exactly one Kubernetes resource.")
           for pattern in required:
               if not re.search(pattern, text):
