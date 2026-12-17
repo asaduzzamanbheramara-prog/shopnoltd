@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { platformApi } from '../lib/platformApi'
 
@@ -49,7 +49,7 @@ export default function AdminGoogleAnalytics() {
     }).catch(error => setConnectionError(error.message || 'Could not load connected Google properties.'))
   }, [])
 
-  async function loadReports() {
+  const loadReports = useCallback(async () => {
     setLoading(true)
     setGa4Error('')
     setGscError('')
@@ -70,8 +70,8 @@ export default function AdminGoogleAnalytics() {
     else { setGsc(null); setGscError('Connect a Search Console property in Platform Accounts first.') }
     await Promise.all(tasks)
     setLoading(false)
-  }
-  useEffect(() => { if (connectionsLoaded) loadReports() }, [connectionsLoaded, connections, ga4Id, gscId, days])
+  }, [days, ga4Id, gscId])
+  useEffect(() => { if (connectionsLoaded) loadReports() }, [connectionsLoaded, loadReports])
 
   const gaRows = rowsOf(ga4)
   const scRows = rowsOf(gsc)
