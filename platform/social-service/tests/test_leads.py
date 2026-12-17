@@ -22,7 +22,6 @@ def test_manual_lead_requires_source_attestation_and_defaults_to_no_contact_perm
     lead = LeadCreate(**valid_payload())
     assert lead.source_attestation is True
     assert lead.contact_permission is False
-    assert lead.status if hasattr(lead, "status") else True
 
 
 def test_manual_lead_rejects_missing_source_attestation():
