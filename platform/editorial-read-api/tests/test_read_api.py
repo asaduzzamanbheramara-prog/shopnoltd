@@ -8,6 +8,7 @@ from app.main import app, DETAIL_SQL, LIST_SQL
 
 class FakePool:
     def __init__(self):
+        self.closed = False
         self.rows = [{
             "id": "post-1",
             "title": "Published article",
@@ -21,6 +22,9 @@ class FakePool:
             "updated_at": datetime(2026, 1, 2, tzinfo=timezone.utc),
         }]
         self.calls = []
+
+    async def close(self):
+        self.closed = True
 
     async def fetch(self, query, *args):
         self.calls.append((query, args))
@@ -36,11 +40,21 @@ class FakePool:
 
 
 @pytest.fixture
-def client():
-    app.state.pool = FakePool()
+def client(monkeypatch):
+    fake_pool = FakePool()
+    captured = {}
+
+    async def fake_create_pool(**kwargs):
+        captured.update(kwargs)
+        return fake_pool
+
+    monkeypatch.setenv("EDITORIAL_DATABASE_URL", "postgresql://readonly:test@localhost/editorial")
+    monkeypatch.setattr("app.main.asyncpg.create_pool", fake_create_pool)
     with TestClient(app) as test_client:
+        assert captured["max_size"] == 3
+        assert captured["server_settings"]["default_transaction_read_only"] == "on"
         yield test_client
-    del app.state.pool
+    assert fake_pool.closed
 
 
 def test_list_returns_existing_public_contract_and_cache_headers(client):
