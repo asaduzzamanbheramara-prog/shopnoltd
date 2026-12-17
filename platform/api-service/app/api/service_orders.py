@@ -174,6 +174,7 @@ def _same_request(order: ServiceOrder, body: ServiceOrderCreate) -> bool:
         and order.details == body.details
     )
 
+
 def _quote_acceptance_snapshot(order: ServiceOrder, accepted_at: datetime) -> dict:
     """Capture the exact quote terms the customer explicitly accepted."""
     return {
