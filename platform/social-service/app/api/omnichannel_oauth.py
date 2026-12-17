@@ -873,6 +873,8 @@ async def google_analytics_report(
     if not 1 <= limit <= 1000:
         raise HTTPException(422, "limit must be between 1 and 1000")
     token, property_id = await _google_report_token("ga4", user, account_id)
+    if not property_id.isdigit():
+        raise HTTPException(409, "Google Analytics property identifier is invalid; reconnect the property")
     payload = {
         "dateRanges": [{"startDate": start, "endDate": end}],
         "dimensions": [{"name": item} for item in dimension_list],
@@ -881,12 +883,15 @@ async def google_analytics_report(
         "limit": limit,
         "orderBys": [{"dimension": {"dimensionName": "date"}}] if "date" in dimension_list else [],
     }
-    async with httpx.AsyncClient(timeout=25) as client:
-        response = await client.post(
-            f"https://analyticsdata.googleapis.com/v1beta/properties/{property_id}:runReport",
-            headers={"Authorization": f"Bearer {token}"},
-            json=payload,
-        )
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.post(
+                f"https://analyticsdata.googleapis.com/v1beta/properties/{property_id}:runReport",
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload,
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Google Analytics report service is temporarily unavailable") from exc
     if response.status_code >= 400:
         raise HTTPException(502, "Google Analytics report request failed; check API enablement, property access and quota")
     return {
@@ -922,12 +927,15 @@ async def google_search_console_report(
         "type": search_type,
     }
     site_resource = quote_plus(site_url, safe="")
-    async with httpx.AsyncClient(timeout=25) as client:
-        response = await client.post(
-            f"https://www.googleapis.com/webmasters/v3/sites/{site_resource}/searchAnalytics/query",
-            headers={"Authorization": f"Bearer {token}"},
-            json=payload,
-        )
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.post(
+                f"https://www.googleapis.com/webmasters/v3/sites/{site_resource}/searchAnalytics/query",
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload,
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Search Console report service is temporarily unavailable") from exc
     if response.status_code >= 400:
         raise HTTPException(502, "Search Console report request failed; check API enablement, site permission and data availability")
     return {
