@@ -76,6 +76,23 @@ jobs:
           print('GitOps recovery scripts parse; database migration Jobs are excluded from automatic Argo sync.')
           PY
 
+  editorial-read-api-tests:
+    name: Isolated editorial read API tests and image build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install isolated API test dependencies
+        run: python -m pip install -r platform/editorial-read-api/requirements-dev.txt
+      - name: Run read-only API contract and safety tests
+        env:
+          PYTHONPATH: platform/editorial-read-api
+        run: python -m pytest -q platform/editorial-read-api/tests
+      - name: Build isolated editorial API container
+        run: docker build -t shopnoltd-editorial-read-api:ci platform/editorial-read-api
+
   python-syntax:
     name: Python syntax validation
     runs-on: ubuntu-latest
@@ -97,6 +114,8 @@ jobs:
             platform/interior-service/app \
             platform/license-service/app \
             platform/training-service/app \
+            platform/editorial-read-api/app \
+            platform/editorial-read-api/tests \
             shared/libraries/python/shopno_core
 
   remote-device-executor-tests:
