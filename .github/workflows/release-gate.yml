@@ -63,7 +63,7 @@ jobs:
               '/account', '/notifications', '/blog', '/blog/:slug', '/my-blog',
               '/domain-registration', '/domain-management', '/ai', '/billing',
               '/payments', '/transactions', '/wallet', '/wallet/ledger', '/exchange',
-              '/reports', '/admin', '/admin/database', '/admin/blog', '/admin/infrastructure',
+              '/reports', '/admin', '/admin/database', '/admin/blog', '/admin/infrastructure', '/admin/leads',
           ]
           missing = [route for route in required if f'path="{route}"' not in text]
           if missing:
