@@ -154,6 +154,22 @@ class RegistryEnrollmentSecurityTests(unittest.TestCase):
         self.module.save_devices(stored)
         self.assertEqual(self.module.public_device(stored[0]).status, "offline")
 
+    def test_executor_status_does_not_fall_back_to_generic_last_seen(self):
+        created = self.new_device()
+        self.module.executor_enroll(
+            created.id,
+            self.module.ExecutorEnroll(
+                enrollment_token=created.enrollment_token,
+                hostname="ci-host",
+                platform="windows",
+            ),
+        )
+        stored = self.module.load_devices()
+        stored[0]["executor_last_seen"] = None
+        stored[0]["last_seen"] = datetime.now(timezone.utc).isoformat()
+        self.module.save_devices(stored)
+        self.assertEqual(self.module.public_device(stored[0]).status, "offline")
+
     def test_executor_heartbeat_rejects_far_future_timestamp(self):
         created = self.new_device()
         self.module.executor_enroll(
