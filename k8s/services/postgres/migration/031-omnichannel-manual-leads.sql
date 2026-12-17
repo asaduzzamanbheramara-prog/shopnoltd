@@ -28,3 +28,4 @@ CREATE INDEX IF NOT EXISTS ix_omnichannel_leads_owner_status_created
   ON omnichannel_leads (tenant_id, owner_user_id, status, created_at DESC);
 
 GRANT SELECT, INSERT, UPDATE ON omnichannel_leads TO shopno;
+REVOKE DELETE ON omnichannel_leads FROM shopno;
