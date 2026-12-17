@@ -5,7 +5,7 @@ import { platformApi } from '../lib/platformApi'
 const panel = { border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#fff', minWidth: 0 }
 const muted = { color: '#64748b' }
 function rowsOf(result) { return result?.report?.rows || [] }
-function dimension(row, index = 0) { return row?.dimensionValues?.[index]?.value || '(not set)' }
+function dimension(row, index = 0) { return row?.dimensionValues?.[index]?.value || row?.keys?.[index] || '(not set)' }
 function metric(row, index) { return row?.metricValues?.[index]?.value || '0' }
 function fmt(value) {
   const number = Number(value)
