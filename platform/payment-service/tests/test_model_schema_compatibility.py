@@ -19,3 +19,17 @@ def test_transaction_enums_match_existing_varchar_schema():
         assert column_type.compile(dialect=postgresql.dialect()) == f"VARCHAR({expected_length})"
         assert set(column_type.enums) == {member.name for member in enum_class}
         assert max(len(member.value) for member in enum_class) <= expected_length
+
+
+def test_payment_reconciliation_does_not_foreign_key_external_keycloak_identity():
+    # The payment DB stores the verified JWT subject; OAuth mirror users live in
+    # a separate database and cannot be referenced by a PostgreSQL FK here.
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).resolve().parents[3]
+        / "k8s/services/postgres/migration/012-payment-schema-reconciliation.sql"
+    )
+    sql = migration.read_text()
+    assert "Keycloak JWT subject (sub)" in sql
+    assert "REFERENCES public.users" not in sql
