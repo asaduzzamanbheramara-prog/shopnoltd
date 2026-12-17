@@ -55,3 +55,21 @@ def test_lead_pipeline_status_is_constrained():
     assert LeadPatch(status="qualified").status == "qualified"
     with pytest.raises(ValidationError):
         LeadPatch(status="auto_contacted")
+
+
+
+def test_lead_api_authorization_requires_canonical_realm_admin_or_tenant_owner():
+    from fastapi import HTTPException
+    from app.api.leads import _require_lead_manager
+
+    _require_lead_manager({"realm_access": {"roles": ["tenant_owner"]}})
+    _require_lead_manager({"roles": ["platform_admin"]})
+    _require_lead_manager({"realm_roles": ["tenant_owner"]})
+
+    with pytest.raises(HTTPException) as exc:
+        _require_lead_manager({"resource_access": {"api-service": {"roles": ["admin"]}}})
+    assert exc.value.status_code == 403
+
+    with pytest.raises(HTTPException) as exc:
+        _require_lead_manager({"roles": ["customer"]})
+    assert exc.value.status_code == 403
