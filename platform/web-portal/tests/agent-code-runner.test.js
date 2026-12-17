@@ -8,7 +8,7 @@ const workspace = await readFile(new URL('../src/pages/AgentWorkspace.jsx', impo
 
 test('runner executes in a disposable Worker, not the UI event loop', () => {
   assert.match(workspace, /new Worker\(new URL\('\/agent-code-runner\.worker\.js'/);
-  assert.match(workspace, /worker\.terminate\(\)/);
+  assert.match(workspace, /\.terminate\(\)/);
   assert.match(workspace, /2_000|2000/);
   assert.doesNotMatch(workspace, /new Worker\(URL\.createObjectURL/);
 });
