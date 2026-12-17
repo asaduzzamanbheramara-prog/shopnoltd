@@ -53,4 +53,4 @@ def test_google_report_token_requires_active_owned_social_connection(monkeypatch
     assert "JOIN social_connections AS c" in session.query
     assert "c.owner_user_id=t.user_id" in session.query
     assert "c.status='connected'" in session.query
-    assert "c.metadata->>'provider'='google'" in session.query
+    assert "COALESCE(c.metadata->>'provider', t.provider)=t.provider" in session.query
