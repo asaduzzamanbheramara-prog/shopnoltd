@@ -45,7 +45,7 @@ jobs:
           docker exec "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE shopno NOLOGIN"
           docker exec "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE payments"
 
-      - name: Apply existing social schema and new model migration
+      - name: Apply existing social schema and manual lead migration
         env:
           PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
         run: |
@@ -53,6 +53,7 @@ jobs:
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/017-omnichannel-provider-oauth.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/023-exchange-social-model-tables.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/025-omnichannel-oauth-pending-selection.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/031-omnichannel-manual-leads.sql
 
       - name: Verify schema completeness and least-privilege grants
         env:
@@ -62,7 +63,16 @@ jobs:
           test "$payment_tables" = "conversions,rates"
 
           social_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d social -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
-          test "$social_count" = "27"
+          test "$social_count" = "28"
+
+          lead_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d social -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='omnichannel_leads' AND column_name IN ('id','tenant_id','owner_user_id','lead_name','service_category','source_url','source_attested','contact_permission','status','created_at')")"
+          test "$lead_columns" = "10"
+
+          lead_index="$(docker exec "$PG_CONTAINER" psql -U postgres -d social -Atqc "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname='ix_omnichannel_leads_owner_status_created'")"
+          test "$lead_index" = "1"
+
+          lead_grants="$(docker exec "$PG_CONTAINER" psql -U postgres -d social -Atqc "SELECT has_table_privilege('shopno','public.omnichannel_leads','SELECT') AND has_table_privilege('shopno','public.omnichannel_leads','INSERT') AND has_table_privilege('shopno','public.omnichannel_leads','UPDATE') AND NOT has_table_privilege('shopno','public.omnichannel_leads','DELETE')")"
+          test "$lead_grants" = "t"
 
           pending_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d social -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='omnichannel_oauth_pending' AND column_name IN ('id','tenant_id','user_id','provider','platform','encrypted_payload','expires_at','created_at')")"
           test "$pending_columns" = "8"
@@ -85,5 +95,6 @@ jobs:
         run: |
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/023-exchange-social-model-tables.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/025-omnichannel-oauth-pending-selection.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/031-omnichannel-manual-leads.sql
           social_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d social -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
-          test "$social_count" = "27"
+          test "$social_count" = "28"
