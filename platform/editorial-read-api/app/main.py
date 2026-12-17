@@ -107,12 +107,14 @@ async def readyz(request: Request):
     return {"status": "ready"}
 
 
-@app.get("/api/v2/blog", response_model=list[BlogPostOut])
+@app.api_route("/api/v2/blog", methods=["GET", "HEAD"], response_model=list[BlogPostOut])
 async def list_published_posts(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=100000),
 ):
+    if request.method == "HEAD":
+        return Response(status_code=200)
     try:
         rows = await request.app.state.pool.fetch(LIST_SQL, limit, offset)
     except Exception as exc:
@@ -120,8 +122,19 @@ async def list_published_posts(
     return [dict(row) for row in rows]
 
 
-@app.get("/api/v2/blog/{slug}", response_model=BlogPostOut)
+@app.api_route("/api/v2/blog/{slug}", methods=["GET", "HEAD"], response_model=BlogPostOut)
 async def get_published_post(slug: str, request: Request):
+    if request.method == "HEAD":
+        try:
+            exists = await request.app.state.pool.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM blog_posts WHERE status = 'published' AND slug = $1)",
+                slug,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Editorial content temporarily unavailable") from exc
+        if not exists:
+            raise HTTPException(status_code=404, detail="blog post not found")
+        return Response(status_code=200)
     try:
         row = await request.app.state.pool.fetchrow(DETAIL_SQL, slug)
     except Exception as exc:
@@ -129,22 +142,3 @@ async def get_published_post(slug: str, request: Request):
     if row is None:
         raise HTTPException(status_code=404, detail="blog post not found")
     return dict(row)
-
-
-@app.head("/api/v2/blog", include_in_schema=False)
-async def head_published_posts():
-    return Response(status_code=200)
-
-
-@app.head("/api/v2/blog/{slug}", include_in_schema=False)
-async def head_published_post(slug: str, request: Request):
-    try:
-        exists = await request.app.state.pool.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM blog_posts WHERE status = 'published' AND slug = $1)",
-            slug,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Editorial content temporarily unavailable") from exc
-    if not exists:
-        raise HTTPException(status_code=404, detail="blog post not found")
-    return Response(status_code=200)
