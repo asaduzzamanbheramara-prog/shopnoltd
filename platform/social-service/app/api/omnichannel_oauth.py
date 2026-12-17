@@ -749,3 +749,215 @@ async def oauth_status(creds: HTTPAuthorizationCredentials = Depends(bearer)):
                ORDER BY provider, platform, display_name"""
         ), {"tenant": tenant, "user": str(user.get("sub") or user.get("user_id") or "")})).mappings().all()
     return [dict(row) for row in rows]
+
+
+# Read-only reporting endpoints. These routes never expose OAuth credentials and
+# always resolve the connection against the authenticated tenant and user.
+def _report_dates(start_date: str | None, end_date: str | None) -> tuple[str, str]:
+    today = datetime.now(timezone.utc).date()
+    default_end = today - timedelta(days=1)
+    try:
+        end = datetime.strptime(end_date, "%Y-%m-%d").date() if end_date else default_end
+        start = datetime.strptime(start_date, "%Y-%m-%d").date() if start_date else end - timedelta(days=27)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, "dates must use YYYY-MM-DD format") from exc
+    if start > end:
+        raise HTTPException(422, "start_date must not be after end_date")
+    if end >= today:
+        raise HTTPException(422, "end_date must be yesterday or earlier because Google reporting data can be delayed")
+    if (end - start).days > 89:
+        raise HTTPException(422, "report date range cannot exceed 90 days")
+    return start.isoformat(), end.isoformat()
+
+
+async def _google_report_token(platform: str, user: dict, account_id: str | None = None) -> tuple[str, str]:
+    tenant = str(user.get("tenant_id") or "default")
+    user_id = str(user.get("sub") or user.get("user_id") or "")
+    if not user_id:
+        raise HTTPException(401, "authenticated user identity is missing")
+    async with SessionLocal() as session:
+        rows = (await session.execute(text(
+            """SELECT t.provider_account_id, t.encrypted_access_token,
+                      t.encrypted_refresh_token, t.token_expires_at, t.status
+               FROM omnichannel_oauth_tokens AS t
+               JOIN social_connections AS c
+                 ON c.tenant_id=t.tenant_id
+                AND c.platform=t.platform
+                AND c.platform_account_id=t.provider_account_id
+                AND c.owner_user_id=t.user_id
+                AND c.status='connected'
+                AND COALESCE(c.metadata->>'provider', t.provider)=t.provider
+               WHERE t.tenant_id=:tenant AND t.user_id=:user
+                 AND t.provider='google' AND t.platform=:platform
+               ORDER BY t.display_name, t.provider_account_id"""
+        ), {"tenant": tenant, "user": user_id, "platform": platform})).mappings().all()
+    if account_id:
+        rows = [row for row in rows if str(row["provider_account_id"]) == account_id]
+    if not rows:
+        raise HTTPException(404, "no matching Google connection was found for this Shopnoltd account")
+    if len(rows) > 1:
+        raise HTTPException(409, "multiple Google properties are connected; specify account_id")
+    row = rows[0]
+    if row["status"] != "connected" or not row["encrypted_access_token"]:
+        raise HTTPException(409, "Google connection is not active; reconnect it in Platform Accounts")
+    try:
+        fernet = _fernet()
+        access_token = fernet.decrypt(str(row["encrypted_access_token"]).encode()).decode()
+    except (InvalidToken, ValueError) as exc:
+        raise HTTPException(503, "Google connection token could not be decrypted; reconnect it") from exc
+
+    expires_at = row["token_expires_at"]
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at and expires_at <= datetime.now(timezone.utc) + timedelta(minutes=3):
+        if not row["encrypted_refresh_token"]:
+            raise HTTPException(409, "Google access token expired without a refresh token; reconnect the property")
+        if not settings.google_client_id or not settings.google_client_secret:
+            raise HTTPException(503, "Google OAuth client credentials are not configured")
+        try:
+            refresh_token = fernet.decrypt(str(row["encrypted_refresh_token"]).encode()).decode()
+            async with httpx.AsyncClient(timeout=20) as client:
+                response = await client.post(
+                    "https://oauth2.googleapis.com/token",
+                    data={
+                        "client_id": settings.google_client_id,
+                        "client_secret": settings.google_client_secret,
+                        "refresh_token": refresh_token,
+                        "grant_type": "refresh_token",
+                    },
+                )
+            if response.status_code >= 400 or not response.json().get("access_token"):
+                raise ValueError("refresh rejected")
+            refreshed = response.json()
+            access_token = str(refreshed["access_token"])
+            new_expiry = datetime.now(timezone.utc) + timedelta(seconds=int(refreshed.get("expires_in") or 3600))
+            encrypted_access = fernet.encrypt(access_token.encode()).decode()
+            async with SessionLocal() as session:
+                await session.execute(text(
+                    """UPDATE omnichannel_oauth_tokens
+                       SET encrypted_access_token=:access, token_expires_at=:expires, updated_at=NOW()
+                       WHERE tenant_id=:tenant AND user_id=:user AND provider='google'
+                         AND platform=:platform AND provider_account_id=:account AND status='connected'"""
+                ), {
+                    "access": encrypted_access, "expires": new_expiry,
+                    "tenant": tenant, "user": user_id, "platform": platform,
+                    "account": str(row["provider_account_id"]),
+                })
+                await session.execute(text(
+                    """UPDATE social_connections SET token_expires_at=:expires, updated_at=NOW()
+                       WHERE tenant_id=:tenant AND owner_user_id=:user AND platform=:platform
+                         AND platform_account_id=:account"""
+                ), {
+                    "expires": new_expiry, "tenant": tenant, "user": user_id,
+                    "platform": platform, "account": str(row["provider_account_id"]),
+                })
+                await session.commit()
+        except (InvalidToken, ValueError, httpx.HTTPError, KeyError, TypeError) as exc:
+            raise HTTPException(409, "Google token refresh failed; reconnect the property in Platform Accounts") from exc
+    return access_token, str(row["provider_account_id"])
+
+
+_GA4_DIMENSIONS = {
+    "date", "country", "city", "deviceCategory", "browser", "operatingSystem",
+    "sessionSourceMedium", "sessionDefaultChannelGroup", "pageTitle", "pagePath",
+    "landingPage", "eventName",
+}
+_GA4_METRICS = {
+    "activeUsers", "newUsers", "sessions", "screenPageViews", "eventCount",
+    "engagementRate", "bounceRate", "averageSessionDuration", "conversions",
+    "totalRevenue",
+}
+_GSC_DIMENSIONS = {"date", "query", "page", "country", "device", "searchAppearance"}
+
+
+@router.get("/reports/ga4")
+async def google_analytics_report(
+    start_date: str | None = None,
+    end_date: str | None = None,
+    dimensions: str = "date",
+    metrics: str = "sessions,activeUsers,newUsers",
+    limit: int = 100,
+    account_id: str | None = None,
+    creds: HTTPAuthorizationCredentials = Depends(bearer),
+):
+    user = await verify_token(creds.credentials)
+    start, end = _report_dates(start_date, end_date)
+    dimension_list = list(dict.fromkeys(x.strip() for x in dimensions.split(",") if x.strip()))
+    metric_list = list(dict.fromkeys(x.strip() for x in metrics.split(",") if x.strip()))
+    if not dimension_list or len(dimension_list) > 3 or any(x not in _GA4_DIMENSIONS for x in dimension_list):
+        raise HTTPException(422, "unsupported GA4 dimensions; choose up to three documented dashboard dimensions")
+    if not metric_list or len(metric_list) > 5 or any(x not in _GA4_METRICS for x in metric_list):
+        raise HTTPException(422, "unsupported GA4 metrics; choose up to five documented dashboard metrics")
+    if not 1 <= limit <= 1000:
+        raise HTTPException(422, "limit must be between 1 and 1000")
+    token, property_id = await _google_report_token("ga4", user, account_id)
+    if not property_id.isdigit():
+        raise HTTPException(409, "Google Analytics property identifier is invalid; reconnect the property")
+    payload = {
+        "dateRanges": [{"startDate": start, "endDate": end}],
+        "dimensions": [{"name": item} for item in dimension_list],
+        "metrics": [{"name": item} for item in metric_list],
+        "metricAggregations": ["TOTAL"],
+        "limit": limit,
+        "orderBys": [{"dimension": {"dimensionName": "date"}}] if "date" in dimension_list else [],
+    }
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.post(
+                f"https://analyticsdata.googleapis.com/v1beta/properties/{property_id}:runReport",
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload,
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Google Analytics report service is temporarily unavailable") from exc
+    if response.status_code >= 400:
+        raise HTTPException(502, "Google Analytics report request failed; check API enablement, property access and quota")
+    return {
+        "provider": "google-analytics-4", "property_id": property_id,
+        "start_date": start, "end_date": end,
+        "report": response.json(),
+    }
+
+
+@router.get("/reports/search-console")
+async def google_search_console_report(
+    start_date: str | None = None,
+    end_date: str | None = None,
+    dimensions: str = "date,query",
+    search_type: str = "web",
+    limit: int = 1000,
+    account_id: str | None = None,
+    creds: HTTPAuthorizationCredentials = Depends(bearer),
+):
+    user = await verify_token(creds.credentials)
+    start, end = _report_dates(start_date, end_date)
+    dimension_list = list(dict.fromkeys(x.strip() for x in dimensions.split(",") if x.strip()))
+    if len(dimension_list) > 3 or any(x not in _GSC_DIMENSIONS for x in dimension_list):
+        raise HTTPException(422, "unsupported Search Console dimensions; choose up to three documented dimensions")
+    if search_type not in {"web", "image", "video", "news", "discover", "googleNews"}:
+        raise HTTPException(422, "unsupported Search Console search_type")
+    if not 1 <= limit <= 25000:
+        raise HTTPException(422, "limit must be between 1 and 25000")
+    token, site_url = await _google_report_token("search-console", user, account_id)
+    payload = {
+        "startDate": start, "endDate": end,
+        "dimensions": dimension_list, "rowLimit": limit,
+        "type": search_type,
+    }
+    site_resource = quote_plus(site_url, safe="")
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.post(
+                f"https://www.googleapis.com/webmasters/v3/sites/{site_resource}/searchAnalytics/query",
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload,
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Search Console report service is temporarily unavailable") from exc
+    if response.status_code >= 400:
+        raise HTTPException(502, "Search Console report request failed; check API enablement, site permission and data availability")
+    return {
+        "provider": "google-search-console", "site_url": site_url,
+        "start_date": start, "end_date": end, "search_type": search_type,
+        "report": response.json(),
+    }
