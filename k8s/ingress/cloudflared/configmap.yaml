@@ -28,13 +28,15 @@ data:
           noTLSVerify: false
       - hostname: domain.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
-      # API uses TLS to the in-cluster ingress Service with explicit SNI/Host.
-      # This prevents Nginx from selecting its default TLS virtual host.
+      # Keep the public API hostname on the Render API origin.
+      # Explicit Host and SNI are required because the public hostname differs
+      # from the Render service hostname. Other hostnames remain on local ingress.
       - hostname: api.shopnoltd.dpdns.org
-        service: https://ingress-nginx-controller.ingress-nginx.svc.cluster.local:443
+        service: https://shopnoltd.onrender.com
         originRequest:
-          httpHostHeader: api.shopnoltd.dpdns.org
-          originServerName: api.shopnoltd.dpdns.org
+          httpHostHeader: shopnoltd.onrender.com
+          originServerName: shopnoltd.onrender.com
+          noTLSVerify: false
       - hostname: auth.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: billing.shopnoltd.dpdns.org
