@@ -4,7 +4,7 @@ A separately deployable, public **read-only** API for published blog articles. I
 
 ## Routes
 
-- `GET /api/v2/blog?limit=20&offset=0` — published articles, ordered by `published_at DESC`.
+- `GET /api/v2/blog` — the same first 20 published articles as the existing public facade, ordered by `published_at DESC`. Query strings are intentionally ignored to preserve the current `/api/v2/blog` facade contract.
 - `GET /api/v2/blog/{slug}` — one published article; drafts and missing slugs both return 404.
 - Matching `HEAD` routes.
 - `GET /healthz` and `GET /readyz`.
