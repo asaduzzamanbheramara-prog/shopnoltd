@@ -581,3 +581,131 @@ def test_github_token_exchange_uses_json_response_and_pkce_verifier(monkeypatch)
     assert request["data"]["code_verifier"] == "original-verifier"
     assert request["data"]["client_secret"] == "server-only-secret"
     assert tokens["refresh_token"] == "github-refresh"
+
+
+def test_google_analytics_and_search_console_request_read_only_scopes():
+    from app.api.omnichannel_oauth import _scopes
+
+    assert "https://www.googleapis.com/auth/analytics.readonly" in _scopes("google", "ga4")
+    assert "https://www.googleapis.com/auth/analytics" not in _scopes("google", "ga4")
+    assert "https://www.googleapis.com/auth/webmasters.readonly" in _scopes("google", "search-console")
+    assert "https://www.googleapis.com/auth/webmasters" not in _scopes("google", "search-console")
+
+
+def test_google_analytics_identity_uses_property_id():
+    assert _identity_fields(
+        "google",
+        {"id": "561010886", "name": "Shopno Ltd - dpdns", "property_resource": "properties/561010886"},
+        "ga4",
+    ) == ("561010886", None, "Shopno Ltd - dpdns")
+
+
+def test_search_console_identity_uses_exact_site_url():
+    site = "sc-domain:shopnoltd.dpdns.org"
+    assert _identity_fields(
+        "google",
+        {"id": site, "name": site, "permission_level": "siteOwner"},
+        "search-console",
+    ) == (site, None, site)
+
+
+def test_google_analytics_authorization_url_requests_read_only_scope(monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    import app.api.omnichannel_oauth as oauth
+
+    monkeypatch.setitem(oauth.PROVIDER_CONFIG, "google", {
+        "platforms": ["ga4", "search-console"], "client_id": "google-client-id",
+        "client_secret": "server-only-secret",
+        "auth_url": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token_url": "https://oauth2.googleapis.com/token",
+        "scopes": ["openid", "email", "profile"],
+    })
+    monkeypatch.setattr(oauth.settings, "provider_oauth_redirect_uri", "https://shopnoltd.example/connections/oauth/callback")
+    monkeypatch.setattr(oauth, "_sign_state", lambda payload: "signed-state")
+    params = parse_qs(urlparse(oauth._authorization_url("google", "ga4", {"sub": "user-1"})).query)
+    assert "https://www.googleapis.com/auth/analytics.readonly" in params["scope"][0].split()
+    assert "https://www.googleapis.com/auth/analytics" not in params["scope"][0].split()
+    assert params["prompt"] == ["consent select_account"]
+
+
+def test_search_console_authorization_url_requests_read_only_scope(monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    import app.api.omnichannel_oauth as oauth
+
+    monkeypatch.setitem(oauth.PROVIDER_CONFIG, "google", {
+        "platforms": ["ga4", "search-console"], "client_id": "google-client-id",
+        "client_secret": "server-only-secret",
+        "auth_url": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token_url": "https://oauth2.googleapis.com/token",
+        "scopes": ["openid", "email", "profile"],
+    })
+    monkeypatch.setattr(oauth.settings, "provider_oauth_redirect_uri", "https://shopnoltd.example/connections/oauth/callback")
+    monkeypatch.setattr(oauth, "_sign_state", lambda payload: "signed-state")
+    params = parse_qs(urlparse(oauth._authorization_url("google", "search-console", {"sub": "user-1"})).query)
+    assert "https://www.googleapis.com/auth/webmasters.readonly" in params["scope"][0].split()
+    assert "https://www.googleapis.com/auth/webmasters" not in params["scope"][0].split()
+
+
+def test_google_analytics_property_discovery_lists_all_pages(monkeypatch):
+    import asyncio
+    import app.api.omnichannel_oauth as oauth
+
+    class Response:
+        status_code = 200
+        def __init__(self, payload): self.payload = payload
+        def json(self): return self.payload
+
+    class Client:
+        def __init__(self):
+            self.calls = []
+            self.responses = [
+                Response({"accountSummaries": [{
+                    "displayName": "Shopno Account",
+                    "propertySummaries": [{"property": "properties/561010886", "displayName": "Shopno Ltd - dpdns", "propertyType": "PROPERTY_TYPE_ORDINARY"}],
+                }], "nextPageToken": "next"}),
+                Response({"accountSummaries": [{
+                    "displayName": "Other Account",
+                    "propertySummaries": [{"property": "properties/999", "displayName": "Other Property"}],
+                }]})
+            ]
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def get(self, url, **kwargs):
+            self.calls.append(kwargs.get("params", {}).copy())
+            return self.responses.pop(0)
+
+    client = Client()
+    monkeypatch.setattr(oauth.httpx, "AsyncClient", lambda **kwargs: client)
+    result = asyncio.run(oauth._identity("google", "access-token", "ga4"))
+    assert [item["id"] for item in result["_choices"]] == ["561010886", "999"]
+    assert result["_choices"][0]["name"] == "Shopno Ltd - dpdns"
+    assert client.calls[1]["pageToken"] == "next"
+
+
+def test_search_console_site_discovery_returns_verified_site_metadata(monkeypatch):
+    import asyncio
+    import app.api.omnichannel_oauth as oauth
+
+    class Response:
+        status_code = 200
+        def json(self):
+            return {"siteEntry": [
+                {"siteUrl": "sc-domain:shopnoltd.dpdns.org", "permissionLevel": "siteOwner"},
+                {"siteUrl": "https://content.shopnoltd.dpdns.org/", "permissionLevel": "siteFullUser"},
+            ]}
+
+    class Client:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def get(self, url, **kwargs):
+            assert url == "https://www.googleapis.com/webmasters/v3/sites"
+            assert kwargs["headers"]["Authorization"] == "Bearer access-token"
+            return Response()
+
+    monkeypatch.setattr(oauth.httpx, "AsyncClient", lambda **kwargs: Client())
+    result = asyncio.run(oauth._identity("google", "access-token", "search-console"))
+    assert [item["id"] for item in result["_choices"]] == [
+        "sc-domain:shopnoltd.dpdns.org",
+        "https://content.shopnoltd.dpdns.org/",
+    ]
+    assert result["_choices"][0]["permission_level"] == "siteOwner"
