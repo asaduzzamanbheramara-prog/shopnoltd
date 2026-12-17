@@ -1,4 +1,5 @@
 import importlib.util
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from unittest import TestCase, main
