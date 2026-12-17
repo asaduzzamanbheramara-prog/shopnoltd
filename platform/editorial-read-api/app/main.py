@@ -52,6 +52,7 @@ async def lifespan(app: FastAPI):
     # grants on the editorial tables.
     pool = await asyncpg.create_pool(
         dsn=database_url,
+        ssl="require",
         min_size=1,
         max_size=3,
         command_timeout=5,
