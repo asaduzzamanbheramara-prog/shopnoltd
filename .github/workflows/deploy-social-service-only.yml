@@ -38,7 +38,7 @@ jobs:
             printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
             chmod 0755 "$wrapper_dir/kubectl"
             echo "$wrapper_dir" >> "$GITHUB_PATH"
-            if [ -z "\${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
               echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
             fi
           else
@@ -46,7 +46,7 @@ jobs:
             exit 1
           fi
           command -v curl
-          test -s "\${KUBECONFIG:-$HOME/.kube/config}"
+          test -s "${KUBECONFIG:-$HOME/.kube/config}"
 
       - name: Verify exact single-resource manifest and cluster access
         shell: bash
