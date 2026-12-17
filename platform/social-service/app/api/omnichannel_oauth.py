@@ -877,6 +877,7 @@ async def google_analytics_report(
         "dateRanges": [{"startDate": start, "endDate": end}],
         "dimensions": [{"name": item} for item in dimension_list],
         "metrics": [{"name": item} for item in metric_list],
+        "metricAggregations": ["TOTAL"],
         "limit": limit,
         "orderBys": [{"dimension": {"dimensionName": "date"}}] if "date" in dimension_list else [],
     }
