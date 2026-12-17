@@ -23,14 +23,14 @@ N8N_ACTION_TOKEN = os.getenv("SHOPNOLTD_N8N_ACTION_TOKEN", "")
 
 PLATFORMS = {
     "whatsapp", "facebook", "instagram", "linkedin", "github", "x", "telegram",
-    "tiktok", "youtube", "gmail", "outlook", "3cx",
+    "tiktok", "youtube", "gmail", "outlook", "3cx", "ga4", "search-console",
 }
 
 # This is deliberately a readiness registry, not a promise that every provider
 # supports the same OAuth/discovery semantics. Provider credentials are supplied
 # only through Kubernetes/runtime secrets.
 PROVIDER_CONFIG = {
-    "google": {"platforms": ["gmail", "youtube"], "client_id": settings.google_client_id, "client_secret": settings.google_client_secret, "auth_url": "https://accounts.google.com/o/oauth2/v2/auth", "token_url": "https://oauth2.googleapis.com/token", "scopes": ["openid", "email", "profile"], "credential_keys": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]},
+    "google": {"platforms": ["gmail", "youtube", "ga4", "search-console"], "client_id": settings.google_client_id, "client_secret": settings.google_client_secret, "auth_url": "https://accounts.google.com/o/oauth2/v2/auth", "token_url": "https://oauth2.googleapis.com/token", "scopes": ["openid", "email", "profile"], "credential_keys": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]},
     "microsoft": {"platforms": ["outlook"], "client_id": settings.microsoft_client_id, "client_secret": settings.microsoft_client_secret, "auth_url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", "token_url": "https://login.microsoftonline.com/common/oauth2/v2.0/token", "scopes": ["openid", "profile", "email", "offline_access", "https://graph.microsoft.com/User.Read"], "credential_keys": ["MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"]},
     "linkedin": {"platforms": ["linkedin"], "client_id": settings.linkedin_client_id, "client_secret": settings.linkedin_client_secret, "auth_url": "https://www.linkedin.com/oauth/v2/authorization", "token_url": "https://www.linkedin.com/oauth/v2/accessToken", "scopes": ["openid", "profile", "email"], "credential_keys": ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"]},
     "github": {"platforms": ["github"], "client_id": settings.github_client_id, "client_secret": settings.github_client_secret, "auth_url": "https://github.com/login/oauth/authorize", "token_url": "https://github.com/login/oauth/access_token", "scopes": ["read:user", "user:email", "offline_access"], "credential_keys": ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]},
