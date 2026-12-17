@@ -643,3 +643,50 @@ def test_search_console_site_discovery_returns_verified_site_metadata(monkeypatc
         "https://content.shopnoltd.dpdns.org/",
     ]
     assert result["_choices"][0]["permission_level"] == "siteOwner"
+
+
+def test_report_dates_default_to_last_28_complete_days():
+    from datetime import datetime, timedelta, timezone
+    from app.api.omnichannel_oauth import _report_dates
+
+    start, end = _report_dates(None, None)
+    yesterday = datetime.now(timezone.utc).date() - timedelta(days=1)
+    assert end == yesterday.isoformat()
+    assert start == (yesterday - timedelta(days=27)).isoformat()
+
+
+def test_report_dates_reject_future_and_overlong_ranges():
+    import pytest
+    from fastapi import HTTPException
+    from app.api.omnichannel_oauth import _report_dates
+
+    with pytest.raises(HTTPException) as future:
+        _report_dates("2026-12-01", "2099-01-01")
+    assert future.value.status_code == 422
+
+    with pytest.raises(HTTPException) as long_range:
+        _report_dates("2026-01-01", "2026-04-01")
+    assert long_range.value.status_code == 422
+
+
+def test_report_dates_reject_invalid_calendar_dates():
+    import pytest
+    from fastapi import HTTPException
+    from app.api.omnichannel_oauth import _report_dates
+
+    with pytest.raises(HTTPException) as invalid:
+        _report_dates("2026-02-30", "2026-03-01")
+    assert invalid.value.status_code == 422
+
+
+def test_report_dimensions_and_metrics_are_allowlisted():
+    from app.api.omnichannel_oauth import _GA4_DIMENSIONS, _GA4_METRICS, _GSC_DIMENSIONS
+
+    assert "sessionSourceMedium" in _GA4_DIMENSIONS
+    assert "deviceCategory" in _GA4_DIMENSIONS
+    assert "sessions" in _GA4_METRICS
+    assert "conversions" in _GA4_METRICS
+    assert "query" in _GSC_DIMENSIONS
+    assert "page" in _GSC_DIMENSIONS
+    assert "accessToken" not in _GA4_DIMENSIONS
+    assert "email" not in _GSC_DIMENSIONS
