@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, Link2, Pencil, Plus, RefreshCw, Trash2, XCircl
 import { Link } from 'react-router-dom'
 import { platformApi } from '../lib/platformApi'
 
-const PLATFORMS = ['whatsapp', 'facebook', 'instagram', 'linkedin', 'github', 'x', 'telegram', 'tiktok', 'youtube', 'gmail', 'outlook', '3cx']
+const PLATFORMS = ['whatsapp', 'facebook', 'instagram', 'linkedin', 'github', 'x', 'telegram', 'tiktok', 'youtube', 'gmail', 'outlook', '3cx', 'ga4', 'search-console']
 
 const EMPTY = {
   platform: 'whatsapp',
@@ -299,7 +299,7 @@ export default function OmnichannelConnections() {
       <div>
         <h1 style={{ margin: 0 }}>Platform Accounts & Profiles</h1>
         <p style={{ margin: '7px 0 0', color: '#6b7280', lineHeight: 1.55 }}>
-          Manage your Shopnoltd connections across WhatsApp, Facebook, Instagram, LinkedIn, X, Telegram, TikTok, YouTube, Gmail, Outlook and 3CX.
+          Manage social accounts, devices and browser-linked services. Google Analytics 4 and Search Console can be connected with read-only access for Shopnoltd traffic and SEO reporting.
         </p>
       </div>
       <button type="button" onClick={load} disabled={busy} style={styles.button}><RefreshCw size={15} /> Refresh</button>
