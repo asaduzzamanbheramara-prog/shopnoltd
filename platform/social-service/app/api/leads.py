@@ -27,9 +27,20 @@ async def db():
 
 async def current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     try:
-        return await verify_token(creds.credentials)
+        user = await verify_token(creds.credentials)
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid authentication token") from exc
+    _require_lead_manager(user)
+    return user
+
+
+def _require_lead_manager(user: dict) -> None:
+    """Enforce the same canonical realm roles as the protected CRM page."""
+    realm_roles = set(user.get("roles") or [])
+    realm_roles.update(user.get("realm_roles") or [])
+    realm_roles.update((user.get("realm_access") or {}).get("roles") or [])
+    if not realm_roles.intersection({"platform_admin", "tenant_owner"}):
+        raise HTTPException(status_code=403, detail="Administrator or tenant owner role required")
 
 
 def _owner(user: dict) -> tuple[str, str]:
