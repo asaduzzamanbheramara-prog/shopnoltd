@@ -93,6 +93,8 @@ export const platformApi = {
   integrationCatalog: (category = '', q = '') => request('/api/v1/integrations/catalog' + (category || q ? `?${new URLSearchParams({ ...(category ? { category } : {}), ...(q ? { q } : {}) })}` : '')),
   connectionsOverview: () => request('/api/v1/connections/overview'),
   omnichannelProviders: () => request('/api/v1/omnichannel/providers'),
+  googleAnalyticsReport: (params = {}) => request('/api/v1/omnichannel/oauth/reports/ga4?' + new URLSearchParams(params)),
+  googleSearchConsoleReport: (params = {}) => request('/api/v1/omnichannel/oauth/reports/search-console?' + new URLSearchParams(params)),
   omnichannelOAuthStatus: () => request('/api/v1/omnichannel/oauth/status'),
   omnichannelOAuthAuthorizeUrl: (provider, platform) => request('/api/v1/omnichannel/oauth/authorize-url/' + encodeURIComponent(provider) + '/' + encodeURIComponent(platform)),
   omnichannelOAuthPending: (id) => request('/api/v1/omnichannel/oauth/pending/' + encodeURIComponent(id)),
