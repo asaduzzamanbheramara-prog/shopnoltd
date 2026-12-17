@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
-from app.database_control_plane.discovery import discover_mongodb, reconcile_postgres
+from app.database_control_plane.access import resolve_table_capability
+from app.database_control_plane.discovery import discover_mongodb, discover_postgres, reconcile_postgres
 from app.database_control_plane.registry import catalog
 
 router = APIRouter(prefix="/admin/database", tags=["admin-database-control-plane"])
@@ -60,17 +61,28 @@ async def database_live_catalog(_: dict = Depends(require_admin)):
     PostgreSQL + MongoDB diagnostic response.
     """
     try:
-        result = await reconcile_postgres()
-        postgres = result["postgres"]
-        databases = postgres["databases"]
+        # Keep this endpoint's payload aligned with the admin portal's live
+        # inventory contract. The earlier compatibility implementation called
+        # reconcile_postgres(), which wraps PostgreSQL under "postgres" and
+        # does not attach effective per-table capabilities. Because this router
+        # is registered before database_control.router, that duplicate route
+        # shadowed the capability-enriched implementation.
+        result = await discover_postgres()
+        databases = result["databases"]
+        for database in databases:
+            for table in database.get("tables", []):
+                table["capability"] = resolve_table_capability(
+                    database["database"], table["name"], table.get("schema")
+                )
         return {
-            "version": result.get("version", 2),
+            "version": 2,
             "source": "live-postgresql",
+            "configured_database": result.get("configured_database"),
             "read_only": True,
             "summary": {
                 "live_databases": len(databases),
                 "reachable_databases": sum(1 for item in databases if item.get("reachable")),
-                "declared_not_live": len(postgres.get("declared_not_live", [])),
+                "declared_not_live": len(result.get("declared_not_live", [])),
             },
             "databases": databases,
         }

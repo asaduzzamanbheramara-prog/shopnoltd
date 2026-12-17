@@ -293,13 +293,13 @@ jobs:
         run: |
           set -euo pipefail
           workflow='self-hosted-k3s-gitops.yml'
-          # The image-promotion workflow commits its manifest update with GITHUB_TOKEN,
-          # so GitHub intentionally does not emit another push workflow run for that
-          # bot commit. The self-hosted run is triggered by this original push and
-          # independently waits for Argo CD to reconcile this revision or a newer
-          # descendant (including the promoted image commit). Match that run here.
+          # Image promotion writes the manifest update with GITHUB_TOKEN, which
+          # suppresses the follow-up push event. A separate workflow may dispatch
+          # self-hosted reconciliation at the promoted commit (a descendant of this
+          # original push). Accept only a matching run whose revision is identical
+          # to, or a descendant of, the original push; never accept an unrelated run.
           expected_sha="$GITHUB_SHA"
-          echo "Waiting for GitOps reconciliation at expected revision $expected_sha"
+          echo "Waiting for GitOps reconciliation at $expected_sha or a newer descendant"
           deadline=$((SECONDS + 2100))
           while [ "$SECONDS" -lt "$deadline" ]; do
             response=""
@@ -315,22 +315,41 @@ jobs:
               sleep 15
               continue
             fi
-            runs="$(jq -r --arg sha "$expected_sha" '[.workflow_runs[]? | select(.head_sha == $sha and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.created_at) | reverse | map(select(.status != "completed" or .conclusion != "skipped")) | .[0] // empty' <<<"$response")"
-            if [ -n "$runs" ]; then
-              run_id="$(jq -r '.id' <<<"$runs")"
-              status="$(jq -r '.status' <<<"$runs")"
-              conclusion="$(jq -r '.conclusion // empty' <<<"$runs")"
-              echo "self-hosted-k3s-gitops run=$run_id revision=$expected_sha status=$status conclusion=${conclusion:-pending}"
+
+            candidates="$(jq -c '[.workflow_runs[]? | select(.event == "push" or .event == "workflow_dispatch") | select(.status != "completed" or .conclusion != "skipped")] | sort_by(.created_at) | reverse' <<<"$response")"
+            matched_run=""
+            while IFS= read -r candidate; do
+              [ -n "$candidate" ] || continue
+              candidate_sha="$(jq -r '.head_sha' <<<"$candidate")"
+              if [ "$candidate_sha" = "$expected_sha" ]; then
+                matched_run="$candidate"
+                break
+              fi
+              comparison=""
+              if comparison="$(gh api -H 'Accept: application/vnd.github+json' "/repos/$GITHUB_REPOSITORY/compare/$expected_sha...$candidate_sha" 2>/dev/null)"; then
+                if jq -e '.status == "ahead" or .status == "identical"' <<<"$comparison" >/dev/null; then
+                  matched_run="$candidate"
+                  break
+                fi
+              fi
+            done < <(jq -c '.[]' <<<"$candidates")
+
+            if [ -n "$matched_run" ]; then
+              run_id="$(jq -r '.id' <<<"$matched_run")"
+              run_sha="$(jq -r '.head_sha' <<<"$matched_run")"
+              status="$(jq -r '.status' <<<"$matched_run")"
+              conclusion="$(jq -r '.conclusion // empty' <<<"$matched_run")"
+              echo "self-hosted-k3s-gitops run=$run_id revision=$run_sha status=$status conclusion=${conclusion:-pending}"
               if [ "$status" = "completed" ]; then
                 test "$conclusion" = "success"
                 exit 0
               fi
             else
-              echo "Waiting for self-hosted-k3s-gitops run for $expected_sha"
+              echo "No self-hosted reconciliation run found for $expected_sha or a newer descendant; retrying."
             fi
             sleep 15
           done
-          echo "Timed out waiting for self-hosted k3s GitOps reconciliation at $expected_sha."
+          echo "Timed out waiting for self-hosted k3s GitOps reconciliation at $expected_sha or a newer descendant."
           exit 1
 
       - name: Confirm GitOps was not required

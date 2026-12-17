@@ -25,7 +25,7 @@ export default function Affiliate() {
     <section style={{ marginTop: 28 }}>
       <h2>Program readiness</h2>
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))' }}>
-        {programs.map(p => <article key={p.network} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 18 }}><h3 style={{ marginTop: 0 }}>{p.name}</h3><p style={{ color: '#64748b' }}>{p.enabled ? 'Configured' : 'Not configured — approval and official tracking details are required before links are activated.'}</p></article>)}
+        {programs.map(p => <article key={p.network} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 18 }}><h3 style={{ marginTop: 0 }}>{p.name}</h3><p style={{ color: '#64748b' }}>{p.integrationStatus === 'connector_ready_pending_amazon_access' ? 'Server-side Creators API connector is in place. Amazon API eligibility, approval and server credentials are still required before product search can run.' : p.integrationStatus === 'credentials_and_api_permissions_required' ? 'Partner account exists, but API credentials and approved API permissions must be configured before offers can be imported.' : p.integrationStatus === 'publisher_api_credentials_required' ? 'Publisher account is active; advertiser approval, publisher API access and a private API token are still required.' : p.enabled ? 'Configured' : 'Not configured — approval and official tracking details are required before links are activated.'}</p></article>)}
       </div>
     </section>
     <section style={{ marginTop: 28 }}>
