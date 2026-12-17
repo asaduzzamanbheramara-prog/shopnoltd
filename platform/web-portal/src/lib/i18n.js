@@ -81,26 +81,39 @@ const CURRENCY_STORAGE_KEY = 'shopno_currency'
 const CHANGE_PREFERENCES_EVENT = 'shopno:regional-preferences-change'
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({ country: 'US', timezone: 'America/New_York', currency: 'USD', locale: 'en-US' })
 export const SUPPORTED_COUNTRIES = Object.freeze([{ code: 'US', label: 'United States', timezone: 'America/New_York', currency: 'USD' }, { code: 'BD', label: 'Bangladesh', timezone: 'Asia/Dhaka', currency: 'BDT' }])
+function isValidTimeZone(value) {
+  if (typeof value !== 'string' || !value) return false
+  try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true } catch { return false }
+}
+function isValidCurrency(value) {
+  if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) return false
+  try { new Intl.NumberFormat('en-US', { style: 'currency', currency: value }); return true } catch { return false }
+}
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
   try {
-    const country = window.localStorage.getItem(COUNTRY_STORAGE_KEY) || DEFAULT_REGIONAL_PREFERENCES.country
-    const supported = SUPPORTED_COUNTRIES.find(item => item.code === country) || SUPPORTED_COUNTRIES[0]
+    const storedCountry = window.localStorage.getItem(COUNTRY_STORAGE_KEY)
+    const supported = SUPPORTED_COUNTRIES.find(item => item.code === storedCountry) || SUPPORTED_COUNTRIES[0]
+    const storedTimezone = window.localStorage.getItem(TIMEZONE_STORAGE_KEY)
+    const storedCurrency = window.localStorage.getItem(CURRENCY_STORAGE_KEY)
     return {
       country: supported.code,
-      timezone: window.localStorage.getItem(TIMEZONE_STORAGE_KEY) || supported.timezone,
-      currency: window.localStorage.getItem(CURRENCY_STORAGE_KEY) || supported.currency,
+      timezone: isValidTimeZone(storedTimezone) ? storedTimezone : supported.timezone,
+      currency: isValidCurrency(storedCurrency) ? storedCurrency : supported.currency,
       locale: supported.code === 'US' ? 'en-US' : 'en-BD',
     }
   } catch { return DEFAULT_REGIONAL_PREFERENCES }
 }
 export function setRegionalPreferences({ country, timezone, currency } = {}) {
-  const supported = SUPPORTED_COUNTRIES.find(item => item.code === country) || SUPPORTED_COUNTRIES[0]
-  const countryChanged = typeof country === 'string'
+  const current = getRegionalPreferences()
+  const supported = SUPPORTED_COUNTRIES.find(item => item.code === country)
+    || SUPPORTED_COUNTRIES.find(item => item.code === current.country)
+    || SUPPORTED_COUNTRIES[0]
+  const countryChanged = typeof country === 'string' && supported.code !== current.country
   const next = {
     country: supported.code,
-    timezone: typeof timezone === 'string' && timezone ? timezone : (countryChanged ? supported.timezone : getRegionalPreferences().timezone),
-    currency: typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : (countryChanged ? supported.currency : getRegionalPreferences().currency),
+    timezone: isValidTimeZone(timezone) ? timezone : (countryChanged ? supported.timezone : current.timezone),
+    currency: isValidCurrency(currency) ? currency : (countryChanged ? supported.currency : current.currency),
     locale: supported.code === 'US' ? 'en-US' : 'en-BD',
   }
   if (typeof window !== 'undefined') {
