@@ -515,3 +515,66 @@ def test_manual_connection_patch_cannot_mark_profile_connected():
         ConnectionPatch(status="connected")
 
     assert ConnectionPatch(status="pending").status == "pending"
+
+ 
+def test_google_analytics_and_search_console_request_read_only_scopes():
+    from app.api.omnichannel_oauth import _scopes
+
+    assert "https://www.googleapis.com/auth/analytics.readonly" in _scopes("google", "ga4")
+    assert "https://www.googleapis.com/auth/analytics" not in _scopes("google", "ga4")
+    assert "https://www.googleapis.com/auth/webmasters.readonly" in _scopes("google", "search-console")
+    assert "https://www.googleapis.com/auth/webmasters" not in _scopes("google", "search-console")
+
+
+def test_google_analytics_identity_uses_property_id():
+    assert _identity_fields(
+        "google",
+        {"id": "561010886", "name": "Shopno Ltd - dpdns", "property_resource": "properties/561010886"},
+        "ga4",
+    ) == ("561010886", None, "Shopno Ltd - dpdns")
+
+
+def test_search_console_identity_uses_exact_site_url():
+    site = "sc-domain:shopnoltd.dpdns.org"
+    assert _identity_fields(
+        "google",
+        {"id": site, "name": site, "permission_level": "siteOwner"},
+        "search-console",
+    ) == (site, None, site)
+
+
+def test_google_analytics_authorization_url_requests_read_only_scope(monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    import app.api.omnichannel_oauth as oauth
+
+    monkeypatch.setitem(oauth.PROVIDER_CONFIG, "google", {
+        "platforms": ["ga4", "search-console"], "client_id": "google-client-id",
+        "client_secret": "server-only-secret",
+        "auth_url": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token_url": "https://oauth2.googleapis.com/token",
+        "scopes": ["openid", "email", "profile"],
+    })
+    monkeypatch.setattr(oauth.settings, "provider_oauth_redirect_uri", "https://shopnoltd.example/connections/oauth/callback")
+    monkeypatch.setattr(oauth, "_sign_state", lambda payload: "signed-state")
+    params = parse_qs(urlparse(oauth._authorization_url("google", "ga4", {"sub": "user-1"})).query)
+    assert "https://www.googleapis.com/auth/analytics.readonly" in params["scope"][0].split()
+    assert "https://www.googleapis.com/auth/analytics" not in params["scope"][0].split()
+    assert params["prompt"] == ["consent select_account"]
+
+
+def test_search_console_authorization_url_requests_read_only_scope(monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    import app.api.omnichannel_oauth as oauth
+
+    monkeypatch.setitem(oauth.PROVIDER_CONFIG, "google", {
+        "platforms": ["ga4", "search-console"], "client_id": "google-client-id",
+        "client_secret": "server-only-secret",
+        "auth_url": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token_url": "https://oauth2.googleapis.com/token",
+        "scopes": ["openid", "email", "profile"],
+    })
+    monkeypatch.setattr(oauth.settings, "provider_oauth_redirect_uri", "https://shopnoltd.example/connections/oauth/callback")
+    monkeypatch.setattr(oauth, "_sign_state", lambda payload: "signed-state")
+    params = parse_qs(urlparse(oauth._authorization_url("google", "search-console", {"sub": "user-1"})).query)
+    assert "https://www.googleapis.com/auth/webmasters.readonly" in params["scope"][0].split()
+    assert "https://www.googleapis.com/auth/webmasters" not in params["scope"][0].split()
