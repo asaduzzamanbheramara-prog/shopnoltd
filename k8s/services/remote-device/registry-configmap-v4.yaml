@@ -172,11 +172,18 @@ data:
 
     def public_device(device: dict) -> DevicePublic:
         status = device.get("status", "pending")
-        last_seen = device.get("executor_last_seen") or device.get("last_seen")
+        last_seen = device.get("executor_last_seen")
         if device.get("executor_enabled") is True:
             try:
                 seen_at = datetime.fromisoformat(last_seen) if last_seen else None
-                if seen_at is None or datetime.now(timezone.utc) - seen_at > timedelta(seconds=120):
+                now = datetime.now(timezone.utc)
+                if (
+                    seen_at is None
+                    or seen_at.tzinfo is None
+                    or seen_at.utcoffset() is None
+                    or (now - seen_at).total_seconds() > 120
+                    or (now - seen_at).total_seconds() < -30
+                ):
                     status = "offline"
                 else:
                     status = "online"

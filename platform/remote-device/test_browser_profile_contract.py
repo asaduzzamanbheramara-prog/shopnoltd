@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Contract checks preventing browser profiles from being misrepresented as native agents."""
+import ast
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -14,6 +16,29 @@ GATEWAY = (ROOT / "gateway/app.py").read_text(encoding="utf-8")
 GATEWAY_CONFIGMAP = (REPO / "k8s/services/remote-device/gateway-source-configmap.yaml").read_text(encoding="utf-8")
 REGISTRY_CONFIGMAP = (REPO / "k8s/services/remote-device/registry-configmap-v4.yaml").read_text(encoding="utf-8")
 LEGACY_UI = (REPO / "k8s/services/remote-device/ui-configmap-v2.yaml").read_text(encoding="utf-8")
+
+
+def load_gateway_heartbeat_checker():
+    """Compile the real gateway helper in isolation for deterministic unit tests."""
+    tree = ast.parse(GATEWAY)
+    function = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "executor_heartbeat_is_fresh"
+    )
+    isolated = ast.Module(
+        body=[
+            ast.ImportFrom(
+                module="datetime",
+                names=[ast.alias(name="datetime"), ast.alias(name="timezone")],
+                level=0,
+            ),
+            function,
+        ],
+        type_ignores=[],
+    )
+    namespace = {}
+    exec(compile(ast.fix_missing_locations(isolated), "<gateway-heartbeat-helper>", "exec"), namespace)
+    return namespace["executor_heartbeat_is_fresh"]
 
 
 class BrowserProfileContractTests(unittest.TestCase):
@@ -97,6 +122,99 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn('typeof data.sessionToken !== "string"', popup)
         self.assertIn('result.status !== "connected"', background)
         self.assertNotIn("executeScript", background + popup)
+
+    def test_gateway_requires_fresh_executor_heartbeat_before_job_creation(self):
+        for source in (GATEWAY, GATEWAY_CONFIGMAP):
+            self.assertIn("def executor_heartbeat_is_fresh", source)
+            self.assertIn('device.get("status") != "online"', source)
+            self.assertIn("return -30 <= age_seconds <= 120", source)
+            self.assertIn("device executor heartbeat is missing, stale, or invalid", source)
+        self.assertLess(
+            GATEWAY.index("if not executor_heartbeat_is_fresh(device):"),
+            GATEWAY.index('"/api/control/jobs"'),
+        )
+
+    def test_automation_routes_check_device_before_registry_job_access(self):
+        tree = ast.parse(GATEWAY)
+        expected = {
+            "create_device_automation_job": "POST",
+            "get_device_automation_job": "GET",
+        }
+        functions = {
+            node.name: node
+            for node in tree.body
+            if isinstance(node, ast.AsyncFunctionDef)
+        }
+        for name, method in expected.items():
+            with self.subTest(route=name):
+                route = functions[name]
+                decorators = [
+                    decorator
+                    for decorator in route.decorator_list
+                    if isinstance(decorator, ast.Call)
+                ]
+                self.assertTrue(
+                    any(
+                        isinstance(item.func, ast.Attribute)
+                        and item.func.attr.lower() == method.lower()
+                        and item.args
+                        and isinstance(item.args[0], ast.Constant)
+                        and "/api/devices/{device_id}/automation/jobs" in str(item.args[0].value)
+                        for item in decorators
+                    ),
+                    f"{name} is not registered on the expected {method} route",
+                )
+                calls = [
+                    node
+                    for node in ast.walk(route)
+                    if isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                ]
+                guarded = [
+                    node for node in calls
+                    if node.func.id == "owned_executor_device"
+                ]
+                registry_calls = [
+                    node for node in calls
+                    if node.func.id == "registry_control_request"
+                ]
+                self.assertEqual(len(guarded), 1, f"{name} must call the ownership/heartbeat guard exactly once")
+                self.assertTrue(registry_calls, f"{name} must access the registry")
+                self.assertLess(
+                    guarded[0].lineno,
+                    min(node.lineno for node in registry_calls),
+                    f"{name} must verify ownership and heartbeat before registry job access",
+                )
+
+    def test_gateway_heartbeat_helper_enforces_boundaries_at_runtime(self):
+        checker = load_gateway_heartbeat_checker()
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+
+        def device_at(offset_seconds, **overrides):
+            seen = (now + timedelta(seconds=offset_seconds)).isoformat()
+            value = {"executor_enabled": True, "status": "online", "executor_last_seen": seen}
+            value.update(overrides)
+            return value
+
+        self.assertTrue(checker(device_at(0), now))
+        self.assertTrue(checker(device_at(-120), now))
+        self.assertFalse(checker(device_at(-121), now))
+        self.assertTrue(checker(device_at(30), now))
+        self.assertFalse(checker(device_at(31), now))
+        self.assertFalse(checker({"executor_enabled": True, "status": "online"}, now))
+        self.assertFalse(checker(device_at(0, status="offline"), now))
+        self.assertFalse(checker(device_at(0, executor_enabled=False), now))
+        self.assertFalse(checker(device_at(0, executor_last_seen="not-a-timestamp"), now))
+        self.assertFalse(checker(device_at(0, executor_last_seen="2026-12-16T12:00:00"), now))
+        self.assertFalse(checker({"executor_enabled": True, "status": "online", "last_seen": now.isoformat()}, now))
+        self.assertFalse(checker(device_at(0), datetime(2026, 12, 16, 12, 0)))
+
+    def test_gateway_and_configmap_keep_the_same_heartbeat_guard(self):
+        helper_source = "def executor_heartbeat_is_fresh"
+        self.assertIn(helper_source, GATEWAY)
+        self.assertIn(helper_source, GATEWAY_CONFIGMAP)
+        self.assertIn("return -30 <= age_seconds <= 120", GATEWAY)
+        self.assertIn("return -30 <= age_seconds <= 120", GATEWAY_CONFIGMAP)
 
     def test_gateway_exposes_browser_session_routes(self):
         self.assertIn("/api/devices/{device_id}/browser-session/pairing", GATEWAY)
