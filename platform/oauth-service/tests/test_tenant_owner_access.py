@@ -40,3 +40,32 @@ async def test_customer_role_still_has_scoped_tenant_access(monkeypatch):
     assert await security.require_tenant_access("token", "tenant-a") == claims
     with pytest.raises(PermissionError):
         await security.require_tenant_access("token", "tenant-b")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["platform_admin", "tenant_owner"])
+async def test_client_scoped_admin_and_owner_roles_do_not_grant_tenant_access(monkeypatch, role):
+    claims = {
+        "sub": "client-role-user",
+        "roles": [role],
+        "realm_roles": [],
+        "resource_access": {"oauth-service": {"roles": [role]}},
+        "tenant_id": "tenant-a",
+    }
+
+    async def fake_verify_token(_token):
+        return claims
+
+    monkeypatch.setattr(security, "verify_token", fake_verify_token)
+    with pytest.raises(HTTPException) as exc:
+        await security.require_tenant_owner_access("token", "tenant-a")
+    assert exc.value.status_code == 403
+
+
+def test_realm_roles_excludes_client_scoped_roles():
+    claims = {
+        "roles": ["customer"],
+        "realm_access": {"roles": ["tenant_owner"]},
+        "resource_access": {"oauth-service": {"roles": ["platform_admin", "admin"]}},
+    }
+    assert security.realm_roles(claims) == {"customer", "tenant_owner"}
