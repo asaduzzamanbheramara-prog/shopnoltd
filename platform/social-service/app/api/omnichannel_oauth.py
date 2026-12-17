@@ -69,6 +69,9 @@ def _scopes(provider: str, platform: str) -> list[str]:
     extras = {
         ("google", "gmail"): ["https://www.googleapis.com/auth/gmail.send"],
         ("google", "youtube"): ["https://www.googleapis.com/auth/youtube.readonly"],
+        # Analytics and Search Console connections are strictly read-only.
+        ("google", "ga4"): ["https://www.googleapis.com/auth/analytics.readonly"],
+        ("google", "search-console"): ["https://www.googleapis.com/auth/webmasters.readonly"],
         ("microsoft", "outlook"): ["https://graph.microsoft.com/Mail.Send"],
         ("linkedin", "linkedin"): ["w_member_social"],
         ("x", "x"): ["tweet.write"],
@@ -206,6 +209,59 @@ async def _identity(provider: str, access_token: str, platform: str) -> dict:
         "facebook": ("https://graph.facebook.com/v24.0/me", {"fields": "id,name"}),
         "instagram": ("https://graph.facebook.com/v24.0/me", {"fields": "id,name"}),
     }
+    if provider == "google" and platform == "ga4":
+        # Discover only properties the consenting Google user can already access.
+        # This is metadata discovery; no Analytics settings are modified.
+        properties = []
+        params = {"pageSize": 200}
+        async with httpx.AsyncClient(timeout=20) as client:
+            for _ in range(20):
+                response = await client.get(
+                    "https://analyticsadmin.googleapis.com/v1beta/accountSummaries",
+                    params=params,
+                    headers={"Authorization": f"Bearer {access_token}"},
+                )
+                if response.status_code >= 400:
+                    raise HTTPException(400, "Google Analytics property discovery failed; verify Analytics Admin API access and the read-only scope")
+                page = response.json()
+                for account in page.get("accountSummaries") or []:
+                    for prop in account.get("propertySummaries") or []:
+                        resource = str(prop.get("property") or "")
+                        property_id = resource.rsplit("/", 1)[-1]
+                        if property_id:
+                            properties.append({
+                                "id": property_id,
+                                "name": prop.get("displayName") or property_id,
+                                "property_resource": resource,
+                                "account_name": account.get("displayName"),
+                                "property_type": prop.get("propertyType"),
+                            })
+                next_page = page.get("nextPageToken")
+                if not next_page:
+                    break
+                params["pageToken"] = next_page
+        return _account_choice(properties, "no Google Analytics properties were found for this Google account")
+
+    if provider == "google" and platform == "search-console":
+        # Search Console site listing is read-only; never add/remove properties.
+        sites = []
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(
+                "https://www.googleapis.com/webmasters/v3/sites",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+        if response.status_code >= 400:
+            raise HTTPException(400, "Search Console site discovery failed; verify Search Console API access and the read-only scope")
+        for site in response.json().get("siteEntry") or []:
+            site_url = str(site.get("siteUrl") or "").strip()
+            if site_url:
+                sites.append({
+                    "id": site_url,
+                    "name": site_url,
+                    "permission_level": site.get("permissionLevel"),
+                })
+        return _account_choice(sites, "no Search Console properties were found for this Google account")
+
     if provider == "google" and platform == "youtube":
         # A YouTube connection must identify a channel, not merely the Google login.
         channels = []
@@ -329,6 +385,8 @@ def _parse_scopes(returned: str | list | None, fallback: list[str]) -> list[str]
 
 
 def _identity_fields(provider: str, data: dict, platform: str | None = None) -> tuple[str, str | None, str | None]:
+    if provider == "google" and platform in {"ga4", "search-console"}:
+        return str(data.get("id") or ""), None, data.get("name")
     if provider == "google" and platform == "youtube":
         return str(data.get("id") or ""), data.get("username"), data.get("name")
     if provider == "google":
