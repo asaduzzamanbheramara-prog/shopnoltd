@@ -12,6 +12,7 @@ from app.api.service_orders import (
     ServiceOrderCreate,
     ServiceOrderQuote,
     _is_platform_admin,
+    _quote_acceptance_snapshot,
     _same_request,
     _serialize,
     _tenant,
@@ -152,3 +153,27 @@ def test_router_registers_customer_and_admin_service_order_endpoints():
     assert '/service-orders/{order_id}/accept' in paths
     assert '/service-orders/admin/list' in paths
     assert '/service-orders/admin/{order_id}/quote' in paths
+
+
+def test_quote_acceptance_audit_snapshot_preserves_exact_accepted_terms():
+    quoted_at = datetime(2026, 12, 1, 10, 30)
+    expires_at = datetime(2026, 12, 8, 10, 30)
+    accepted_at = datetime(2026, 12, 5, 9, 15)
+    order = SimpleNamespace(
+        quote_version=3,
+        quoted_amount=Decimal("1250.50"),
+        quote_currency="BDT",
+        quoted_at=quoted_at,
+        quote_expires_at=expires_at,
+    )
+
+    snapshot = _quote_acceptance_snapshot(order, accepted_at)
+
+    assert snapshot == {
+        "quote_version": 3,
+        "amount": "1250.50",
+        "currency": "BDT",
+        "quoted_at": quoted_at.isoformat(),
+        "quote_expires_at": expires_at.isoformat(),
+        "accepted_at": accepted_at.isoformat(),
+    }
