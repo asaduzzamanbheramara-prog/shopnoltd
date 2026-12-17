@@ -73,6 +73,7 @@ export default function UniversalConnectionsHub() {
             <div style={{ fontSize: 25, fontWeight: 750, marginTop: 3 }}>{value}</div>
           </div>)}
         </div> : <p style={{ margin: '9px 0 0', color: '#64748b', fontSize: 13 }}>{overviewError || 'Reading this account’s provider and connection metadata.'}</p>}
+        {overviewError && <p role="alert" style={{ margin: '10px 0 0', color: '#b45309', fontSize: 12 }}>{overviewError} Showing the last successfully loaded summary.</p>}
         {overview && <p style={{ margin: '10px 0 0', color: '#64748b', fontSize: 12, lineHeight: 1.5 }}>“Configured” means provider credentials/settings are present. It does not mean a live API health test has passed. Connected account counts are based on account records marked connected.</p>}
       </section>
       {overview && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 12, marginBottom: 16 }}>
