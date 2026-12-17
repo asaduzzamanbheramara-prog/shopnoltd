@@ -1,0 +1,119 @@
+name: Deploy Social Service Only
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-social-service-only.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-social-service-only
+  cancel-in-progress: false
+
+jobs:
+  deploy-social-service:
+    name: Apply only social-service Deployment and verify health
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 20
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Ensure kubectl is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl: $(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-social-kubectl"
+            mkdir -p "$wrapper_dir"
+            printf '%s\\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "::error::No kubectl or /usr/local/bin/k3s available on the self-hosted runner."
+            exit 1
+          fi
+          command -v curl
+          test -s "${KUBECONFIG:-$HOME/.kube/config}"
+
+      - name: Verify exact single-resource manifest and cluster access
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="k8s/services/social-service/deployment.yaml"
+          test -f "$manifest"
+          python3 - "$manifest" <<'PY'
+          import re, sys
+          from pathlib import Path
+          text = Path(sys.argv[1]).read_text()
+          required = [
+              r"(?m)^apiVersion: apps/v1$",
+              r"(?m)^kind: Deployment$",
+              r"(?m)^  name: social-service$",
+              r"(?m)^  namespace: shopno-platform$",
+              r"(?m)^          image: ghcr\\.io/asaduzzamanbheramara-prog/shopnoltd/social-service:[0-9a-f]{40}$",
+          ]
+          if text.count("\\nkind: ") + text.startswith("kind: ") != 1:
+              raise SystemExit("Refusing: manifest must contain exactly one Kubernetes resource.")
+          for pattern in required:
+              if not re.search(pattern, text):
+                  raise SystemExit(f"Refusing: manifest failed required scope check: {pattern}")
+          print("Manifest scope verified: exactly one shopno-platform/social-service Deployment with an immutable SHA tag.")
+          PY
+          kubectl --request-timeout=20s cluster-info
+
+      - name: Apply only the Social Service Deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n shopno-platform apply -f k8s/services/social-service/deployment.yaml
+
+      - name: Wait for Social Service rollout
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n shopno-platform rollout status deployment/social-service --timeout=600s
+          kubectl -n shopno-platform get deployment social-service -o wide
+          kubectl -n shopno-platform get pods -l app.kubernetes.io/name=social-service -o wide
+
+      - name: Verify live health and readiness endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          log_file="$RUNNER_TEMP/social-service-port-forward.log"
+          kubectl -n shopno-platform port-forward deployment/social-service 18080:8080 >"$log_file" 2>&1 &
+          port_forward_pid=$!
+          cleanup() {
+            kill "$port_forward_pid" >/dev/null 2>&1 || true
+            wait "$port_forward_pid" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in {1..30}; do
+            if curl --silent --show-error --fail http://127.0.0.1:18080/healthz >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$log_file"
+            echo "::error::Social Service /healthz did not become healthy."
+            exit 1
+          fi
+          curl --silent --show-error --fail http://127.0.0.1:18080/healthz
+          curl --silent --show-error --fail http://127.0.0.1:18080/readyz
+          echo
+          echo "Social Service rollout, /healthz and /readyz verified."
