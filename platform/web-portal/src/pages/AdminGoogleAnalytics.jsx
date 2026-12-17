@@ -24,6 +24,7 @@ function DataTable({ title, headings, rows, empty }) {
 }
 export default function AdminGoogleAnalytics() {
   const [connections, setConnections] = useState([])
+  const [connectionsLoaded, setConnectionsLoaded] = useState(false)
   const [ga4Id, setGa4Id] = useState('')
   const [gscId, setGscId] = useState('')
   const [days, setDays] = useState('28')
@@ -40,6 +41,7 @@ export default function AdminGoogleAnalytics() {
     platformApi.omnichannelConnections().then(items => {
       const list = Array.isArray(items) ? items : []
       setConnections(list)
+      setConnectionsLoaded(true)
       const ga = list.find(x => x.platform === 'ga4' && x.status === 'connected')
       const sc = list.find(x => x.platform === 'search-console' && x.status === 'connected')
       if (ga) setGa4Id(String(ga.platform_account_id))
@@ -69,7 +71,7 @@ export default function AdminGoogleAnalytics() {
     await Promise.all(tasks)
     setLoading(false)
   }
-  useEffect(() => { if (connections.length) loadReports() }, [connections, ga4Id, gscId, days])
+  useEffect(() => { if (connectionsLoaded) loadReports() }, [connectionsLoaded, connections, ga4Id, gscId, days])
 
   const gaRows = rowsOf(ga4)
   const scRows = rowsOf(gsc)
