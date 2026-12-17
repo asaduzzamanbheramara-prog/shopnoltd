@@ -33,3 +33,9 @@ Deploy as a separate Render web service using this directory as its root directo
 Before routing any Pages traffic here, run list/detail JSON parity tests against the existing public API using a safe staging or read-only database. Compare ordering, query-string handling, published-only filtering, timestamps, null handling, canonical/media URLs, 404 and 503 behavior. Keep the current API upstream as the rollback path until a separately reviewed cutover.
 
 This service does not by itself reduce PC-1 load. That benefit occurs only after the service is independently deployed, parity-verified, and the editorial Pages Function is deliberately pointed at it.
+
+## Existing production source verification (2026-12-17)
+
+The repository's current `k8s/services/social-service/deployment.yaml` imports both `social-service-config` and `social-service-secret` through `envFrom`. The checked-in ConfigMap does not define `DATABASE_URL`; the secret's key names and values have not been inspected here. The application settings file contains an in-cluster PostgreSQL default targeting database `social`, but that default is not proof of the effective production connection because the secret can override it.
+
+Accordingly, the effective runtime database hostname, database name, schema, and role remain **unverified**. Do not create a Neon read replica, grant access, configure this service, or change traffic based on the code default alone. The next verification must inspect only sanitized connection identity fields (scheme, hostname, port, database path, and role name) from a live social-service pod; never print the URL, username/password pair, environment dump, or secret contents. Then inspect the actual source table schema and establish a separately reviewed replication/initial-load plan. The existing diagnostic workflow runs on the self-hosted Linux runner and emits pod logs, so it must not be launched as-is for this task.
