@@ -18,7 +18,6 @@ router = APIRouter()
 bearer = HTTPBearer()
 
 STATUSES = {"new", "reviewed", "contacted", "replied", "qualified", "quoted", "won", "lost"}
-CATEGORIES = {"interior_design", "data_management", "software_services", "other"}
 
 
 async def db():
@@ -72,7 +71,15 @@ class LeadCreate(BaseModel):
     source_attestation: bool
     contact_permission: bool = False
 
-    @field_validator("lead_name", "source_platform", "evidence_summary", "notes")
+    @field_validator("lead_name")
+    @classmethod
+    def require_lead_name(cls, value):
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("lead_name must not be blank")
+        return normalized
+
+    @field_validator("source_platform", "evidence_summary", "notes")
     @classmethod
     def strip_text(cls, value):
         return value.strip() if isinstance(value, str) else value
