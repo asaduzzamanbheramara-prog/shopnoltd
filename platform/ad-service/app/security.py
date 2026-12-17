@@ -55,11 +55,7 @@ async def current_user(
 def _claim_roles(user: dict[str, Any]) -> set[str]:
     roles = set(user.get("roles", []))
     roles.update(user.get("realm_access", {}).get("roles", []))
-    roles.update(
-        user.get("resource_access", {})
-        .get(settings.keycloak_audience, {})
-        .get("roles", [])
-    )
+    # Client-scoped roles are not platform or service administration roles.
     return roles
 
 
