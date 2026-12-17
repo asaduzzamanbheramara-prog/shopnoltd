@@ -87,7 +87,11 @@ function isValidTimeZone(value) {
 }
 function isValidCurrency(value) {
   if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) return false
-  try { new Intl.NumberFormat('en-US', { style: 'currency', currency: value }); return true } catch { return false }
+  try {
+    if (typeof Intl.supportedValuesOf === 'function') return Intl.supportedValuesOf('currency').includes(value)
+    new Intl.NumberFormat('en-US', { style: 'currency', currency: value })
+    return true
+  } catch { return false }
 }
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
