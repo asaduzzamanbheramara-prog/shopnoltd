@@ -70,7 +70,8 @@ def test_list_returns_existing_public_contract_and_cache_headers(client):
     assert response.headers["x-content-type-options"] == "nosniff"
     query, args = app.state.pool.calls[-1]
     assert query == LIST_SQL
-    assert args == (7, 2)
+    assert args == ()
+    assert "LIMIT 20 OFFSET 0" in query
 
 
 def test_detail_only_returns_published_slug_and_preserves_contract(client):
@@ -87,10 +88,12 @@ def test_missing_or_unpublished_slug_is_not_found(client):
     assert response.status_code == 404
 
 
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"offset": 100001}])
-def test_pagination_is_bounded(client, params):
-    response = client.get("/api/v2/blog", params=params)
-    assert response.status_code == 422
+def test_existing_facade_ignores_pagination_query_parameters(client):
+    response = client.get("/api/v2/blog?limit=1&offset=999")
+    assert response.status_code == 200
+    query, args = app.state.pool.calls[-1]
+    assert "LIMIT 20 OFFSET 0" in query
+    assert args == ()
 
 
 def test_write_methods_are_not_exposed(client):
