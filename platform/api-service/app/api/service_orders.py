@@ -174,6 +174,17 @@ def _same_request(order: ServiceOrder, body: ServiceOrderCreate) -> bool:
         and order.details == body.details
     )
 
+def _quote_acceptance_snapshot(order: ServiceOrder, accepted_at: datetime) -> dict:
+    """Capture the exact quote terms the customer explicitly accepted."""
+    return {
+        "quote_version": order.quote_version,
+        "amount": str(order.quoted_amount),
+        "currency": order.quote_currency,
+        "quoted_at": order.quoted_at.isoformat() if order.quoted_at else None,
+        "quote_expires_at": order.quote_expires_at.isoformat() if order.quote_expires_at else None,
+        "accepted_at": accepted_at.isoformat(),
+    }
+
 
 def _event(session: AsyncSession, order: ServiceOrder, actor_id: str, event_type: str, details: dict | None = None):
     session.add(ServiceOrderEvent(
@@ -288,7 +299,7 @@ async def accept_service_quote(order_id: str, user=Depends(current_user), sessio
         raise HTTPException(409, "this quote has expired; request an updated quote")
     order.status = "accepted"
     order.accepted_at = now
-    _event(session, order, _user_id(user), "quote_accepted", {"quote_version": order.quote_version})
+    _event(session, order, _user_id(user), "quote_accepted", _quote_acceptance_snapshot(order, now))
     await session.commit()
     await session.refresh(order)
     return _serialize(order)
