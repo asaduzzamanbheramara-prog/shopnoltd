@@ -35,6 +35,19 @@ def test_platform_admin_passes_platform_admin_guard(monkeypatch):
     assert result is token
 
 
+def test_client_scoped_platform_admin_cannot_use_platform_admin_guard(monkeypatch):
+    token = {
+        "sub": "client-admin-test",
+        "roles": ["platform_admin"],
+        "realm_roles": [],
+        "resource_access": {"api-service": {"roles": ["platform_admin"]}},
+    }
+    monkeypatch.setattr(database_control, "verify_token", AsyncMock(return_value=token))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(database_control.require_platform_admin(SimpleNamespace(credentials="placeholder")))
+    assert exc.value.status_code == 403
+
+
 def test_generic_row_mutations_require_platform_admin():
     mutation_methods = {"POST", "PATCH", "DELETE"}
     mutation_routes = [
