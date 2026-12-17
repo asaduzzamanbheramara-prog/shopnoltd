@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { platformApi } from '../lib/platformApi'
 
 function List({ title, rows }) {
@@ -22,7 +23,7 @@ export default function AdminAnalytics() {
   }, [days])
 
   return <main style={{ maxWidth: 1280, margin: '0 auto', padding: '32px 20px 80px' }}>
-    <h1>Visitor Analytics</h1>
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}><h1>Visitor Analytics</h1><Link to="/admin/google-analytics">Google Analytics & Search Console</Link></div>
     <p style={{ color: '#64748b' }}>
       First-party page-view analytics using an anonymous visitor ID. The collector does not intentionally store names,
       NID numbers, payment details or full addresses.
