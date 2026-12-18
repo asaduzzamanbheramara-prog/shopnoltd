@@ -10,6 +10,34 @@ export const FINANCIAL_API_URL =
   'https://shopnoltd.onrender.com'
 
 const TOKEN_EXPIRY_BUFFER_SECONDS = 60
+const API_FALLBACK_URL = 'https://shopnoltd.onrender.com'
+const API_ORIGINS = [...new Set([FINANCIAL_API_URL, API_FALLBACK_URL].map((url) => url.replace(/\/+$/, '')))]
+
+// A transient DNS, TLS, or edge-to-origin failure must not blank the signed-in
+// dashboard. Retry once through the alternate first-party API hostname; HTTP
+// application errors (401/403/4xx) are returned unchanged for normal handling.
+async function fetchApi(path, options) {
+  let lastNetworkError
+
+  for (let index = 0; index < API_ORIGINS.length; index += 1) {
+    try {
+      const response = await fetch(`${API_ORIGINS[index]}${path}`, options)
+      if ([502, 503, 504].includes(response.status) && index < API_ORIGINS.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 350))
+        continue
+      }
+      return response
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error
+      lastNetworkError = error
+      if (index < API_ORIGINS.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 350))
+      }
+    }
+  }
+
+  throw lastNetworkError || new TypeError('The Shopnoltd API could not be reached.')
+}
 
 function token() {
   return localStorage.getItem('shopno_token')
@@ -54,7 +82,7 @@ export async function authenticatedRequest(path, options = {}) {
     ...(requestOptions.headers || {}),
   }
 
-  let response = await fetch(`${FINANCIAL_API_URL}${path}`, {
+  let response = await fetchApi(path, {
     ...requestOptions,
     headers,
   })
@@ -80,7 +108,7 @@ export async function authenticatedRequest(path, options = {}) {
         ...(requestOptions.headers || {}),
       }
 
-      response = await fetch(`${FINANCIAL_API_URL}${path}`, {
+      response = await fetchApi(path, {
         ...requestOptions,
         headers,
       })
@@ -136,7 +164,7 @@ export async function authenticatedStreamRequest(path, options = {}) {
     ...(requestOptions.headers || {}),
   })
 
-  let response = await fetch(`${FINANCIAL_API_URL}${path}`, {
+  let response = await fetchApi(path, {
     ...requestOptions,
     headers: makeHeaders(jwt),
   })
@@ -145,7 +173,7 @@ export async function authenticatedStreamRequest(path, options = {}) {
     const refreshed = await tryRefresh()
     if (refreshed) {
       jwt = refreshed
-      response = await fetch(`${FINANCIAL_API_URL}${path}`, {
+      response = await fetchApi(path, {
         ...requestOptions,
         headers: makeHeaders(jwt),
       })
