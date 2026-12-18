@@ -1092,9 +1092,13 @@ async def ui_socket(ws: WebSocket):
                     user_browser_configs[user] = selected
                     await persist_browser_config(user, selected)
                     await ws.send_json({"type": "browser_config_saved", "config": selected,
-                                        "persistence": "connection memory; resets when Agent Service restarts"})
+                                        "persistence": "postgres" if agent_state_store is not None else "memory"})
                 except ValueError as exc:
                     await ws.send_json({"type": "browser_config_error", "text": str(exc), "config": user_browser_configs.get(user) or normalize_config({})})
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).exception("agent browser config persistence failed")
+                    await ws.send_json({"type": "browser_config_error", "text": "Unable to persist browser settings; please retry.", "config": user_browser_configs.get(user) or normalize_config({})})
                 continue
             if msg.get("type") == "cancel":
                 if cur and cur.task and cur.status == "running": cur.task.cancel()
