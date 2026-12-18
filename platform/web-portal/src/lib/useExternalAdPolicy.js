@@ -7,7 +7,7 @@ import { adPlacementForPath } from './adPlacement.js'
 
 async function readPolicy(hostname) {
   if (!POLICY_CACHE.has(hostname)) {
-    const request = fetch('https://api.shopnoltd.dpdns.org/api/v1/ads/config?domain=' + encodeURIComponent(hostname), {
+    const request = fetch('https://shopnoltd.onrender.com/api/v1/ads/config?domain=' + encodeURIComponent(hostname), {
       headers: { Accept: 'application/json' },
       credentials: 'same-origin',
     }).then(async response => {
