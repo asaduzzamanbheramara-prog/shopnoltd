@@ -252,7 +252,7 @@ async def connections_overview(creds: HTTPAuthorizationCredentials = Depends(bea
     payload = {}
     component_status = {}
     for name, result in zip(requests, results):
-        if isinstance(result, BaseException):
+        if isinstance(result, Exception):
             payload[name] = []
             component_status[name] = "unavailable"
         else:
