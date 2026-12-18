@@ -1,8 +1,9 @@
 FROM node:20-alpine AS build
 WORKDIR /app
-ARG VITE_API_URL=https://api.shopnoltd.dpdns.org
-ARG VITE_API_BASE_URL=https://api.shopnoltd.dpdns.org
-ARG VITE_API_BASE=https://api.shopnoltd.dpdns.org
+ARG VITE_API_URL=https://shopnoltd.onrender.com
+ARG VITE_API_BASE_URL=https://shopnoltd.onrender.com
+ARG VITE_API_BASE=https://shopnoltd.onrender.com
+ARG VITE_PAYMENT_API_URL=https://shopnoltd.onrender.com
 ARG VITE_KEYCLOAK_URL=https://auth.shopnoltd.dpdns.org
 ARG VITE_KEYCLOAK_REALM=shopnoltd
 ARG VITE_KEYCLOAK_CLIENT_ID=shopnoltd-web
@@ -12,6 +13,7 @@ ARG VITE_SOCIAL_LOGIN_GITHUB=false
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 ENV VITE_API_BASE=$VITE_API_BASE
+ENV VITE_PAYMENT_API_URL=$VITE_PAYMENT_API_URL
 ENV VITE_KEYCLOAK_URL=$VITE_KEYCLOAK_URL
 ENV VITE_KEYCLOAK_REALM=$VITE_KEYCLOAK_REALM
 ENV VITE_KEYCLOAK_CLIENT_ID=$VITE_KEYCLOAK_CLIENT_ID
