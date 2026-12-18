@@ -61,3 +61,67 @@ def test_connections_overview_ignores_non_object_items_in_summary_counts():
 
     assert result["summary"]["configured_provider_count"] == 1
     assert result["summary"]["connected_account_count"] == 1
+
+
+def test_connections_overview_does_not_mask_downstream_authorization_failures():
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.api import v1
+
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="valid-user-token")
+
+    async def downstream_call(_method, url, _token):
+        if url.endswith("/providers"):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        if url.endswith("/connections"):
+            return []
+        return []
+
+    async def run():
+        with patch.object(v1, "omnichannel_user_token", new=AsyncMock(return_value="valid-user-token")):
+            with patch.object(v1, "call", side_effect=downstream_call):
+                return await v1.connections_overview(credentials)
+
+    try:
+        asyncio.run(run())
+    except HTTPException as exc:
+        assert exc.status_code == 403
+    else:
+        raise AssertionError("Downstream authorization failure must not be converted to HTTP 200")
+
+
+def test_connections_overview_reports_transient_failure_as_degraded():
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.api import v1
+
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="valid-user-token")
+
+    async def downstream_call(_method, url, _token):
+        if url.endswith("/providers"):
+            raise HTTPException(status_code=503, detail="Unavailable")
+        if url.endswith("/connections"):
+            return [{"id": "account-1", "status": "connected"}]
+        return [{"platform": "gmail", "action": "read"}]
+
+    async def run():
+        with patch.object(v1, "omnichannel_user_token", new=AsyncMock(return_value="valid-user-token")):
+            with patch.object(v1, "call", side_effect=downstream_call):
+                return await v1.connections_overview(credentials)
+
+    result = asyncio.run(run())
+    assert result["health"]["status"] == "degraded"
+    assert result["health"]["components"] == {
+        "providers": "unavailable",
+        "connections": "available",
+        "capabilities": "available",
+    }
+    assert result["summary"]["connected_account_count"] == 1
