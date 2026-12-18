@@ -5,16 +5,16 @@ import asyncio
 import httpx
 
 SERVICES = {
-    "auth": "http://oauth-service.shopno-identity.svc.cluster.local:80",
-    "payment": "http://payment-service.shopno-payments.svc.cluster.local:80",
-    "billing": "http://billing-engine.shopno-payments.svc.cluster.local:80",
-    "exchange": "http://exchange-service.shopno-payments.svc.cluster.local:80",
-    "social": "http://social-service.shopno-platform.svc.cluster.local:80",
-    "messaging": "http://messaging-service.shopno-platform.svc.cluster.local:80",
-    "notification": "http://notification-service.shopno-platform.svc.cluster.local:80",
-    "storage": "http://storage-service.shopno-platform.svc.cluster.local:80",
-    "ai": "http://ai-platform.shopno-platform.svc.cluster.local:80",
-    "analytics": "http://analytics-service.shopno-platform.svc.cluster.local:80",
+    "auth": os.getenv("OAUTH_SERVICE_URL", "http://oauth-service.shopno-identity.svc.cluster.local:80").rstrip("/"),
+    "payment": os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/"),
+    "billing": os.getenv("BILLING_SERVICE_URL", "http://billing-engine.shopno-payments.svc.cluster.local:80").rstrip("/"),
+    "exchange": os.getenv("EXCHANGE_SERVICE_URL", "http://exchange-service.shopno-payments.svc.cluster.local:80").rstrip("/"),
+    "social": os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/"),
+    "messaging": os.getenv("MESSAGING_SERVICE_URL", "http://messaging-service.shopno-platform.svc.cluster.local:80").rstrip("/"),
+    "notification": os.getenv("NOTIFICATION_SERVICE_URL", "http://notification-service.shopno-platform.svc.cluster.local:80").rstrip("/"),
+    "storage": os.getenv("STORAGE_SERVICE_URL", "http://storage-service.shopno-platform.svc.cluster.local:80").rstrip("/"),
+    "ai": os.getenv("AI_PLATFORM_URL", "http://ai-platform.shopno-platform.svc.cluster.local:80").rstrip("/"),
+    "analytics": os.getenv("ANALYTICS_SERVICE_URL", "http://analytics-service.shopno-platform.svc.cluster.local:80").rstrip("/"),
 }
 
 
