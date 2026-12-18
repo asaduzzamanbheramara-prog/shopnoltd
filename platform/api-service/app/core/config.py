@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     app_name: str = "shopnoltd-api-service"
     env: str = "production"
     database_url: str
+    # Set false only after the target database schema is migrated and verified.
+    auto_migrate_database: bool = True
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
     # Comma-separated exact origins for approved custom domains. Shopnoltd's own
     # apex/subdomains are covered by cors_origin_regex below.
