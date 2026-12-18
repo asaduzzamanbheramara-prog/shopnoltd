@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     database_url: str
     # Set false only after the target database schema is migrated and verified.
     auto_migrate_database: bool = True
+    # Set true only on cloud deployments; it makes startup fail closed if
+    # automatic schema/data mutation has not been explicitly disabled.
+    cloud_runtime: bool = False
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
     # Comma-separated exact origins for approved custom domains. Shopnoltd's own
     # apex/subdomains are covered by cors_origin_regex below.
