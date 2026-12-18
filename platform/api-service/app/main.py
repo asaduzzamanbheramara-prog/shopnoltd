@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import generate_latest
-from shopno_core.database.redis import redis_client
+import redis.asyncio as redis
 from shopno_core.database.dependencies import wait_for_dependencies
 from sqlalchemy import text
 from starlette.responses import Response
@@ -22,6 +22,7 @@ from app.models.service_order import ServiceOrder, ServiceOrderEvent  # noqa: F4
 from app.models.affiliate import AffiliateOffer, AffiliateClick, AffiliateConversion, AffiliateSandboxConversion, AdGemPostbackEvent  # noqa: F401
 
 log = structlog.get_logger()
+redis_client = redis.from_url(settings.redis_url, decode_responses=True)
 
 
 @asynccontextmanager
