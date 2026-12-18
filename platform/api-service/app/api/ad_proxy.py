@@ -5,6 +5,7 @@ bearer token. The publisher ad-tag serve endpoint is intentionally public and
 remains fail-closed until paid-serving gates are complete.
 """
 
+import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -49,7 +50,7 @@ async def ads_proxy(
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
 
-    upstream_url = f"http://ad-service.shopno-platform.svc.cluster.local:8080/v1/ads/{path}"
+    upstream_url = f"{os.getenv('AD_SERVICE_URL', 'http://ad-service.shopno-platform.svc.cluster.local:8080').rstrip('/')}/v1/ads/{path}"
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             upstream = await client.request(
