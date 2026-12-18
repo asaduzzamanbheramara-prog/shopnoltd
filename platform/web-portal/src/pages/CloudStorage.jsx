@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://api.shopnoltd.dpdns.org').replace(/\/+$/, '')
+const API = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '')
 const MAX_BYTES = 25 * 1024 * 1024
 
 async function storage(path, options = {}) {
