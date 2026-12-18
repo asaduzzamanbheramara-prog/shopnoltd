@@ -1,0 +1,55 @@
+name: Sanitized production database identity audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanitized-db-identity-audit
+  cancel-in-progress: false
+
+jobs:
+  inspect-runtime-db-identity:
+    name: Read-only sanitized DB identity
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 3
+    steps:
+      - name: Inspect effective database identity (never print credentials)
+        shell: bash
+        run: |
+          set +x
+          set -euo pipefail
+
+          NAMESPACE="shopno-platform"
+          SELECTOR="app.kubernetes.io/name=social-service"
+
+          PODS_JSON="$(kubectl -n "$NAMESPACE" get pods -l "$SELECTOR" -o json)"
+          POD="$(printf '%s' "$PODS_JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); xs=[p for p in d.get("items",[]) if p.get("status",{}).get("phase")=="Running" and all(c.get("ready",False) for c in p.get("status",{}).get("containerStatuses",[]))]; print(xs[0]["metadata"]["name"] if xs else "")')"
+
+          if [ -z "$POD" ]; then
+            echo "No ready social-service pod found; no changes made."
+            exit 2
+          fi
+
+          echo "Selected a ready social-service pod. Credentials will not be printed."
+          kubectl -n "$NAMESPACE" exec "$POD" -- python3 -c '
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ.get("DATABASE_URL", "")
+          if not raw:
+              print("DATABASE_URL: absent from effective pod environment")
+          else:
+              try:
+                  u = urlsplit(raw)
+                  print("scheme:", u.scheme or "unknown")
+                  print("hostname:", u.hostname or "unknown")
+                  print("port:", u.port if u.port is not None else "default")
+                  print("database:", unquote(u.path.lstrip("/")) or "unknown")
+                  print("role:", unquote(u.username) if u.username else "unknown")
+                  print("password: [REDACTED]")
+                  print("query_parameters: [OMITTED]")
+              except Exception:
+                  print("DATABASE_URL: present but could not be safely parsed; value suppressed")
+          '
