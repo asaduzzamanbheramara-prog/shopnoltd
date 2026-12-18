@@ -1,5 +1,6 @@
 """Privacy-safe public collection and protected analytics reporting facade."""
 
+import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -8,7 +9,7 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
-ANALYTICS = "http://analytics-service.shopno-platform.svc.cluster.local:80"
+ANALYTICS = os.getenv("ANALYTICS_SERVICE_URL", "http://analytics-service.shopno-platform.svc.cluster.local:80").rstrip("/")
 
 
 async def _forward(method: str, path: str, *, token: str | None = None, json_body=None):
