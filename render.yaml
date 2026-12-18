@@ -10,11 +10,13 @@ services:
     renderSubdomainPolicy: enabled
     envVars:
       - key: VITE_API_URL
-        value: https://api.shopnoltd.dpdns.org
+        value: https://shopnoltd.onrender.com
       - key: VITE_API_BASE_URL
-        value: https://api.shopnoltd.dpdns.org
+        value: https://shopnoltd.onrender.com
       - key: VITE_API_BASE
-        value: https://api.shopnoltd.dpdns.org
+        value: https://shopnoltd.onrender.com
+      - key: VITE_PAYMENT_API_URL
+        value: https://shopnoltd.onrender.com
       - key: VITE_KEYCLOAK_URL
         value: https://auth.shopnoltd.dpdns.org
       - key: VITE_KEYCLOAK_REALM
