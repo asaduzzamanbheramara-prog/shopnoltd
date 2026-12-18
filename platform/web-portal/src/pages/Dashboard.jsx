@@ -5,7 +5,7 @@ import { getRoles, isPlatformAdmin } from '../lib/jwt'
 import { authenticatedRequest, getTransactions, getWallet } from '../lib/financialApi'
 import { platformApi } from '../lib/platformApi'
 
-const API_ORIGIN = (import.meta.env.VITE_API_URL || 'https://api.shopnoltd.dpdns.org').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
+const API_ORIGIN = (import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
 const API_BASE = `${API_ORIGIN}/api/v1`
 
 function QuickLink({ service }) {
