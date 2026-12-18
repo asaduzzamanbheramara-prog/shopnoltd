@@ -1,0 +1,67 @@
+name: Cloud-first production smoke gate
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cloud-first-smoke-gate.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cloud-first-smoke-gate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-cloud-first-smoke
+  cancel-in-progress: false
+
+jobs:
+  verify-cloud-services:
+    name: Verify cloud-hosted production endpoints
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Render API health
+            url: https://shopnoltd.onrender.com/health
+          - name: Render API readiness and PostgreSQL persistence
+            url: https://shopnoltd.onrender.com/readyz
+          - name: Render Agent health
+            url: https://shopnoltd-dashboard.onrender.com/health
+          - name: Cloudflare Pages portal
+            url: https://shopnoltd-web-portal.pages.dev/
+          - name: Public production portal
+            url: https://shopnoltd.dpdns.org/
+    steps:
+      - name: Poll cloud endpoint
+        shell: bash
+        env:
+          CHECK_NAME: ${{ matrix.name }}
+          CHECK_URL: ${{ matrix.url }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..6}; do
+            code="$(curl --silent --show-error --location --max-time 20 --output /tmp/response --write-out '%{http_code}' "$CHECK_URL" || true)"
+            if [ "$code" = "200" ] && [ "$CHECK_URL" = "https://shopnoltd.onrender.com/readyz" ]; then
+              if jq -e '.status == "ready" and .persistence == "postgres"' /tmp/response >/dev/null; then
+                echo "PASS: $CHECK_NAME confirms ready status and PostgreSQL persistence"
+                exit 0
+              fi
+              echo "WAIT: $CHECK_NAME returned HTTP 200 but did not confirm PostgreSQL readiness"
+            else
+              case "$code" in
+                2??|3??|401|403)
+                  echo "PASS: $CHECK_NAME returned HTTP $code"
+                  exit 0
+                  ;;
+              esac
+              echo "WAIT: $CHECK_NAME returned HTTP $code (attempt $attempt/6)"
+            fi
+            if [ "$attempt" -lt 6 ]; then sleep 10; fi
+          done
+          echo "FAIL: $CHECK_NAME did not satisfy its cloud readiness check: $CHECK_URL"
+          exit 1
