@@ -7,7 +7,7 @@ import AdsterraBanner from '../components/AdsterraBanner'
 import AdsterraReferral from '../components/AdsterraReferral'
 import { AdsterraNativeBanner, AdsterraResponsiveBanner, AdsterraSmartlink, AdsterraTallBannerPair } from '../components/AdsterraAds'
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://api.shopnoltd.dpdns.org'
+const API_BASE = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com'
 
 function Card({ service, admin = false }) {
   const internal = service.url.startsWith('/')
