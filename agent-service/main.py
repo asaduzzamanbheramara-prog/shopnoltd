@@ -28,6 +28,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 from fastapi.responses import RedirectResponse
 from browser_config import build_catalog, normalize_config
+from agent_state_store import AgentStateStore
 from jose import JWTError, jwt
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
@@ -78,6 +79,31 @@ user_browser_configs: dict[str, dict] = {}  # active per-user browser settings (
 browser_semaphore = asyncio.Semaphore(max(1, int(os.environ.get("BROWSER_CONCURRENCY", "1"))))
 running: set[str] = set()                  # users with an active run (one at a time)
 histories: dict[str, list] = {}            # user id -> conversation (memory only)
+AGENT_STATE_BACKEND = os.environ.get("AGENT_STATE_BACKEND", "memory").strip().lower()
+if AGENT_STATE_BACKEND not in {"memory", "postgres"}:
+    raise RuntimeError("AGENT_STATE_BACKEND must be memory or postgres")
+agent_state_store: AgentStateStore | None = None
+
+
+async def restore_agent_state(user: str) -> None:
+    if agent_state_store is None:
+        return
+    if user not in histories:
+        histories[user] = await agent_state_store.get(user, "history", [])
+    if user not in user_browser_configs:
+        config = await agent_state_store.get(user, "browser_config", None)
+        if isinstance(config, dict):
+            user_browser_configs[user] = normalize_config(config)
+
+
+async def persist_agent_history(user: str) -> None:
+    if agent_state_store is not None:
+        await agent_state_store.put(user, "history", histories.get(user, []))
+
+
+async def persist_browser_config(user: str, config: dict) -> None:
+    if agent_state_store is not None:
+        await agent_state_store.put(user, "browser_config", config)
 recent_goals: dict[str, deque] = {}        # user id -> timestamps of started goals
 _jwks_cache: dict | None = None
 model_cooldowns: dict[str, float] = {}
@@ -927,6 +953,7 @@ TASK_MAX_SECONDS = int(os.environ.get("TASK_MAX_SECONDS", "1800"))
 
 async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog: list):
     user = claims["sub"]
+    await restore_agent_state(user)
     hist = histories.setdefault(user, [])
     failed_models: set[str] = set()
     active_model: str | None = None
@@ -935,6 +962,7 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
         async def loop():
             nonlocal active_model
             hist.append({"role": "user", "content": goal})
+            await persist_agent_history(user)
             await sink.send_json({"type": "user", "text": goal})
             if is_affmine_inspection_request(goal):
                 args = {"action": "inspect"}
@@ -944,11 +972,13 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
                 final_text = format_affmine_inspection(result)
                 await sink.send_json({"type": "text", "text": final_text})
                 hist.append({"role": "assistant", "content": final_text})
+                await persist_agent_history(user)
                 return
             for _ in range(MAX_STEPS):
                 reply, active_model = await llm_with_failover(
                     [{"role": "system", "content": SYSTEM}] + hist, model, active_model, catalog, failed_models, sink)
                 hist.append(reply)
+                await persist_agent_history(user)
                 if reply.get("content"): await sink.send_json({"type": "text", "text": reply["content"]})
                 calls = reply.get("tool_calls") or []
                 if not calls: break
@@ -964,6 +994,7 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
                         result = await call_tool(claims, sink, tname, args)
                     await sink.send_json({"type": "result", "name": tname, "result": result[:2000]})
                     hist.append({"role": "tool", "tool_call_id": tc["id"], "content": result})
+                    await persist_agent_history(user)
         await asyncio.wait_for(loop(), timeout=TASK_MAX_SECONDS)
     except asyncio.CancelledError:
         await sink.send_json({"type": "error", "text": "task cancelled"})
@@ -977,6 +1008,12 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
         running.discard(user)
         await close_browser_session(user)
         trim(hist)
+        try:
+            await persist_agent_history(user)
+        except Exception:
+            # Preserve the task result; a failed durable write is visible in service logs.
+            import logging
+            logging.getLogger(__name__).exception("agent history persistence failed for user %s", user)
         sink.status = "done"
         sink.finished_at = time.time()
         await sink.send_json({"type": "done"})
@@ -1013,6 +1050,7 @@ async def ui_socket(ws: WebSocket):
     claims = await authenticate(ws, "ui")
     if not claims: return
     user = claims["sub"]
+    await restore_agent_state(user)
     dog = asyncio.create_task(watchdog(ws, claims))
     await ws.send_json({"type": "models", "items": await get_model_catalog(claims)})
     await ws.send_json({"type": "browser_catalog", "catalog": build_catalog(),
@@ -1052,6 +1090,7 @@ async def ui_socket(ws: WebSocket):
                 try:
                     selected = normalize_config(msg.get("config") or {})
                     user_browser_configs[user] = selected
+                    await persist_browser_config(user, selected)
                     await ws.send_json({"type": "browser_config_saved", "config": selected,
                                         "persistence": "connection memory; resets when Agent Service restarts"})
                 except ValueError as exc:
@@ -1151,6 +1190,13 @@ def mcp_protected_resource_metadata():
 
 @app.on_event("startup")
 async def _start_mcp_session_manager():
+    global agent_state_store
+    if AGENT_STATE_BACKEND == "postgres":
+        database_url = os.environ.get("DATABASE_URL", "").strip()
+        if not database_url:
+            raise RuntimeError("DATABASE_URL is required when AGENT_STATE_BACKEND=postgres")
+        agent_state_store = AgentStateStore(database_url)
+        await agent_state_store.connect()
     app.state.mcp_session_context = mcp.session_manager.run()
     await app.state.mcp_session_context.__aenter__()
 
@@ -1159,3 +1205,5 @@ async def _stop_mcp_session_manager():
     context = getattr(app.state, "mcp_session_context", None)
     if context is not None:
         await context.__aexit__(None, None, None)
+    if agent_state_store is not None:
+        await agent_state_store.close()
