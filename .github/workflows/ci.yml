@@ -162,8 +162,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install catalog test runner
-        run: python -m pip install pytest
+      - name: Install API test dependencies
+        run: |
+          python -m pip install -r platform/api-service/requirements.txt
+          python -m pip install pytest
       - name: Test provider catalogue and readiness metadata
         env:
           PYTHONPATH: platform/api-service
