@@ -7,7 +7,7 @@ import AdsterraBanner from '../components/AdsterraBanner'
 import AdsterraReferral from '../components/AdsterraReferral'
 import { AdsterraNativeBanner, AdsterraResponsiveBanner, AdsterraSmartlink, AdsterraTallBannerPair } from '../components/AdsterraAds'
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com'
+const PAYMENT_API_BASE = import.meta.env.VITE_PAYMENT_API_URL || 'https://payment-service.shopnoltd.dpdns.org'
 
 function Card({ service, admin = false }) {
   const internal = service.url.startsWith('/')
@@ -35,7 +35,7 @@ function PaymentAccounts() {
 
   useEffect(() => {
     let cancelled = false
-    fetch(`${API_BASE}/api/v1/payment-accounts/public`, { headers: { Accept: 'application/json' } })
+    fetch(`${PAYMENT_API_BASE}/api/v1/payment-accounts/public`, { headers: { Accept: 'application/json' } })
       .then(async (response) => {
         if (!response.ok) throw new Error(`payment account API returned HTTP ${response.status}`)
         return response.json()
