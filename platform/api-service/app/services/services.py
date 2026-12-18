@@ -1,6 +1,7 @@
 """Upstream service health checker."""
 
 import asyncio
+import os
 
 import httpx
 
