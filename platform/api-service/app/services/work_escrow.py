@@ -6,7 +6,7 @@ from decimal import Decimal
 import httpx
 from fastapi import HTTPException
 
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+PAYMENTS = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
 
 
 def _headers():
