@@ -13,7 +13,7 @@ export default defineConfig({
 
     proxy: {
       '/api': {
-        target: 'https://api.shopnoltd.dpdns.org',
+        target: 'https://shopnoltd.onrender.com',
         changeOrigin: true,
         secure: false,
       },
