@@ -1,5 +1,6 @@
 """Versioned REST facade that aggregates downstream services."""
 
+import asyncio
 import httpx
 import hmac
 import os
@@ -240,10 +241,36 @@ async def connections_overview(creds: HTTPAuthorizationCredentials = Depends(bea
     returns OAuth secrets or widens the downstream authorization scope.
     """
     token = await omnichannel_user_token(creds)
-    providers = await call("GET", f"{SOCIAL}/api/v1/omnichannel/providers", token)
-    connections = await call("GET", f"{SOCIAL}/api/v1/omnichannel/connections", token)
-    capabilities = await call("GET", f"{SOCIAL}/api/v1/omnichannel/capabilities", token)
-    return build_connections_overview(providers, connections, capabilities)
+    # Fetch each user-scoped section independently. A temporary failure in one
+    # social-service endpoint must not blank the entire Connections workspace.
+    requests = {
+        "providers": call("GET", f"{SOCIAL}/api/v1/omnichannel/providers", token),
+        "connections": call("GET", f"{SOCIAL}/api/v1/omnichannel/connections", token),
+        "capabilities": call("GET", f"{SOCIAL}/api/v1/omnichannel/capabilities", token),
+    }
+    results = await asyncio.gather(*requests.values(), return_exceptions=True)
+    payload = {}
+    component_status = {}
+    for name, result in zip(requests, results):
+        if isinstance(result, HTTPException) and result.status_code in {401, 403}:
+            # Never turn an authorization failure into a successful partial
+            # response; doing so could hide revoked or mismatched user access.
+            raise result
+        if isinstance(result, Exception):
+            payload[name] = []
+            component_status[name] = "unavailable"
+        else:
+            payload[name] = result
+            component_status[name] = "available"
+
+    overview = build_connections_overview(
+        payload["providers"], payload["connections"], payload["capabilities"]
+    )
+    overview["health"] = {
+        "status": "healthy" if all(v == "available" for v in component_status.values()) else "degraded",
+        "components": component_status,
+    }
+    return overview
 
 
 @router.get("/omnichannel/oauth/authorize-url/{provider}/{platform}")
