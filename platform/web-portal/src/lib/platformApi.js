@@ -7,7 +7,7 @@ const API_BASE = (
   import.meta.env.VITE_API_BASE
   || import.meta.env.VITE_API_BASE_URL
   || import.meta.env.VITE_API_URL
-  || 'https://api.shopnoltd.dpdns.org'
+  || 'https://shopnoltd.onrender.com'
 ).replace(/\/+$/, '')
 const STORAGE_PUBLIC_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
 
