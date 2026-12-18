@@ -5,6 +5,8 @@ AI service topology remain server-side; the user's Keycloak bearer token is
 forwarded to the owning AI service for its normal authorization checks.
 """
 
+import os
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -13,7 +15,12 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-AI = "http://ai-platform.shopno-platform.svc.cluster.local:80"
+# Keep the existing in-cluster target as the default for backward compatibility.
+# Cloud deployments can point this proxy at a publicly reachable AI service.
+AI = os.getenv(
+    "AI_PLATFORM_URL",
+    "http://ai-platform.shopno-platform.svc.cluster.local:80",
+).rstrip("/")
 
 
 async def raw_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
