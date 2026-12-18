@@ -169,6 +169,7 @@ jobs:
       - name: Test provider catalogue and readiness metadata
         env:
           PYTHONPATH: platform/api-service:shared/libraries/python
+          DATABASE_URL: postgresql+asyncpg://shopnoltd:ci-only@127.0.0.1:5432/shopnoltd_test
         run: python -m pytest platform/api-service/tests/test_integration_catalog.py platform/api-service/tests/test_connections_overview.py -q
 
   test-render-api-health-readiness:
