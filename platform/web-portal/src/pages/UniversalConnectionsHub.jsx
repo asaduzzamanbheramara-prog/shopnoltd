@@ -57,7 +57,7 @@ export default function UniversalConnectionsHub() {
           <h2 style={{ fontSize: 17, margin: 0 }}>Live account connection summary</h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span role="status" style={{ color: overview ? '#047857' : overviewError ? '#b45309' : '#64748b', fontSize: 12 }}>
-              {overview ? 'Account-scoped data loaded' : overviewError ? 'Summary unavailable' : 'Loading account summary…'}
+              {overview ? (overview.health?.status === 'degraded' ? 'Partially loaded · some services unavailable' : 'Account-scoped data loaded') : overviewError ? 'Summary unavailable' : 'Loading account summary…'}
             </span>
             <button type="button" style={action} onClick={refreshOverview} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh status'}</button>
           </div>
@@ -75,6 +75,10 @@ export default function UniversalConnectionsHub() {
         </div> : <p style={{ margin: '9px 0 0', color: '#64748b', fontSize: 13 }}>{overviewError || 'Reading this account’s provider and connection metadata.'}</p>}
         {overviewError && <p role="alert" style={{ margin: '10px 0 0', color: '#b45309', fontSize: 12 }}>{overviewError} Showing the last successfully loaded summary.</p>}
         {overview && <p style={{ margin: '10px 0 0', color: '#64748b', fontSize: 12, lineHeight: 1.5 }}>“Configured” means provider credentials/settings are present. It does not mean a live API health test has passed. Connected account counts are based on account records marked connected.</p>}
+        {overview?.health?.status === 'degraded' && <div role="status" style={{ marginTop: 10, padding: 11, borderRadius: 9, background: '#fffbeb', color: '#92400e', fontSize: 13 }}>
+          Some connection data sources are temporarily unavailable. Available sections are shown below; refresh to retry unavailable sections.
+          {Object.entries(overview.health.components || {}).filter(([, status]) => status !== 'available').map(([name]) => <span key={name}> {name} unavailable.</span>)}
+        </div>}
       </section>
       {overview && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 12, marginBottom: 16 }}>
         <section style={card}>
