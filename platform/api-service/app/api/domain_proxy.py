@@ -1,5 +1,6 @@
 """Unified browser facade for paid domain operations."""
 
+import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -8,7 +9,7 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-DOMAIN = "http://domain-service.shopno-platform.svc.cluster.local:80"
+DOMAIN = os.getenv("DOMAIN_SERVICE_URL", "http://domain-service.shopno-platform.svc.cluster.local:80").rstrip("/")
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
