@@ -1,5 +1,6 @@
 """Unified-API facade for public and admin payment-account registry."""
 
+import os
 import httpx
 from app.core.security import verify_token
 from fastapi import APIRouter, Depends, HTTPException
@@ -7,7 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 router = APIRouter()
 bearer = HTTPBearer()
-PAYMENT = "http://payment-service.shopno-payments.svc.cluster.local:80"
+PAYMENT = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)):

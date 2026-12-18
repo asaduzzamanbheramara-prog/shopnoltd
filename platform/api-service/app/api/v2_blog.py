@@ -1,5 +1,6 @@
 """Unified blog facade. Browser clients stay on the Shopnoltd API origin."""
 
+import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -8,7 +9,7 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
+SOCIAL = os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/")
 
 
 async def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):

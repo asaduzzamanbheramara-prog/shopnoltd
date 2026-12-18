@@ -1,12 +1,13 @@
 """Authenticated blog collection routes kept ahead of public slug routing."""
 
+import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
+SOCIAL = os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/")
 
 
 async def current_token(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):

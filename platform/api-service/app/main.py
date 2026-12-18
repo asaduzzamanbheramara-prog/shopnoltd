@@ -7,7 +7,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import generate_latest
-from shopno_core.database.redis import redis_client
+import redis.asyncio as redis
 from shopno_core.database.dependencies import wait_for_dependencies
 from sqlalchemy import text
 from starlette.responses import Response
@@ -22,11 +22,19 @@ from app.models.service_order import ServiceOrder, ServiceOrderEvent  # noqa: F4
 from app.models.affiliate import AffiliateOffer, AffiliateClick, AffiliateConversion, AffiliateSandboxConversion, AdGemPostbackEvent  # noqa: F401
 
 log = structlog.get_logger()
+redis_client = redis.from_url(settings.redis_url, decode_responses=True)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async def _check_database():
+        # Cloud cutovers may use a pre-migrated, least-privilege database role.
+        # In that mode the API must never attempt schema or data changes at startup.
+        if not settings.auto_migrate_database:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            log.info("api-service.database_migrations_skipped")
+            return
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
             # Idempotent compatibility migration for the reference image added to works.

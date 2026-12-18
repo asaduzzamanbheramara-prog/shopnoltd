@@ -28,8 +28,8 @@ from app.models.affiliate import AdGemPostbackEvent, AffiliateClick, AffiliateCo
 
 router = APIRouter(prefix="/affiliate", tags=["affiliate"])
 bearer = HTTPBearer()
-EXCHANGE_URL = "http://exchange-service.shopno-payments.svc.cluster.local:80"
-PAYMENT_URL = "http://payment-service.shopno-payments.svc.cluster.local:80"
+EXCHANGE_URL = os.getenv("EXCHANGE_SERVICE_URL", "http://exchange-service.shopno-payments.svc.cluster.local:80").rstrip("/")
+PAYMENT_URL = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
 
 
 async def db():

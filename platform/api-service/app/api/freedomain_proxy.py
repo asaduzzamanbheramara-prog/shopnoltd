@@ -1,5 +1,6 @@
 """Unified browser facade for free Shopnoltd tenant domains."""
 
+import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -8,7 +9,7 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-FREE_DOMAIN = "http://freedomain-service.shopno-platform.svc.cluster.local:80"
+FREE_DOMAIN = os.getenv("FREE_DOMAIN_SERVICE_URL", "http://freedomain-service.shopno-platform.svc.cluster.local:80").rstrip("/")
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:

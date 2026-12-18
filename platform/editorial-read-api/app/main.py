@@ -100,11 +100,34 @@ async def healthz():
 
 @app.get("/readyz", include_in_schema=False)
 async def readyz(request: Request):
+    # Do not report ready merely because PostgreSQL accepts connections. The
+    # candidate origin is useful only when the exact, read-only editorial
+    # schema it serves is present. This is a read-only metadata check.
+    required_columns = [
+        "id", "title", "slug", "excerpt", "content", "cover_image",
+        "status", "published_at", "created_at", "updated_at",
+    ]
     try:
         async with request.app.state.pool.acquire() as connection:
-            await connection.fetchval("SELECT 1")
+            compatible = await connection.fetchval(
+                """
+                SELECT
+                    to_regclass('public.blog_posts') IS NOT NULL
+                    AND (
+                        SELECT count(*) = 10
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'blog_posts'
+                          AND column_name = ANY($1::text[])
+                    )
+                    AND current_setting('transaction_read_only') = 'on'
+                """,
+                required_columns,
+            )
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Editorial database unavailable") from exc
+    if not compatible:
+        raise HTTPException(status_code=503, detail="Editorial database schema is not compatible")
     return {"status": "ready"}
 
 

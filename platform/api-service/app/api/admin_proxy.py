@@ -5,6 +5,7 @@ operations without creating a generic cross-service SQL interface or bypassing
 service authorization.
 """
 
+import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -13,9 +14,9 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-PAYMENT = "http://payment-service.shopno-payments.svc.cluster.local:80"
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
-OAUTH = "http://oauth-service.shopno-identity.svc.cluster.local:80"
+PAYMENT = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
+SOCIAL = os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+OAUTH = os.getenv("OAUTH_SERVICE_URL", "http://oauth-service.shopno-identity.svc.cluster.local:80").rstrip("/")
 
 
 async def current_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:

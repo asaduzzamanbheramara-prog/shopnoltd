@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import os
 from app.models.referral import (
     Referral,
     ReferralCode,
@@ -16,7 +17,7 @@ from app.models.referral import (
 
 ADMIN_OFFICE_ALIAS = "admin_office"
 
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+PAYMENTS = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
 
 
 async def resolve_referrer_recipient(s: AsyncSession, referrer_id: str, tenant_id: str) -> str:

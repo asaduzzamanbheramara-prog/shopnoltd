@@ -1,5 +1,6 @@
 """Unified marketplace/social facade. Keeps the browser on one API origin."""
 
+import os
 from datetime import datetime
 from decimal import Decimal
 import hashlib
@@ -20,8 +21,8 @@ from app.core.currencies import SUPPORTED_CURRENCIES
 
 router = APIRouter()
 bearer = HTTPBearer()
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+SOCIAL = os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+PAYMENTS = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
 
 TASK_TYPES = {
     "simple", "job", "follow", "like", "comment", "share", "view", "visit",

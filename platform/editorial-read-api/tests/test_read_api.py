@@ -22,6 +22,7 @@ class FakePool:
             "updated_at": datetime(2026, 1, 2, tzinfo=timezone.utc),
         }]
         self.calls = []
+        self.schema_compatible = True
 
     def acquire(self):
         return self
@@ -47,6 +48,8 @@ class FakePool:
         self.calls.append((query, args))
         if query.strip() == "SELECT 1":
             return 1
+        if "to_regclass('public.blog_posts')" in query:
+            return self.schema_compatible
         return args == ("published-article",)
 
 
@@ -122,6 +125,13 @@ def test_head_detail_checks_published_visibility(client):
 def test_health_and_readiness(client):
     assert client.get("/healthz").json() == {"status": "ok"}
     assert client.get("/readyz").json() == {"status": "ready"}
+
+
+def test_readiness_rejects_incompatible_editorial_schema(client):
+    app.state.pool.schema_compatible = False
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Editorial database schema is not compatible"}
 
 
 def test_docs_and_openapi_are_disabled(client):
