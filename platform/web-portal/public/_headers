@@ -1,0 +1,4 @@
+/agent-code-runner.worker.js
+  Content-Security-Policy: default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; img-src 'none'; media-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'
+  X-Content-Type-Options: nosniff
+  Cache-Control: no-store
