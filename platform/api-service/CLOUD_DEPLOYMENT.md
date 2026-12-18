@@ -9,7 +9,8 @@ Set these values in the Render service environment (never commit their values):
 
 - `DATABASE_URL`: Neon PostgreSQL connection string using the async SQLAlchemy driver expected by this service. Use a dedicated least-privilege runtime role; do not use an owner/admin role.
 - `REDIS_URL`: reachable Redis-compatible endpoint. The application now constructs its Redis client from this setting. The default remains the in-cluster address for existing Kubernetes deployments, so a cloud deployment MUST override it.
-- `AUTO_MIGRATE_DATABASE=false`: only after a reviewed, versioned migration has been applied and schema compatibility has been verified. With this setting disabled, startup performs a connection check only and does not run the startup DDL/DML block.
+- `CLOUD_RUNTIME=true`: required on Render/cloud deployments. Startup fails closed if automatic migrations are still enabled.
+- `AUTO_MIGRATE_DATABASE=false`: required with `CLOUD_RUNTIME=true`, and only after a reviewed, versioned migration has been applied and schema compatibility has been verified. With this setting disabled, startup performs a connection check only and does not run the startup DDL/DML block.
 - `KEYCLOAK_ISSUER` and `KEYCLOAK_AUDIENCE`: set only to the verified production identity configuration.
 - `CORS_ORIGINS`: exact additional origins if needed; Shopnoltd HTTPS subdomains are covered by the configured origin regex.
 
