@@ -27,6 +27,13 @@ log = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async def _check_database():
+        # Cloud cutovers may use a pre-migrated, least-privilege database role.
+        # In that mode the API must never attempt schema or data changes at startup.
+        if not settings.auto_migrate_database:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            log.info("api-service.database_migrations_skipped")
+            return
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
             # Idempotent compatibility migration for the reference image added to works.
