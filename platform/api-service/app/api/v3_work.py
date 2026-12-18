@@ -1,5 +1,6 @@
 """Server-authoritative Work Evidence/Time Tracking API."""
 import hashlib
+import os
 import json
 from datetime import datetime
 from decimal import Decimal
@@ -20,7 +21,7 @@ from app.services.work_escrow import reserve_work_budget, payout_work_escrow
 
 router = APIRouter(prefix="/work")
 bearer = HTTPBearer()
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+PAYMENTS = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
 
 
 async def db():
