@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 
 KEYCLOAK_URL = os.environ.get("KEYCLOAK_URL", "http://keycloak.shopno-identity.svc.cluster.local").rstrip("/")
+KEYCLOAK_HEALTH_URL = os.environ.get("KEYCLOAK_HEALTH_URL", "http://keycloak.shopno-identity.svc.cluster.local:9000/health/ready").strip()
 REALM = os.environ.get("KEYCLOAK_REALM", "shopnoltd")
 ADMIN_USER = os.environ.get("KEYCLOAK_ADMIN_USER", "shopnoltd-admin")
 ADMIN_PASSWORD = os.environ.get("KEYCLOAK_ADMIN_PASSWORD")
@@ -155,6 +156,35 @@ def request(method, path, token=None, body=None, form=False):
         reason = getattr(exc, "reason", exc)
         print(f"[WARN] Keycloak request {method} {path} failed: {type(reason).__name__}: {reason}", file=sys.stderr, flush=True)
         return None, None
+
+
+def wait_for_keycloak_ready(retry_attempts=60, poll_seconds=3):
+    """Wait for Keycloak's management readiness endpoint before using its admin API."""
+    if retry_attempts < 1:
+        raise ValueError("retry_attempts must be at least 1")
+    last_error = "no response"
+    for attempt in range(1, retry_attempts + 1):
+        try:
+            with urllib.request.urlopen(KEYCLOAK_HEALTH_URL, timeout=5) as response:
+                if response.status == 200:
+                    print("[OK] Keycloak readiness endpoint is healthy", flush=True)
+                    return
+                last_error = f"HTTP {response.status}"
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            last_error = f"{type(reason).__name__}: {reason}"
+        if attempt == 1 or attempt % 5 == 0:
+            print(
+                f"[INFO] waiting for Keycloak readiness ({attempt}/{retry_attempts}): {last_error}",
+                file=sys.stderr,
+                flush=True,
+            )
+        if attempt < retry_attempts:
+            time.sleep(poll_seconds)
+    raise RuntimeError(
+        f"Keycloak did not become ready at the management health endpoint "
+        f"after {retry_attempts} checks ({last_error})"
+    )
 
 
 def get_admin_token():
@@ -472,6 +502,12 @@ def sync_social_providers(token):
 
 
 def main():
+    try:
+        wait_for_keycloak_ready()
+    except Exception as exc:
+        print(f"[FAIL] Keycloak readiness preflight failed: {exc}", file=sys.stderr, flush=True)
+        sys.exit(1)
+
     last_error = None
     max_attempts = 8
     for attempt in range(1, max_attempts + 1):
