@@ -252,6 +252,10 @@ async def connections_overview(creds: HTTPAuthorizationCredentials = Depends(bea
     payload = {}
     component_status = {}
     for name, result in zip(requests, results):
+        if isinstance(result, HTTPException) and result.status_code in {401, 403}:
+            # Never turn an authorization failure into a successful partial
+            # response; doing so could hide revoked or mismatched user access.
+            raise result
         if isinstance(result, Exception):
             payload[name] = []
             component_status[name] = "unavailable"
