@@ -23,7 +23,7 @@ import {
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_PLATFORM_API_URL ||
-  'https://api.shopnoltd.dpdns.org'
+  'https://shopnoltd.onrender.com'
 
 const INFRA_API =
   import.meta.env.VITE_ADMIN_INFRASTRUCTURE_URL ||
