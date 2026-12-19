@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import ProfileVideoGallery from './ProfileVideoGallery'
 
-const API_BASE = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
+const API_BASE = (import.meta.env.VITE_STORAGE_API_URL || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\\/+$/, '')
 
 function setMeta(name, content, property = false) {
   const selector = property ? 'meta[property="' + name + '"]' : 'meta[name="' + name + '"]'
