@@ -22,7 +22,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: ad-service
-        image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ad-service:0c5fd93eb5f90125f682c7ed6e80b6dc4a12b94d
+        image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ad-service:88ab1b2a0025a5d48d6b94299a6b8bf0b9d8f7c9
         imagePullPolicy: IfNotPresent
         env:
         - name: DATABASE_URL
