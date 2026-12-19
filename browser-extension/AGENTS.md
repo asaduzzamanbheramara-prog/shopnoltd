@@ -29,10 +29,10 @@ These rules apply to every change under `browser-extension/`. Read the Chrome Ex
 - Parse and validate `manifest.json` as Manifest V3.
 - Run the repository's browser extension and browser-session contract tests without weakening or deleting assertions.
 - Test install, reload, service-worker restart, reconnect, disconnect, expired/revoked grant, cross-user denial, site-permission denial, tab attach/detach, and each supported browser action in Chrome and Edge.
-- Verify the website-to-extension account-linking handshake end-to-end. It is currently disabled; do not represent manual token entry or presence heartbeat as a working account link.
+- Verify the website-to-extension account-linking handshake end-to-end, including grant expiry, atomic redemption, replay/cross-user denial, and disconnect. Do not represent a connection as ready until authenticated WebSocket status is confirmed.
 - Verify the WebSocket endpoint and server extension allowlist against the deployed Agent service before release.
 - Publish a signed/reviewed store package before presenting a native “Add to Chrome” or “Get” store button. A website cannot silently install an unpacked extension.
 
 ## Current known state
 
-The separate Browser Session Connector is presence/heartbeat only. The Shopno Agent extension contains tab automation code, but website-to-extension account-token handoff is explicitly disabled pending a secure one-time grant protocol. The UI must disclose this until that protocol and end-to-end tests are complete.
+The separate Browser Session Connector is presence/heartbeat only. The Shopno Agent extension uses a 60-second, single-use, owner-bound grant minted by the signed-in portal and atomically redeemed by the Agent service over WebSocket. The long-lived account token is never sent to the extension. Chrome/Edge live end-to-end validation is still required before describing the whole install-and-control path as production verified.
