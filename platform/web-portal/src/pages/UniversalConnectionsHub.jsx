@@ -154,6 +154,22 @@ export default function UniversalConnectionsHub() {
       </div>
       <p style={{ color: '#64748b', fontSize: 13 }}>The extension requests site access at runtime and should receive only the minimum permissions needed. Review each browser permission prompt before granting it.</p>
       <button type="button" style={action} onClick={() => setTab('devices')}>Continue to device enrollment</button>
+      <hr style={{ border: 0, borderTop: '1px solid #e2e8f0', margin: '20px 0' }}/>
+      <h3 style={{ margin: '0 0 8px' }}>Connect a browser profile now (presence only)</h3>
+      <p style={{ color: '#475569', lineHeight: 1.6 }}>The separately supported Browser Session Connector can be installed and paired today. It securely registers this browser profile and reports online presence; it does not control tabs or read page content.</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, margin: '12px 0' }}>
+        <a style={action} href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/platform/remote-device/browser-extension" target="_blank" rel="noreferrer">Get Browser Session Connector source <ExternalLink size={14}/></a>
+        <Link style={action} to="/devices">Open My Devices to create pairing code <ExternalLink size={14}/></Link>
+      </div>
+      <ol style={{ color: '#334155', lineHeight: 1.8, paddingLeft: 22 }}>
+        <li>In My Devices, register a <b>Browser profile</b>, then choose <b>Pair Browser Extension</b> on that profile and keep the one-time code private.</li>
+        <li>Download the repository ZIP and extract it. In Chrome or Edge, open the browser's extensions page, enable Developer mode, choose Load unpacked, and select <code>platform/remote-device/browser-extension</code>.</li>
+        <li>Open the Browser Session Connector popup, enter the Browser Profile Device ID and one-time pairing code, then choose Pair.</li>
+        <li>Return to My Devices and refresh. Confirm <b>Browser connected</b>. You can revoke the session from that device card.</li>
+      </ol>
+      <div role="status" style={{ padding: 12, borderRadius: 9, background: '#f0fdf4', color: '#166534', fontSize: 13, lineHeight: 1.6 }}>
+        <b>Available now:</b> one-time owner-created pairing, device-bound session token, heartbeat, expiry, and server-side revocation are implemented for browser-profile presence. <b>Not included:</b> tab reading, clicking, typing, screenshots, or remote browser control. Those remain a separate Shopno Agent capability and must not be represented as connected until its authenticated extension handshake is implemented and tested.
+      </div>
     </section>}
 
     {tab === 'devices' && <Devices />}
