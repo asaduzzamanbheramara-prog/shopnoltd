@@ -5,10 +5,11 @@ on:
     branches:
       - main
       - "feat/**"
-      - "fix/mcp-readonly-scope-hardening"
+      - "fix/**"
   pull_request:
     branches:
       - main
+      - "ops/cloud-ai-platform-endpoint-20261219"
   workflow_dispatch:
 
 permissions:
@@ -92,6 +93,23 @@ jobs:
         run: python -m pytest -q platform/editorial-read-api/tests
       - name: Build isolated editorial API container
         run: docker build -t shopnoltd-editorial-read-api:ci platform/editorial-read-api
+
+  cloud-runtime-dependency-tests:
+    name: Cloud API dependency isolation tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install API service test dependencies
+        run: |
+          python -m pip install -r platform/api-service/requirements.txt pytest
+          python -m pip install -e shared/libraries/python/shopno_core
+      - name: Test cloud runtime rejects PC-1 and Kubernetes dependencies
+        env:
+          PYTHONPATH: platform/api-service
+        run: python -m pytest -q platform/api-service/tests/test_cloud_runtime_dependencies.py
 
   python-syntax:
     name: Python syntax validation
