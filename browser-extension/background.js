@@ -11,7 +11,7 @@ let authed = false;
 let keepAlive = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
-let authToken = null;
+let authGrant = null;
 let manualDisconnect = true;
 let connectionGeneration = 0;
 
@@ -40,21 +40,19 @@ async function log(entry) {
 
 // ---------- connection ----------
 function scheduleReconnect() {
-  if (manualDisconnect || !authToken || reconnectTimer) return;
+  if (manualDisconnect || !authGrant || reconnectTimer) return;
   const delay = Math.min(30000, 1000 * (2 ** Math.min(reconnectAttempt, 5)));
   reconnectAttempt += 1;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    connect(authToken);
+    connect(authGrant);
   }, delay);
 }
 
-function connect(token) {
-  if (typeof token === "string" && token.trim()) {
-    authToken = token.trim();
-    // Keep the bearer token in memory only; an MV3 worker restart requires an explicit reconnect.
-  }
-  if (!authToken) return;
+function connect(grant) {
+  if (typeof grant !== "string" || grant.length < 40 || grant.length > 64) return;
+  authGrant = grant;
+  // Grants are single-use and memory-only. Reconnect requires a fresh owner-authorized grant.
   manualDisconnect = false;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
@@ -68,7 +66,7 @@ function connect(token) {
   const socket = new WebSocket(AGENT_WS);
   ws = socket;
   socket.onopen = () => {
-    if (ws === socket) socket.send(JSON.stringify({ type: "auth", token: authToken }));
+    if (ws === socket) socket.send(JSON.stringify({ type: "auth", grant: authGrant }));
   };
   socket.onmessage = async (e) => {
     if (ws !== socket) return;
@@ -91,10 +89,10 @@ function connect(token) {
     if (keepAlive) clearInterval(keepAlive);
     keepAlive = null;
     if (event.code === 4401 || event.code === 4403) {
-      authToken = null;
+      authGrant = null;
       return;
     }
-    scheduleReconnect();
+    authGrant = null; // A redeemed grant cannot be replayed; reconnect from the signed-in workspace.
   };
   socket.onerror = () => {};
   keepAlive = setInterval(() => {
@@ -313,16 +311,14 @@ async function run(cmd) {
   }
 }
 
-// ---------- messages from the popup only ----------
+// ---------- messages from the extension popup only ----------
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
-  if (m.type === "connect") { connect(m.token); reply({ status: "connecting" }); }
-  else if (m.type === "disconnect") {
+  if (m.type === "disconnect") {
     manualDisconnect = true;
-    authToken = null;
+    authGrant = null;
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = null;
-    chrome.storage.session.remove("agentAuthToken");
     const socket = ws;
     ws = null;
     authed = false;
@@ -330,18 +326,43 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     keepAlive = null;
     if (socket) socket.close();
     reply({ status: "disconnected" });
-  }
-  else if (m.type === "status") reply({ status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected") });
-  else if (m.type === "attach") {   // popup: let the agent work in the tab you are looking at
-    chrome.tabs.query({ active: true, currentWindow: true }).then(async ([t]) => {
-      if (t) await addAgentTab(t.id);
-      reply({ attached: t ? t.id : null });
+  } else if (m.type === "status") {
+    reply({ status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected") });
+  } else if (m.type === "attach") {
+    chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+      if (tab) await addAgentTab(tab.id);
+      reply({ attached: tab ? tab.id : null });
     });
     return true;
+  } else if (m.type === "log") {
+    chrome.storage.local.get("log").then((result) => reply({ log: result.log || [] }));
+    return true;
   }
-  else if (m.type === "log") chrome.storage.local.get("log").then((r) => reply({ log: r.log || [] })), true;
   return true;
 });
 
-
-// Website-to-extension token handoff is disabled until the one-time, owner-bound grant protocol is implemented.
+// ---------- signed-in Shopnoltd website -> extension one-time grant bridge ----------
+chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
+  let origin = "";
+  try { origin = new URL(sender.url || "").origin; } catch {}
+  if (origin !== "https://shopnoltd.dpdns.org") {
+    reply({ ok: false, error: "Untrusted website origin." });
+    return false;
+  }
+  if (message?.type !== "connect_with_grant" || typeof message.grant !== "string") {
+    reply({ ok: false, error: "Unsupported connection request." });
+    return false;
+  }
+  if (message.grant.length < 40 || message.grant.length > 64) {
+    reply({ ok: false, error: "Invalid one-time connection grant." });
+    return false;
+  }
+  try {
+    manualDisconnect = false;
+    connect(message.grant);
+    reply({ ok: true, status: "connecting" });
+  } catch {
+    reply({ ok: false, error: "Could not start the authenticated connection." });
+  }
+  return false;
+});
