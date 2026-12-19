@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
 
+# Keep the Pages deployment serialized to prevent overlapping production uploads.
 concurrency:
   group: shopnoltd-content-site-production
   cancel-in-progress: false
