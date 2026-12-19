@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, Download, Film, Loader2, Plus, Trash2, Upload, XCircle } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API_BASE = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
+const API_BASE = (import.meta.env.VITE_STORAGE_API_URL || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\\/+$/, '')
 const PROFILES = [
   { slug: 'data-management', label: 'Data Management & Research' },
   { slug: 'interior-business', label: 'Business & Interior Design' },
