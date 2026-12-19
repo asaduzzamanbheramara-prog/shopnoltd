@@ -49,6 +49,8 @@ def test_cloud_runtime_rejects_missing_downstream_urls(monkeypatch):
     [
         "http://localhost:8080",
         "http://127.0.0.1:8080",
+        "http://192.168.1.20:8080",
+        "https://api.shopnoltd.dpdns.org",
         "http://payments.default.svc.cluster.local:8080",
     ],
 )
