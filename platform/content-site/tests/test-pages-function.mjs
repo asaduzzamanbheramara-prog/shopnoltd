@@ -32,7 +32,7 @@ const getResponse = await onRequest({ request: getRequest });
 assert.equal(getResponse.status, 200);
 assert.equal(await getResponse.text(), '{"items":[]}');
 assert.equal(calls.length, 1);
-assert.equal(calls[0].url, "https://api.shopnoltd.dpdns.org/api/v2/blog/hello?limit=5");
+assert.equal(calls[0].url, "https://social.shopnoltd.dpdns.org/api/v1/blog/hello?limit=5");
 assert.equal(calls[0].options.method, "GET");
 assert.equal(calls[0].options.headers.get("accept"), "application/json");
 assert.equal(calls[0].options.headers.get("accept-language"), "en-US");
@@ -42,26 +42,34 @@ assert.equal(calls[0].options.headers.has("cookie"), false);
 assert.equal(getResponse.headers.has("set-cookie"), false);
 assert.equal(getResponse.headers.get("x-content-type-options"), "nosniff");
 
+const listResponse = await onRequest({
+  request: new Request("https://preview.example/api/v2/blog?category=General"),
+});
+assert.equal(listResponse.status, 200);
+assert.equal(calls.length, 2);
+assert.equal(calls[1].url, "https://social.shopnoltd.dpdns.org/api/v1/blog?category=General");
+
 const postResponse = await onRequest({
   request: new Request("https://preview.example/api/v2/blog", { method: "POST" }),
 });
 assert.equal(postResponse.status, 405);
 assert.equal(postResponse.headers.get("allow"), "GET, HEAD");
-assert.equal(calls.length, 1);
+assert.equal(calls.length, 2);
 
 const invalidPathResponse = await onRequest({
   request: new Request("https://preview.example/api/v2/blogger"),
 });
 assert.equal(invalidPathResponse.status, 404);
-assert.equal(calls.length, 1);
+assert.equal(calls.length, 2);
 
 const headResponse = await onRequest({
   request: new Request("https://preview.example/api/v2/blog", { method: "HEAD" }),
 });
 assert.equal(headResponse.status, 200);
 assert.equal(headResponse.body, null);
-assert.equal(calls.length, 2);
-assert.equal(calls[1].options.method, "HEAD");
+assert.equal(calls.length, 3);
+assert.equal(calls[2].url, "https://social.shopnoltd.dpdns.org/api/v1/blog");
+assert.equal(calls[2].options.method, "HEAD");
 
 globalThis.fetch = async () => { throw new Error("simulated upstream outage"); };
 const failedResponse = await onRequest({
