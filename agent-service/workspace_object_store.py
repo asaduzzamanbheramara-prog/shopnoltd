@@ -6,6 +6,7 @@ import re
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 
 
 class WorkspaceObjectStore:
@@ -64,7 +65,7 @@ class WorkspaceObjectStore:
         try:
             response = self.client.head_object(Bucket=self.bucket, Key=key)
             return int(response.get("ContentLength", 0))
-        except self.client.exceptions.ClientError as exc:
+        except ClientError as exc:
             code = str(exc.response.get("Error", {}).get("Code", ""))
             if code in {"404", "NoSuchKey", "NotFound"}:
                 return 0
