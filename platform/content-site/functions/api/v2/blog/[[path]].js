@@ -1,5 +1,6 @@
-const UPSTREAM = "https://api.shopnoltd.dpdns.org";
+const UPSTREAM = "https://social.shopnoltd.dpdns.org";
 const BLOG_PREFIX = "/api/v2/blog";
+const UPSTREAM_BLOG_PREFIX = "/api/v1/blog";
 
 function methodNotAllowed() {
   return new Response("Method Not Allowed", {
@@ -19,8 +20,8 @@ export async function onRequest(context) {
     return new Response("Not Found", { status: 404 });
   }
 
-  // Forward only public representation preferences. Never forward browser
-  // credentials, cookies, origin, or arbitrary client-supplied headers.
+  // The social-service's published-blog GET facade is public and read-only.
+  // Forward only representation preferences; never forward credentials/cookies.
   const headers = new Headers({ "X-Forwarded-Proto": "https" });
   for (const name of ["accept", "accept-language"]) {
     const value = request.headers.get(name);
@@ -28,7 +29,7 @@ export async function onRequest(context) {
   }
 
   const upstreamUrl = new URL(UPSTREAM);
-  upstreamUrl.pathname = incoming.pathname;
+  upstreamUrl.pathname = UPSTREAM_BLOG_PREFIX + incoming.pathname.slice(BLOG_PREFIX.length);
   upstreamUrl.search = incoming.search;
 
   try {
