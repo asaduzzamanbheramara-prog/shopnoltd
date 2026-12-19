@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Decrypt Agent key and update existing Render service
+      - name: Issue a restricted Agent virtual key and update Render
         shell: bash
         env:
           RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
@@ -50,7 +50,7 @@ jobs:
             -pass env:BACKUP_ENCRYPTION_KEY
 
           python3 - "$RUNNER_TEMP/kubernetes-secrets.json" <<'PY'
-          import base64, hashlib, hmac, json, os, sys, urllib.request, urllib.error
+          import base64, json, os, sys, urllib.request, urllib.error
 
           with open(sys.argv[1], encoding="utf-8") as stream:
               export = json.load(stream)
@@ -70,54 +70,81 @@ jobs:
               value = base64.b64decode(encoded, validate=True)
               if not value:
                   raise SystemExit(f"Backup key is empty: {namespace}/{name}:{key}")
-              return value
+              return value.decode("utf-8")
 
-          # This dedicated Agent secret is intentionally distinct from the LiteLLM proxy master key.
-          agent_key = secret("shopno-apps", "agent-service-litellm-key", "LITELLM_MASTER_KEY")
+          # The backup currently contains the proxy master key in both historical Secret objects.
+          # Use it only to mint a new, budget-limited LiteLLM virtual key; never send it to Render.
           proxy_master = secret("shopno-ai", "litellm-provider-keys", "LITELLM_MASTER_KEY")
-          if hmac.compare_digest(hashlib.sha256(agent_key).digest(), hashlib.sha256(proxy_master).digest()):
-              raise SystemExit("Safety stop: Agent secret equals the LiteLLM proxy master key; nothing was changed.")
-          if len(agent_key) < 20:
-              raise SystemExit("Safety stop: Agent virtual key is unexpectedly short; nothing was changed.")
+          if len(proxy_master) < 20:
+              raise SystemExit("Safety stop: LiteLLM proxy master key is unexpectedly short.")
 
-          token = os.environ["RENDER_API_TOKEN"]
-          service = "srv-d5lpqhbe5dus73e0f120"
+          base = "https://openai.shopnoltd.dpdns.org"
           headers = {
-              "Authorization": "Bearer " + token,
+              "Authorization": "Bearer " + proxy_master,
               "Accept": "application/json",
               "Content-Type": "application/json",
           }
 
-          def request(method, url, payload=None):
+          def request(method, url, payload=None, auth_headers=None):
               data = json.dumps(payload).encode() if payload is not None else None
-              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              req = urllib.request.Request(url, data=data, headers=auth_headers or headers, method=method)
               try:
-                  with urllib.request.urlopen(req, timeout=30) as response:
+                  with urllib.request.urlopen(req, timeout=40) as response:
                       raw = response.read()
                       return json.loads(raw) if raw else {}
               except urllib.error.HTTPError as error:
-                  body = error.read(2000).decode("utf-8", "replace")
-                  print(f"Render API {method} failed: HTTP {error.code}; {body}")
+                  body = error.read(1000).decode("utf-8", "replace")
+                  print(f"LiteLLM/Render API {method} failed: HTTP {error.code}; {body}")
                   raise SystemExit(1)
 
-          # Update only LITELLM_KEY; do not replace any other service environment variables.
+          catalog = request("GET", base + "/v1/models")
+          model_ids = sorted({
+              item.get("id") for item in catalog.get("data", [])
+              if isinstance(item, dict) and isinstance(item.get("id"), str) and item.get("id")
+          })
+          if not model_ids:
+              raise SystemExit("Safety stop: LiteLLM returned no model IDs; no Render setting was changed.")
+
+          key_result = request("POST", base + "/key/generate", {
+              "key_alias": "shopnoltd-render-agent",
+              "key_type": "llm_api",
+              "models": model_ids,
+              "max_budget": 0.25,
+              "budget_duration": "30d",
+              "duration": "30d",
+              "metadata": {"service": "shopnoltd-agent-service", "managed_by": "github-actions"},
+          })
+          agent_key = key_result.get("key")
+          if not isinstance(agent_key, str) or not agent_key.startswith("sk-") or len(agent_key) < 20:
+              raise SystemExit("Safety stop: LiteLLM did not return a valid virtual key; Render was not changed.")
+          print(f"Created a dedicated Agent virtual key restricted to {len(model_ids)} configured model IDs with a $0.25/30-day cap.")
+
+          token = os.environ["RENDER_API_TOKEN"]
+          service = "srv-d5lpqhbe5dus73e0f120"
+          render_headers = {
+              "Authorization": "Bearer " + token,
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
           request(
               "PUT",
               f"https://api.render.com/v1/services/{service}/env-vars/LITELLM_KEY",
-              {"value": agent_key.decode("utf-8")},
+              {"value": agent_key},
+              render_headers,
           )
-          print("Render service environment: LITELLM_KEY set from the dedicated Agent backup secret.")
+          print("Updated only the existing Render service LITELLM_KEY environment variable.")
 
           deploy = request(
               "POST",
               f"https://api.render.com/v1/services/{service}/deploys",
               {"deployMode": "deploy_only"},
+              render_headers,
           )
           deploy_id = deploy.get("id")
           if not deploy_id:
               raise SystemExit("Render accepted no deploy ID; check the service Deploys page.")
-          print("Existing Render service redeploy accepted: " + deploy_id)
-          print("No new Render service was created; no provider key or proxy master key was copied.")
+          print("Existing Render Agent service redeploy accepted: " + deploy_id)
+          print("The LiteLLM proxy master key was not copied to Render.")
           PY
 
       - name: Remove decrypted backup
@@ -125,4 +152,4 @@ jobs:
         shell: bash
         run: rm -f "$RUNNER_TEMP/kubernetes-secrets.json"
 
-# Intentional workflow rerun: refresh only the existing Agent virtual key from the verified encrypted backup.
+# A dedicated, budget-limited LiteLLM virtual key is minted from the encrypted proxy secret.
