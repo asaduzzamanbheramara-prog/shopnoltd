@@ -1,4 +1,38 @@
+import os
+from urllib.parse import urlparse
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+CLOUD_DOWNSTREAM_URLS = (
+    "AI_PLATFORM_URL",
+    "AD_SERVICE_URL",
+    "ANALYTICS_SERVICE_URL",
+    "BILLING_SERVICE_URL",
+    "DOMAIN_SERVICE_URL",
+    "EXCHANGE_SERVICE_URL",
+    "FREE_DOMAIN_SERVICE_URL",
+    "LIVE_SERVICE_URL",
+    "MEET_SERVICE_URL",
+    "MESSAGING_SERVICE_URL",
+    "NOTIFICATION_SERVICE_URL",
+    "OAUTH_SERVICE_URL",
+    "PAYMENT_SERVICE_URL",
+    "SOCIAL_SERVICE_URL",
+    "STORAGE_SERVICE_URL",
+)
+
+
+def _is_local_or_cluster_host(host: str | None) -> bool:
+    if not host:
+        return True
+    host = host.lower().rstrip(".")
+    return (
+        host in {"localhost", "127.0.0.1", "::1"}
+        or host.endswith(".svc")
+        or host.endswith(".svc.cluster.local")
+        or host.endswith(".cluster.local")
+    )
 
 
 class Settings(BaseSettings):
@@ -17,26 +51,55 @@ class Settings(BaseSettings):
     # automatic schema/data mutation has not been explicitly disabled.
     cloud_runtime: bool = False
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
-    # Comma-separated exact origins for approved custom domains. Shopnoltd's own
-    # apex/subdomains are covered by cors_origin_regex below.
     cors_origins: str = ""
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_jwks_url: str | None = None
     keycloak_audience: str = "api-service"
 
+    def validate_cloud_runtime_dependencies(self) -> None:
+        """Refuse cloud startup while any dependency still targets PC/Kubernetes defaults."""
+        if not self.cloud_runtime:
+            return
+
+        problems: list[str] = []
+        database_host = urlparse(self.database_url).hostname
+        if _is_local_or_cluster_host(database_host):
+            problems.append("DATABASE_URL must target the managed cloud database")
+
+        redis_host = urlparse(self.redis_url).hostname
+        if _is_local_or_cluster_host(redis_host):
+            problems.append("REDIS_URL must target a reachable managed cloud Redis service")
+
+        missing = [name for name in CLOUD_DOWNSTREAM_URLS if not os.getenv(name, "").strip()]
+        if missing:
+            problems.append("missing downstream service URLs: " + ", ".join(missing))
+
+        invalid = []
+        for name in CLOUD_DOWNSTREAM_URLS:
+            raw = os.getenv(name, "").strip()
+            if not raw:
+                continue
+            parsed = urlparse(raw)
+            if parsed.scheme not in {"http", "https"} or _is_local_or_cluster_host(parsed.hostname):
+                invalid.append(name)
+        if invalid:
+            problems.append("downstream URLs must use reachable cloud hosts (not localhost/Kubernetes): " + ", ".join(invalid))
+
+        if not os.getenv("KEYCLOAK_ISSUER", "").strip():
+            problems.append("KEYCLOAK_ISSUER must be explicitly configured for cloud identity")
+        if not os.getenv("KEYCLOAK_AUDIENCE", "").strip():
+            problems.append("KEYCLOAK_AUDIENCE must be explicitly configured for cloud identity")
+
+        if problems:
+            raise RuntimeError("CLOUD_RUNTIME dependency validation failed: " + "; ".join(problems))
+
     @property
     def cors_origins_list(self) -> list[str]:
-        # Never pass wildcard patterns to allow_origins: Starlette expects exact
-        # origins here. Wildcard Shopnoltd hosts are handled by cors_origin_regex.
         return [o.strip() for o in self.cors_origins.split(",") if o.strip() and "*" not in o]
 
     @property
     def cors_origin_regex(self) -> str:
-        # allow_origins does exact string matching in Starlette's CORSMiddleware,
-        # so a literal "*" embedded in a domain string (e.g. "https://*.shopnoltd.dpdns.org")
-        # never actually matches any real browser Origin header. This regex matches
-        # the bare root domain and any subdomain instead.
-        return r"^https://([a-z0-9-]+\.)*shopnoltd\.dpdns\.org$"
+        return r"^https://([a-z0-9-]+\\.)*shopnoltd\\.dpdns\\.org$"
 
 
 settings = Settings()
