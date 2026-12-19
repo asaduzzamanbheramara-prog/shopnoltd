@@ -25,6 +25,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
       PAGES_PROJECT: shopnoltd-content-site
       CUSTOM_DOMAIN: content.shopnoltd.dpdns.org
+      PAGES_ORIGIN: https://shopnoltd-content-site.pages.dev
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,6 +44,7 @@ jobs:
           test -s 'platform/content-site/functions/api/v2/blog/[[path]].js'
           node --check 'platform/content-site/functions/api/v2/blog/[[path]].js'
           node --check platform/content-site/functions/api/v2/blog/index.js
+          node --check platform/content-site/public/app.js
           node platform/content-site/tests/test-pages-function.mjs
           sh platform/content-site/tests/verify-pages-adapter.sh
 
@@ -94,13 +96,17 @@ jobs:
           test "$ready" = "1"
           grep -Fq 'monetag-ipp-test.js' /tmp/editorial-home.html
 
-          api_status="$(curl --silent --show-error --output /tmp/editorial-blog.json --write-out '%{http_code}' "https://$CUSTOM_DOMAIN/api/v2/blog")"
+          api_status="$(curl --silent --show-error --output /tmp/editorial-blog.json --write-out '%{http_code}' "$PAGES_ORIGIN/api/v2/blog")"
           test "$api_status" = "200"
           jq -e 'type == "array" and length > 0 and (.[0].slug | type == "string")' /tmp/editorial-blog.json >/dev/null
 
-          post_status="$(curl --silent --show-error --output /dev/null --dump-header /tmp/editorial-post.headers --write-out '%{http_code}' --request POST "https://$CUSTOM_DOMAIN/api/v2/blog")"
+          post_status="$(curl --silent --show-error --output /dev/null --dump-header /tmp/editorial-post.headers --write-out '%{http_code}' --request POST "$PAGES_ORIGIN/api/v2/blog")"
           test "$post_status" = "405"
-          grep -Eiq '^allow: GET, HEAD' /tmp/editorial-post.headers
+          grep -Eiq '^allow: GET, HEAD, OPTIONS' /tmp/editorial-post.headers
+
+          cors_status="$(curl --silent --show-error --output /dev/null --dump-header /tmp/editorial-cors.headers --write-out '%{http_code}' --request OPTIONS "$PAGES_ORIGIN/api/v2/blog" --header "Origin: https://$CUSTOM_DOMAIN" --header 'Access-Control-Request-Method: GET' --header 'Access-Control-Request-Headers: accept')"
+          test "$cors_status" = "204"
+          grep -Eiq '^access-control-allow-origin: https://content.shopnoltd.dpdns.org' /tmp/editorial-cors.headers
 
           curl --fail --silent --show-error \
             "https://shopnoltd.onrender.com/api/v1/ads/config?domain=$CUSTOM_DOMAIN" \
@@ -110,4 +116,4 @@ jobs:
             "https://shopnoltd.onrender.com/api/v1/ads/config?domain=shopnoltd.dpdns.org" \
             --output /tmp/main-ad-policy.json
           jq -e '.networks.monetag == false' /tmp/main-ad-policy.json >/dev/null
-          echo "Editorial Pages production, public read-only API, write-method guard, and exact-host Monetag policy verified."
+          echo "Editorial Pages production, public read-only API, CORS boundary, and exact-host Monetag policy verified."
