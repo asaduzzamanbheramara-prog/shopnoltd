@@ -1,77 +1,78 @@
 import './devShim.js'
-import React, { useEffect } from 'react'
+import React, { Suspense, lazy, useEffect } from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Link, useNavigate, useLocation } from 'react-router-dom'
-import Home from './pages/Home'
-import Pricing from './pages/Pricing'
-import Privacy from './pages/Privacy'
-import About from './pages/About'
-import Contact from './pages/Contact'
-import Terms from './pages/Terms'
-import Login from './pages/Login'
-import Register from './pages/Register'
-import Callback from './pages/Callback'
-import Dashboard from './pages/Dashboard'
-import AIWorkspace from './pages/AIWorkspace'
-import AIConnections from './pages/AIConnections'
-import AIModels from './pages/AIModels'
-import AppWorkspace from './pages/AppWorkspace'
-import OmnichannelConnections from './pages/OmnichannelConnections'
-import PlatformDirectory from './pages/PlatformDirectory'
-import AutomationCenter from './pages/AutomationCenter'
-import AgentWorkspace from './pages/AgentWorkspace'
+const Home = lazy(() => import('./pages/Home'))
+const Pricing = lazy(() => import('./pages/Pricing'))
+const Privacy = lazy(() => import('./pages/Privacy'))
+const About = lazy(() => import('./pages/About'))
+const Contact = lazy(() => import('./pages/Contact'))
+const Terms = lazy(() => import('./pages/Terms'))
+const Login = lazy(() => import('./pages/Login'))
+const Register = lazy(() => import('./pages/Register'))
+const Callback = lazy(() => import('./pages/Callback'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const AIWorkspace = lazy(() => import('./pages/AIWorkspace'))
+const AIConnections = lazy(() => import('./pages/AIConnections'))
+const AIModels = lazy(() => import('./pages/AIModels'))
+const AppWorkspace = lazy(() => import('./pages/AppWorkspace'))
+const OmnichannelConnections = lazy(() => import('./pages/OmnichannelConnections'))
+const PlatformDirectory = lazy(() => import('./pages/PlatformDirectory'))
+const AutomationCenter = lazy(() => import('./pages/AutomationCenter'))
+const AgentWorkspace = lazy(() => import('./pages/AgentWorkspace'))
 import ProtectedRoute from './components/ProtectedRoute'
-import Blog from './pages/Blog'
-import BlogAdmin from './pages/BlogAdmin'
-import MyBlog from './pages/MyBlog'
-import BlogPost from './pages/BlogPost'
-import SavedArticles from './pages/SavedArticles'
-import Plugins from './pages/Plugins'
-import Services from './pages/Services'
-import Downloads from './pages/Downloads'
-import CloudStorage from './pages/CloudStorage'
-import Phone from './pages/Phone'
-import DomainRegistration from './pages/DomainRegistration'
-import VPN from './pages/VPN'
-import DomainManagement from './pages/DomainManagement'
-import AdminDashboard from './pages/AdminDashboard'
-import AdminInfrastructure from './pages/AdminInfrastructure'
-import AdminProfileVideos from './pages/AdminProfileVideos'
-import PaymentAccountsAdmin from './pages/PaymentAccountsAdmin'
-import DatabaseControlPlane from './pages/DatabaseControlPlaneFull'
-import TaskRatesAdmin from './pages/TaskRatesAdmin'
-import WorkMarketplaceAdmin from './pages/WorkMarketplaceAdmin'
+const Blog = lazy(() => import('./pages/Blog'))
+const BlogAdmin = lazy(() => import('./pages/BlogAdmin'))
+const MyBlog = lazy(() => import('./pages/MyBlog'))
+const BlogPost = lazy(() => import('./pages/BlogPost'))
+const SavedArticles = lazy(() => import('./pages/SavedArticles'))
+const Plugins = lazy(() => import('./pages/Plugins'))
+const Services = lazy(() => import('./pages/Services'))
+const Downloads = lazy(() => import('./pages/Downloads'))
+const CloudStorage = lazy(() => import('./pages/CloudStorage'))
+const Phone = lazy(() => import('./pages/Phone'))
+const DomainRegistration = lazy(() => import('./pages/DomainRegistration'))
+const VPN = lazy(() => import('./pages/VPN'))
+const DomainManagement = lazy(() => import('./pages/DomainManagement'))
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const AdminInfrastructure = lazy(() => import('./pages/AdminInfrastructure'))
+const AdminProfileVideos = lazy(() => import('./pages/AdminProfileVideos'))
+const PaymentAccountsAdmin = lazy(() => import('./pages/PaymentAccountsAdmin'))
+const DatabaseControlPlane = lazy(() => import('./pages/DatabaseControlPlaneFull'))
+const TaskRatesAdmin = lazy(() => import('./pages/TaskRatesAdmin'))
+const WorkMarketplaceAdmin = lazy(() => import('./pages/WorkMarketplaceAdmin'))
 import AdminRoute from './components/AdminRoute'
-import FinancialCenter from './pages/FinancialCenter'
-import CheckoutCurrencySafe from './pages/CheckoutCurrencySafe'
-import CheckoutComplete from './pages/CheckoutComplete'
-import SocialFeed from './pages/SocialFeed'
-import SavedPosts from './pages/SavedPosts'
-import PostDetail from './pages/PostDetail'
-import WorkHub, { WorkDetail } from './pages/WorkHub'
-import ReferralHub from './pages/ReferralHub'
-import ReferralAdmin from './pages/ReferralAdmin'
-import ServiceOrdersAdmin from './pages/ServiceOrdersAdmin'
-import OmnichannelLeads from './pages/OmnichannelLeads'
-import AccountHub from './pages/AccountHub'
-import Devices from './pages/Devices'
-import UniversalConnectionsHub from './pages/UniversalConnectionsHub'
-import Discover from './pages/Discover'
-import WebsiteBuilder from './pages/WebsiteBuilder'
-import Profiles from './pages/Profiles'
-import PublicProfiles from './pages/PublicProfiles'
-import DataManagementProfile from './pages/DataManagementProfile'
-import InteriorBusinessProfile from './pages/InteriorBusinessProfile'
-import MyProfessionalProfile from './pages/MyProfessionalProfile'
-import ProfessionalProfilePage from './pages/ProfessionalProfilePage'
+const FinancialCenter = lazy(() => import('./pages/FinancialCenter'))
+const CheckoutCurrencySafe = lazy(() => import('./pages/CheckoutCurrencySafe'))
+const CheckoutComplete = lazy(() => import('./pages/CheckoutComplete'))
+const SocialFeed = lazy(() => import('./pages/SocialFeed'))
+const SavedPosts = lazy(() => import('./pages/SavedPosts'))
+const PostDetail = lazy(() => import('./pages/PostDetail'))
+const WorkHub = lazy(() => import('./pages/WorkHub'))
+const WorkDetail = lazy(() => import('./pages/WorkHub').then(module => ({ default: module.WorkDetail })))
+const ReferralHub = lazy(() => import('./pages/ReferralHub'))
+const ReferralAdmin = lazy(() => import('./pages/ReferralAdmin'))
+const ServiceOrdersAdmin = lazy(() => import('./pages/ServiceOrdersAdmin'))
+const OmnichannelLeads = lazy(() => import('./pages/OmnichannelLeads'))
+const AccountHub = lazy(() => import('./pages/AccountHub'))
+const Devices = lazy(() => import('./pages/Devices'))
+const UniversalConnectionsHub = lazy(() => import('./pages/UniversalConnectionsHub'))
+const Discover = lazy(() => import('./pages/Discover'))
+const WebsiteBuilder = lazy(() => import('./pages/WebsiteBuilder'))
+const Profiles = lazy(() => import('./pages/Profiles'))
+const PublicProfiles = lazy(() => import('./pages/PublicProfiles'))
+const DataManagementProfile = lazy(() => import('./pages/DataManagementProfile'))
+const InteriorBusinessProfile = lazy(() => import('./pages/InteriorBusinessProfile'))
+const MyProfessionalProfile = lazy(() => import('./pages/MyProfessionalProfile'))
+const ProfessionalProfilePage = lazy(() => import('./pages/ProfessionalProfilePage'))
 import { isPlatformAdmin, isTenantOwner } from './lib/jwt'
-import AdminAnalytics from './pages/AdminAnalytics'
-import AdminGoogleAnalytics from './pages/AdminGoogleAnalytics'
-import Affiliate from './pages/Affiliate'
-import AffiliateOffers from './pages/AffiliateOffers'
-import AdNetwork from './pages/AdNetwork'
-import AdvertisingControl from './pages/AdvertisingControl'
-import ReleaseReadiness from './pages/ReleaseReadiness'
+const AdminAnalytics = lazy(() => import('./pages/AdminAnalytics'))
+const AdminGoogleAnalytics = lazy(() => import('./pages/AdminGoogleAnalytics'))
+const Affiliate = lazy(() => import('./pages/Affiliate'))
+const AffiliateOffers = lazy(() => import('./pages/AffiliateOffers'))
+const AdNetwork = lazy(() => import('./pages/AdNetwork'))
+const AdvertisingControl = lazy(() => import('./pages/AdvertisingControl'))
+const ReleaseReadiness = lazy(() => import('./pages/ReleaseReadiness'))
 import { trackPageView } from './lib/analytics'
 import ConsentManager from './components/ConsentManager'
 import GoogleAdSenseLoader from './components/GoogleAdSenseLoader'
@@ -387,7 +388,7 @@ function RouteMetadata() {
 }
 
 function App() {
-  return <BrowserRouter basename={import.meta.env.BASE_URL}><AnalyticsTracker /><ProfileProvisioner /><RouteMetadata /><Nav /><SubdomainRedirect /><ProfitOnContentAds /><ConsentManager /><GoogleTagLoader /><GoogleTagManagerLoader /><GoogleAdSenseLoader /><Routes>
+  return <BrowserRouter basename={import.meta.env.BASE_URL}><AnalyticsTracker /><ProfileProvisioner /><RouteMetadata /><Nav /><SubdomainRedirect /><ProfitOnContentAds /><ConsentManager /><GoogleTagLoader /><GoogleTagManagerLoader /><GoogleAdSenseLoader /><Suspense fallback={<main role="status" style={{ maxWidth: 960, margin: '48px auto', padding: 24, color: '#475569' }}>Loading Shopnoltd…</main>}><Routes>
     <Route path="/" element={window.location.hostname === 'files.shopnoltd.dpdns.org' ? <ProtectedRoute><CloudStorage /></ProtectedRoute> : <Home />} /><Route path="/cloud-storage" element={<ProtectedRoute><CloudStorage /></ProtectedRoute>} /><Route path="/pricing" element={<Pricing />} /><Route path="/privacy" element={<Privacy />} /><Route path="/about" element={<About />} /><Route path="/contact" element={<Contact />} /><Route path="/terms" element={<Terms />} /><Route path="/create-website" element={<ProtectedRoute><WebsiteBuilder /></ProtectedRoute>} /><Route path="/discover" element={<ProtectedRoute><Discover /></ProtectedRoute>} /><Route path="/feed" element={<ProtectedRoute><SocialFeed /></ProtectedRoute>} /><Route path="/saved-posts" element={<ProtectedRoute><SavedPosts /></ProtectedRoute>} /><Route path="/post/:id" element={<ProtectedRoute><PostDetail /></ProtectedRoute>} />
     <Route path="/work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/referrals" element={<ProtectedRoute><ReferralHub /></ProtectedRoute>} /><Route path="/work/:id" element={<ProtectedRoute><WorkDetail /></ProtectedRoute>} /><Route path="/create-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-created-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-active-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-submission" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/work-review" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} />
     <Route path="/account" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/devices" element={<ProtectedRoute><Devices /></ProtectedRoute>} /><Route path="/admin/devices" element={<AdminRoute><Devices admin /></AdminRoute>} /><Route path="/notifications" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/my-professional-profile" element={<ProtectedRoute><MyProfessionalProfile /></ProtectedRoute>} />
@@ -397,7 +398,7 @@ function App() {
     <Route path="/billing" element={<ProtectedRoute><FinancialCenter view="billing" /></ProtectedRoute>} /><Route path="/subscriptions" element={<ProtectedRoute><FinancialCenter view="subscriptions" /></ProtectedRoute>} /><Route path="/invoices" element={<ProtectedRoute><FinancialCenter view="invoices" /></ProtectedRoute>} /><Route path="/checkout" element={<ProtectedRoute><CheckoutCurrencySafe /></ProtectedRoute>} /><Route path="/checkout/complete" element={<ProtectedRoute><CheckoutComplete /></ProtectedRoute>} /><Route path="/payments" element={<ProtectedRoute><FinancialCenter view="payments" /></ProtectedRoute>} /><Route path="/transactions" element={<ProtectedRoute><FinancialCenter view="transactions" /></ProtectedRoute>} /><Route path="/wallet" element={<ProtectedRoute><FinancialCenter view="wallet" /></ProtectedRoute>} /><Route path="/wallet/ledger" element={<ProtectedRoute><FinancialCenter view="ledger" /></ProtectedRoute>} /><Route path="/exchange" element={<ProtectedRoute><FinancialCenter view="exchange" /></ProtectedRoute>} /><Route path="/reports" element={<ProtectedRoute><FinancialCenter view="reports" /></ProtectedRoute>} />
     <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} /><Route path="/admin/analytics" element={<AdminRoute><AdminAnalytics /></AdminRoute>} /> <Route path="/admin/google-analytics" element={<AdminRoute><AdminGoogleAnalytics /></AdminRoute>} /><Route path="/admin/advertising" element={<AdminRoute><AdvertisingControl /></AdminRoute>} /><Route path="/admin/payment-accounts" element={<AdminRoute><PaymentAccountsAdmin /></AdminRoute>} />
     <Route path="/admin/leads" element={<AdminRoute allowTenantOwner><OmnichannelLeads /></AdminRoute>} /><Route path="/admin/service-orders" element={<AdminRoute allowTenantOwner><ServiceOrdersAdmin /></AdminRoute>} /><Route path="/admin/database" element={<AdminRoute><DatabaseControlPlane /></AdminRoute>} /><Route path="/admin/task-rates" element={<AdminRoute><TaskRatesAdmin /></AdminRoute>} /><Route path="/admin/work-marketplace" element={<AdminRoute><WorkMarketplaceAdmin /></AdminRoute>} /><Route path="/admin/referrals" element={<AdminRoute><ReferralAdmin /></AdminRoute>} /><Route path="/admin/blog" element={<AdminRoute><BlogAdmin /></AdminRoute>} /><Route path="/admin/infrastructure" element={<AdminRoute><AdminInfrastructure /></AdminRoute>} /><Route path="/admin/profile-videos" element={<AdminRoute><AdminProfileVideos /></AdminRoute>} /><Route path="/admin/ai-models" element={<AdminRoute><AIModels /></AdminRoute>} />
-  </Routes></BrowserRouter>
+  </Routes></Suspense></BrowserRouter>
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App />)
