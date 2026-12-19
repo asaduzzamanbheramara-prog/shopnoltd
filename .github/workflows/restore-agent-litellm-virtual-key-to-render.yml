@@ -83,6 +83,7 @@ jobs:
               "Authorization": "Bearer " + proxy_master,
               "Accept": "application/json",
               "Content-Type": "application/json",
+            "User-Agent": "Shopnoltd-Agent-Key-Rotation/1.0 (+https://shopnoltd.dpdns.org)",
           }
 
           def request(method, url, payload=None, auth_headers=None):
