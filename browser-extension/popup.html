@@ -1,16 +1,14 @@
-<!doctype html><meta charset="utf-8">
-<body style="width:280px;font:14px sans-serif;padding:12px">
-<b>Shopno Agent</b>
-<p>Connect manually from this extension popup. The Shopnoltd website cannot transfer your account token to the extension; secure one-time linking is not yet available.</p>
-<input id="t" style="width:100%" placeholder="access token">
-<button id="c">Connect</button> <button id="d">Disconnect</button>
-<hr>
-<button id="grant">Grant access to this site</button>
-<button id="attach">Attach current tab</button>
-<p id="s">disconnected</p>
-<p style="font-size:11px;color:#64748b">Only tabs you open or explicitly attach are controlled. Grant access separately for each website. Agent actions require approval in Shopnoltd.</p>
-<hr>
-<button id="app">Open App Workspace</button>
-<button id="ai">Open AI</button>
-<button id="code">Open Isolated Code</button>
-<script src="popup.js"></script>
+<!doctype html>
+<meta charset="utf-8">
+<body style="width:300px;font:14px system-ui,sans-serif;padding:12px;color:#172033">
+  <b>Shopno Agent Browser</b>
+  <p style="line-height:1.5;color:#475569">Connect from the signed-in Shopnoltd Agent Workspace. The site sends a 60-second, single-use grant; this extension never receives your account access token.</p>
+  <button id="workspace" style="width:100%;padding:8px">Open Agent Workspace</button>
+  <button id="disconnect" style="width:100%;padding:8px;margin-top:6px">Disconnect Agent</button>
+  <hr>
+  <button id="grant" style="width:100%;padding:8px">Grant access to this site</button>
+  <button id="attach" style="width:100%;padding:8px;margin-top:6px">Attach current tab</button>
+  <p id="s" role="status" style="line-height:1.5">Not connected · connect from Agent Workspace</p>
+  <p style="font-size:11px;color:#64748b;line-height:1.5">Site permission and tab attachment are local consent only. Connect your account from the signed-in Agent Workspace using a short-lived, single-use grant. The Agent cannot access password, OTP or payment fields.</p>
+  <script src="popup.js"></script>
+</body>

@@ -131,18 +131,45 @@ export default function UniversalConnectionsHub() {
     </>}
 
     {tab === 'extensions' && <section style={card}>
-      <h2 style={{ marginTop: 0 }}>Extensions & browser sessions</h2>
-      <p style={{ color: '#64748b', lineHeight: 1.6 }}>Shopno Agent Browser is the tab-automation extension. Install its repository build in Chrome/Edge, open Agent Workspace, click Connect, then grant site access only for origins you approve. The separate Browser Profile connector reports presence/heartbeat only; it cannot read or control tabs.</p>
+      <h2 style={{ marginTop: 0 }}>Install Shopno Agent Browser</h2>
+      <p style={{ color: '#475569', lineHeight: 1.65 }}>The Browser Session Connector shown in Chrome (v0.1.1) reports profile presence only. It is not the Shopno Agent tab-control extension. Install Shopno Agent separately to enable approved browser-tab automation.</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, margin: '14px 0' }}>
-        <a style={action} href="chrome://extensions/" target="_blank" rel="noreferrer">Chrome extensions <ExternalLink size={14}/></a>
-        <a style={action} href="edge://extensions/" target="_blank" rel="noreferrer">Edge extensions <ExternalLink size={14}/></a>
-        <a style={action} href="about:addons" target="_blank" rel="noreferrer">Firefox add-ons <ExternalLink size={14}/></a>
-        <a style={action} href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/browser-extension" target="_blank" rel="noreferrer">Shopno Agent Browser source <ExternalLink size={14}/></a>
-        <Link style={action} to="/automation/browser">Open Agent Workspace <ExternalLink size={14}/></Link>
+        <a style={{ ...action, background: '#0f172a', color: '#fff', borderColor: '#0f172a' }} href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/archive/refs/heads/feat/shopno-agent-install-flow.zip" target="_blank" rel="noreferrer">Download Shopno Agent ZIP <ExternalLink size={14}/></a>
+        <a style={action} href="chrome://extensions/">Open Chrome extension manager <ExternalLink size={14}/></a>
+        <a style={action} href="edge://extensions/">Open Edge extension manager <ExternalLink size={14}/></a>
+        <Link style={action} to="/automation/browser">Connect Shopno Agent <ExternalLink size={14}/></Link>
       </div>
-      <div style={{ padding: 12, borderRadius: 9, background: '#fffbeb', color: '#92400e', fontSize: 13, lineHeight: 1.6 }}>Do not treat a browser heartbeat as tab-control readiness. Agent Browser control is available only after authenticated WebSocket pairing, explicit origin permission, user attachment of a tab, and a successful capability test. The Browser Profile connector remains presence-only.</div>
-      <p style={{ color: '#64748b', fontSize: 13 }}>Verified target for the current Manifest V3 Agent Browser source: Chrome and Edge. Other Chromium browsers require compatibility testing. Firefox needs a separate compatible build and signed release. The repository source link is a developer install, not a Web Store listing.</p>
+      <ol style={{ color: '#334155', lineHeight: 1.8, paddingLeft: 22 }}>
+        <li>Open the Shopnoltd repository and download the repository ZIP, then extract it on your computer.</li>
+        <li>In Chrome, open <code>chrome://extensions</code>. In Edge, open <code>edge://extensions</code>.</li>
+        <li>Turn on <b>Developer mode</b>, choose <b>Load unpacked</b>, and select the extracted <code>browser-extension</code> folder containing <code>manifest.json</code>.</li>
+        <li>Open the extension popup, grant access only to each website you want to use, and attach only the tab you approve.</li>
+        <li>Open Agent Workspace and use its browser connection controls. Confirm the connection and capability status before issuing a task.</li>
+      </ol>
+      <div role="status" style={{ padding: 12, borderRadius: 9, background: '#eff6ff', color: '#1e40af', fontSize: 13, lineHeight: 1.6 }}>
+        <b>Store installer status:</b> Chrome Web Store / Edge Add-ons publishing is not yet configured. This is a developer-mode install guide, not a one-click browser-store installer. A genuine “Add to Chrome” button can be enabled after store publication and approval.
+      </div>
+      <div style={{ marginTop: 12, padding: 12, borderRadius: 9, background: '#fffbeb', color: '#92400e', fontSize: 13, lineHeight: 1.6 }}>
+        <b>Current functionality limitation:</b> the signed-in Agent Workspace now creates a 60-second, single-use owner-bound grant and sends it to the extension without exposing the account access token. The Agent service redeems the grant once before accepting the browser WebSocket. Install the extension, sign in, click Connect Chrome / Edge in Agent Workspace, then grant site access and attach a tab. Live Chrome/Edge end-to-end validation is still required before this path can be called production verified.
+      </div>
+      <p style={{ color: '#64748b', fontSize: 13 }}>The extension requests site access at runtime and should receive only the minimum permissions needed. Review each browser permission prompt before granting it.</p>
       <button type="button" style={action} onClick={() => setTab('devices')}>Continue to device enrollment</button>
+      <hr style={{ border: 0, borderTop: '1px solid #e2e8f0', margin: '20px 0' }}/>
+      <h3 style={{ margin: '0 0 8px' }}>Connect a browser profile now (presence only)</h3>
+      <p style={{ color: '#475569', lineHeight: 1.6 }}>The separately supported Browser Session Connector can be installed and paired today. It securely registers this browser profile and reports online presence; it does not control tabs or read page content.</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, margin: '12px 0' }}>
+        <a style={action} href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/platform/remote-device/browser-extension" target="_blank" rel="noreferrer">Get Browser Session Connector source <ExternalLink size={14}/></a>
+        <Link style={action} to="/devices">Open My Devices to create pairing code <ExternalLink size={14}/></Link>
+      </div>
+      <ol style={{ color: '#334155', lineHeight: 1.8, paddingLeft: 22 }}>
+        <li>In My Devices, register a <b>Browser profile</b>, then choose <b>Pair Browser Extension</b> on that profile and keep the one-time code private.</li>
+        <li>Download the repository ZIP and extract it. In Chrome or Edge, open the browser's extensions page, enable Developer mode, choose Load unpacked, and select <code>platform/remote-device/browser-extension</code>.</li>
+        <li>Open the Browser Session Connector popup, enter the Browser Profile Device ID and one-time pairing code, then choose Pair.</li>
+        <li>Return to My Devices and refresh. Confirm <b>Browser connected</b>. You can revoke the session from that device card.</li>
+      </ol>
+      <div role="status" style={{ padding: 12, borderRadius: 9, background: '#f0fdf4', color: '#166534', fontSize: 13, lineHeight: 1.6 }}>
+        <b>Available now:</b> one-time owner-created pairing, device-bound session token, heartbeat, expiry, and server-side revocation are implemented for browser-profile presence. <b>Not included:</b> tab reading, clicking, typing, screenshots, or remote browser control. Those remain a separate Shopno Agent capability and must not be represented as connected until its authenticated extension handshake is implemented and tested.
+      </div>
     </section>}
 
     {tab === 'devices' && <Devices />}
