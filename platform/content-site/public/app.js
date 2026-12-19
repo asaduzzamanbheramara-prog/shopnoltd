@@ -1,4 +1,4 @@
-const API='https://shopnoltd-content-site.pages.dev/api/v2/blog',MAIN='https://shopnoltd.dpdns.org',root=document.querySelector('#content'),status=document.querySelector('#status'),path=location.pathname.replace(/\/+$/,'')||'/';
+// Use the Pages project hostname so the custom-domain /api route cannot intercept editorial reads.\nconst API='https://shopnoltd-content-site.pages.dev/api/v2/blog',MAIN='https://shopnoltd.dpdns.org',root=document.querySelector('#content'),status=document.querySelector('#status'),path=location.pathname.replace(/\/+$/,'')||'/';
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n};
 const imageUrl=u=>{try{const x=new URL(u);return x.protocol==='https:'?x.href:''}catch{return ''}};
 const date=v=>{const d=new Date(v);return v&&!Number.isNaN(d.valueOf())?d.toLocaleDateString():''};
