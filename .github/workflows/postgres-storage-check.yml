@@ -1,8 +1,7 @@
 name: PostgreSQL storage capacity check
 
 on:
-  schedule:
-    - cron: '37 18 * * *'
+  # Avoid scheduled jobs waking the PC-1 self-hosted runner during migration.
   workflow_dispatch:
 
 permissions:
