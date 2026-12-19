@@ -71,6 +71,16 @@ class WorkspaceObjectStore:
                 return 0
             raise
 
+    def object_exists(self, key: str) -> bool:
+        try:
+            self.client.head_object(Bucket=self.bucket, Key=key)
+            return True
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in {"404", "NoSuchKey", "NotFound"}:
+                return False
+            raise
+
     def put(self, key: str, data: bytes) -> None:
         if key.endswith("/"):
             raise ValueError("file path is required")
