@@ -16,7 +16,7 @@ function requireApiBase() {
   }
   return API_BASE
 }
-const STORAGE_PUBLIC_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
+const STORAGE_PUBLIC_API = (import.meta.env.VITE_STORAGE_API_URL || API_BASE).replace(/\/+$/, '')
 
 async function request(path, options = {}) {
   let token = localStorage.getItem('shopno_token')
