@@ -448,10 +448,15 @@ def validate_ad_policy(hostname: str, body: ExternalAdPolicyUpdate) -> tuple[dic
         raise HTTPException(422, "Unknown advertising network or placement")
     networks = {key: bool(body.networks.get(key, False)) for key in sorted(_ALLOWED_NETWORKS)}
     placements = {key: bool(body.placements.get(key, False)) for key in sorted(_ALLOWED_PLACEMENTS)}
-    # Monetag remains disabled until the dedicated content-host test and
-    # publisher approval gates are explicitly completed.
+    # Monetag is restricted to the separately approved editorial host and
+    # the blog placement only. Never allow it on the main app or other hosts.
     if networks["monetag"]:
-        raise HTTPException(409, "Monetag cannot be enabled from this control until its host-specific publisher approval and browser test are recorded")
+        if hostname != "content.shopnoltd.dpdns.org":
+            raise HTTPException(409, "Monetag is approved only for content.shopnoltd.dpdns.org")
+        if not placements["blog"] or any(
+            placements[key] for key in _ALLOWED_PLACEMENTS if key != "blog"
+        ):
+            raise HTTPException(409, "Monetag may run only on the content host blog placement")
     if networks["profiton"] and hostname != "shopnoltd.dpdns.org":
         raise HTTPException(409, "ProfitOn is currently approved only for shopnoltd.dpdns.org; verify the additional host with ProfitOn before enabling it")
     return networks, placements
