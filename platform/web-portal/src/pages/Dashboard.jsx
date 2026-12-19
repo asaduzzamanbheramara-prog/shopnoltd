@@ -5,8 +5,8 @@ import { getRoles, isPlatformAdmin } from '../lib/jwt'
 import { authenticatedRequest, getTransactions, getWallet } from '../lib/financialApi'
 import { platformApi } from '../lib/platformApi'
 
-const API_ORIGIN = (import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
-const API_BASE = `${API_ORIGIN}/api/v1`
+const API_ORIGIN = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
+const API_BASE = API_ORIGIN ? `${API_ORIGIN}/api/v1` : ''
 
 function QuickLink({ service }) {
   const isInternal = service.url.startsWith('/')
@@ -73,6 +73,7 @@ export default function Dashboard() {
       setError(null)
     }
     try {
+      if (!API_BASE) throw new Error('Shopnoltd Unified API origin is not configured. Please try again after the cloud API is deployed.')
       const results = await Promise.allSettled([
         authenticatedRequest('/api/v1/users/me'),
         getWallet('BDT'),
