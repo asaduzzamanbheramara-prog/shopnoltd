@@ -24,14 +24,16 @@ from urllib.parse import urlparse
 import httpx
 from manus import create_manus_task, manus_configured
 from playwright.async_api import async_playwright
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
+from fastapi.middleware.cors import CORSMiddleware
 from browser_config import build_catalog, normalize_config
 from tasks import TaskSink, TaskStore
 from redis.asyncio import Redis
 from jose import JWTError, jwt
 from extension_origin import is_allowed_extension_origin
 from auth_deadline import calculate_socket_deadline
+from extension_grants import issue_extension_grant, consume_extension_grant
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ["LITELLM_MASTER_KEY"]
@@ -66,6 +68,14 @@ if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
 AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
 
 app = FastAPI(title="Shopno Agent")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=UI_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+    max_age=300,
+)
 os.makedirs(WORKSPACE, exist_ok=True)
 AGENT_REDIS_URL = os.environ.get("AGENT_REDIS_URL", "redis://redis.shopno-data.svc.cluster.local:6379/5")
 redis_client = Redis.from_url(AGENT_REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
@@ -118,44 +128,31 @@ async def verify_token(token: str) -> dict:
 
 
 async def authenticate(ws: WebSocket, kind: str) -> dict | None:
-    """Origin check BEFORE the handshake, then token check from the FIRST message.
-
-    The token is never put in the URL (URLs end up in access logs). The client must send
-    {"type": "auth", "token": "<keycloak access token>"} within 10 seconds of connecting.
-    Returns claims (with _deadline: when this socket must be closed), or None after closing.
-    """
+    """Authenticate the UI with Keycloak and the extension with a single-use owner grant."""
     origin = ws.headers.get("origin", "")
     if kind == "ui" and origin not in UI_ORIGINS:
         await ws.close(code=4403); return None
     if kind == "ext" and not is_allowed_extension_origin(origin, EXT_IDS):
-        # Fail closed: an unset or malformed allowlist must never admit arbitrary extensions.
         await ws.close(code=4403); return None
     await ws.accept()
     try:
         first = await asyncio.wait_for(ws.receive_json(), timeout=10)
-        if first.get("type") != "auth":
+        if not isinstance(first, dict) or first.get("type") != "auth":
             raise ValueError("auth message required")
-        access_token = str(first.get("token", ""))
-        claims = await verify_token(access_token)
-        claims["_access_token"] = access_token
-        if not USER_RE.match(str(claims.get("sub", ""))):
-            raise ValueError("bad subject")
+        if kind == "ext":
+            owner = await consume_extension_grant(redis_client, str(first.get("grant", "")))
+            claims = {"sub": owner, "roles": [], "grant_auth": True}
+            claims["_deadline"] = time.time() + EXT_MAX_SECONDS
+        else:
+            access_token = str(first.get("token", ""))
+            claims = await verify_token(access_token)
+            claims["_access_token"] = access_token
+            if not USER_RE.match(str(claims.get("sub", ""))):
+                raise ValueError("bad subject")
+            claims["_deadline"] = calculate_socket_deadline(claims, UI_MAX_SECONDS)
     except WebSocketDisconnect:
-        # A client may close immediately after the upgrade, before sending auth.
-        # The socket is already gone, so do not try to send a close frame.
         return None
     except Exception:
-        try:
-            await ws.close(code=4401)
-        except (WebSocketDisconnect, RuntimeError):
-            # Authentication rejection is best-effort if the peer has disconnected.
-            pass
-        return None
-    try:
-        claims["_deadline"] = calculate_socket_deadline(
-            claims, UI_MAX_SECONDS if kind == "ui" else EXT_MAX_SECONDS
-        )
-    except ValueError:
         try:
             await ws.close(code=4401)
         except (WebSocketDisconnect, RuntimeError):
@@ -164,9 +161,31 @@ async def authenticate(ws: WebSocket, kind: str) -> dict | None:
     try:
         await ws.send_json({"type": "auth_ok"})
     except (WebSocketDisconnect, RuntimeError):
-        # The peer can disconnect after sending a valid token but before auth_ok is delivered.
         return None
     return claims
+
+
+@app.post("/api/extension/grants")
+async def create_extension_grant(request: Request):
+    """Mint a 60-second, one-use grant for the signed-in account; never return account tokens."""
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Bearer authentication required")
+    token = authorization[7:].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Bearer authentication required")
+    try:
+        claims = await verify_token(token)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired account session") from exc
+    subject = str(claims.get("sub", ""))
+    if not USER_RE.match(subject) or claims.get("azp") not in {"shopnoltd-web", "web-portal"}:
+        raise HTTPException(status_code=403, detail="A signed-in Shopnoltd web account is required")
+    try:
+        grant = await issue_extension_grant(redis_client, subject, ttl=60)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Secure extension linking is temporarily unavailable") from exc
+    return {"grant": grant, "expires_in": 60, "single_use": True}
 
 
 async def watchdog(ws: WebSocket, claims: dict):
