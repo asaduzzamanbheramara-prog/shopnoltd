@@ -61,8 +61,8 @@ A recent Render metrics query returned approximately 55.9 MB and 78.3 MB memory 
 
 - Render service metrics sampled here are sparse; peak/capacity history is not established.
 - Render API `DATABASE_URL` value was not read, so Neon connectivity is not proven by this inventory.
-- The Agent Service still references Kubernetes-only Browserless, LiteLLM, and AI Platform endpoints. A cloud-compatible replacement and two-user browser isolation tests are required.
+- The Agent Service now requires explicit cloud LiteLLM and AI Model Catalog URLs rather than silently defaulting to cluster DNS, and exposes `/ready` with non-secret dependency flags. The Render target still lacks a verified cloud browser endpoint, model gateway/catalog, and Redis-compatible store for extension grants; two-user browser isolation tests are still required.
 - Cloudflare Pages project/custom-domain state was not account-verified in this inventory; current Render static hosting remains the known portal deployment.
 - Large binary/user-upload storage has no verified destination in this allocation. GitHub is for source, manifests, CI, container images, and encrypted backups—not arbitrary application file storage.
 
-**Status:** Architecture and account inventory updated. This change documents allocation and improves the Resource Optimizer UI only. It does not move data, change production routing, deploy services, alter secrets, or stop PC-1 workloads.
+**Status:** Architecture/inventory and Resource Optimizer UI updated. Agent Service cloud-safety changes now make LiteLLM/model-catalog endpoints explicit, return actionable configuration errors, and add a non-secret `/ready` diagnostic while keeping `/health` as liveness. This is code-only: it does not provision Redis, a browser runtime, or AI endpoints; move data; change production routing; deploy services; alter secrets; or stop PC-1 workloads.
