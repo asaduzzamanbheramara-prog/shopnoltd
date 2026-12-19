@@ -18,13 +18,14 @@ UI protocol (client -> server):
   {"type":"auth","token"}                  first message; may be re-sent any time to extend the session
   {"goal":"...","model":"claude-sonnet"}   start a task
 """
-import asyncio, base64, ipaddress, json, os, re, time, uuid
+import asyncio, base64, hashlib, ipaddress, json, os, re, time, uuid
 from collections import deque
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunsplit
 import httpx
+import asyncpg
 from manus import create_manus_task, manus_configured
 from playwright.async_api import async_playwright
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 from fastapi.responses import RedirectResponse
 from browser_config import build_catalog, normalize_config
@@ -1150,6 +1151,44 @@ async def ext_socket(ws: WebSocket):
     finally:
         dog.cancel()
         if extensions.get(user) is ws: extensions.pop(user, None)
+
+
+@app.get("/admin/diagnostics/database", include_in_schema=False)
+async def admin_database_diagnostic(request: Request):
+    """Admin-only, read-only proof of the database this Render process can reach."""
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="Bearer access token required")
+    try:
+        claims = await verify_token(token.strip())
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid access token")
+    roles = set(claims.get("roles") or [])
+    if not ({"platform_admin", "admin"} & roles):
+        raise HTTPException(status_code=403, detail="Administrator role required")
+
+    database_url = os.environ.get("DATABASE_URL", "").strip()
+    if not database_url:
+        raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+    parts = urlparse(database_url)
+    if parts.scheme not in {"postgres", "postgresql"} or not parts.hostname:
+        raise HTTPException(status_code=503, detail="DATABASE_URL is not a valid PostgreSQL URL")
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    sslmode = query.pop("sslmode", None)
+    query.pop("channel_binding", None)
+    dsn = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    ssl = "require" if sslmode == "require" or (parts.hostname or "").endswith(".neon.tech") else None
+    try:
+        conn = await asyncpg.connect(dsn=dsn, ssl=ssl, timeout=5, command_timeout=5)
+        try:
+            row = await conn.fetchrow("SELECT current_database() AS database_name, current_setting('server_version') AS server_version")
+        finally:
+            await conn.close()
+    except Exception:
+        raise HTTPException(status_code=503, detail="Configured database is unreachable; connection details withheld")
+    host_fingerprint = hashlib.sha256(parts.hostname.lower().encode("utf-8")).hexdigest()[:16]
+    return {"status": "ok", "database_name": row["database_name"], "server_version": row["server_version"], "db_host_fingerprint": host_fingerprint}
 
 
 @app.get("/")
