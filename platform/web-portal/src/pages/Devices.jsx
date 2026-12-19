@@ -45,6 +45,7 @@ async function request(path, options = {}) {
 
 function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowserPair, onBrowserRevoke, onConnect }) {
   const [busy, setBusy] = useState(false)
+  const [browserSessionMode, setBrowserSessionMode] = useState('renewable')
   const platform = String(device.platform || '').toLowerCase()
   const mobile = ['android', 'ios', 'termux'].includes(platform)
   const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
@@ -65,7 +66,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       <div><dt style={{ color: '#64748b' }}>MeshCentral</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not available for browser profiles' : mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'Linked' : 'Not linked'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {!admin && !device.shared_access && browserProfileOnly && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device) } finally { setBusy(false) } }}>Pair Browser Extension</button>}
+      {!admin && !device.shared_access && browserProfileOnly && <><label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#334155' }}>Session <select aria-label="Browser session duration" value={browserSessionMode} onChange={event => setBrowserSessionMode(event.target.value)} disabled={busy} style={{ ...input, padding: '8px 9px' }}><option value="renewable">Auto-renew while active</option><option value="fixed">12 hours</option></select></label><button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device, browserSessionMode) } finally { setBusy(false) } }}>{busy ? 'Creating code…' : 'Pair Browser Extension'}</button></>}
       {!admin && !device.shared_access && browserProfileOnly && device.browser_session_status !== 'not_paired' && <button type="button" style={{ ...button, background: '#b91c1c' }} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserRevoke(device) } finally { setBusy(false) } }}>Revoke Browser Session</button>}
       {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles use a separate extension presence session; no host or tab control is granted.' : 'No native agent is available for this platform'}</span>}
@@ -199,17 +200,20 @@ export default function Devices({ admin = false }) {
     } catch (e) { setError(e.message) }
   }
 
-  async function createBrowserPairing(device) {
-    const choice = window.prompt('Browser session duration:\n1 = 12 hours (fixed expiry)\n2 = Unlimited while the extension is active (auto-renews; expires 12 hours after the last heartbeat; can be revoked any time)', '2')
-    if (choice === null) return
-    if (!['1', '2'].includes(choice.trim())) return setError('Choose 1 or 2 for the browser session duration.')
-    const sessionMode = choice.trim() === '2' ? 'renewable' : 'fixed'
+  async function createBrowserPairing(device, selectedMode = 'renewable') {
+    // Native prompt dialogs may be suppressed by embedded browsers; use the inline selector instead.
+    const sessionMode = selectedMode === 'fixed' ? 'fixed' : 'renewable'
+    setError('')
+    setNotice('Creating a one-time browser pairing code…')
+    setTokenResult('')
+    setEnrollmentDevice(null)
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({ session_mode: sessionMode }) })
-      setTokenResult(result.pairing_secret || '')
+      if (!result?.pairing_secret) throw new Error('The browser pairing service did not return a pairing code. Refresh and try again.')
+      setTokenResult(result.pairing_secret)
       setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
-      setNotice(sessionMode === 'renewable' ? 'Unlimited renewable Browser Extension session selected. It stays active while heartbeats continue and can be revoked any time.' : '12-hour Browser Extension session selected. Pairing code expires in 10 minutes and can be used once.')
-    } catch (e) { setError(e.message) }
+      setNotice(sessionMode === 'renewable' ? 'Renewable browser pairing code created. It expires in 10 minutes and can be used once.' : '12-hour browser pairing code created. It expires in 10 minutes and can be used once.')
+    } catch (e) { setNotice(''); setError(e.message || 'Could not create the browser pairing code.') }
   }
 
   async function revokeBrowserSession(device) {
