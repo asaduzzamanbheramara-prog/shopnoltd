@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API_BASE = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
+const API_BASE = (import.meta.env.VITE_STORAGE_API_URL || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\\/+$/, '')
 const PROFILE_API = '/api/v1/profiles'
 const VIDEO_API = '/api/v1/profile-videos'
 const EMPTY = { display_name: '', headline: '', summary: '', location: '', website: '', skills: [], experience: [], education: [], portfolio: [], visibility: 'private' }
