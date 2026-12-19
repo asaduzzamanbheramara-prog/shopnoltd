@@ -104,8 +104,7 @@ jobs:
           python-version: "3.12"
       - name: Install API service test dependencies
         run: |
-          python -m pip install -r platform/api-service/requirements.txt pytest
-          python -m pip install -e shared/libraries/python/shopno_core
+          python -m pip install pydantic-settings pytest
       - name: Test cloud runtime rejects PC-1 and Kubernetes dependencies
         env:
           PYTHONPATH: platform/api-service
