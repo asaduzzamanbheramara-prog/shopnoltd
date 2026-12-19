@@ -35,11 +35,11 @@ from extension_origin import is_allowed_extension_origin
 from auth_deadline import calculate_socket_deadline
 from extension_grants import issue_extension_grant, consume_extension_grant
 
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
+LITELLM_URL = os.environ.get("LITELLM_URL", "").strip().rstrip("/")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ["LITELLM_MASTER_KEY"]
 ALLOWED_MODELS = [m.strip() for m in os.environ.get("ALLOWED_MODELS", "").split(",") if m.strip()]
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "auto")
-AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models")
+AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "").strip()
 MODEL_COOLDOWN_SECONDS = max(15, int(os.environ.get("MODEL_COOLDOWN_SECONDS", "90")))
 if DEFAULT_MODEL != "auto" and ALLOWED_MODELS and DEFAULT_MODEL not in ALLOWED_MODELS:
     DEFAULT_MODEL = "auto"
@@ -65,7 +65,7 @@ if BROWSER_MODE not in {"cdp", "local"}:
 if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
     # Keep extension fallback available when no CDP endpoint is configured.
     pass
-AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
+AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "").strip().rstrip("/")
 
 app = FastAPI(title="Shopno Agent")
 app.add_middleware(
@@ -611,6 +611,8 @@ async def affmine_admin_action(claims: dict, ui: WebSocket, action: str) -> str:
         return "Affmine administration requires the platform_admin realm role."
     if action not in {"inspect", "sync"}:
         return "Unsupported Affmine action."
+    if not AFFILIATE_API_URL:
+        return "The Shopnoltd Affiliate API endpoint is not configured on this deployment."
     if action == "sync":
         if not await ask_approval(ui, "affmine_admin", {"action": "sync"}):
             return "User denied Affmine campaign sync; no API request was made."
@@ -722,6 +724,8 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
 
 
 async def llm(messages: list, model: str) -> dict:
+    if not LITELLM_URL or not LITELLM_KEY:
+        raise RuntimeError("The model gateway is not configured for this Agent deployment.")
     async with httpx.AsyncClient(timeout=120) as c:
         r = await c.post(f"{LITELLM_URL}/chat/completions", headers={"Authorization": f"Bearer {LITELLM_KEY}"},
                          json={"model": model, "messages": messages, "tools": TOOLS})
@@ -734,6 +738,8 @@ async def get_model_catalog(claims: dict) -> tuple[list[dict], str | None]:
     token = claims.get("_access_token")
     if not token:
         return [], "The signed-in session token is unavailable. Reconnect Shopno Agent."
+    if not AI_MODEL_CATALOG_URL or not LITELLM_URL:
+        return [], "The Agent model catalog and gateway endpoints are not configured on this deployment."
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             response = await client.get(AI_MODEL_CATALOG_URL, headers={"Authorization": f"Bearer {token}"})
@@ -1147,7 +1153,25 @@ def root():
 
 
 @app.get("/health")
-def health(): return {"status": "ok"}
+def health():
+    # Liveness only: dependency outages must not cause Render to restart-loop the process.
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def readiness():
+    # Safe, non-secret deployment diagnostics. Never return endpoint values or credentials.
+    checks = {
+        "keycloak_issuer": bool(ISSUER and JWKS_URL),
+        "model_gateway": bool(LITELLM_URL and LITELLM_KEY),
+        "model_catalog": bool(AI_MODEL_CATALOG_URL),
+        "affiliate_api": bool(AFFILIATE_API_URL),
+        "browser_runtime": BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT),
+        "extension_grants_store": bool(AGENT_REDIS_URL),
+    }
+    required = ("keycloak_issuer", "model_gateway", "model_catalog", "browser_runtime", "extension_grants_store")
+    ready = all(checks[name] for name in required)
+    return {"status": "ready" if ready else "not_ready", "checks": checks}
 
 
 # Authenticated, read-only MCP bridge. It shares the Agent process state so
