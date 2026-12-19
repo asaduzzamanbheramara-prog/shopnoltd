@@ -25,6 +25,8 @@ jobs:
       # Configure this repository variable only after the dedicated cloud Unified API
       # has been deployed and its staging health/auth/CORS checks have passed.
       VITE_API_BASE: ${{ vars.SHOPNOLTD_UNIFIED_API_URL }}
+      VITE_API_BASE_URL: ${{ vars.SHOPNOLTD_UNIFIED_API_URL }}
+      VITE_API_URL: ${{ vars.SHOPNOLTD_UNIFIED_API_URL }}
       VITE_SOCIAL_LOGIN_GOOGLE: 'true'
       VITE_SOCIAL_LOGIN_FACEBOOK: 'true'
       VITE_SOCIAL_LOGIN_GITHUB: 'true'
