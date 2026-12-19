@@ -1,0 +1,75 @@
+"""Cloud runtime must reject PC-1/Kubernetes-only dependencies."""
+import pytest
+
+from app.core.config import CLOUD_DOWNSTREAM_URLS, Settings
+
+
+def _cloud_settings():
+    return Settings(
+        database_url="postgresql+asyncpg://shopnoltd:secret@neon.example.net/shopnoltd",
+        redis_url="rediss://redis.example.net:6380/0",
+        cloud_runtime=True,
+        auto_migrate_database=False,
+        keycloak_issuer="https://auth.example.net/realms/shopnoltd",
+        keycloak_audience="api-service",
+    )
+
+
+def _set_valid_downstreams(monkeypatch):
+    for name in CLOUD_DOWNSTREAM_URLS:
+        monkeypatch.setenv(name, f"https://{name.lower().replace('_', '-')}.example.net")
+
+
+def test_non_cloud_runtime_does_not_require_cloud_endpoints(monkeypatch):
+    for name in CLOUD_DOWNSTREAM_URLS:
+        monkeypatch.delenv(name, raising=False)
+    Settings(
+        database_url="postgresql+asyncpg://user:pass@localhost/test",
+        cloud_runtime=False,
+    ).validate_cloud_runtime_dependencies()
+
+
+def test_cloud_runtime_accepts_explicit_external_dependencies(monkeypatch):
+    _set_valid_downstreams(monkeypatch)
+    _cloud_settings().validate_cloud_runtime_dependencies()
+
+
+def test_cloud_runtime_rejects_missing_downstream_urls(monkeypatch):
+    _set_valid_downstreams(monkeypatch)
+    monkeypatch.delenv(CLOUD_DOWNSTREAM_URLS[0], raising=False)
+
+    with pytest.raises(RuntimeError, match="missing downstream service URLs"):
+        _cloud_settings().validate_cloud_runtime_dependencies()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "http://payments.default.svc.cluster.local:8080",
+    ],
+)
+def test_cloud_runtime_rejects_local_or_cluster_downstream_urls(monkeypatch, url):
+    _set_valid_downstreams(monkeypatch)
+    monkeypatch.setenv(CLOUD_DOWNSTREAM_URLS[0], url)
+
+    with pytest.raises(RuntimeError, match="downstream URLs must use reachable cloud hosts"):
+        _cloud_settings().validate_cloud_runtime_dependencies()
+
+
+@pytest.mark.parametrize(
+    ("database_url", "redis_url"),
+    [
+        ("postgresql+asyncpg://user:pass@localhost/test", "rediss://redis.example.net:6380/0"),
+        ("postgresql+asyncpg://user:pass@neon.example.net/test", "redis://redis.default.svc.cluster.local:6379/0"),
+    ],
+)
+def test_cloud_runtime_rejects_local_database_or_redis(monkeypatch, database_url, redis_url):
+    _set_valid_downstreams(monkeypatch)
+    settings = _cloud_settings().model_copy(
+        update={"database_url": database_url, "redis_url": redis_url}
+    )
+
+    with pytest.raises(RuntimeError, match="CLOUD_RUNTIME dependency validation failed"):
+        settings.validate_cloud_runtime_dependencies()
