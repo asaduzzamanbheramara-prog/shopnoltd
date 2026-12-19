@@ -1212,10 +1212,11 @@ async def readiness():
             {"Authorization": f"Bearer {LITELLM_KEY}"} if LITELLM_KEY else {},
         ),
         "model_catalog": _ready_http(AI_MODEL_CATALOG_URL),
-        "affiliate_api": _ready_http(AFFILIATE_API_URL) if AFFILIATE_API_URL else None,
         "browser_runtime": _ready_browser_runtime(),
         "extension_grants_store": _ready_redis(),
     }
+    if AFFILIATE_API_URL:
+        probes["affiliate_api"] = _ready_http(AFFILIATE_API_URL)
     names = list(probes)
     results = await asyncio.gather(*probes.values(), return_exceptions=True)
     checks = {
