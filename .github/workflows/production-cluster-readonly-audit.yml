@@ -1,12 +1,8 @@
 name: Production cluster read-only migration audit
 
 on:
+  # Avoid waking the PC-1 self-hosted runner on routine source pushes.
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - '.github/workflows/production-cluster-readonly-audit.yml'
 
 permissions:
   contents: read
