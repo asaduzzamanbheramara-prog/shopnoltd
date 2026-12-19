@@ -30,16 +30,48 @@ from starlette.websockets import WebSocketState
 from fastapi.responses import RedirectResponse
 from browser_config import build_catalog, normalize_config
 from jose import JWTError, jwt
+from ipaddress import ip_address
+from urllib.parse import urlsplit
 
 # Kubernetes keeps its in-cluster defaults. Cloud deployments must provide explicit
 # reachable service URLs so a Render replica never silently calls PC-1/K3s services.
 IN_KUBERNETES = bool(os.environ.get("KUBERNETES_SERVICE_HOST"))
 CLOUD_RUNTIME = os.environ.get("SHOPNOLTD_CLOUD_RUNTIME", "").lower() == "true" or bool(os.environ.get("RENDER"))
 
+def _validate_cloud_endpoint(name: str, value: str) -> None:
+    """Reject endpoints that may route back to PC-1 or a private cluster."""
+    parsed = urlsplit(value)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme not in {"http", "https"} or not host:
+        raise RuntimeError(f"{name} must be an absolute HTTP(S) cloud URL")
+    if (
+        host in {"localhost", "localhost.localdomain"}
+        or host.endswith(".localhost")
+        or host.endswith(".internal")
+        or host.endswith(".dpdns.org")
+        or host.endswith(".svc")
+        or host.endswith(".svc.cluster.local")
+        or host.endswith(".cluster.local")
+    ):
+        raise RuntimeError(f"{name} must not target a PC-1, tunnel, or Kubernetes hostname")
+    try:
+        address = ip_address(host)
+    except ValueError:
+        address = None
+    if address and (
+        address.is_private or address.is_loopback or address.is_link_local
+        or address.is_unspecified or address.is_reserved
+    ):
+        raise RuntimeError(f"{name} must not target a private or reserved IP address")
+
+
 def _dependency_url(name: str, kubernetes_default: str) -> str:
     configured = os.environ.get(name, "").strip()
     if configured:
-        return configured.rstrip("/")
+        value = configured.rstrip("/")
+        if CLOUD_RUNTIME:
+            _validate_cloud_endpoint(name, value)
+        return value
     if IN_KUBERNETES:
         return kubernetes_default.rstrip("/")
     if CLOUD_RUNTIME:
@@ -65,6 +97,8 @@ EXT_MAX_SECONDS = int(os.environ.get("EXT_MAX_SECONDS", "28800"))   # extension 
 ISSUER = os.environ.get("KEYCLOAK_ISSUER", "https://auth.shopnoltd.dpdns.org/realms/shopnoltd")
 if CLOUD_RUNTIME and "KEYCLOAK_ISSUER" not in os.environ:
     raise RuntimeError("KEYCLOAK_ISSUER must point to the verified cloud Keycloak realm")
+if CLOUD_RUNTIME:
+    _validate_cloud_endpoint("KEYCLOAK_ISSUER", ISSUER)
 JWKS_URL = os.environ.get("KEYCLOAK_JWKS_URL") or f"{ISSUER}/protocol/openid-connect/certs"
 AUDIENCE = os.environ.get("KEYCLOAK_AUDIENCE", "api-service")
 # Shell is OFF by default. Turn on only inside a locked-down per-user sandbox, and only admins may use it.
