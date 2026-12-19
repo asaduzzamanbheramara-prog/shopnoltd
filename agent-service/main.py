@@ -36,7 +36,7 @@ from auth_deadline import calculate_socket_deadline
 from extension_grants import issue_extension_grant, consume_extension_grant
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "").strip().rstrip("/")
-LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ["LITELLM_MASTER_KEY"]
+LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "").strip()
 ALLOWED_MODELS = [m.strip() for m in os.environ.get("ALLOWED_MODELS", "").split(",") if m.strip()]
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "auto")
 AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "").strip()
@@ -77,9 +77,11 @@ app.add_middleware(
     max_age=300,
 )
 os.makedirs(WORKSPACE, exist_ok=True)
-AGENT_REDIS_URL = os.environ.get("AGENT_REDIS_URL", "redis://redis.shopno-data.svc.cluster.local:6379/5")
-redis_client = Redis.from_url(AGENT_REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
-task_store = TaskStore(redis_client) if os.environ.get("AGENT_PERSIST_TASK_DATA", "false").lower() == "true" else None
+AGENT_REDIS_URL = os.environ.get("AGENT_REDIS_URL", "").strip()
+# Redis is optional at process startup, but required for secure one-use extension grants.
+# Do not silently point cloud deployments at a Kubernetes-only hostname.
+redis_client = Redis.from_url(AGENT_REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2) if AGENT_REDIS_URL else None
+task_store = TaskStore(redis_client) if redis_client is not None and os.environ.get("AGENT_PERSIST_TASK_DATA", "false").lower() == "true" else None
 
 extensions: dict[str, WebSocket] = {}      # user id -> extension socket
 pending: dict[str, asyncio.Future] = {}    # request id -> future
@@ -140,6 +142,8 @@ async def authenticate(ws: WebSocket, kind: str) -> dict | None:
         if not isinstance(first, dict) or first.get("type") != "auth":
             raise ValueError("auth message required")
         if kind == "ext":
+            if redis_client is None:
+                raise RuntimeError("secure extension linking is not configured")
             owner = await consume_extension_grant(redis_client, str(first.get("grant", "")))
             claims = {"sub": owner, "roles": [], "grant_auth": True}
             claims["_deadline"] = time.time() + EXT_MAX_SECONDS
@@ -181,6 +185,8 @@ async def create_extension_grant(request: Request):
     subject = str(claims.get("sub", ""))
     if not USER_RE.match(subject) or claims.get("azp") not in {"shopnoltd-web", "web-portal"}:
         raise HTTPException(status_code=403, detail="A signed-in Shopnoltd web account is required")
+    if redis_client is None:
+        raise HTTPException(status_code=503, detail="Secure extension linking is not configured on this Agent deployment")
     try:
         grant = await issue_extension_grant(redis_client, subject, ttl=60)
     except Exception as exc:
@@ -1167,7 +1173,7 @@ def readiness():
         "model_catalog": bool(AI_MODEL_CATALOG_URL),
         "affiliate_api": bool(AFFILIATE_API_URL),
         "browser_runtime": BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT),
-        "extension_grants_store": bool(AGENT_REDIS_URL) and ".svc.cluster.local" not in AGENT_REDIS_URL,
+        "extension_grants_store": redis_client is not None and ".svc.cluster.local" not in AGENT_REDIS_URL,
     }
     required = ("keycloak_issuer", "model_gateway", "model_catalog", "browser_runtime", "extension_grants_store")
     ready = all(checks[name] for name in required)
