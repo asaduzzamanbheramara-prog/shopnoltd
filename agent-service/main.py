@@ -29,6 +29,7 @@ from starlette.websockets import WebSocketState
 from fastapi.responses import RedirectResponse
 from browser_config import build_catalog, normalize_config
 from agent_state_store import AgentStateStore
+from workspace_object_store import WorkspaceObjectStore
 from jose import JWTError, jwt
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
@@ -83,6 +84,10 @@ AGENT_STATE_BACKEND = os.environ.get("AGENT_STATE_BACKEND", "memory").strip().lo
 if AGENT_STATE_BACKEND not in {"memory", "postgres"}:
     raise RuntimeError("AGENT_STATE_BACKEND must be memory or postgres")
 agent_state_store: AgentStateStore | None = None
+WORKSPACE_STORAGE_BACKEND = os.environ.get("WORKSPACE_STORAGE_BACKEND", "local").strip().lower()
+if WORKSPACE_STORAGE_BACKEND not in {"local", "s3"}:
+    raise RuntimeError("WORKSPACE_STORAGE_BACKEND must be local or s3")
+workspace_object_store: WorkspaceObjectStore | None = None
 
 
 async def restore_agent_state(user: str) -> None:
@@ -709,16 +714,26 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
             content = str(args["content"]); data = content.encode()
             if len(data) > MAX_FILE_BYTES:
                 return f"file too large (max {MAX_FILE_BYTES} bytes)"
-            p = user_path(user, args["path"])
-            if os.path.isdir(p):
-                return "path is a folder"
-            if dir_size(user_path(user, ".")) + len(data) > USER_QUOTA_BYTES:
-                return "workspace quota exceeded"
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "wb") as f: f.write(data)
+            if workspace_object_store is not None:
+                key = workspace_object_store.user_key(user, args["path"])
+                used = await asyncio.to_thread(workspace_object_store.user_size, user)
+                if used + len(data) > USER_QUOTA_BYTES:
+                    return "workspace quota exceeded"
+                await asyncio.to_thread(workspace_object_store.put, key, data)
+            else:
+                p = user_path(user, args["path"])
+                if os.path.isdir(p):
+                    return "path is a folder"
+                if dir_size(user_path(user, ".")) + len(data) > USER_QUOTA_BYTES:
+                    return "workspace quota exceeded"
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "wb") as f: f.write(data)
             await ui.send_json({"type": "file", "path": str(args["path"])})
             return f"wrote {args['path']}"
         if name == "read_file":
+            if workspace_object_store is not None:
+                data = await asyncio.to_thread(workspace_object_store.get, workspace_object_store.user_key(user, args["path"]))
+                return data.decode("utf-8", errors="replace")[-8000:]
             with open(user_path(user, args["path"]), errors="replace") as f: return f.read()[-8000:]
         if name == "list_devices":
             return await list_user_devices(claims)
@@ -728,6 +743,12 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
                 return "user denied this device diagnostic; no device job was created"
             return await run_device_diagnostic(claims, clean)
         if name == "list_files":
+            if workspace_object_store is not None:
+                prefix = workspace_object_store.user_key(user, args.get("path", "."))
+                if not prefix.endswith("/"):
+                    prefix += "/"
+                out = await asyncio.to_thread(workspace_object_store.list_user_files, user, prefix)
+                return "\n".join(out[:200]) or "(empty)"
             base = user_path(user, ".")
             root = user_path(user, args.get("path", "."))
             out = []
@@ -1194,7 +1215,23 @@ def mcp_protected_resource_metadata():
 
 @app.on_event("startup")
 async def _start_mcp_session_manager():
-    global agent_state_store
+    global agent_state_store, workspace_object_store
+    if WORKSPACE_STORAGE_BACKEND == "s3":
+        if ENABLE_SHELL:
+            raise RuntimeError("ENABLE_SHELL must be false with S3 workspace storage")
+        required = ("NEON_STORAGE_ENDPOINT", "NEON_STORAGE_BUCKET",
+                    "NEON_STORAGE_ACCESS_KEY_ID", "NEON_STORAGE_SECRET_ACCESS_KEY")
+        missing = [key for key in required if not os.environ.get(key, "").strip()]
+        if missing:
+            raise RuntimeError("Missing required Neon object-storage settings: " + ", ".join(missing))
+        workspace_object_store = WorkspaceObjectStore(
+            endpoint=os.environ["NEON_STORAGE_ENDPOINT"],
+            bucket=os.environ["NEON_STORAGE_BUCKET"],
+            access_key=os.environ["NEON_STORAGE_ACCESS_KEY_ID"],
+            secret_key=os.environ["NEON_STORAGE_SECRET_ACCESS_KEY"],
+            region=os.environ.get("NEON_STORAGE_REGION", "ap-southeast-1"),
+        )
+        await asyncio.to_thread(workspace_object_store.check)
     if AGENT_STATE_BACKEND == "postgres":
         database_url = os.environ.get("DATABASE_URL", "").strip()
         if not database_url:
@@ -1211,3 +1248,4 @@ async def _stop_mcp_session_manager():
         await context.__aexit__(None, None, None)
     if agent_state_store is not None:
         await agent_state_store.close()
+    workspace_object_store = None
