@@ -111,6 +111,21 @@ export function AdsterraBannerZone({ name, maxWidth = 760 }) {
     const container = containerRef.current
     if (!allowed || !container || !zone) return undefined
     const job = { name, zone, container }
+    let cancelLoad
+    // Defer third-party ad work until the placement is near the viewport. This
+    // keeps below-the-fold ad scripts from competing with the initial page render.
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return
+        observer.disconnect()
+        cancelLoad = enqueueZoneLoad(job)
+      }, { rootMargin: '300px 0px' })
+      observer.observe(container)
+      return () => {
+        observer.disconnect()
+        cancelLoad?.()
+      }
+    }
     return enqueueZoneLoad(job)
   }, [allowed, name, zone])
 
