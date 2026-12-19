@@ -134,7 +134,7 @@ export default function UniversalConnectionsHub() {
       <h2 style={{ marginTop: 0 }}>Install Shopno Agent Browser</h2>
       <p style={{ color: '#475569', lineHeight: 1.65 }}>The Browser Session Connector shown in Chrome (v0.1.1) reports profile presence only. It is not the Shopno Agent tab-control extension. Install Shopno Agent separately to enable approved browser-tab automation.</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, margin: '14px 0' }}>
-        <a style={{ ...action, background: '#0f172a', color: '#fff', borderColor: '#0f172a' }} href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/browser-extension" target="_blank" rel="noreferrer">Get Shopno Agent files <ExternalLink size={14}/></a>
+        <a style={{ ...action, background: '#0f172a', color: '#fff', borderColor: '#0f172a' }} href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/archive/refs/heads/feat/shopno-agent-install-flow.zip" target="_blank" rel="noreferrer">Download Shopno Agent ZIP <ExternalLink size={14}/></a>
         <a style={action} href="chrome://extensions/">Open Chrome extension manager <ExternalLink size={14}/></a>
         <a style={action} href="edge://extensions/">Open Edge extension manager <ExternalLink size={14}/></a>
         <Link style={action} to="/automation/browser">Connect Shopno Agent <ExternalLink size={14}/></Link>
