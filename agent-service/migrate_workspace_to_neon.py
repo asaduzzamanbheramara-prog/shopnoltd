@@ -63,13 +63,6 @@ def main() -> int:
                 size = path.stat().st_size
                 user_bytes += size
                 planned.append((user, path, key, size))
-            existing_bytes = store.user_size(user)
-            if existing_bytes + user_bytes > USER_QUOTA_BYTES:
-                raise RuntimeError(
-                    f"Quota would be exceeded for user {user}: "
-                    f"{existing_bytes + user_bytes} > {USER_QUOTA_BYTES}"
-                )
-
         pending = []
         already_present = 0
         for user, path, key, expected_size in planned:
