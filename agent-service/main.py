@@ -716,8 +716,11 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
                 return f"file too large (max {MAX_FILE_BYTES} bytes)"
             if workspace_object_store is not None:
                 key = workspace_object_store.user_key(user, args["path"])
-                used = await asyncio.to_thread(workspace_object_store.user_size, user)
-                if used + len(data) > USER_QUOTA_BYTES:
+                used, previous_size = await asyncio.gather(
+                    asyncio.to_thread(workspace_object_store.user_size, user),
+                    asyncio.to_thread(workspace_object_store.object_size, key),
+                )
+                if used - previous_size + len(data) > USER_QUOTA_BYTES:
                     return "workspace quota exceeded"
                 await asyncio.to_thread(workspace_object_store.put, key, data)
             else:
