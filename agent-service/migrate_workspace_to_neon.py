@@ -1,4 +1,4 @@
-""""Dry-run-first, non-destructive migration of Render-local Agent workspace files to Neon Object Storage.
+"""Dry-run-first, non-destructive migration of Render-local Agent workspace files to Neon Object Storage.
 
 Run from the agent-service directory. By default this only reports what would be copied.
 Pass --apply to upload. It never deletes local files or overwrites existing objects.
