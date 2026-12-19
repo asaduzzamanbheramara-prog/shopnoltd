@@ -264,7 +264,7 @@ function ProfileProvisioner() {
   useEffect(() => {
     const token = localStorage.getItem('shopno_token')
     if (!token || sessionStorage.getItem('shopno_profile_provisioned')) return
-    const storageApi = (import.meta.env.VITE_STORAGE_API_URL || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\\/+$/, '')
+    const storageApi = (import.meta.env.VITE_STORAGE_API_URL || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')
     fetch(storageApi + '/api/v1/profiles/me', {
       headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
     }).then(response => {
