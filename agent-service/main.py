@@ -100,6 +100,8 @@ if CLOUD_RUNTIME and "KEYCLOAK_ISSUER" not in os.environ:
 if CLOUD_RUNTIME:
     _validate_cloud_endpoint("KEYCLOAK_ISSUER", ISSUER)
 JWKS_URL = os.environ.get("KEYCLOAK_JWKS_URL") or f"{ISSUER}/protocol/openid-connect/certs"
+if CLOUD_RUNTIME:
+    _validate_cloud_endpoint("KEYCLOAK_JWKS_URL", JWKS_URL)
 AUDIENCE = os.environ.get("KEYCLOAK_AUDIENCE", "api-service")
 # Shell is OFF by default. Turn on only inside a locked-down per-user sandbox, and only admins may use it.
 ENABLE_SHELL = os.environ.get("ENABLE_SHELL", "false").lower() == "true"
@@ -118,6 +120,8 @@ if CLOUD_RUNTIME and not DEVICE_API_URL:
     raise RuntimeError("DEVICE_API_URL must be explicitly configured for cloud runtime")
 if not DEVICE_API_URL:
     DEVICE_API_URL = "https://devices.shopnoltd.dpdns.org"
+if CLOUD_RUNTIME:
+    _validate_cloud_endpoint("DEVICE_API_URL", DEVICE_API_URL)
 DEVICE_DIAGNOSTIC_OPERATIONS = {
     "system.info", "windows.info", "wsl.info", "k3s.info", "k8s.pods",
     "k8s.services", "host.diagnostics", "disk.status", "memory.status",
