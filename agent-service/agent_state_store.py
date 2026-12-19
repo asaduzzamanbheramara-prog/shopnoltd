@@ -6,6 +6,7 @@ before setting AGENT_STATE_BACKEND=postgres.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import asyncpg
@@ -62,6 +63,32 @@ class AgentStateStore:
                 """,
                 user_id, state_kind, encoded,
             )
+
+    async def delete_user(self, user_id: str) -> None:
+        """Delete all durable Agent state for one user when an account is removed."""
+        if self._pool is None:
+            raise RuntimeError("agent state store is not connected")
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "DELETE FROM public.agent_user_state WHERE user_id=$1",
+                user_id,
+            )
+
+    async def purge_before(self, cutoff: datetime) -> int:
+        """Purge expired state before an operator-selected, timezone-aware cutoff."""
+        if self._pool is None:
+            raise RuntimeError("agent state store is not connected")
+        if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+            raise ValueError("cutoff must be timezone-aware")
+        async with self._pool.acquire() as conn:
+            status = await conn.execute(
+                "DELETE FROM public.agent_user_state WHERE updated_at < $1",
+                cutoff,
+            )
+        try:
+            return int(status.rsplit(" ", 1)[-1])
+        except (AttributeError, ValueError):
+            return 0
 
     async def close(self) -> None:
         if self._pool is not None:
