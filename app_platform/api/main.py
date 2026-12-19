@@ -238,11 +238,14 @@ def public_ad_config(domain: str):
     default_placements = {
         key: False for key in ("home", "services", "blog", "feed", "downloads")
     }
-    if not state_store.enabled:
-        raise HTTPException(503, "Advertising policy storage is unavailable")
+    ads_database_url = os.getenv("ADS_DATABASE_URL", "").strip()
+    if not ads_database_url:
+        raise HTTPException(503, "Advertising policy database is not configured")
 
     try:
-        with state_store._connect() as conn, conn.cursor() as cur:
+        import psycopg2
+
+        with psycopg2.connect(ads_database_url, connect_timeout=8) as conn, conn.cursor() as cur:
             cur.execute("SELECT to_regclass('public.external_ad_policies')")
             if cur.fetchone()[0] is None:
                 return {
