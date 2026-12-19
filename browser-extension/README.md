@@ -14,7 +14,7 @@ This Manifest V3 extension contains approved tab-automation code for Chrome and 
 
 ## User control and security
 
-- The extension's website-to-extension account-token handoff is currently disabled. Do not paste a long-lived Shopnoltd access token into the popup. The WebSocket endpoint exists in the extension source, but end-to-end account linking is not complete until a short-lived, single-use, owner-bound grant protocol is implemented and tested.
+- The signed-in Shopnoltd Agent Workspace requests a 60-second, single-use, owner-bound grant from the Agent service and sends it directly to the extension through Chrome's externally-connectable messaging API. The extension redeems the grant once over its authenticated WebSocket. Long-lived account access tokens are never sent to or stored by the extension. Reconnect by clicking Connect Chrome / Edge again in the signed-in workspace; a redeemed grant cannot be replayed.
 - The extension only controls tabs it created or tabs explicitly attached by the user.
 - Site access is optional and must be granted by the user for each origin.
 - Every Agent browser action (including page reads and screenshots) requires a one-time approval in Shopnoltd AI Workspace.
