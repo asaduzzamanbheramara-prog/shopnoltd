@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '')
+const API = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')
 const MAX_BYTES = 25 * 1024 * 1024
 
 async function storage(path, options = {}) {
+  if (!API) throw new Error('Shopnoltd unified API is not configured for this deployment.')
   let token = localStorage.getItem('shopno_token')
   if (!token) throw new Error('Please sign in to access your private files.')
 
