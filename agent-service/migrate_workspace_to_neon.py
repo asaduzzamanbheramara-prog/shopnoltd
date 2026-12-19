@@ -1,4 +1,4 @@
-"""Dry-run-first, non-destructive migration of Render-local Agent workspace files to Neon Object Storage.
+""""Dry-run-first, non-destructive migration of Render-local Agent workspace files to Neon Object Storage.
 
 Run from the agent-service directory. By default this only reports what would be copied.
 Pass --apply to upload. It never deletes local files or overwrites existing objects.
@@ -44,7 +44,9 @@ def main() -> int:
 
         planned = []
         for user_dir in sorted(WORKSPACE.iterdir()):
-            if not user_dir.is_dir() or user_dir.is_symlink():
+            if user_dir.is_symlink():
+                raise RuntimeError(f"Refusing symlinked user workspace directory: {user_dir}")
+            if not user_dir.is_dir():
                 continue
             user = user_dir.name
             if not USER_RE.fullmatch(user):
