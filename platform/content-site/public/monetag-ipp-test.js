@@ -5,10 +5,10 @@
   const ZONE_ID = '12129960';
   const POLICY_URL = 'https://shopnoltd.onrender.com/api/v1/ads/config?domain=' + encodeURIComponent(HOST);
   const CONSENT_KEY = 'shopnoltd-content-ad-consent-v1';
-  const path = location.pathname.replace(/\\/+$/, '') || '/';
+  const path = location.pathname.replace(/\/+$/, '') || '/';
 
   // This publisher integration is deliberately isolated to editorial articles.
-  if (location.hostname !== HOST || !/^\\/blog\\/[^/]+$/.test(path)) return;
+  if (location.hostname !== HOST || !/^\/blog\/[^/]+$/.test(path)) return;
 
   const root = document.querySelector('#content');
   const consentPanel = document.querySelector('#content-ad-consent');
