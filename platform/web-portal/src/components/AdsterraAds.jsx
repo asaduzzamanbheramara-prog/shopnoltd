@@ -26,9 +26,16 @@ function enqueueZoneLoad(job) {
   job.cancelled = false
   queue.jobs.push(job)
 
-  const finish = (current) => {
+  const finish = (current, timedOut = false) => {
     if (queue.current !== current) return
     if (current.timeout) window.clearTimeout(current.timeout)
+    if (timedOut && current.script) {
+      // Prevent a late third-party response from executing after the next
+      // zone has replaced the shared window.atOptions configuration.
+      current.script.onload = null
+      current.script.onerror = null
+      current.script.remove()
+    }
     queue.running = false
     queue.current = null
     if (window.atOptions?.key === current.zone.key) delete window.atOptions
@@ -57,7 +64,7 @@ function enqueueZoneLoad(job) {
     script.setAttribute('data-cfasync', 'false')
     // A blocked or stalled third-party request must not deadlock every
     // subsequent banner on the page. Release the serialized queue on timeout.
-    next.timeout = window.setTimeout(() => finish(next), 20000)
+    next.timeout = window.setTimeout(() => finish(next, true), 20000)
     script.onload = () => finish(next)
     script.onerror = () => finish(next)
     next.container.appendChild(script)
