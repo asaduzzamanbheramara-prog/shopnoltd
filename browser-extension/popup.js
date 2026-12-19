@@ -1,6 +1,10 @@
 const status = document.getElementById("s");
 const say = (message) => { status.textContent = message; };
 
+document.getElementById("disconnect").onclick = () => {
+  chrome.runtime.sendMessage({ type: "disconnect" }, result => say(result?.status === "disconnected" ? "Agent disconnected." : "Could not disconnect Agent."));
+};
+
 document.getElementById("workspace").onclick = () => {
   chrome.tabs.create({ url: "https://shopnoltd.dpdns.org/automation/browser" });
 };
