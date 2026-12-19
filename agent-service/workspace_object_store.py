@@ -61,6 +61,8 @@ class WorkspaceObjectStore:
         return sum(int(item.get("Size", 0)) for item in self._objects(prefix))
 
     def put(self, key: str, data: bytes) -> None:
+        if key.endswith("/"):
+            raise ValueError("file path is required")
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
 
     def get(self, key: str) -> bytes:
@@ -75,6 +77,9 @@ class WorkspaceObjectStore:
         results = []
         for item in self._objects(prefix):
             key = item.get("Key", "")
-            if key.startswith(base):
+            if key.startswith(base) and not key.endswith("/"):
                 results.append(key[len(base):])
         return sorted(results)
+
+    def close(self) -> None:
+        self.client.close()
