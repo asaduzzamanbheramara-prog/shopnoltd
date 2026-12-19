@@ -35,11 +35,11 @@ from extension_origin import is_allowed_extension_origin
 from auth_deadline import calculate_socket_deadline
 from extension_grants import issue_extension_grant, consume_extension_grant
 
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
-LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ["LITELLM_MASTER_KEY"]
+LITELLM_URL = os.environ.get("LITELLM_URL", "").strip().rstrip("/")
+LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "").strip()
 ALLOWED_MODELS = [m.strip() for m in os.environ.get("ALLOWED_MODELS", "").split(",") if m.strip()]
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "auto")
-AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models")
+AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "").strip()
 MODEL_COOLDOWN_SECONDS = max(15, int(os.environ.get("MODEL_COOLDOWN_SECONDS", "90")))
 if DEFAULT_MODEL != "auto" and ALLOWED_MODELS and DEFAULT_MODEL not in ALLOWED_MODELS:
     DEFAULT_MODEL = "auto"
@@ -65,7 +65,7 @@ if BROWSER_MODE not in {"cdp", "local"}:
 if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
     # Keep extension fallback available when no CDP endpoint is configured.
     pass
-AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
+AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "").strip().rstrip("/")
 
 app = FastAPI(title="Shopno Agent")
 app.add_middleware(
@@ -77,9 +77,11 @@ app.add_middleware(
     max_age=300,
 )
 os.makedirs(WORKSPACE, exist_ok=True)
-AGENT_REDIS_URL = os.environ.get("AGENT_REDIS_URL", "redis://redis.shopno-data.svc.cluster.local:6379/5")
-redis_client = Redis.from_url(AGENT_REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
-task_store = TaskStore(redis_client) if os.environ.get("AGENT_PERSIST_TASK_DATA", "false").lower() == "true" else None
+AGENT_REDIS_URL = os.environ.get("AGENT_REDIS_URL", "").strip()
+# Redis is optional at process startup, but required for secure one-use extension grants.
+# Do not silently point cloud deployments at a Kubernetes-only hostname.
+redis_client = Redis.from_url(AGENT_REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2) if AGENT_REDIS_URL else None
+task_store = TaskStore(redis_client) if redis_client is not None and os.environ.get("AGENT_PERSIST_TASK_DATA", "false").lower() == "true" else None
 
 extensions: dict[str, WebSocket] = {}      # user id -> extension socket
 pending: dict[str, asyncio.Future] = {}    # request id -> future
@@ -140,6 +142,8 @@ async def authenticate(ws: WebSocket, kind: str) -> dict | None:
         if not isinstance(first, dict) or first.get("type") != "auth":
             raise ValueError("auth message required")
         if kind == "ext":
+            if redis_client is None:
+                raise RuntimeError("secure extension linking is not configured")
             owner = await consume_extension_grant(redis_client, str(first.get("grant", "")))
             claims = {"sub": owner, "roles": [], "grant_auth": True}
             claims["_deadline"] = time.time() + EXT_MAX_SECONDS
@@ -181,6 +185,8 @@ async def create_extension_grant(request: Request):
     subject = str(claims.get("sub", ""))
     if not USER_RE.match(subject) or claims.get("azp") not in {"shopnoltd-web", "web-portal"}:
         raise HTTPException(status_code=403, detail="A signed-in Shopnoltd web account is required")
+    if redis_client is None:
+        raise HTTPException(status_code=503, detail="Secure extension linking is not configured on this Agent deployment")
     try:
         grant = await issue_extension_grant(redis_client, subject, ttl=60)
     except Exception as exc:
@@ -611,6 +617,8 @@ async def affmine_admin_action(claims: dict, ui: WebSocket, action: str) -> str:
         return "Affmine administration requires the platform_admin realm role."
     if action not in {"inspect", "sync"}:
         return "Unsupported Affmine action."
+    if not AFFILIATE_API_URL:
+        return "The Shopnoltd Affiliate API endpoint is not configured on this deployment."
     if action == "sync":
         if not await ask_approval(ui, "affmine_admin", {"action": "sync"}):
             return "User denied Affmine campaign sync; no API request was made."
@@ -722,6 +730,8 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
 
 
 async def llm(messages: list, model: str) -> dict:
+    if not LITELLM_URL or not LITELLM_KEY:
+        raise RuntimeError("The model gateway is not configured for this Agent deployment.")
     async with httpx.AsyncClient(timeout=120) as c:
         r = await c.post(f"{LITELLM_URL}/chat/completions", headers={"Authorization": f"Bearer {LITELLM_KEY}"},
                          json={"model": model, "messages": messages, "tools": TOOLS})
@@ -734,6 +744,8 @@ async def get_model_catalog(claims: dict) -> tuple[list[dict], str | None]:
     token = claims.get("_access_token")
     if not token:
         return [], "The signed-in session token is unavailable. Reconnect Shopno Agent."
+    if not AI_MODEL_CATALOG_URL or not LITELLM_URL:
+        return [], "The Agent model catalog and gateway endpoints are not configured on this deployment."
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             response = await client.get(AI_MODEL_CATALOG_URL, headers={"Authorization": f"Bearer {token}"})
@@ -1147,7 +1159,83 @@ def root():
 
 
 @app.get("/health")
-def health(): return {"status": "ok"}
+def health():
+    # Liveness only: dependency outages must not cause Render to restart-loop the process.
+    return {"status": "ok"}
+
+
+async def _ready_http(url: str, headers: dict | None = None) -> bool:
+    """Bounded dependency probe; expose only a boolean, never response data."""
+    if not url:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=1.0), follow_redirects=False) as client:
+            response = await client.get(url, headers=headers or {})
+            # Redirects and auth failures are not healthy dependency responses.
+            return 200 <= response.status_code < 300
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+async def _ready_browser_runtime() -> bool:
+    """Check that the configured CDP endpoint accepts a TCP connection."""
+    if BROWSER_MODE == "local":
+        return True
+    if not BROWSER_WS_ENDPOINT:
+        return False
+    try:
+        parsed = urlparse(BROWSER_WS_ENDPOINT)
+        if parsed.scheme not in ("ws", "wss") or not parsed.hostname:
+            return False
+        port = parsed.port or (443 if parsed.scheme == "wss" else 80)
+        ssl_context = True if parsed.scheme == "wss" else None
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(parsed.hostname, port, ssl=ssl_context),
+            timeout=2.0,
+        )
+        writer.close()
+        await writer.wait_closed()
+        return True
+    except (OSError, ValueError, asyncio.TimeoutError):
+        return False
+
+
+@app.get("/ready")
+async def readiness():
+    # Probe dependencies concurrently so a degraded dependency cannot multiply
+    # the endpoint latency. Return booleans only; never expose URLs, keys,
+    # response bodies, or exception details. /health remains liveness-only.
+    probes = {
+        "keycloak_issuer": _ready_http(JWKS_URL),
+        "model_gateway": _ready_http(
+            f"{LITELLM_URL}/models" if LITELLM_URL else "",
+            {"Authorization": f"Bearer {LITELLM_KEY}"} if LITELLM_KEY else {},
+        ),
+        "model_catalog": _ready_http(AI_MODEL_CATALOG_URL),
+        "browser_runtime": _ready_browser_runtime(),
+        "extension_grants_store": _ready_redis(),
+    }
+    if AFFILIATE_API_URL:
+        probes["affiliate_api"] = _ready_http(AFFILIATE_API_URL)
+    names = list(probes)
+    results = await asyncio.gather(*probes.values(), return_exceptions=True)
+    checks = {
+        name: (False if isinstance(result, BaseException) else result)
+        for name, result in zip(names, results)
+        if result is not None
+    }
+    required = ("keycloak_issuer", "model_gateway", "model_catalog", "browser_runtime", "extension_grants_store")
+    ready = all(checks.get(name, False) for name in required)
+    return {"status": "ready" if ready else "not_ready", "checks": checks}
+
+
+async def _ready_redis() -> bool:
+    if redis_client is None or ".svc.cluster.local" in AGENT_REDIS_URL:
+        return False
+    try:
+        return bool(await asyncio.wait_for(redis_client.ping(), timeout=2.0))
+    except Exception:
+        return False
 
 
 # Authenticated, read-only MCP bridge. It shares the Agent process state so
