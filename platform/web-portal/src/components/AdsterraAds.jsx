@@ -26,8 +26,16 @@ function enqueueZoneLoad(job) {
   job.cancelled = false
   queue.jobs.push(job)
 
-  const finish = (current) => {
+  const finish = (current, timedOut = false) => {
     if (queue.current !== current) return
+    if (current.timeout) window.clearTimeout(current.timeout)
+    if (timedOut && current.script) {
+      // Prevent a late third-party response from executing after the next
+      // zone has replaced the shared window.atOptions configuration.
+      current.script.onload = null
+      current.script.onerror = null
+      current.script.remove()
+    }
     queue.running = false
     queue.current = null
     if (window.atOptions?.key === current.zone.key) delete window.atOptions
@@ -54,6 +62,9 @@ function enqueueZoneLoad(job) {
     script.async = false
     script.dataset.shopnoltdAdsterra = next.name
     script.setAttribute('data-cfasync', 'false')
+    // A blocked or stalled third-party request must not deadlock every
+    // subsequent banner on the page. Release the serialized queue on timeout.
+    next.timeout = window.setTimeout(() => finish(next, true), 20000)
     script.onload = () => finish(next)
     script.onerror = () => finish(next)
     next.container.appendChild(script)
@@ -65,6 +76,7 @@ function enqueueZoneLoad(job) {
     const index = queue.jobs.indexOf(job)
     if (index >= 0) queue.jobs.splice(index, 1)
     if (queue.current === job) {
+      if (job.timeout) window.clearTimeout(job.timeout)
       job.script?.remove()
       queue.running = false
       queue.current = null
@@ -106,6 +118,21 @@ export function AdsterraBannerZone({ name, maxWidth = 760 }) {
     const container = containerRef.current
     if (!allowed || !container || !zone) return undefined
     const job = { name, zone, container }
+    let cancelLoad
+    // Defer third-party ad work until the placement is near the viewport. This
+    // keeps below-the-fold ad scripts from competing with the initial page render.
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return
+        observer.disconnect()
+        cancelLoad = enqueueZoneLoad(job)
+      }, { rootMargin: '300px 0px' })
+      observer.observe(container)
+      return () => {
+        observer.disconnect()
+        cancelLoad?.()
+      }
+    }
     return enqueueZoneLoad(job)
   }, [allowed, name, zone])
 
