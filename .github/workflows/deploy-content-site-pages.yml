@@ -1,0 +1,113 @@
+name: Deploy editorial site to Cloudflare Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'platform/content-site/**'
+      - '.github/workflows/deploy-content-site-pages.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-content-site-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy editorial site and verify public routes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
+      PAGES_PROJECT: shopnoltd-content-site
+      CUSTOM_DOMAIN: content.shopnoltd.dpdns.org
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Pages credentials and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "::error::Set CLOUDFLARE_PAGES_API_TOKEN or CLOUDFLARE_API_TOKEN in repository Actions secrets."
+            exit 1
+          }
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -s platform/content-site/public/index.html
+          test -s platform/content-site/public/_routes.json
+          test -s 'platform/content-site/functions/api/v2/blog/[[path]].js'
+          node --check 'platform/content-site/functions/api/v2/blog/[[path]].js'
+          node --check platform/content-site/functions/api/v2/blog/index.js
+          node platform/content-site/tests/test-pages-function.mjs
+          sh platform/content-site/tests/verify-pages-adapter.sh
+
+      - name: Deploy production branch to Cloudflare Pages
+        working-directory: platform/content-site
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 pages deploy public \
+            --project-name "$PAGES_PROJECT" \
+            --branch main \
+            --commit-hash "$GITHUB_SHA" \
+            --commit-message "Editorial production $GITHUB_SHA"
+
+      - name: Attach the editorial custom domain
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PAGES_PROJECT/domains"
+          curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "$api" --output /tmp/pages-domains.json
+          if jq -e --arg domain "$CUSTOM_DOMAIN" '.result[]? | select(.name == $domain)' /tmp/pages-domains.json >/dev/null; then
+            echo "Editorial custom domain is already attached."
+          else
+            curl --fail-with-body --silent --show-error \
+              --request POST "$api" \
+              --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              --header "Content-Type: application/json" \
+              --data "$(jq -nc --arg name "$CUSTOM_DOMAIN" '{name:$name}')" \
+              --output /tmp/pages-domain-create.json
+            jq -e '.success == true' /tmp/pages-domain-create.json >/dev/null
+            echo "Editorial custom domain attachment requested."
+          fi
+
+      - name: Verify production editorial pages and ad policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=0
+          for attempt in $(seq 1 18); do
+            status="$(curl --silent --show-error --output /tmp/editorial-home.html --write-out '%{http_code}' "https://$CUSTOM_DOMAIN/")"
+            if [ "$status" = "200" ] && grep -Fq 'content-ad-accept' /tmp/editorial-home.html; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = "1"
+          grep -Fq 'monetag-ipp-test.js' /tmp/editorial-home.html
+
+          api_status="$(curl --silent --show-error --output /tmp/editorial-blog.json --write-out '%{http_code}' "https://$CUSTOM_DOMAIN/api/v2/blog")"
+          test "$api_status" = "200"
+          jq -e 'type == "array" and length > 0 and (.[0].slug | type == "string")' /tmp/editorial-blog.json >/dev/null
+
+          post_status="$(curl --silent --show-error --output /dev/null --dump-header /tmp/editorial-post.headers --write-out '%{http_code}' --request POST "https://$CUSTOM_DOMAIN/api/v2/blog")"
+          test "$post_status" = "405"
+          grep -Eiq '^allow: GET, HEAD' /tmp/editorial-post.headers
+
+          curl --fail --silent --show-error \
+            "https://shopnoltd.onrender.com/api/v1/ads/config?domain=$CUSTOM_DOMAIN" \
+            --output /tmp/editorial-ad-policy.json
+          jq -e '.enabled == true and .networks.monetag == true and .placements.blog == true and ([.placements | to_entries[] | select(.key != "blog" and .value == true)] | length == 0)' /tmp/editorial-ad-policy.json >/dev/null
+          curl --fail --silent --show-error \
+            "https://shopnoltd.onrender.com/api/v1/ads/config?domain=shopnoltd.dpdns.org" \
+            --output /tmp/main-ad-policy.json
+          jq -e '.networks.monetag == false' /tmp/main-ad-policy.json >/dev/null
+          echo "Editorial Pages production, public read-only API, write-method guard, and exact-host Monetag policy verified."
