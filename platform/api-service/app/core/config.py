@@ -1,5 +1,4 @@
 import ipaddress
-import os
 from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -67,6 +66,21 @@ class Settings(BaseSettings):
     # automatic schema/data mutation has not been explicitly disabled.
     cloud_runtime: bool = False
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
+    ai_platform_url: str | None = None
+    ad_service_url: str | None = None
+    analytics_service_url: str | None = None
+    billing_service_url: str | None = None
+    domain_service_url: str | None = None
+    exchange_service_url: str | None = None
+    free_domain_service_url: str | None = None
+    live_service_url: str | None = None
+    meet_service_url: str | None = None
+    messaging_service_url: str | None = None
+    notification_service_url: str | None = None
+    oauth_service_url: str | None = None
+    payment_service_url: str | None = None
+    social_service_url: str | None = None
+    storage_service_url: str | None = None
     cors_origins: str = ""
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_jwks_url: str | None = None
@@ -88,13 +102,13 @@ class Settings(BaseSettings):
         if _is_local_or_cluster_host(redis_host):
             problems.append("REDIS_URL must target a reachable managed cloud Redis service")
 
-        missing = [name for name in CLOUD_DOWNSTREAM_URLS if not os.getenv(name, "").strip()]
+        missing = [name for name in CLOUD_DOWNSTREAM_URLS if not (getattr(self, name.lower()) or "").strip()]
         if missing:
             problems.append("missing downstream service URLs: " + ", ".join(missing))
 
         invalid = []
         for name in CLOUD_DOWNSTREAM_URLS:
-            raw = os.getenv(name, "").strip()
+            raw = (getattr(self, name.lower()) or "").strip()
             if not raw:
                 continue
             parsed = urlparse(raw)
@@ -103,9 +117,9 @@ class Settings(BaseSettings):
         if invalid:
             problems.append("downstream URLs must use reachable cloud hosts (not localhost/Kubernetes): " + ", ".join(invalid))
 
-        if not os.getenv("KEYCLOAK_ISSUER", "").strip():
+        if "keycloak_issuer" not in self.model_fields_set or not self.keycloak_issuer.strip():
             problems.append("KEYCLOAK_ISSUER must be explicitly configured for cloud identity")
-        if not os.getenv("KEYCLOAK_AUDIENCE", "").strip():
+        if "keycloak_audience" not in self.model_fields_set or not self.keycloak_audience.strip():
             problems.append("KEYCLOAK_AUDIENCE must be explicitly configured for cloud identity")
 
         if problems:
