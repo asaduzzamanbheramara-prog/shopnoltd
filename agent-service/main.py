@@ -19,7 +19,7 @@ UI protocol (client -> server):
   {"goal":"...","model":"claude-sonnet"}   start a task
 """
 import asyncio, base64, ipaddress, json, os, re, time, uuid
-from collections import deque
+from collections import defaultdict, deque
 from urllib.parse import urlparse
 import httpx
 from manus import create_manus_task, manus_configured
@@ -88,6 +88,7 @@ WORKSPACE_STORAGE_BACKEND = os.environ.get("WORKSPACE_STORAGE_BACKEND", "local")
 if WORKSPACE_STORAGE_BACKEND not in {"local", "s3"}:
     raise RuntimeError("WORKSPACE_STORAGE_BACKEND must be local or s3")
 workspace_object_store: WorkspaceObjectStore | None = None
+workspace_write_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
 async def restore_agent_state(user: str) -> None:
@@ -716,13 +717,17 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
                 return f"file too large (max {MAX_FILE_BYTES} bytes)"
             if workspace_object_store is not None:
                 key = workspace_object_store.user_key(user, args["path"])
-                used, previous_size = await asyncio.gather(
-                    asyncio.to_thread(workspace_object_store.user_size, user),
-                    asyncio.to_thread(workspace_object_store.object_size, key),
-                )
-                if used - previous_size + len(data) > USER_QUOTA_BYTES:
-                    return "workspace quota exceeded"
-                await asyncio.to_thread(workspace_object_store.put, key, data)
+                # Render #2 is intentionally single-instance: this per-user lock
+                # serializes quota check + write within that process. Do not scale
+                # horizontally until quota reservations use a distributed coordinator.
+                async with workspace_write_locks[user]:
+                    used, previous_size = await asyncio.gather(
+                        asyncio.to_thread(workspace_object_store.user_size, user),
+                        asyncio.to_thread(workspace_object_store.object_size, key),
+                    )
+                    if used - previous_size + len(data) > USER_QUOTA_BYTES:
+                        return "workspace quota exceeded"
+                    await asyncio.to_thread(workspace_object_store.put, key, data)
             else:
                 p = user_path(user, args["path"])
                 if os.path.isdir(p):
