@@ -16,6 +16,10 @@ class FakeStore:
         self.uploads = []
         self.closed = False
 
+    @staticmethod
+    def user_key(user, path):
+        return f"agent-workspaces/{user}/" + path
+
     def check(self):
         return None
 
