@@ -24,6 +24,7 @@ const getRequest = new Request("https://preview.example/api/v2/blog/hello?limit=
   headers: {
     Accept: "application/json",
     "Accept-Language": "en-US",
+    Origin: "https://content.shopnoltd.dpdns.org",
     Authorization: "Bearer must-not-forward",
     Cookie: "session=must-not-forward",
   },
@@ -41,6 +42,7 @@ assert.equal(calls[0].options.headers.has("authorization"), false);
 assert.equal(calls[0].options.headers.has("cookie"), false);
 assert.equal(getResponse.headers.has("set-cookie"), false);
 assert.equal(getResponse.headers.get("x-content-type-options"), "nosniff");
+assert.equal(getResponse.headers.get("access-control-allow-origin"), "https://content.shopnoltd.dpdns.org");
 
 const listResponse = await onRequest({
   request: new Request("https://preview.example/api/v2/blog?category=General"),
@@ -53,7 +55,22 @@ const postResponse = await onRequest({
   request: new Request("https://preview.example/api/v2/blog", { method: "POST" }),
 });
 assert.equal(postResponse.status, 405);
-assert.equal(postResponse.headers.get("allow"), "GET, HEAD");
+assert.equal(postResponse.headers.get("allow"), "GET, HEAD, OPTIONS");
+assert.equal(calls.length, 2);
+
+const optionsResponse = await onRequest({
+  request: new Request("https://preview.example/api/v2/blog", {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://content.shopnoltd.dpdns.org",
+      "Access-Control-Request-Method": "GET",
+      "Access-Control-Request-Headers": "accept",
+    },
+  }),
+});
+assert.equal(optionsResponse.status, 204);
+assert.equal(optionsResponse.headers.get("access-control-allow-origin"), "https://content.shopnoltd.dpdns.org");
+assert.equal(optionsResponse.headers.get("access-control-allow-methods"), "GET, HEAD, OPTIONS");
 assert.equal(calls.length, 2);
 
 const invalidPathResponse = await onRequest({
