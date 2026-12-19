@@ -155,5 +155,38 @@ class WorkspaceMigrationTests(unittest.TestCase):
         self.assertEqual(self.store.uploads, [])
 
 
+    def test_partial_upload_failure_can_resume_without_overwriting_verified_objects(self):
+        (self.user_dir / "z-last.txt").write_bytes(b"second file")
+        original_put = self.store.put
+        attempts = {"count": 0}
+
+        def fail_on_second_upload(key, data):
+            attempts["count"] += 1
+            if attempts["count"] == 2:
+                raise RuntimeError("simulated transient upload failure")
+            original_put(key, data)
+
+        self.store.put = fail_on_second_upload
+        with self.assertRaisesRegex(RuntimeError, "simulated transient upload failure"):
+            self.run_main("--apply")
+
+        first_key = "agent-workspaces/user-a/hello.txt"
+        second_key = "agent-workspaces/user-a/z-last.txt"
+        self.assertEqual(self.store.objects[first_key], b"hello workspace")
+        self.assertNotIn(second_key, self.store.objects)
+
+        # A retry verifies and skips the first object, then uploads the missing key.
+        self.store.put = original_put
+        code, output = self.run_main("--apply")
+
+        self.assertEqual(code, 0)
+        self.assertIn("Already verified: 1", output)
+        self.assertEqual(self.store.objects[second_key], b"second file")
+        self.assertEqual(
+            self.store.uploads,
+            [(first_key, b"hello workspace"), (second_key, b"second file")],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
