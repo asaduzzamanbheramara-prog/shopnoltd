@@ -11,3 +11,13 @@ This optional backend moves Agent workspace files out of the Render container fi
 - Shell execution must remain disabled with this backend so local shell commands cannot bypass object storage.
 - Existing container-local workspace files are not automatically copied. Export/import them as a separate reviewed migration before switching the backend.
 - The object key namespace is `agent-workspaces/{user_id}/...`; per-user path traversal is rejected.
+
+## Existing workspace migration
+
+The repository includes `migrate_workspace_to_neon.py`:
+
+- Default invocation is a dry run; it reports file count and bytes without uploading.
+- Review the dry-run output, then run with `--apply` during a controlled migration window.
+- It refuses path-invalid user directories, symlinks, quota overflow, and any existing object-key collision.
+- It verifies uploaded object sizes and never deletes or modifies local files.
+- After migration, verify representative file reads from the Agent service before enabling `WORKSPACE_STORAGE_BACKEND=s3`.
