@@ -1164,17 +1164,61 @@ def health():
     return {"status": "ok"}
 
 
+async def _ready_http(url: str, headers: dict | None = None) -> bool:
+    """Bounded dependency probe; expose only a boolean, never response data."""
+    if not url:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=1.0), follow_redirects=False) as client:
+            response = await client.get(url, headers=headers or {})
+            return 200 <= response.status_code < 400
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+async def _ready_browser_runtime() -> bool:
+    """Check that the configured CDP endpoint accepts a TCP connection."""
+    if BROWSER_MODE == "local":
+        return True
+    if not BROWSER_WS_ENDPOINT:
+        return False
+    try:
+        parsed = urlparse(BROWSER_WS_ENDPOINT)
+        if parsed.scheme not in ("ws", "wss") or not parsed.hostname:
+            return False
+        port = parsed.port or (443 if parsed.scheme == "wss" else 80)
+        ssl_context = True if parsed.scheme == "wss" else None
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(parsed.hostname, port, ssl=ssl_context),
+            timeout=2.0,
+        )
+        writer.close()
+        await writer.wait_closed()
+        return True
+    except (OSError, ValueError, asyncio.TimeoutError):
+        return False
+
+
 @app.get("/ready")
-def readiness():
-    # Safe, non-secret deployment diagnostics. Never return endpoint values or credentials.
+async def readiness():
+    # Bounded live dependency probes. Return booleans only; never expose URLs, keys,
+    # response bodies, or exception details. /health remains liveness-only.
     checks = {
-        "keycloak_issuer": bool(ISSUER and JWKS_URL),
-        "model_gateway": bool(LITELLM_URL and LITELLM_KEY),
-        "model_catalog": bool(AI_MODEL_CATALOG_URL),
-        "affiliate_api": bool(AFFILIATE_API_URL),
-        "browser_runtime": BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT),
-        "extension_grants_store": redis_client is not None and ".svc.cluster.local" not in AGENT_REDIS_URL,
+        "keycloak_issuer": await _ready_http(JWKS_URL),
+        "model_gateway": await _ready_http(
+            f"{LITELLM_URL}/models" if LITELLM_URL else "",
+            {"Authorization": f"Bearer {LITELLM_KEY}"} if LITELLM_KEY else {},
+        ),
+        "model_catalog": await _ready_http(AI_MODEL_CATALOG_URL),
+        "affiliate_api": await _ready_http(AFFILIATE_API_URL) if AFFILIATE_API_URL else False,
+        "browser_runtime": await _ready_browser_runtime(),
+        "extension_grants_store": False,
     }
+    if redis_client is not None and ".svc.cluster.local" not in AGENT_REDIS_URL:
+        try:
+            checks["extension_grants_store"] = bool(await asyncio.wait_for(redis_client.ping(), timeout=2.0))
+        except Exception:
+            checks["extension_grants_store"] = False
     required = ("keycloak_issuer", "model_gateway", "model_catalog", "browser_runtime", "extension_grants_store")
     ready = all(checks[name] for name in required)
     return {"status": "ready" if ready else "not_ready", "checks": checks}
