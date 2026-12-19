@@ -60,6 +60,16 @@ class WorkspaceObjectStore:
         prefix = self.user_key(user, ".")
         return sum(int(item.get("Size", 0)) for item in self._objects(prefix))
 
+    def object_size(self, key: str) -> int:
+        try:
+            response = self.client.head_object(Bucket=self.bucket, Key=key)
+            return int(response.get("ContentLength", 0))
+        except self.client.exceptions.ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in {"404", "NoSuchKey", "NotFound"}:
+                return 0
+            raise
+
     def put(self, key: str, data: bytes) -> None:
         if key.endswith("/"):
             raise ValueError("file path is required")
