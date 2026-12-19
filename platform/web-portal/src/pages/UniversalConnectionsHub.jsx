@@ -131,17 +131,28 @@ export default function UniversalConnectionsHub() {
     </>}
 
     {tab === 'extensions' && <section style={card}>
-      <h2 style={{ marginTop: 0 }}>Extensions & browser sessions</h2>
-      <p style={{ color: '#64748b', lineHeight: 1.6 }}>Shopno Agent Browser is the tab-automation extension. Install its repository build in Chrome/Edge, open Agent Workspace, click Connect, then grant site access only for origins you approve. The separate Browser Profile connector reports presence/heartbeat only; it cannot read or control tabs.</p>
+      <h2 style={{ marginTop: 0 }}>Install Shopno Agent Browser</h2>
+      <p style={{ color: '#475569', lineHeight: 1.65 }}>The Browser Session Connector shown in Chrome (v0.1.1) reports profile presence only. It is not the Shopno Agent tab-control extension. Install Shopno Agent separately to enable approved browser-tab automation.</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, margin: '14px 0' }}>
-        <a style={action} href="chrome://extensions/" target="_blank" rel="noreferrer">Chrome extensions <ExternalLink size={14}/></a>
-        <a style={action} href="edge://extensions/" target="_blank" rel="noreferrer">Edge extensions <ExternalLink size={14}/></a>
-        <a style={action} href="about:addons" target="_blank" rel="noreferrer">Firefox add-ons <ExternalLink size={14}/></a>
-        <a style={action} href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/browser-extension" target="_blank" rel="noreferrer">Shopno Agent Browser source <ExternalLink size={14}/></a>
-        <Link style={action} to="/automation/browser">Open Agent Workspace <ExternalLink size={14}/></Link>
+        <a style={{ ...action, background: '#0f172a', color: '#fff', borderColor: '#0f172a' }} href="https://github.com/asaduzzamanbheramara-prog/shopnoltd/tree/main/browser-extension" target="_blank" rel="noreferrer">Get Shopno Agent files <ExternalLink size={14}/></a>
+        <a style={action} href="chrome://extensions/">Open Chrome extension manager <ExternalLink size={14}/></a>
+        <a style={action} href="edge://extensions/">Open Edge extension manager <ExternalLink size={14}/></a>
+        <Link style={action} to="/automation/browser">Connect Shopno Agent <ExternalLink size={14}/></Link>
       </div>
-      <div style={{ padding: 12, borderRadius: 9, background: '#fffbeb', color: '#92400e', fontSize: 13, lineHeight: 1.6 }}>Do not treat a browser heartbeat as tab-control readiness. Agent Browser control is available only after authenticated WebSocket pairing, explicit origin permission, user attachment of a tab, and a successful capability test. The Browser Profile connector remains presence-only.</div>
-      <p style={{ color: '#64748b', fontSize: 13 }}>Verified target for the current Manifest V3 Agent Browser source: Chrome and Edge. Other Chromium browsers require compatibility testing. Firefox needs a separate compatible build and signed release. The repository source link is a developer install, not a Web Store listing.</p>
+      <ol style={{ color: '#334155', lineHeight: 1.8, paddingLeft: 22 }}>
+        <li>Open the Shopnoltd repository and download the repository ZIP, then extract it on your computer.</li>
+        <li>In Chrome, open <code>chrome://extensions</code>. In Edge, open <code>edge://extensions</code>.</li>
+        <li>Turn on <b>Developer mode</b>, choose <b>Load unpacked</b>, and select the extracted <code>browser-extension</code> folder containing <code>manifest.json</code>.</li>
+        <li>Open the extension popup, grant access only to each website you want to use, and attach only the tab you approve.</li>
+        <li>Open Agent Workspace and use its browser connection controls. Confirm the connection and capability status before issuing a task.</li>
+      </ol>
+      <div role="status" style={{ padding: 12, borderRadius: 9, background: '#eff6ff', color: '#1e40af', fontSize: 13, lineHeight: 1.6 }}>
+        <b>Store installer status:</b> Chrome Web Store / Edge Add-ons publishing is not yet configured. This is a developer-mode install guide, not a one-click browser-store installer. A genuine “Add to Chrome” button can be enabled after store publication and approval.
+      </div>
+      <div style={{ marginTop: 12, padding: 12, borderRadius: 9, background: '#fffbeb', color: '#92400e', fontSize: 13, lineHeight: 1.6 }}>
+        <b>Current functionality limitation:</b> the extension source currently disables website-to-extension account-token handoff pending a secure one-time grant protocol. Do not paste long-lived account credentials into an extension popup. Browser control is not fully operational until secure account linking, WebSocket authentication, tab attachment, origin permission, and approval flow all pass end-to-end tests.
+      </div>
+      <p style={{ color: '#64748b', fontSize: 13 }}>The extension requests site access at runtime and should receive only the minimum permissions needed. Review each browser permission prompt before granting it.</p>
       <button type="button" style={action} onClick={() => setTab('devices')}>Continue to device enrollment</button>
     </section>}
 
