@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 
-const STORAGE_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
+const STORAGE_API = (import.meta.env.VITE_STORAGE_API_URL || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\\/+$/, '')
 const API_PATH = '/api/v1/profile-videos'
 
 function mediaUrl(url) {
