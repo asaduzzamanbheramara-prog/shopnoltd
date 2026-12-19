@@ -44,7 +44,7 @@ class DatabaseDiagnosticTests(unittest.IsolatedAsyncioTestCase):
         connection = mock.AsyncMock()
         connection.fetchrow.return_value = {"database_name": "shopnoltd_db", "server_version": "17.0"}
         database_url = "postgresql://private-user:private-password@ep-example.ap-southeast-1.aws.neon.tech/shopnoltd_db?sslmode=require&channel_binding=require"
-        with mock.patch.object(main, "verify_token", new=mock.AsyncMock(return_value={"realm_access": {"roles": ["platform_admin"]}})):
+        with mock.patch.object(main, "verify_token", new=mock.AsyncMock(return_value={"roles": ["platform_admin"]})):
             with mock.patch.dict(os.environ, {"DATABASE_URL": database_url}):
                 with mock.patch.object(main.asyncpg, "connect", new=mock.AsyncMock(return_value=connection)) as connect:
                     result = await main.admin_database_diagnostic(request_with_auth("Bearer admin-token"))
