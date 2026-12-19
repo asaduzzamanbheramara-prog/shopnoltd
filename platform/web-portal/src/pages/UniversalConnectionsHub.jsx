@@ -150,7 +150,7 @@ export default function UniversalConnectionsHub() {
         <b>Store installer status:</b> Chrome Web Store / Edge Add-ons publishing is not yet configured. This is a developer-mode install guide, not a one-click browser-store installer. A genuine “Add to Chrome” button can be enabled after store publication and approval.
       </div>
       <div style={{ marginTop: 12, padding: 12, borderRadius: 9, background: '#fffbeb', color: '#92400e', fontSize: 13, lineHeight: 1.6 }}>
-        <b>Current functionality limitation:</b> the extension source currently disables website-to-extension account-token handoff pending a secure one-time grant protocol. Do not paste long-lived account credentials into an extension popup. Browser control is not fully operational until secure account linking, WebSocket authentication, tab attachment, origin permission, and approval flow all pass end-to-end tests.
+        <b>Current functionality limitation:</b> the signed-in Agent Workspace now creates a 60-second, single-use owner-bound grant and sends it to the extension without exposing the account access token. The Agent service redeems the grant once before accepting the browser WebSocket. Install the extension, sign in, click Connect Chrome / Edge in Agent Workspace, then grant site access and attach a tab. Live Chrome/Edge end-to-end validation is still required before this path can be called production verified.
       </div>
       <p style={{ color: '#64748b', fontSize: 13 }}>The extension requests site access at runtime and should receive only the minimum permissions needed. Review each browser permission prompt before granting it.</p>
       <button type="button" style={action} onClick={() => setTab('devices')}>Continue to device enrollment</button>
