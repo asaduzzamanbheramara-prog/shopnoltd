@@ -28,6 +28,7 @@ function enqueueZoneLoad(job) {
 
   const finish = (current) => {
     if (queue.current !== current) return
+    if (current.timeout) window.clearTimeout(current.timeout)
     queue.running = false
     queue.current = null
     if (window.atOptions?.key === current.zone.key) delete window.atOptions
@@ -54,6 +55,9 @@ function enqueueZoneLoad(job) {
     script.async = false
     script.dataset.shopnoltdAdsterra = next.name
     script.setAttribute('data-cfasync', 'false')
+    // A blocked or stalled third-party request must not deadlock every
+    // subsequent banner on the page. Release the serialized queue on timeout.
+    next.timeout = window.setTimeout(() => finish(next), 20000)
     script.onload = () => finish(next)
     script.onerror = () => finish(next)
     next.container.appendChild(script)
@@ -65,6 +69,7 @@ function enqueueZoneLoad(job) {
     const index = queue.jobs.indexOf(job)
     if (index >= 0) queue.jobs.splice(index, 1)
     if (queue.current === job) {
+      if (job.timeout) window.clearTimeout(job.timeout)
       job.script?.remove()
       queue.running = false
       queue.current = null
