@@ -27,7 +27,18 @@ redis_client = redis.from_url(settings.redis_url, decode_responses=True)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Do not start a cloud replica while any dependency still resolves to
+    # localhost or the PC-1/Kubernetes service network.
+    settings.validate_cloud_runtime_dependencies()
+
     async def _check_database():
+        # A cloud deployment must never inherit the legacy auto-migration default.
+        # Fail closed before connecting if the operator has not explicitly disabled it.
+        if settings.cloud_runtime and settings.auto_migrate_database:
+            raise RuntimeError(
+                "CLOUD_RUNTIME=true requires AUTO_MIGRATE_DATABASE=false; "
+                "apply reviewed database migrations separately before startup."
+            )
         # Cloud cutovers may use a pre-migrated, least-privilege database role.
         # In that mode the API must never attempt schema or data changes at startup.
         if not settings.auto_migrate_database:
