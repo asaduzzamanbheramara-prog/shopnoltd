@@ -18,6 +18,8 @@ The repository includes `migrate_workspace_to_neon.py`:
 
 - Default invocation is a dry run; it reports file count and bytes without uploading.
 - Review the dry-run output, then run with `--apply` during a controlled migration window.
-- It refuses path-invalid user directories, symlinks, quota overflow, and any existing object-key collision.
-- It verifies uploaded object sizes and never deletes or modifies local files.
+- It refuses path-invalid user directories, symlinks, quota overflow, and existing objects whose content differs from the local file.
+- It is resumable: matching existing objects are SHA-256 verified and skipped; missing objects are uploaded and SHA-256 read-back verified. A failed partial run can be safely retried without overwriting matching data.
+- Runtime quota check + write is serialized per user within the single Render #2 process. Keep Render #2 at one instance; horizontal scaling requires a distributed quota reservation mechanism first.
+- It never deletes or modifies local files.
 - After migration, verify representative file reads from the Agent service before enabling `WORKSPACE_STORAGE_BACKEND=s3`.
