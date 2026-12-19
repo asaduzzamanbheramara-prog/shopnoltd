@@ -5,6 +5,8 @@ import { tryRefresh } from '../lib/tokenRefresh'
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
 const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
+const AGENT_GRANT_URL = 'https://agent.shopnoltd.dpdns.org/api/extension/grants'
+const SHOPNO_AGENT_EXTENSION_ID = 'ljgfebpfnjjogghaglblhdkihblpcgja'
 const CHATGPT_MCP_URL = 'https://agent.shopnoltd.dpdns.org/mcp/'
 const CHATGPT_APPS_URL = 'https://chatgpt.com/'
 const STATUS_LABEL = {
@@ -535,28 +537,42 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
   }, [handle])
 
   const connectAgentBrowser = useCallback(async () => {
-    setExtensionBridgeStatus('Connecting this browser to Shopnoltd Agent…')
+    setExtensionBridgeStatus('Creating a short-lived, single-use connection grant…')
     const token = await freshToken()
     if (!token) { setExtensionBridgeStatus('Please sign in again before connecting the browser.'); return }
     const runtime = globalThis.chrome?.runtime
     if (!runtime?.sendMessage) {
-      setExtensionBridgeStatus('Shopno Agent extension is not detected. Install the extension, then refresh this page.')
+      setExtensionBridgeStatus('Shopno Agent extension is not detected. Install and enable it, then refresh this page.')
       return
     }
     try {
-      runtime.sendMessage(SHOPNO_AGENT_EXTENSION_ID, { type: 'connect_from_site', token }, response => {
+      const response = await fetch(AGENT_GRANT_URL, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        credentials: 'omit',
+        cache: 'no-store'
+      })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.detail || 'Could not create a secure extension grant.')
+      }
+      const payload = await response.json()
+      if (typeof payload.grant !== 'string' || payload.expires_in !== 60 || payload.single_use !== true) {
+        throw new Error('The Agent service returned an invalid connection grant.')
+      }
+      setExtensionBridgeStatus('Grant created. Sending it directly to the installed Shopno Agent extension…')
+      runtime.sendMessage(SHOPNO_AGENT_EXTENSION_ID, { type: 'connect_with_grant', grant: payload.grant }, reply => {
         const error = runtime.lastError
-        if (error) setExtensionBridgeStatus('Extension not reachable. Check that Shopno Agent is installed and enabled.')
-        else if (response?.ok) {
-          setExtensionBridgeStatus('Connection request sent. Waiting for authenticated browser status…')
+        if (error) setExtensionBridgeStatus('Extension not reachable. Check that Shopno Agent is installed, enabled, and reloaded.')
+        else if (reply?.ok) {
+          setExtensionBridgeStatus('Grant accepted. Waiting for the authenticated browser connection…')
           window.setTimeout(() => {
             if (wsRef.current?.readyState === 1) wsRef.current.send(JSON.stringify({ type: 'status' }))
           }, 1500)
-        }
-        else setExtensionBridgeStatus(String(response?.error || 'Browser connection was not accepted.'))
+        } else setExtensionBridgeStatus(String(reply?.error || 'Browser connection was not accepted. Create a fresh grant and retry.'))
       })
-    } catch {
-      setExtensionBridgeStatus('Could not contact Shopno Agent extension. Check installation and reload the page.')
+    } catch (error) {
+      setExtensionBridgeStatus(error.message || 'Could not securely connect the Shopno Agent extension.')
     }
   }, [])
 
@@ -723,7 +739,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : '#fffbeb' }}>
           {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser connected' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
         </span>
-        <button type="button" onClick={connectAgentBrowser} disabled={status !== 'connected'} style={{ ...smallBtn, background: '#0f766e', color: '#fff', borderColor: '#0f766e' }} title="Send the signed-in session to the Shopno Agent extension after this click">Connect Chrome / Edge</button>
+        <button type="button" onClick={connectAgentBrowser} disabled={status !== 'connected'} style={{ ...smallBtn, background: '#0f766e', color: '#fff', borderColor: '#0f766e' }} title="Create a short-lived, single-use grant and send it to the installed Shopno Agent extension">Connect Chrome / Edge</button>
         <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
           <select className="shopno-agent-model-select" value={model} onChange={(event) => setModel(event.target.value)} disabled={running} aria-label="Agent model" style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontWeight: 600, width: 'min(58vw, 280px)', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <option value="auto">Auto · free models first</option>
