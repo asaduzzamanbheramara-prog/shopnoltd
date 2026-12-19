@@ -4,19 +4,30 @@ services:
     runtime: static
     repo: https://github.com/asaduzzamanbheramara-prog/shopnoltd
     branch: main
-    buildCommand: cd platform/web-portal && (npm ci || npm install) && npm run build
+    # Never build a browser bundle against the legacy admin/payment-only Render service.
+    # Set all API origins to the verified unified customer API before deploying this mirror.
+    buildCommand: >-
+      set -eu;
+      for value in "$VITE_API_URL" "$VITE_API_BASE_URL" "$VITE_API_BASE" "$VITE_PAYMENT_API_URL"; do
+        test -n "$value" || { echo "Missing verified unified API origin; refusing build"; exit 1; };
+        case "$value" in
+          https://shopnoltd.onrender.com|https://shopnoltd.onrender.com/*)
+            echo "Legacy Payment Platform API origin is forbidden"; exit 1 ;;
+        esac;
+      done;
+      cd platform/web-portal && (npm ci || npm install) && npm run build
     staticPublishPath: dist
     autoDeployTrigger: commit
     renderSubdomainPolicy: enabled
     envVars:
       - key: VITE_API_URL
-        value: https://shopnoltd.onrender.com
+        sync: false
       - key: VITE_API_BASE_URL
-        value: https://shopnoltd.onrender.com
+        sync: false
       - key: VITE_API_BASE
-        value: https://shopnoltd.onrender.com
+        sync: false
       - key: VITE_PAYMENT_API_URL
-        value: https://shopnoltd.onrender.com
+        sync: false
       - key: VITE_KEYCLOAK_URL
         value: https://auth.shopnoltd.dpdns.org
       - key: VITE_KEYCLOAK_REALM
