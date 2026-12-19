@@ -9,8 +9,6 @@ const MAX_LOG = 200;
 let ws = null;
 let authed = false;
 let keepAlive = null;
-let reconnectTimer = null;
-let reconnectAttempt = 0;
 let authGrant = null;
 let manualDisconnect = true;
 let connectionGeneration = 0;
@@ -39,23 +37,11 @@ async function log(entry) {
 }
 
 // ---------- connection ----------
-function scheduleReconnect() {
-  if (manualDisconnect || !authGrant || reconnectTimer) return;
-  const delay = Math.min(30000, 1000 * (2 ** Math.min(reconnectAttempt, 5)));
-  reconnectAttempt += 1;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connect(authGrant);
-  }, delay);
-}
-
 function connect(grant) {
   if (typeof grant !== "string" || grant.length < 40 || grant.length > 64) return;
   authGrant = grant;
   // Grants are single-use and memory-only. Reconnect requires a fresh owner-authorized grant.
   manualDisconnect = false;
-  if (reconnectTimer) clearTimeout(reconnectTimer);
-  reconnectTimer = null;
   const generation = ++connectionGeneration;
   const previous = ws;
   ws = null;
@@ -72,7 +58,7 @@ function connect(grant) {
     if (ws !== socket) return;
     let cmd;
     try { cmd = JSON.parse(e.data); } catch { return; }
-    if (cmd.type === "auth_ok") { authed = true; reconnectAttempt = 0; return; }
+    if (cmd.type === "auth_ok") { authed = true; return; }
     if (!authed || !cmd.id) return;
     let out;
     try { out = { id: cmd.id, ok: true, ...(await run(cmd)) }; }
@@ -317,8 +303,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m.type === "disconnect") {
     manualDisconnect = true;
     authGrant = null;
-    if (reconnectTimer) clearTimeout(reconnectTimer);
-    reconnectTimer = null;
     const socket = ws;
     ws = null;
     authed = false;
