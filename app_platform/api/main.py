@@ -158,6 +158,7 @@ async def require_admin_for_private_api(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
     public_gets = {
+        "/api/v1/ads/config",
         "/api/exchange/rates",
         "/api/exchange/popular",
         "/api/exchange/convert",
@@ -187,6 +188,103 @@ async def require_admin_for_private_api(request: Request, call_next):
                 headers=exc.headers or {},
             )
     return await call_next(request)
+
+
+
+
+# ==================== PUBLIC AD POLICY CONFIG ====================
+@app.get("/api/v1/ads/config")
+def public_ad_config(domain: str):
+    """Read the exact-host advertising policy without requiring an admin JWT.
+
+    This endpoint exposes only the public delivery switches. Missing policy rows
+    and missing policy tables fail closed, so a routing fix cannot enable ads.
+    """
+    import ipaddress
+    import re
+
+    raw_host = (domain or "").strip().rstrip(".")
+    if (
+        not raw_host
+        or "://" in raw_host
+        or "/" in raw_host
+        or ":" in raw_host
+        or "*" in raw_host
+    ):
+        raise HTTPException(422, "Enter a hostname only")
+    try:
+        hostname = raw_host.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        raise HTTPException(422, "Invalid hostname") from None
+    if len(hostname) > 253 or "." not in hostname:
+        raise HTTPException(422, "Enter a fully-qualified hostname")
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        raise HTTPException(422, "IP addresses are not valid advertising hosts")
+    if any(
+        not label
+        or len(label) > 63
+        or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+        for label in hostname.split(".")
+    ):
+        raise HTTPException(422, "Invalid hostname")
+
+    default_networks = {
+        key: False for key in ("adsense", "adsterra", "monetag", "profiton")
+    }
+    default_placements = {
+        key: False for key in ("home", "services", "blog", "feed", "downloads")
+    }
+    if not state_store.enabled:
+        raise HTTPException(503, "Advertising policy storage is unavailable")
+
+    try:
+        with state_store._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('public.external_ad_policies')")
+            if cur.fetchone()[0] is None:
+                return {
+                    "hostname": hostname,
+                    "enabled": False,
+                    "networks": default_networks,
+                    "placements": default_placements,
+                }
+            cur.execute(
+                """
+                SELECT enabled, networks, placements
+                FROM public.external_ad_policies
+                WHERE hostname = %s
+                """,
+                (hostname,),
+            )
+            row = cur.fetchone()
+    except Exception as exc:
+        # Never return an enabled policy when PostgreSQL cannot be read.
+        raise HTTPException(503, "Advertising policy storage is unavailable") from exc
+
+    if row is None:
+        return {
+            "hostname": hostname,
+            "enabled": False,
+            "networks": default_networks,
+            "placements": default_placements,
+        }
+
+    enabled, networks, placements = row
+    return {
+        "hostname": hostname,
+        "enabled": bool(enabled),
+        "networks": {
+            key: bool((networks or {}).get(key, False))
+            for key in default_networks
+        },
+        "placements": {
+            key: bool((placements or {}).get(key, False))
+            for key in default_placements
+        },
+    }
 
 
 # ==================== EXCHANGE RATES (Updated) ====================
