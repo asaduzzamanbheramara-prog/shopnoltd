@@ -8,9 +8,9 @@ This Manifest V3 extension contains approved tab-automation code for Chrome and 
 2. Open `chrome://extensions` or `edge://extensions`.
 3. Enable **Developer mode** and choose **Load unpacked**.
 4. Select this repository's `browser-extension/` folder.
-5. Open `https://shopnoltd.dpdns.org/automation/browser` and review the browser connection status.
+5. Sign in to Shopnoltd, open Agent Workspace, and click **Connect Chrome / Edge**. Approve the browser's extension message if prompted; the portal sends a 60-second single-use grant, never your account token.
 6. Open the extension popup on each website you want the Agent to access. Choose **Grant access to this site**.
-7. Choose **Attach current tab** only for a tab you explicitly want the Agent to use.
+7. Choose **Attach current tab** only for a tab you explicitly want the Agent to use. Confirm **Browser extension connected** in Agent Workspace before starting a task.
 
 ## User control and security
 
