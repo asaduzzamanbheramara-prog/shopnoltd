@@ -20,6 +20,17 @@ class CloudEndpointOriginGuardTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     _validate_cloud_endpoint("ENDPOINT", url)
 
+    def test_rejects_pc1_device_api_and_jwks_endpoints(self):
+        urls = [
+            "https://devices.shopnoltd.dpdns.org/api/devices",
+            "https://auth.shopnoltd.dpdns.org/realms/shopnoltd/protocol/openid-connect/certs",
+            "https://admin.shopnoltd.dpdns.org",
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                with self.assertRaises(RuntimeError):
+                    _validate_cloud_endpoint("DEVICE_API_URL", url)
+
     def test_accepts_public_cloud_endpoints(self):
         urls = [
             "https://api.example.com",
