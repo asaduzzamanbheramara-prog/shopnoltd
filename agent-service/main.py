@@ -1248,4 +1248,6 @@ async def _stop_mcp_session_manager():
         await context.__aexit__(None, None, None)
     if agent_state_store is not None:
         await agent_state_store.close()
-    workspace_object_store = None
+    if workspace_object_store is not None:
+        await asyncio.to_thread(workspace_object_store.close)
+        workspace_object_store = None
