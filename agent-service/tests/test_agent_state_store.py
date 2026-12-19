@@ -82,6 +82,37 @@ class AgentStateStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"messages": [{"role": "user", "content": "hello"}]})
         self.assertEqual(connection.fetched[0][1], ("user-a", "history"))
 
+
+    async def test_state_survives_store_recreation_and_remains_user_scoped(self):
+        durable_rows = {}
+        first_connection = SharedStateConnection(durable_rows)
+        first_pool = FakePool(first_connection)
+        first_store = agent_state_store.AgentStateStore("postgresql://agent:secret@localhost/shopnoltd")
+        first_store._pool = first_pool
+
+        await first_store.put("user-a", "history", {"messages": ["saved"]})
+        await first_store.put("user-b", "history", {"messages": ["other-user"]})
+        await first_store.close()
+
+        # A fresh pool/store simulates a Render process restart against the same database.
+        restarted_connection = SharedStateConnection(durable_rows)
+        restarted_store = agent_state_store.AgentStateStore("postgresql://agent:secret@localhost/shopnoltd")
+        restarted_store._pool = FakePool(restarted_connection)
+
+        self.assertEqual(
+            await restarted_store.get("user-a", "history", []),
+            {"messages": ["saved"]},
+        )
+        self.assertEqual(
+            await restarted_store.get("user-b", "history", []),
+            {"messages": ["other-user"]},
+        )
+        self.assertEqual(
+            await restarted_store.get("user-c", "history", []),
+            [],
+        )
+        await restarted_store.close()
+
     async def test_get_returns_default_when_state_is_absent(self):
         connection = FakeConnection(fetch_value=None)
         store = agent_state_store.AgentStateStore("postgresql://agent:secret@localhost/shopnoltd")
@@ -147,6 +178,31 @@ class AgentStateStoreTests(unittest.IsolatedAsyncioTestCase):
 
         pool.close.assert_awaited_once()
         self.assertIsNone(store._pool)
+
+
+class SharedStateConnection(FakeConnection):
+    """Small durable-database fake shared by separate store/pool lifetimes."""
+
+    def __init__(self, rows):
+        super().__init__()
+        self.rows = rows
+
+    async def execute(self, query, *args):
+        self.executed.append((query, args))
+        if query.lstrip().startswith("INSERT INTO public.agent_user_state"):
+            self.rows[(args[0], args[1])] = json.loads(args[2])
+            return "INSERT 0 1"
+        if query.lstrip().startswith("DELETE FROM public.agent_user_state WHERE user_id"):
+            self.rows.pop((args[0], "history"), None)
+            self.rows.pop((args[0], "browser_config"), None)
+            return "DELETE 2"
+        return self.execute_result
+
+    async def fetchval(self, query, *args):
+        self.fetched.append((query, args))
+        return self.rows.get((args[0], args[1]))
+
+
 
 
 if __name__ == "__main__":
