@@ -5,6 +5,8 @@ import { tryRefresh } from '../lib/tokenRefresh'
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
 const AGENT_WS_URL = 'wss://agent.shopnoltd.dpdns.org/ws/ui'
+const AGENT_GRANT_URL = 'https://agent.shopnoltd.dpdns.org/api/extension/grants'
+const SHOPNO_AGENT_EXTENSION_ID = 'ljgfebpfnjjogghaglblhdkihblpcgja'
 const STATUS_LABEL = {
   connecting: 'Connecting…',
   connected: 'Connected',
@@ -90,6 +92,7 @@ function ApprovalCard({ item, onRespond }) {
 
 export default function AgentWorkspace() {
   const [status, setStatus] = useState('connecting')
+  const [extensionBridgeStatus, setExtensionBridgeStatus] = useState('')
   const [model, setModel] = useState('auto')
   const [modelCatalog, setModelCatalog] = useState([])
   const [browserCatalog, setBrowserCatalog] = useState(null)
@@ -116,7 +119,8 @@ export default function AgentWorkspace() {
         setRunning(m.running === true)
         setItems((cur) => cur.map((it, i) => (it.kind === 'approval' && it.state === 'pending' && !(m.running === true && i === cur.length - 1) ? { ...it, state: 'expired' } : it)))
         break
-      case 'auth_ok': setStatus('connected'); retryRef.current = 0; break
+      case 'auth_ok': setStatus('connected'); retryRef.current = 0; if (wsRef.current?.readyState === 1) wsRef.current.send(JSON.stringify({ type: 'status' })); break
+      case 'agent_status': setExtensionBridgeStatus(m.extension_connected === true ? 'Shopno Agent browser extension is authenticated.' : 'Shopno Agent browser extension is not connected.'); break
       case 'models': setModelCatalog(Array.isArray(m.items) ? m.items : []); break
       case 'browser_catalog':
         setBrowserCatalog(m.catalog || null)
@@ -191,6 +195,27 @@ export default function AgentWorkspace() {
     ws.onerror = () => {}
   }, [handle])
 
+  const connectAgentBrowser = useCallback(async () => {
+    setExtensionBridgeStatus('Creating a short-lived, single-use connection grant…')
+    const token = await freshToken()
+    if (!token) { setExtensionBridgeStatus('Please sign in again before connecting the browser.'); return }
+    const runtime = globalThis.chrome?.runtime
+    if (!runtime?.sendMessage) { setExtensionBridgeStatus('Shopno Agent extension is not detected. Install and enable it, then refresh this page.'); return }
+    try {
+      const response = await fetch(AGENT_GRANT_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store' })
+      if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(payload.detail || 'Could not create a secure extension grant.') }
+      const payload = await response.json()
+      if (typeof payload.grant !== 'string' || payload.expires_in !== 60 || payload.single_use !== true) throw new Error('The Agent service returned an invalid connection grant.')
+      setExtensionBridgeStatus('Grant created. Sending it directly to the installed Shopno Agent extension…')
+      runtime.sendMessage(SHOPNO_AGENT_EXTENSION_ID, { type: 'connect_with_grant', grant: payload.grant }, reply => {
+        const error = runtime.lastError
+        if (error) setExtensionBridgeStatus('Extension not reachable. Check that Shopno Agent is installed, enabled, and reloaded.')
+        else if (reply?.ok) { setExtensionBridgeStatus('Grant accepted. Waiting for the authenticated browser connection…'); window.setTimeout(() => { if (wsRef.current?.readyState === 1) wsRef.current.send(JSON.stringify({ type: 'status' })) }, 1500) }
+        else setExtensionBridgeStatus(String(reply?.error || 'Browser connection was not accepted. Create a fresh grant and retry.'))
+      })
+    } catch (error) { setExtensionBridgeStatus(error.message || 'Could not securely connect the Shopno Agent extension.') }
+  }, [])
+
   useEffect(() => {
     aliveRef.current = true
     connect()
@@ -215,7 +240,8 @@ export default function AgentWorkspace() {
       const token = await freshToken()
       if (token && ws.readyState === 1) ws.send(JSON.stringify({ type: 'auth', token }))
     }, 4 * 60 * 1000)
-    return () => { clearInterval(ping); clearInterval(refresh) }
+    const browserStatus = setInterval(() => { const ws = wsRef.current; if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'status' })) }, 5000)
+    return () => { clearInterval(ping); clearInterval(refresh); clearInterval(browserStatus) }
   }, [])
 
   useEffect(() => {
@@ -279,7 +305,9 @@ export default function AgentWorkspace() {
             ))}
           </select>
         </label>
+        <button type="button" onClick={connectAgentBrowser} disabled={status !== 'connected'} style={{ ...smallBtn, background: status === 'connected' ? '#10a37f' : '#e5e7eb', color: status === 'connected' ? '#fff' : '#6b7280', borderColor: 'transparent' }}>Connect Chrome / Edge</button>
         {(status === 'disconnected' || status === 'auth_failed') && <button type="button" onClick={() => { retryRef.current = 0; clearTimeout(timerRef.current); connect() }} style={{ ...smallBtn, display: 'inline-flex', alignItems: 'center', gap: 5 }}><RefreshCw size={13} /> Reconnect</button>}
+        {extensionBridgeStatus && <div role="status" style={{ width: '100%', fontSize: 12, color: '#64748b' }}>{extensionBridgeStatus}</div>}
       </div>
 
       {browserCatalog && browserConfig && (
