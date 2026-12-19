@@ -27,6 +27,10 @@ redis_client = redis.from_url(settings.redis_url, decode_responses=True)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Do not start a cloud replica while any dependency still resolves to
+    # localhost or the PC-1/Kubernetes service network.
+    settings.validate_cloud_runtime_dependencies()
+
     async def _check_database():
         # A cloud deployment must never inherit the legacy auto-migration default.
         # Fail closed before connecting if the operator has not explicitly disabled it.
