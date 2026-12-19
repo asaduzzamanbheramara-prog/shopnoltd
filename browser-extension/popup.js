@@ -27,8 +27,11 @@ document.getElementById("attach").onclick = async () => {
     const origin = new URL(tab.url).origin;
     const allowed = await chrome.permissions.contains({ origins: [origin + "/*"] });
     if (!allowed) throw new Error("Grant access to this site's origin first.");
-    await chrome.storage.session.set({ tabs: [tab.id], last: tab.id });
-    say("Current tab attached locally. Agent authentication is still unavailable.");
+    chrome.runtime.sendMessage({ type: "attach" }, result => {
+      if (chrome.runtime.lastError) say("Could not attach this tab. Reload the extension and try again.");
+      else if (result?.attached != null) say("Current tab attached to Shopno Agent: " + origin);
+      else say("No active tab could be attached.");
+    });
   } catch (error) { say(error.message || "Could not attach this tab."); }
 };
 
