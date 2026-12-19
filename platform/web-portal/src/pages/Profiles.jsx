@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-const STORAGE_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
+const STORAGE_API = (import.meta.env.VITE_STORAGE_API_URL || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').replace(/\\/+$/, '')
 
 const cards = [
   { icon: '📊', title: 'Data Management & Research', text: 'Professional CV covering statistics, databases, data management, surveys, ETL, analysis and research assignments.', path: '/profile/data-management', pdf: '/cv/md-asaduzzaman-data-management-cv.pdf' },
