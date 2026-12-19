@@ -362,22 +362,25 @@ function RemoteDiagnostics() {
 
 function ResourceOptimizer() {
  const rows = [
- ['PC-1 heavy backend / workers','Existing Render service','Move only stateless workloads after environment, capacity, health, and WebSocket checks.'],
- ['PC-1 PostgreSQL workload','Existing Neon PostgreSQL','Verify schema, row counts, indexes, backups, connection limits, and DSNs before switching.'],
- ['Static frontend build / serving','Cloudflare Pages','Verify custom-domain routes, auth callbacks, API paths, and latest deployment.'],
- ['Lightweight request routing','Cloudflare Workers','Only stateless short-running handlers; Workers are not a Chromium or Linux host.'],
- ['Local uploads / generated files','Separate object storage','No target assumed: check existing quota, encryption, access, retention, and restore coverage.'],
- ['Unneeded K3s workloads','Retire after migration','Audit dependencies, PVC contents, backups, ingress/DNS references, and rollback before shutdown.']
+ ['PC-1 web/API compute','Render server 1 · shopnoltd','Keep the existing Payment Platform API service isolated; move only compatible stateless APIs after endpoint, auth, Neon, capacity, and health checks.'],
+ ['PC-1 agent / automation compute','Render server 2 · shopnoltd-dashboard','Use the existing Agent Service deployment for cloud agent workloads; verify browser runtime, WebSocket, model-provider reachability, memory limits, and per-user isolation before routing tasks.'],
+ ['PC-1 identity workload','Render server 1 · shopnoltd-keycloak-cloud','Keep Keycloak separate from the portal/API; verify realm, issuer, client, callback, database, and session parity before any identity cutover.'],
+ ['PC-1 PostgreSQL workload','Neon · shopnoltdapp / production','Use the existing production branch; verify database identity, schema, row counts, indexes, backup restore, pooled TLS connections, and least-privilege roles before switching.'],
+ ['Static frontend build / serving','Cloudflare Pages','Target for the static portal build; verify project, custom-domain routes, auth callbacks, API paths, security headers, and latest deployment before moving traffic from Render Static Site.'],
+ ['Lightweight request routing','Cloudflare Workers','Use only stateless short-running routing/API handlers; Workers are not a Chromium, persistent Linux, or general-purpose shell host.'],
+ ['Source, CI/CD, images, manifests','GitHub Actions + GHCR','Keep source/configuration and immutable build artifacts here; use GitHub-hosted runners for non-cluster CI. Actions and GHCR do not replace persistent application compute.'],
+ ['Backups and generated files','Encrypted GitHub backup repo / approved object storage','Keep encrypted database backups and small release artifacts in GitHub within file/retention limits; large user uploads need a separately verified object-storage target.'],
+ ['Unneeded K3s workloads','Retire only after migration gates','Inventory dependencies, PVC contents, backups, ingress/DNS references, and rollback; do not scale down or delete production state during this pass.']
  ];
  const stages = ['Read-only inventory of RAM, swap, disk, PVCs, containers, and top consumers.','Map each workload to an existing target and verify real capacity and limits.','Confirm encrypted backups and a restore test for every stateful component.','Deploy the replacement and pass health, auth, API, and data-parity checks.','Shift traffic gradually, monitor errors/resources, and retain rollback.','Only after explicit approval, stop the old workload; never delete user/payment data as cleanup.'];
  return <div style={{maxWidth:1040,margin:'0 auto',padding:'18px 0 32px'}}>
   <div style={{display:'flex',alignItems:'center',gap:10}}><HardDrive size={22}/><h2 style={{margin:0,fontSize:20}}>RAM &amp; Storage Optimizer</h2></div>
-  <p style={{color:'#64748b',fontSize:13,lineHeight:1.6}}>Reduce PC-1 pressure by replacing eligible workloads with existing Shopnoltd services—not by blindly deleting files or adding local runtimes.</p>
+  <p style={{color:'#64748b',fontSize:13,lineHeight:1.6}}>Reduce PC-1 RAM, CPU, and disk pressure by assigning workloads to the two existing Render services, Neon PostgreSQL, Cloudflare Pages/Workers, and GitHub. PC-1 remains a minimal administration/rollback host—not the production compute or storage target.</p>
   <div role="status" style={{border:'1px solid #f3d29b',background:'#fffbeb',borderRadius:12,padding:13,color:'#92400e',fontSize:13,lineHeight:1.55,marginBottom:14}}><b>Live host scan is available below.</b> Run the read-only memory and disk checks against an enrolled, online Windows/Linux host. K3s pod-level readings remain separate and are never guessed or copied from an older snapshot.</div>
   <RemoteDiagnostics />
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10,marginBottom:16}}>
-   <div style={card}><small>Primary host</small><br/><b>PC-1 · Windows / WSL2 / K3s</b><p style={{fontSize:12,color:'#64748b'}}>Known pressure target; fresh readings required.</p></div>
-   <div style={card}><small>Replacement policy</small><br/><b>Reuse existing services first</b><p style={{fontSize:12,color:'#64748b'}}>No new paid service or heavyweight local runtime.</p></div>
+   <div style={card}><small>Primary host</small><br/><b>PC-1 · Windows / WSL2 / K3s</b><p style={{fontSize:12,color:'#64748b'}}>Keep only essential connectivity, administration, and rollback after cloud parity is proven.</p></div>
+   <div style={card}><small>Replacement policy</small><br/><b>Two Render + Neon + Cloudflare + GitHub</b><p style={{fontSize:12,color:'#64748b'}}>Reuse existing services and free-tier capacity; no new paid resource.</p></div>
    <div style={card}><small>Execution state</small><br/><b>Plan only · no changes executed</b><p style={{fontSize:12,color:'#64748b'}}>No workload stopped and no data moved or deleted.</p></div>
   </div>
   <h3 style={{fontSize:15}}><ArrowLeftRight size={16} style={{verticalAlign:'middle',marginRight:6}}/>Replacement map</h3>
