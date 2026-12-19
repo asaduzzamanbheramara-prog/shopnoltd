@@ -78,6 +78,8 @@ class Settings(BaseSettings):
             return
 
         problems: list[str] = []
+        if self.auto_migrate_database:
+            problems.append("AUTO_MIGRATE_DATABASE must be false; apply reviewed migrations separately")
         database_host = urlparse(self.database_url).hostname
         if _is_local_or_cluster_host(database_host):
             problems.append("DATABASE_URL must target the managed cloud database")
