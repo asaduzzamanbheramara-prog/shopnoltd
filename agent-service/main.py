@@ -1167,7 +1167,7 @@ def readiness():
         "model_catalog": bool(AI_MODEL_CATALOG_URL),
         "affiliate_api": bool(AFFILIATE_API_URL),
         "browser_runtime": BROWSER_MODE == "local" or bool(BROWSER_WS_ENDPOINT),
-        "extension_grants_store": bool(AGENT_REDIS_URL),
+        "extension_grants_store": bool(AGENT_REDIS_URL) and ".svc.cluster.local" not in AGENT_REDIS_URL,
     }
     required = ("keycloak_issuer", "model_gateway", "model_catalog", "browser_runtime", "extension_grants_store")
     ready = all(checks[name] for name in required)
