@@ -1,3 +1,4 @@
+import ipaddress
 import os
 from urllib.parse import urlparse
 
@@ -27,11 +28,26 @@ def _is_local_or_cluster_host(host: str | None) -> bool:
     if not host:
         return True
     host = host.lower().rstrip(".")
-    return (
-        host in {"localhost", "127.0.0.1", "::1"}
+    if (
+        host in {"localhost", "localhost.localdomain"}
+        or host.endswith(".localhost")
+        or host.endswith(".internal")
+        or host.endswith(".dpdns.org")
         or host.endswith(".svc")
         or host.endswith(".svc.cluster.local")
         or host.endswith(".cluster.local")
+    ):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return (
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_unspecified
+        or address.is_reserved
     )
 
 
