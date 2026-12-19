@@ -18,6 +18,8 @@ def _cloud_settings():
 def _set_valid_downstreams(monkeypatch):
     for name in CLOUD_DOWNSTREAM_URLS:
         monkeypatch.setenv(name, f"https://{name.lower().replace('_', '-')}.example.net")
+    monkeypatch.setenv("KEYCLOAK_ISSUER", "https://auth.example.net/realms/shopnoltd")
+    monkeypatch.setenv("KEYCLOAK_AUDIENCE", "api-service")
 
 
 def test_non_cloud_runtime_does_not_require_cloud_endpoints(monkeypatch):
