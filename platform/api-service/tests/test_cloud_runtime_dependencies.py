@@ -36,6 +36,14 @@ def test_cloud_runtime_accepts_explicit_external_dependencies(monkeypatch):
     _cloud_settings().validate_cloud_runtime_dependencies()
 
 
+def test_cloud_runtime_rejects_automatic_database_migrations(monkeypatch):
+    _set_valid_downstreams(monkeypatch)
+    settings = _cloud_settings().model_copy(update={"auto_migrate_database": True})
+
+    with pytest.raises(RuntimeError, match="AUTO_MIGRATE_DATABASE must be false"):
+        settings.validate_cloud_runtime_dependencies()
+
+
 def test_cloud_runtime_rejects_missing_downstream_urls(monkeypatch):
     _set_valid_downstreams(monkeypatch)
     monkeypatch.delenv(CLOUD_DOWNSTREAM_URLS[0], raising=False)
