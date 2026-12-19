@@ -7,11 +7,13 @@ Deploy it as a separately reviewed service or explicitly verify route compatibil
 
 Set these values in the Render service environment (never commit their values):
 
+- `CLOUD_RUNTIME=true`: enables fail-closed validation before the API starts. The cloud replica refuses localhost, private/link-local/reserved IPs, Kubernetes service DNS, and Shopnoltd's `*.dpdns.org` public tunnel domains because those domains may still route to PC-1.
 - `DATABASE_URL`: Neon PostgreSQL connection string using the async SQLAlchemy driver expected by this service. Use a dedicated least-privilege runtime role; do not use an owner/admin role.
 - `REDIS_URL`: reachable Redis-compatible endpoint. The application now constructs its Redis client from this setting. The default remains the in-cluster address for existing Kubernetes deployments, so a cloud deployment MUST override it.
 - `CLOUD_RUNTIME=true`: required on Render/cloud deployments. Startup fails closed if automatic migrations are still enabled.
 - `AUTO_MIGRATE_DATABASE=false`: required with `CLOUD_RUNTIME=true`, and only after a reviewed, versioned migration has been applied and schema compatibility has been verified. With this setting disabled, startup performs a connection check only and does not run the startup DDL/DML block.
-- `KEYCLOAK_ISSUER` and `KEYCLOAK_AUDIENCE`: set only to the verified production identity configuration.
+- `KEYCLOAK_ISSUER` and `KEYCLOAK_AUDIENCE`: set explicitly to the verified production identity configuration.
+- Explicit cloud downstream URLs: `AI_PLATFORM_URL`, `AD_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `BILLING_SERVICE_URL`, `DOMAIN_SERVICE_URL`, `EXCHANGE_SERVICE_URL`, `FREE_DOMAIN_SERVICE_URL`, `LIVE_SERVICE_URL`, `MEET_SERVICE_URL`, `MESSAGING_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `OAUTH_SERVICE_URL`, `PAYMENT_SERVICE_URL`, `SOCIAL_SERVICE_URL`, and `STORAGE_SERVICE_URL`. Every URL must resolve to a separately deployed, reachable cloud service; do not point them at the public Shopnoltd domains until their routing is independently verified off PC-1.
 - `CORS_ORIGINS`: exact additional origins if needed; Shopnoltd HTTPS subdomains are covered by the configured origin regex.
 
 Do not paste secrets into GitHub, this document, build arguments, or logs. Configure them through the Render environment-variable interface.
