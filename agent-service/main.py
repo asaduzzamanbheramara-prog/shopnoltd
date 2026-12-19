@@ -1171,7 +1171,8 @@ async def _ready_http(url: str, headers: dict | None = None) -> bool:
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=1.0), follow_redirects=False) as client:
             response = await client.get(url, headers=headers or {})
-            return 200 <= response.status_code < 400
+            # Redirects and auth failures are not healthy dependency responses.
+            return 200 <= response.status_code < 300
     except (httpx.HTTPError, ValueError):
         return False
 
@@ -1201,27 +1202,39 @@ async def _ready_browser_runtime() -> bool:
 
 @app.get("/ready")
 async def readiness():
-    # Bounded live dependency probes. Return booleans only; never expose URLs, keys,
+    # Probe dependencies concurrently so a degraded dependency cannot multiply
+    # the endpoint latency. Return booleans only; never expose URLs, keys,
     # response bodies, or exception details. /health remains liveness-only.
-    checks = {
-        "keycloak_issuer": await _ready_http(JWKS_URL),
-        "model_gateway": await _ready_http(
+    probes = {
+        "keycloak_issuer": _ready_http(JWKS_URL),
+        "model_gateway": _ready_http(
             f"{LITELLM_URL}/models" if LITELLM_URL else "",
             {"Authorization": f"Bearer {LITELLM_KEY}"} if LITELLM_KEY else {},
         ),
-        "model_catalog": await _ready_http(AI_MODEL_CATALOG_URL),
-        "affiliate_api": await _ready_http(AFFILIATE_API_URL) if AFFILIATE_API_URL else False,
-        "browser_runtime": await _ready_browser_runtime(),
-        "extension_grants_store": False,
+        "model_catalog": _ready_http(AI_MODEL_CATALOG_URL),
+        "affiliate_api": _ready_http(AFFILIATE_API_URL) if AFFILIATE_API_URL else None,
+        "browser_runtime": _ready_browser_runtime(),
+        "extension_grants_store": _ready_redis(),
     }
-    if redis_client is not None and ".svc.cluster.local" not in AGENT_REDIS_URL:
-        try:
-            checks["extension_grants_store"] = bool(await asyncio.wait_for(redis_client.ping(), timeout=2.0))
-        except Exception:
-            checks["extension_grants_store"] = False
+    names = list(probes)
+    results = await asyncio.gather(*probes.values(), return_exceptions=True)
+    checks = {
+        name: (False if isinstance(result, BaseException) else result)
+        for name, result in zip(names, results)
+        if result is not None
+    }
     required = ("keycloak_issuer", "model_gateway", "model_catalog", "browser_runtime", "extension_grants_store")
-    ready = all(checks[name] for name in required)
+    ready = all(checks.get(name, False) for name in required)
     return {"status": "ready" if ready else "not_ready", "checks": checks}
+
+
+async def _ready_redis() -> bool:
+    if redis_client is None or ".svc.cluster.local" in AGENT_REDIS_URL:
+        return False
+    try:
+        return bool(await asyncio.wait_for(redis_client.ping(), timeout=2.0))
+    except Exception:
+        return False
 
 
 # Authenticated, read-only MCP bridge. It shares the Agent process state so
