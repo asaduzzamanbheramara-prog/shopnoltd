@@ -1,0 +1,38 @@
+name: Agent Browser configuration tests
+
+on:
+  push:
+    branches:
+      - feat/agent-browser-country-defaults-20261210
+    paths:
+      - 'agent-service/browser_config.py'
+      - 'agent-service/tests/**'
+      - '.github/workflows/agent-browser-config-tests.yml'
+  pull_request:
+    branches:
+      - ops/render-agentserver-adoption
+    paths:
+      - 'agent-service/browser_config.py'
+      - 'agent-service/tests/**'
+      - '.github/workflows/agent-browser-config-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser-config:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser configuration dependencies
+        run: python -m pip install 'Babel>=2.15,<3' 'tzdata>=2025.1'
+      - name: Run browser configuration unit tests
+        run: python -m unittest discover -s tests -p 'test_browser_config.py' -v
+      - name: Compile browser configuration module
+        run: python -m py_compile browser_config.py
