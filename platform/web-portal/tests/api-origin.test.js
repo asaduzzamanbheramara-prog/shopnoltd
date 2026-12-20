@@ -11,6 +11,19 @@ test('rejects the legacy Payment Platform host', () => {
   assert.throws(() => normalizeApiOrigin('https://shopnoltd.onrender.com'), /legacy Payment Platform/)
 })
 
+test('rejects PC-1 tunnels, localhost, private IPv4 and cluster-local hosts', () => {
+  for (const value of [
+    'https://api.shopnoltd.dpdns.org',
+    'https://abc.trycloudflare.com',
+    'https://localhost',
+    'https://127.0.0.1',
+    'https://10.0.0.4',
+    'https://192.168.1.20',
+    'https://172.20.0.2',
+    'https://service.svc.cluster.local',
+  ]) assert.throws(() => normalizeApiOrigin(value), /PC-1 tunnel/)
+})
+
 test('rejects insecure, malformed, credentialed and path-based origins', () => {
   for (const value of [
     'http://api.example.com',
