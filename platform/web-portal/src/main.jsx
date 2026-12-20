@@ -76,6 +76,7 @@ const ReleaseReadiness = lazy(() => import('./pages/ReleaseReadiness'))
 import { trackPageView } from './lib/analytics'
 import ConsentManager from './components/ConsentManager'
 import RegionalPreferences from './components/RegionalPreferences'
+import { translate, useLocale, useRegionalPreferences } from './lib/i18n'
 import GoogleAdSenseLoader from './components/GoogleAdSenseLoader'
 import GoogleTagLoader from './components/GoogleTagLoader'
 import GoogleTagManagerLoader from './components/GoogleTagManagerLoader'
@@ -106,6 +107,7 @@ const PUBLIC_LINKS = [['Connect Device', 'https://devices.shopnoltd.dpdns.org/']
 const STANDALONE_APP_PATHS = new Set(['/android-cloud'])
 
 function Nav() {
+  const locale = useLocale()
   const isFilesHost = window.location.hostname === 'files.shopnoltd.dpdns.org'
   const navigate = useNavigate()
   const location = useLocation()
@@ -155,9 +157,10 @@ function Nav() {
       fontWeight: location.pathname === path ? 700 : 400,
       borderBottom: isMobile ? '1px solid rgba(255,255,255,.18)' : 'none',
     }
+    const text = translate(label, locale)
     return /^https:\/\//i.test(path) || STANDALONE_APP_PATHS.has(path)
-      ? <a key={path} href={path} style={style} target={/^https:\/\//i.test(path) ? '_blank' : undefined} rel={/^https:\/\//i.test(path) ? 'noopener noreferrer' : undefined}>{label}</a>
-      : <Link key={path} to={path} style={style}>{label}</Link>
+      ? <a key={path} href={path} style={style} target={/^https:\/\//i.test(path) ? '_blank' : undefined} rel={/^https:\/\//i.test(path) ? 'noopener noreferrer' : undefined}>{text}</a>
+      : <Link key={path} to={path} style={style}>{text}</Link>
   }
 
   if (isFilesHost) return null
@@ -264,6 +267,16 @@ function OAuthProviderCallback() {
     <h1>Finishing provider connection…</h1>
     <p>Please wait while Shopnoltd securely completes the authorization.</p>
   </main>
+}
+
+function LocaleDocument() {
+  const locale = useLocale()
+  const preferences = useRegionalPreferences()
+  useEffect(() => {
+    document.documentElement.lang = preferences.locale || (locale === 'bn' ? 'bn' : 'en')
+    document.documentElement.dir = 'ltr'
+  }, [locale, preferences.locale])
+  return null
 }
 
 function AnalyticsTracker() {
@@ -400,7 +413,7 @@ function RouteMetadata() {
 }
 
 function App() {
-  return <BrowserRouter basename={import.meta.env.BASE_URL}><AnalyticsTracker /><ProfileProvisioner /><RouteMetadata /><Nav /><SubdomainRedirect /><ProfitOnContentAds /><ConsentManager /><GoogleTagLoader /><GoogleTagManagerLoader /><GoogleAdSenseLoader /><Suspense fallback={<main role="status" style={{ maxWidth: 960, margin: '48px auto', padding: 24, color: '#475569' }}>Loading Shopnoltd…</main>}><Routes>
+  return <BrowserRouter basename={import.meta.env.BASE_URL}><AnalyticsTracker /><LocaleDocument /><ProfileProvisioner /><RouteMetadata /><Nav /><SubdomainRedirect /><ProfitOnContentAds /><ConsentManager /><GoogleTagLoader /><GoogleTagManagerLoader /><GoogleAdSenseLoader /><Suspense fallback={<main role="status" style={{ maxWidth: 960, margin: '48px auto', padding: 24, color: '#475569' }}>Loading Shopnoltd…</main>}><Routes>
     <Route path="/" element={window.location.hostname === 'files.shopnoltd.dpdns.org' ? <ProtectedRoute><CloudStorage /></ProtectedRoute> : <Home />} /><Route path="/cloud-storage" element={<ProtectedRoute><CloudStorage /></ProtectedRoute>} /><Route path="/pricing" element={<Pricing />} /><Route path="/privacy" element={<Privacy />} /><Route path="/about" element={<About />} /><Route path="/contact" element={<Contact />} /><Route path="/terms" element={<Terms />} /><Route path="/create-website" element={<ProtectedRoute><WebsiteBuilder /></ProtectedRoute>} /><Route path="/discover" element={<ProtectedRoute><Discover /></ProtectedRoute>} /><Route path="/feed" element={<ProtectedRoute><SocialFeed /></ProtectedRoute>} /><Route path="/saved-posts" element={<ProtectedRoute><SavedPosts /></ProtectedRoute>} /><Route path="/post/:id" element={<ProtectedRoute><PostDetail /></ProtectedRoute>} />
     <Route path="/work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/referrals" element={<ProtectedRoute><ReferralHub /></ProtectedRoute>} /><Route path="/work/:id" element={<ProtectedRoute><WorkDetail /></ProtectedRoute>} /><Route path="/create-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-created-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-active-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-submission" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/work-review" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} />
     <Route path="/account" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/devices" element={<ProtectedRoute><Devices /></ProtectedRoute>} /><Route path="/android-cloud" element={<AndroidCloudRedirect />} /><Route path="/admin/devices" element={<AdminRoute><Devices admin /></AdminRoute>} /><Route path="/notifications" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/my-professional-profile" element={<ProtectedRoute><MyProfessionalProfile /></ProtectedRoute>} />
