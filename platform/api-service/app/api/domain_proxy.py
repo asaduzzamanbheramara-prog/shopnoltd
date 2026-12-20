@@ -1,6 +1,7 @@
 """Unified browser facade for paid domain operations."""
 
 import httpx
+import os
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -8,7 +9,16 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-DOMAIN = "http://domain-service.shopno-platform.svc.cluster.local:80"
+def _service_url() -> str:
+    configured = os.getenv("SHOPNOLTD_DOMAIN_SERVICE_URL", "").strip().rstrip("/")
+    if configured:
+        return configured
+    if os.getenv("KUBERNETES_SERVICE_HOST"):
+        return "http://domain-service.shopno-platform.svc.cluster.local:80"
+    raise RuntimeError("SHOPNOLTD_DOMAIN_SERVICE_URL must be configured outside Kubernetes")
+
+
+DOMAIN = _service_url()
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
