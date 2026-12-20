@@ -4,10 +4,12 @@ on:
   pull_request:
     paths:
       - '.github/workflows/cloud-first-smoke-gate.yml'
+      - 'platform/api-service/**'
   push:
     branches: [main]
     paths:
       - '.github/workflows/cloud-first-smoke-gate.yml'
+      - 'platform/api-service/**'
   workflow_dispatch:
 
 permissions:
