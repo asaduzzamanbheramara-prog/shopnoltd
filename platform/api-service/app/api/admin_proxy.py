@@ -13,9 +13,19 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-PAYMENT = "http://payment-service.shopno-payments.svc.cluster.local:80"
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
-OAUTH = "http://oauth-service.shopno-identity.svc.cluster.local:80"
+def _service_url(env_name: str, kubernetes_default: str) -> str:
+    import os
+    configured = os.getenv(env_name, "").strip().rstrip("/")
+    if configured:
+        return configured if configured.lower().startswith("https://") else ""
+    if os.getenv("KUBERNETES_SERVICE_HOST"):
+        return kubernetes_default
+    return ""
+
+
+PAYMENT = _service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80")
+SOCIAL = _service_url("SHOPNOLTD_SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80")
+OAUTH = _service_url("SHOPNOLTD_OAUTH_SERVICE_URL", "http://oauth-service.shopno-identity.svc.cluster.local:80")
 
 
 async def current_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -33,6 +43,8 @@ async def current_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -
 
 
 async def proxy(request: Request, base: str, path: str, token: str, *, content: bytes | None = None):
+    if not base:
+        raise HTTPException(status_code=503, detail="Required cloud upstream is not configured")
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
