@@ -323,6 +323,8 @@ async def my_summary(claims=Depends(current_user), session: AsyncSession = Depen
 
 @router.get("/rates/usd-bdt")
 async def usd_bdt_rate(_user=Depends(current_user)):
+    if not EXCHANGE_URL:
+        raise HTTPException(503, "Exchange service cloud URL is not configured; no estimated conversion will be shown")
     try:
         async with httpx.AsyncClient(timeout=8) as client:
             response = await client.get(f"{EXCHANGE_URL}/api/v1/rates/USD/BDT")
@@ -648,6 +650,8 @@ async def settle_affiliate_conversion(txn: str, claims=Depends(current_user), se
         raise HTTPException(409, "Original user click record is missing; settlement is blocked")
     if len(click.user_id) > 64:
         raise HTTPException(422, "User identity exceeds the payment wallet's supported ID length")
+    if not PAYMENT_URL:
+        raise HTTPException(503, "Payment service cloud URL is not configured; no settlement was sent")
     internal_key = os.getenv("PAYMENT_INTERNAL_API_KEY", "").strip()
     if not internal_key:
         raise HTTPException(503, "Secure payment-service bridge is not configured")
