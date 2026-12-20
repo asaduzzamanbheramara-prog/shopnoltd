@@ -23,6 +23,17 @@ function QuickLink({ service }) {
   )
 }
 
+// Bound dashboard startup even when one upstream API never settles. Each panel
+// is independent, so a slow optional service must not keep the whole workspace
+// on the initial loading screen indefinitely.
+function withTimeout(promise, label, timeoutMs = 10000) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 1000)} seconds`)), timeoutMs)
+  })
+  return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timer))
+}
+
 // Only a valid array is evidence of a confirmed empty collection. Preserve null
 // for malformed payloads so the dashboard never turns API contract drift into zero.
 function asArrayOrNull(value) {
@@ -74,22 +85,22 @@ export default function Dashboard() {
     }
     try {
       const results = await Promise.allSettled([
-        authenticatedRequest('/api/v1/users/me'),
-        getWallet('BDT'),
-        getTransactions(),
-        platformApi.notifications(),
-        platformApi.activeWorks(),
-        platformApi.omnichannelConnections(),
-        fetch(`${API_BASE}/domains`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then(async (response) => {
+        withTimeout(authenticatedRequest('/api/v1/users/me'), 'Profile request'),
+        withTimeout(getWallet('BDT'), 'Wallet request'),
+        withTimeout(getTransactions(), 'Transactions request'),
+        withTimeout(platformApi.notifications(), 'Notifications request'),
+        withTimeout(platformApi.activeWorks(), 'Active works request'),
+        withTimeout(platformApi.omnichannelConnections(), 'Connections request'),
+        withTimeout(fetch(`${API_BASE}/domains`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then(async (response) => {
           const data = await response.json().catch(() => null)
           if (!response.ok) throw new Error(data?.detail || data?.message || `HTTP ${response.status}`)
           return data
-        }),
-        fetch(`${API_BASE}/free-domains/me`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then(async (response) => {
+        }), 'Domains request'),
+        withTimeout(fetch(`${API_BASE}/free-domains/me`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then(async (response) => {
           const data = await response.json().catch(() => null)
           if (!response.ok) throw new Error(data?.detail || data?.message || `HTTP ${response.status}`)
           return data
-        }),
+        }), 'Free domains request'),
       ])
 
       const [profile, walletResult, transactions, notificationResult, activeWorks, connectionResult, domainResult, freeDomainResult] = results
