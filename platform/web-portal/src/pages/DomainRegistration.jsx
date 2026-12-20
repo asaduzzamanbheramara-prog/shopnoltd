@@ -4,8 +4,6 @@ import { requireApiV1Base } from "../lib/apiOrigin";
 
 // All browser domain traffic stays on the unified API origin. The API service
 // forwards to the owning domain-service and preserves its authorization rules.
-const API_ORIGIN = (import.meta.env.VITE_API_URL || "https://shopnoltd.onrender.com").replace(/\/+$/, "").replace(/\/api\/v1$/, "");
-const API_BASE = `${API_ORIGIN}/api/v1`;
 const COUNTRIES = ["US", "BD", "GB", "CA", "AU", "DE", "FR", "IN", "SG", "AE"];
 const EMPTY_CONTACT = { first_name: "", last_name: "", address1: "", city: "", state: "", postal_code: "", country: "US", phone: "", email: "" };
 
