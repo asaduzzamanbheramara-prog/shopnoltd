@@ -1,19 +1,15 @@
 FROM node:20-alpine AS build
 WORKDIR /app
-ARG VITE_API_URL=https://shopnoltd.onrender.com
-ARG VITE_API_BASE_URL=https://shopnoltd.onrender.com
-ARG VITE_API_BASE=https://shopnoltd.onrender.com
-ARG VITE_PAYMENT_API_URL=https://shopnoltd.onrender.com
+ARG VITE_API_BASE
+ARG VITE_BUILD_MODE=production
 ARG VITE_KEYCLOAK_URL=https://auth.shopnoltd.dpdns.org
 ARG VITE_KEYCLOAK_REALM=shopnoltd
 ARG VITE_KEYCLOAK_CLIENT_ID=shopnoltd-web
 ARG VITE_SOCIAL_LOGIN_GOOGLE=false
 ARG VITE_SOCIAL_LOGIN_FACEBOOK=false
 ARG VITE_SOCIAL_LOGIN_GITHUB=false
-ENV VITE_API_URL=$VITE_API_URL
-ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 ENV VITE_API_BASE=$VITE_API_BASE
-ENV VITE_PAYMENT_API_URL=$VITE_PAYMENT_API_URL
+ENV VITE_BUILD_MODE=$VITE_BUILD_MODE
 ENV VITE_KEYCLOAK_URL=$VITE_KEYCLOAK_URL
 ENV VITE_KEYCLOAK_REALM=$VITE_KEYCLOAK_REALM
 ENV VITE_KEYCLOAK_CLIENT_ID=$VITE_KEYCLOAK_CLIENT_ID
@@ -25,7 +21,7 @@ RUN npm ci || npm install
 COPY platform/web-portal/ ./
 # The prebuild script shares the same static assets with the Render CDN build.
 COPY platform/shopnoltd-web/public/ /shopnoltd-web/public/
-RUN npm run build
+RUN if [ "$VITE_BUILD_MODE" = "ci" ]; then npm run build:ci; else npm run build; fi
 FROM nginx:1.27-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY platform/web-portal/nginx.conf /etc/nginx/conf.d/default.conf
