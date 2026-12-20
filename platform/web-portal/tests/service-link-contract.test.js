@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repositoryRoot = resolve(root, '../..')
 
 test('every internal service-catalog link resolves to a route or copied static page', async () => {
   const [catalog, app] = await Promise.all([
@@ -28,4 +29,30 @@ test('every internal service-catalog link resolves to a route or copied static p
 
   const missing = [...new Set(paths)].filter((path) => !isResolved(path))
   assert.deepEqual(missing, [], 'service-catalog links must not point to missing SPA routes')
+})
+
+test('every external service-catalog link has a public root ingress to a UI endpoint', async () => {
+  const catalog = await readFile(resolve(root, 'src/data/serviceCatalog.js'), 'utf8')
+  const ingressByHost = new Map([
+    ['kobo.shopnoltd.dpdns.org', 'k8s/services/kobotoolbox/ingress.yaml'],
+    ['chat.shopnoltd.dpdns.org', 'k8s/services/chatwoot/ingress.yaml'],
+    ['webmail.shopnoltd.dpdns.org', 'k8s/services/mail/roundcube-ingress.yaml'],
+    ['api.shopnoltd.dpdns.org', 'k8s/services/api-service/ingress.yaml'],
+    ['n8n.shopnoltd.dpdns.org', 'k8s/services/n8n/ingress.yaml'],
+    ['enketo.shopnoltd.dpdns.org', 'k8s/services/enketo/ingress.yaml'],
+    ['chatwoot.shopnoltd.dpdns.org', 'k8s/services/chatwoot/ingress.yaml'],
+    ['devices.shopnoltd.dpdns.org', 'k8s/services/remote-device/ui-ingress.yaml'],
+    ['admin-portal.shopnoltd.dpdns.org', 'k8s/services/admin-portal/ingress.yaml'],
+    ['android.shopnoltd.dpdns.org', 'k8s/services/android-cloud/ingress.yaml'],
+    ['argocd.shopnoltd.dpdns.org', 'k8s/services/argocd/ingress.yaml'],
+  ])
+  const hosts = [...new Set([...catalog.matchAll(/https:\/\/([^/'"\s]+)/g)].map((match) => match[1]))]
+
+  for (const host of hosts) {
+    const ingressPath = ingressByHost.get(host)
+    assert.ok(ingressPath, \`External service host \${host} has no verified UI ingress mapping\`)
+    const ingress = await readFile(resolve(repositoryRoot, ingressPath), 'utf8')
+    assert.ok(ingress.includes(\`host: \${host}\`), \`\${host} must be declared in its ingress\`)
+    assert.match(ingress, /- path: \/\s+pathType: Prefix[\s\S]*?backend:/, \`\${host} must route its root path to a service\`)
+  }
 })
