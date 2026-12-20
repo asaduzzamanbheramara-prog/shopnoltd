@@ -17,6 +17,12 @@ test('untranslated copy safely falls back to its source language', () => {
   assert.equal(translate('Untranslated page title', 'bn'), 'Untranslated page title')
 })
 
+test('language switching translates known copy in both directions', () => {
+  assert.equal(translate('Dashboard', 'bn'), 'ড্যাশবোর্ড')
+  assert.equal(translate('ড্যাশবোর্ড', 'en'), 'Dashboard')
+  assert.equal(translate('Untranslated page title', 'en'), 'Untranslated page title')
+})
+
 test('core public-page labels have Bangla translations', () => {
   for (const label of [
     'Sign in to Shopnoltd',
