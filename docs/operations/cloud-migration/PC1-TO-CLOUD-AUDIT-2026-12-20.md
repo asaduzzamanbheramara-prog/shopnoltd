@@ -92,6 +92,7 @@ The repository's existing `platform/api-service` is a useful Unified API candida
 - The API's `Settings.redis_url` default is also Kubernetes-only. The shared Redis client currently reads `REDIS_HOST` and `REDIS_PORT`, not `REDIS_URL`; setting only `REDIS_URL` would not redirect that client.
 - API facades contain hard-coded Kubernetes service URLs, including social, messaging, meet, live, exchange, payment, OAuth, AI, paid-domain, free-domain and storage services under `*.svc.cluster.local`. These are not reachable from Render without an explicit cloud endpoint strategy.
 - The API startup calls SQLAlchemy `Base.metadata.create_all` and then executes compatibility DDL/updates on the configured database. Do not point this startup at the existing Neon production database until schema ownership, migration ordering, least-privileged permissions, and a tested backup/restore plan are established.
+- The API now skips startup schema mutation by default outside Kubernetes; external DDL requires the explicit `SHOPNOLTD_ALLOW_STARTUP_SCHEMA_SYNC=true` opt-in. Kubernetes retains its legacy behavior. This is a safety guard, not a replacement for versioned migrations; Neon cutover remains blocked until migrations and schema parity are verified.
 - The API service's route definitions do include customer-facing facade paths such as `/api/v1/users/me`, `/api/v1/wallets/{currency}`, `/api/v1/transactions`, `/api/v1/domains`, and `/api/v1/free-domains/me`; however, several handlers proxy to the Kubernetes-only upstreams above. Route presence alone is not proof that a route works in the cloud.
 - The existing Render `shopnoltd` service is still configured to build the repository-root `./Dockerfile`, branch `main`, with auto-deploy disabled. The existing second Render service is rooted at `agent-service`. No Render service configuration was changed.
 
@@ -226,3 +227,8 @@ funds to an implicit cluster-local destination. These are draft-PR source change
 not deployed production configuration. The corresponding cloud URL variables must
 point to real, separately deployed service origins before the Render API can be
 promoted.
+
+
+## External database startup safety change on this PR
+
+The Unified API now performs a read-only `SELECT 1` on its configured database at startup when running outside Kubernetes, instead of automatically running `create_all`, compatibility `ALTER TABLE`, index creation, or data updates. External startup schema synchronization requires the explicit `SHOPNOLTD_ALLOW_STARTUP_SCHEMA_SYNC=true` setting. Kubernetes keeps its current compatibility path. This prevents an accidental Render-to-Neon deployment from silently changing production schema, but it does not certify Neon schema compatibility or replace a reviewed migration sequence.
