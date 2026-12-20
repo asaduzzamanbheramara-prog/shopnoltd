@@ -45,9 +45,11 @@ test('locale formatters use Intl and preserve explicit currency choice', async (
 test('regional preferences default to USA conventions and format dates in the selected zone', async () => {
   const { DEFAULT_REGIONAL_PREFERENCES, SUPPORTED_COUNTRIES, formatCurrency, formatDateTime } = await import('../src/lib/i18n.js')
   assert.equal(DEFAULT_REGIONAL_PREFERENCES.country, 'US')
-  assert.equal(DEFAULT_REGIONAL_PREFERENCES.timezone, 'America/New_York')
+  assert.equal(DEFAULT_REGIONAL_PREFERENCES.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
   assert.equal(DEFAULT_REGIONAL_PREFERENCES.currency, 'USD')
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'US'))
+  assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'IN'))
+  assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'GB'))
   assert.match(formatCurrency(12), /12/)
   assert.match(formatDateTime('2026-12-15T12:00:00Z'), /2026/)
 })

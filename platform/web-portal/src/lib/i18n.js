@@ -37,11 +37,21 @@ const translations = { bn: {
 }}
 export function getLocale() {
  if (typeof window === 'undefined') return 'en'
- try { const saved=window.localStorage.getItem(STORAGE_KEY); return SUPPORTED_LOCALES.some(item=>item.code===saved)?saved:'en' } catch { return 'en' }
+ try {
+   const saved=window.localStorage.getItem(STORAGE_KEY)
+   if (SUPPORTED_LOCALES.some(item=>item.code===saved)) return saved
+   const browserLanguages = navigator.languages || [navigator.language]
+   const detected = browserLanguages.map(value => String(value || '').split('-')[0].toLowerCase())
+   return SUPPORTED_LOCALES.find(item => detected.includes(item.code))?.code || 'en'
+ } catch { return 'en' }
 }
 export function setLocale(locale) {
  const next=SUPPORTED_LOCALES.some(item=>item.code===locale)?locale:'en'
- if (typeof window !== 'undefined') { try { window.localStorage.setItem(STORAGE_KEY,next) } catch {} window.dispatchEvent(new Event(CHANGE_EVENT)) }
+ if (typeof window !== 'undefined') {
+   try { window.localStorage.setItem(STORAGE_KEY,next) } catch {}
+   window.dispatchEvent(new Event(CHANGE_EVENT))
+   window.dispatchEvent(new Event(CHANGE_PREFERENCES_EVENT))
+ }
  return next
 }
 export function useLocale() {
@@ -79,8 +89,22 @@ const COUNTRY_STORAGE_KEY = 'shopno_country'
 const TIMEZONE_STORAGE_KEY = 'shopno_timezone'
 const CURRENCY_STORAGE_KEY = 'shopno_currency'
 const CHANGE_PREFERENCES_EVENT = 'shopno:regional-preferences-change'
-export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({ country: 'US', timezone: 'America/New_York', currency: 'USD', locale: 'en-US' })
-export const SUPPORTED_COUNTRIES = Object.freeze([{ code: 'US', label: 'United States', timezone: 'America/New_York', currency: 'USD' }, { code: 'BD', label: 'Bangladesh', timezone: 'Asia/Dhaka', currency: 'BDT' }])
+
+// Country-to-currency defaults for major worldwide markets.
+const COUNTRY_CURRENCIES = Object.freeze({
+US:'USD',CA:'CAD',MX:'MXN',BR:'BRL',AR:'ARS',CL:'CLP',CO:'COP',PE:'PEN',GB:'GBP',IE:'EUR',FR:'EUR',DE:'EUR',ES:'EUR',PT:'EUR',IT:'EUR',NL:'EUR',BE:'EUR',LU:'EUR',AT:'EUR',FI:'EUR',GR:'EUR',CY:'EUR',MT:'EUR',SK:'EUR',SI:'EUR',EE:'EUR',LV:'EUR',LT:'EUR',HR:'EUR',CH:'CHF',NO:'NOK',SE:'SEK',DK:'DKK',IS:'ISK',PL:'PLN',CZ:'CZK',HU:'HUF',RO:'RON',BG:'BGN',RS:'RSD',UA:'UAH',TR:'TRY',RU:'RUB',GE:'GEL',AM:'AMD',AZ:'AZN',
+BD:'BDT',IN:'INR',PK:'PKR',LK:'LKR',NP:'NPR',BT:'BTN',MV:'MVR',AF:'AFN',CN:'CNY',HK:'HKD',MO:'MOP',TW:'TWD',JP:'JPY',KR:'KRW',MN:'MNT',SG:'SGD',MY:'MYR',TH:'THB',ID:'IDR',PH:'PHP',VN:'VND',KH:'KHR',LA:'LAK',MM:'MMK',BN:'BND',AU:'AUD',NZ:'NZD',FJ:'FJD',PG:'PGK',WS:'WST',TO:'TOP',VU:'VUV',
+AE:'AED',SA:'SAR',QA:'QAR',KW:'KWD',BH:'BHD',OM:'OMR',IL:'ILS',JO:'JOD',LB:'LBP',IQ:'IQD',IR:'IRR',YE:'YER',EG:'EGP',ZA:'ZAR',NG:'NGN',KE:'KES',UG:'UGX',TZ:'TZS',GH:'GHS',ET:'ETB',MA:'MAD',DZ:'DZD',TN:'TND',LY:'LYD',SD:'SDG',RW:'RWF',SN:'XOF',CI:'XOF',BF:'XOF',ML:'XOF',NE:'XOF',TG:'XOF',BJ:'XOF',CM:'XAF',GA:'XAF',CG:'XAF',TD:'XAF',CF:'XAF',GQ:'XAF',ZM:'ZMW',ZW:'ZWG',MW:'MWK',MZ:'MZN',AO:'AOA',BW:'BWP',NA:'NAD',SZ:'SZL',LS:'LSL',MU:'MUR',SC:'SCR',MG:'MGA',KM:'KMF',
+CR:'CRC',PA:'PAB',GT:'GTQ',HN:'HNL',SV:'USD',NI:'NIO',BZ:'BZD',DO:'DOP',JM:'JMD',TT:'TTD',BS:'BSD',BB:'BBD',GY:'GYD',SR:'SRD',UY:'UYU',PY:'PYG',BO:'BOB',VE:'VES',EC:'USD',KZ:'KZT',UZ:'UZS',KG:'KGS',TJ:'TJS',TM:'TMT'
+})
+const COUNTRY_TIMEZONES = Object.freeze({BD:'Asia/Dhaka',IN:'Asia/Kolkata',PK:'Asia/Karachi',NP:'Asia/Kathmandu',LK:'Asia/Colombo',US:'America/New_York',CA:'America/Toronto',GB:'Europe/London',IE:'Europe/Dublin',FR:'Europe/Paris',DE:'Europe/Berlin',ES:'Europe/Madrid',IT:'Europe/Rome',NL:'Europe/Amsterdam',CH:'Europe/Zurich',JP:'Asia/Tokyo',KR:'Asia/Seoul',CN:'Asia/Shanghai',SG:'Asia/Singapore',MY:'Asia/Kuala_Lumpur',TH:'Asia/Bangkok',ID:'Asia/Jakarta',PH:'Asia/Manila',AE:'Asia/Dubai',SA:'Asia/Riyadh',AU:'Australia/Sydney',NZ:'Pacific/Auckland',ZA:'Africa/Johannesburg',NG:'Africa/Lagos',KE:'Africa/Nairobi',EG:'Africa/Cairo',BR:'America/Sao_Paulo',MX:'America/Mexico_City',AR:'America/Argentina/Buenos_Aires'})
+const COUNTRY_NAMES = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null
+export const SUPPORTED_CURRENCIES = Object.freeze([...new Set(Object.values(COUNTRY_CURRENCIES))].sort())
+export const SUPPORTED_TIMEZONES = Object.freeze(['UTC', ...(typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['Asia/Dhaka','Asia/Kolkata','Europe/London','Europe/Paris','America/New_York','America/Los_Angeles','Australia/Sydney'])].filter((zone, index, all) => all.indexOf(zone) === index))
+export const SUPPORTED_COUNTRIES = Object.freeze(Object.entries(COUNTRY_CURRENCIES)
+  .map(([code, currency]) => ({ code, label: COUNTRY_NAMES?.of(code) || code, currency }))
+  .sort((a, b) => a.label.localeCompare(b.label)))
+
 function isValidTimeZone(value) {
   if (typeof value !== 'string' || !value) return false
   try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true } catch { return false }
@@ -93,43 +117,97 @@ function isValidCurrency(value) {
     return true
   } catch { return false }
 }
+function browserTimezone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' }
+}
+function browserRegion() {
+  try {
+    const languages = typeof navigator !== 'undefined' ? (navigator.languages || [navigator.language]) : ['en-US']
+    for (const language of languages.filter(Boolean)) {
+      const region = new Intl.Locale(language).maximize().region
+      if (region && COUNTRY_CURRENCIES[region]) return region
+    }
+  } catch {}
+  return null
+}
+function countryFromTimezone(zone) {
+  const city = String(zone || '').split('/').slice(-1)[0]
+  const byCity = {
+    Dhaka:'BD',Kolkata:'IN',Calcutta:'IN',Karachi:'PK',Kathmandu:'NP',Colombo:'LK',Tokyo:'JP',Seoul:'KR',Shanghai:'CN',Singapore:'SG',Dubai:'AE',Riyadh:'SA',Bangkok:'TH',Jakarta:'ID',Manila:'PH',Hong_Kong:'HK',Taipei:'TW',
+    London:'GB',Dublin:'IE',Paris:'FR',Berlin:'DE',Madrid:'ES',Rome:'IT',Amsterdam:'NL',Zurich:'CH',Oslo:'NO',Stockholm:'SE',Copenhagen:'DK',Warsaw:'PL',Istanbul:'TR',Moscow:'RU',
+    Sydney:'AU',Melbourne:'AU',Perth:'AU',Brisbane:'AU',Adelaide:'AU',Toronto:'CA',Vancouver:'CA',Montreal:'CA',Mexico_City:'MX',Sao_Paulo:'BR',Buenos_Aires:'AR',New_York:'US',Chicago:'US',Denver:'US',Los_Angeles:'US',
+    Johannesburg:'ZA',Lagos:'NG',Nairobi:'KE',Cairo:'EG',Casablanca:'MA'
+  }
+  return byCity[city] || null
+}
+const detectedCountry = countryFromTimezone(browserTimezone()) || browserRegion() || 'US'
+export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
+  country: detectedCountry,
+  timezone: browserTimezone(),
+  currency: COUNTRY_CURRENCIES[detectedCountry] || 'USD',
+  locale: typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US',
+})
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
   try {
     const storedCountry = window.localStorage.getItem(COUNTRY_STORAGE_KEY)
-    const supported = SUPPORTED_COUNTRIES.find(item => item.code === storedCountry) || SUPPORTED_COUNTRIES[0]
+    const country = COUNTRY_CURRENCIES[storedCountry] ? storedCountry : DEFAULT_REGIONAL_PREFERENCES.country
     const storedTimezone = window.localStorage.getItem(TIMEZONE_STORAGE_KEY)
     const storedCurrency = window.localStorage.getItem(CURRENCY_STORAGE_KEY)
+    const language = getLocale()
     return {
-      country: supported.code,
-      timezone: isValidTimeZone(storedTimezone) ? storedTimezone : supported.timezone,
-      currency: isValidCurrency(storedCurrency) ? storedCurrency : supported.currency,
-      locale: supported.code === 'US' ? 'en-US' : 'en-BD',
+      country,
+      timezone: isValidTimeZone(storedTimezone) ? storedTimezone : browserTimezone(),
+      currency: isValidCurrency(storedCurrency) ? storedCurrency : COUNTRY_CURRENCIES[country] || 'USD',
+      locale: language === 'bn' ? 'bn-BD' : `en-${country}`,
     }
   } catch { return DEFAULT_REGIONAL_PREFERENCES }
 }
-export function setRegionalPreferences({ country, timezone, currency } = {}) {
+export function setRegionalPreferences({ country, timezone, currency, manualTimezone = false } = {}) {
   const current = getRegionalPreferences()
-  const supported = SUPPORTED_COUNTRIES.find(item => item.code === country)
-    || SUPPORTED_COUNTRIES.find(item => item.code === current.country)
-    || SUPPORTED_COUNTRIES[0]
-  const countryChanged = typeof country === 'string' && supported.code !== current.country
+  const nextCountry = COUNTRY_CURRENCIES[country] ? country : current.country
+  const countryChanged = nextCountry !== current.country
   const next = {
-    country: supported.code,
-    timezone: isValidTimeZone(timezone) ? timezone : (countryChanged ? supported.timezone : current.timezone),
-    currency: isValidCurrency(currency) ? currency : (countryChanged ? supported.currency : current.currency),
-    locale: supported.code === 'US' ? 'en-US' : 'en-BD',
+    country: nextCountry,
+    timezone: isValidTimeZone(timezone) ? timezone : (countryChanged ? (COUNTRY_TIMEZONES[nextCountry] || current.timezone) : current.timezone),
+    currency: isValidCurrency(currency) ? currency : (countryChanged ? COUNTRY_CURRENCIES[nextCountry] : current.currency),
+    locale: getLocale() === 'bn' ? 'bn-BD' : `en-${nextCountry}`,
   }
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(COUNTRY_STORAGE_KEY, next.country)
       window.localStorage.setItem(TIMEZONE_STORAGE_KEY, next.timezone)
       window.localStorage.setItem(CURRENCY_STORAGE_KEY, next.currency)
+      if (manualTimezone && isValidTimeZone(timezone)) window.localStorage.setItem('shopno_timezone_manual', '1')
     } catch {}
     window.dispatchEvent(new Event(CHANGE_PREFERENCES_EVENT))
   }
   return next
 }
+
+// Cloudflare's same-origin trace provides a country code without exposing the
+// visitor IP to a third-party geolocation service.
+export async function detectAndApplyRegionalPreferences({ force = false } = {}) {
+  if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
+  const hasSavedCountry = !!window.localStorage.getItem(COUNTRY_STORAGE_KEY)
+  const timezone = browserTimezone()
+  const manualTimezone = window.localStorage.getItem('shopno_timezone_manual') === '1'
+  const selectedTimezone = manualTimezone ? getRegionalPreferences().timezone : timezone
+  const browserCountry = countryFromTimezone(timezone) || browserRegion()
+  if (force || !hasSavedCountry) setRegionalPreferences({ ...(browserCountry ? { country: browserCountry } : {}), timezone: selectedTimezone })
+  else if (!manualTimezone) setRegionalPreferences({ timezone })
+  try {
+    const response = await fetch('/cdn-cgi/trace', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(2500) })
+    if (!response.ok) return getRegionalPreferences()
+    const trace = await response.text()
+    const ipCountry = trace.match(/^loc=([A-Z]{2})$/m)?.[1]
+    if (ipCountry && COUNTRY_CURRENCIES[ipCountry] && (force || !hasSavedCountry)) {
+      return setRegionalPreferences({ country: ipCountry, timezone: selectedTimezone })
+    }
+  } catch {}
+  return getRegionalPreferences()
+}
+
 export function useRegionalPreferences() {
   const [preferences, setPreferences] = useState(getRegionalPreferences)
   useEffect(() => {
