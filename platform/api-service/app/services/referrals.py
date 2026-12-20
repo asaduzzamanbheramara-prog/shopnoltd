@@ -229,6 +229,8 @@ async def settle_referral_reward(
         reward.payment_id = None
         reward.settled_at = datetime.utcnow()
         return reward
+    if not PAYMENTS:
+        raise HTTPException(503, "Payment service cloud URL is not configured; referral completion remains pending")
     key = "referral-settle:" + hashlib.sha256(submission_id.encode()).hexdigest()
     payload = {
         "to_user_id": recipient_id,
@@ -284,6 +286,8 @@ async def settle_platform_commission(
         # If the platform office itself funded the task, its commission remains
         # in that wallet; the payment service correctly rejects self-transfers.
         return None
+    if not PAYMENTS:
+        raise HTTPException(503, "Payment service cloud URL is not configured; platform commission remains pending")
     key = "work-platform-commission:" + hashlib.sha256(submission_id.encode()).hexdigest()
     payload = {
         "to_user_id": recipient_id,
