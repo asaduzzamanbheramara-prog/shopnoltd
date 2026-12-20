@@ -4,6 +4,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api import admin_proxy, direct_payment_proxy, domain_proxy, freedomain_proxy, payment_account_proxy, v1
+from app.core.upstreams import service_url
 
 
 def test_versioned_api_upstream_uses_explicit_cloud_urls(monkeypatch):
@@ -113,3 +114,26 @@ def test_admin_facade_upstreams_require_https_cloud_urls(monkeypatch, env_name, 
     monkeypatch.delenv(env_name)
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
     assert admin_proxy._service_url(env_name, default) == default
+
+@pytest.mark.parametrize(
+    ("env_name", "default"),
+    [
+        ("SHOPNOLTD_STORAGE_SERVICE_URL", "http://storage-service.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_AD_SERVICE_URL", "http://ad-service.shopno-platform.svc.cluster.local:8080"),
+        ("SHOPNOLTD_ANALYTICS_SERVICE_URL", "http://analytics-service.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_AI_SERVICE_URL", "http://ai-platform.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80"),
+    ],
+)
+def test_shared_cloud_upstream_resolver_requires_https_outside_kubernetes(monkeypatch, env_name, default):
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.delenv(env_name, raising=False)
+    assert service_url(env_name, default) == ""
+    monkeypatch.setenv(env_name, "https://cloud.example/base/")
+    assert service_url(env_name, default) == "https://cloud.example/base"
+    monkeypatch.setenv(env_name, "http://cloud.example")
+    assert service_url(env_name, default) == ""
+    monkeypatch.delenv(env_name)
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    assert service_url(env_name, default) == default
