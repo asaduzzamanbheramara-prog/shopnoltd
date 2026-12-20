@@ -65,3 +65,36 @@ jobs:
           done
           echo "FAIL: $CHECK_NAME did not satisfy its cloud readiness check: $CHECK_URL"
           exit 1
+
+  verify-unified-customer-api-contract:
+    name: Verify customer API route contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require the customer routes used by the portal
+        shell: bash
+        run: |
+          set -euo pipefail
+          spec=/tmp/shopnoltd-openapi.json
+          curl --fail --silent --show-error --location --max-time 25 \
+            https://api.shopnoltd.dpdns.org/openapi.json --output "$spec"
+          required=(
+            '/api/v1/users/me'
+            '/api/v1/wallets/{currency}'
+            '/api/v1/transactions'
+            '/api/v1/domains'
+            '/api/v1/free-domains/me'
+          )
+          missing=()
+          for route in "${required[@]}"; do
+            if ! jq -e --arg route "$route" '.paths[$route] != null' "$spec" >/dev/null; then
+              missing+=("$route")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'BLOCKED: deployed API is missing portal customer routes:\n'
+            printf ' - %s\n' "${missing[@]}"
+            echo 'Do not promote the portal until a cloud-hosted Unified Customer API exposes these routes.'
+            exit 1
+          fi
+          echo 'PASS: all required customer API routes are present.'
