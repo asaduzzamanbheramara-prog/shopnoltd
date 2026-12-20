@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from fastapi import HTTPException
 
-from app.api import domain_proxy, freedomain_proxy, v1
+from app.api import admin_proxy, direct_payment_proxy, domain_proxy, freedomain_proxy, payment_account_proxy, v1
 
 
 def test_versioned_api_upstream_uses_explicit_cloud_urls(monkeypatch):
@@ -73,3 +73,43 @@ def test_additional_upstreams_are_cloud_configurable_and_fail_closed(monkeypatch
     monkeypatch.delenv(env_name)
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
     assert v1._service_url(env_name, default) == default
+
+@pytest.mark.parametrize(
+    ("module", "env_name", "default"),
+    [
+        (direct_payment_proxy, "SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80"),
+        (payment_account_proxy, "SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80"),
+    ],
+)
+def test_payment_facades_require_https_cloud_url(monkeypatch, module, env_name, default):
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.delenv(env_name, raising=False)
+    assert module._service_url() == ""
+    monkeypatch.setenv(env_name, "https://payments.example/")
+    assert module._service_url() == "https://payments.example"
+    monkeypatch.setenv(env_name, "http://payments.example")
+    assert module._service_url() == ""
+    monkeypatch.delenv(env_name)
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    assert module._service_url() == default
+
+
+@pytest.mark.parametrize(
+    ("env_name", "default"),
+    [
+        ("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80"),
+        ("SHOPNOLTD_SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_OAUTH_SERVICE_URL", "http://oauth-service.shopno-identity.svc.cluster.local:80"),
+    ],
+)
+def test_admin_facade_upstreams_require_https_cloud_urls(monkeypatch, env_name, default):
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.delenv(env_name, raising=False)
+    assert admin_proxy._service_url(env_name, default) == ""
+    monkeypatch.setenv(env_name, "https://service.example/")
+    assert admin_proxy._service_url(env_name, default) == "https://service.example"
+    monkeypatch.setenv(env_name, "http://service.example")
+    assert admin_proxy._service_url(env_name, default) == ""
+    monkeypatch.delenv(env_name)
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    assert admin_proxy._service_url(env_name, default) == default
