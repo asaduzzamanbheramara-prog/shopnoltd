@@ -3,7 +3,14 @@
 The browser talks only to api.shopnoltd.dpdns.org. Provider credentials and
 AI service topology remain server-side; the user's Keycloak bearer token is
 forwarded to the owning AI service for its normal authorization checks.
+
+Cloud deployments must set SHOPNOLTD_AI_PLATFORM_URL to a cloud-reachable
+AI Platform URL. Kubernetes keeps its in-cluster default when running in a
+Kubernetes pod; Render must never try to resolve cluster-only DNS.
 """
+
+import os
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -13,7 +20,26 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-AI = "http://ai-platform.shopno-platform.svc.cluster.local:80"
+
+_configured_ai_url = os.getenv("SHOPNOLTD_AI_PLATFORM_URL", "").strip()
+if _configured_ai_url:
+    _parsed_ai_url = urlsplit(_configured_ai_url)
+    if (
+        _parsed_ai_url.scheme not in {"http", "https"}
+        or not _parsed_ai_url.netloc
+        or _parsed_ai_url.username
+        or _parsed_ai_url.password
+        or _parsed_ai_url.query
+        or _parsed_ai_url.fragment
+    ):
+        raise RuntimeError("SHOPNOLTD_AI_PLATFORM_URL must be an absolute HTTP(S) base URL without credentials, query, or fragment")
+    AI = _configured_ai_url.rstrip("/")
+elif os.getenv("KUBERNETES_SERVICE_HOST"):
+    # Preserve the existing service-discovery path only inside Kubernetes.
+    AI = "http://ai-platform.shopno-platform.svc.cluster.local:80"
+else:
+    # Cloud runtimes (including Render) have no access to cluster-only DNS.
+    AI = ""
 
 
 async def raw_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -25,6 +51,11 @@ async def raw_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> st
 
 
 async def proxy(request: Request, upstream_path: str, token: str):
+    if not AI:
+        raise HTTPException(
+            503,
+            "AI platform is not configured for this cloud deployment. Set SHOPNOLTD_AI_PLATFORM_URL to the authenticated cloud AI endpoint.",
+        )
     headers = {"Accept": request.headers.get("accept", "application/json"), "Authorization": f"Bearer {token}"}
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
