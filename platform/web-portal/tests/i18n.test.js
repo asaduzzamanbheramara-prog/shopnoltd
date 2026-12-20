@@ -51,7 +51,7 @@ test('locale formatters use Intl and preserve explicit currency choice', async (
 test('regional preferences default to USA conventions and format dates in the selected zone', async () => {
   const { DEFAULT_REGIONAL_PREFERENCES, SUPPORTED_COUNTRIES, formatCurrency, formatDateTime } = await import('../src/lib/i18n.js')
   assert.equal(DEFAULT_REGIONAL_PREFERENCES.country, 'US')
-  assert.equal(DEFAULT_REGIONAL_PREFERENCES.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
+  assert.equal(DEFAULT_REGIONAL_PREFERENCES.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York')
   assert.equal(DEFAULT_REGIONAL_PREFERENCES.currency, 'USD')
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'US'))
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'IN'))
@@ -86,5 +86,35 @@ test('partial regional updates preserve country and reject invalid Intl settings
   } finally {
     if (previousWindow === undefined) delete globalThis.window
     else globalThis.window = previousWindow
+  }
+})
+
+test('IP country selects the automatic country currency while explicit settings remain editable', async () => {
+  const { detectAndApplyRegionalPreferences, getRegionalPreferences, setRegionalPreferences } = await import('../src/lib/i18n.js')
+  const previousWindow = globalThis.window
+  const previousFetch = globalThis.fetch
+  const values = new Map()
+  globalThis.window = {
+    localStorage: {
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    },
+    dispatchEvent: () => true,
+  }
+  globalThis.fetch = async () => ({ ok: true, text: async () => 'loc=BD\\nip=192.0.2.1\\n' })
+  try {
+    const detected = await detectAndApplyRegionalPreferences()
+    assert.equal(detected.country, 'BD')
+    assert.equal(detected.currency, 'BDT')
+    assert.equal(getRegionalPreferences().country, 'BD')
+    const changed = setRegionalPreferences({ country: 'US', currency: 'USD', timezone: 'America/New_York', manualTimezone: true })
+    assert.equal(changed.country, 'US')
+    assert.equal(changed.currency, 'USD')
+    assert.equal(changed.timezone, 'America/New_York')
+    assert.equal(getRegionalPreferences().country, 'US')
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+    globalThis.fetch = previousFetch
   }
 })
