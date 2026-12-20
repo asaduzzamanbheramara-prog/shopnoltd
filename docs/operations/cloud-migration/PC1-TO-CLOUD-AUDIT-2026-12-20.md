@@ -290,3 +290,16 @@ A source-level inspection after the Render inventory found additional cutover bl
 3. Add an Agent readiness contract that distinguishes process health from configured persistence, model gateway/catalog, and browser transport readiness; test the extension-only fallback separately.
 4. Keep the existing Payment v5 API untouched. Run the Unified API as an independently validated service only after all upstreams, database migrations, auth, route contracts, and rollback are ready.
 5. Do not disable PC-1 services or claim RAM/storage relief until the cloud service path passes end-to-end tests and a verified restore/stability window.
+
+
+## 2026-12-20 implementation: Agent readiness contract
+
+- Added `GET /readyz` to the Agent service. It distinguishes process liveness (`/health`) from cloud dependency readiness.
+- Readiness now identifies Kubernetes-only model gateway/catalog defaults, reports whether task persistence is disabled or Redis-backed, and reports the configured browser transport mode without falsely claiming that an extension is already paired.
+- When task persistence is enabled, readiness performs a bounded Redis ping and returns HTTP 503 if that dependency is unavailable. With persistence disabled, the endpoint explicitly reports memory-only task state rather than claiming durable history.
+- Added tests for Kubernetes-only model endpoint rejection and the extension-fallback / persistence-disabled state.
+- This change is code-only on the migration PR branch. It has not been deployed to Render. CI runs were queued at the time of this audit; passing tests are not yet claimed.
+
+## Unified API shared Redis client confirmation
+
+The exact shared implementation is `shared/libraries/python/shopno_core/database/redis.py`, copied into the API image by `platform/api-service/Dockerfile`. Outside Kubernetes it raises at import time unless `REDIS_URL` or explicit `REDIS_HOST` is set. Therefore, any independent Render deployment of the Unified API must receive an approved, reachable Redis endpoint before it can start. Do not add that endpoint to the legacy Payment v5 service or repoint that service's Dockerfile.
