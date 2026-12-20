@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { invalidateAdPolicyCache } from '../lib/useExternalAdPolicy'
 import { tryRefresh } from '../lib/tokenRefresh'
+import { requireApiV1Base } from '../lib/apiOrigin'
 
-const API = 'https://shopnoltd.onrender.com/api/v1/ads'
+const API = () => `${requireApiV1Base()}/ads`
 const NETWORKS = [
   ['adsense', 'Google AdSense'],
   ['adsterra', 'Adsterra'],
@@ -25,7 +26,7 @@ const panel = { background: '#fff', border: '1px solid #dbe3ee', borderRadius: 1
 const button = { border: 0, borderRadius: 8, padding: '10px 14px', background: '#0369a1', color: '#fff', fontWeight: 700, cursor: 'pointer' }
 
 async function api(path, options = {}) {
-  const run = accessToken => fetch(API + path, {
+  const run = accessToken => fetch(API() + path, {
     ...options,
     headers: {
       Accept: 'application/json',
