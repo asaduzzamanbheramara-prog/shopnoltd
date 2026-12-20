@@ -84,7 +84,7 @@ jobs:
             }
             console.log("Validated cloud API origin:", url.origin);
           '
-      - name: Require customer GET operations in deployed OpenAPI
+      - name: Require customer and AI connection operations in deployed OpenAPI
         shell: bash
         run: |
           set -euo pipefail
@@ -93,25 +93,33 @@ jobs:
           base="${base%/api/v1}"
           curl --fail --silent --show-error --location --max-time 25 "$base/openapi.json" --output "$spec"
           required=(
-            '/api/v1/users/me'
-            '/api/v1/wallets/{currency}'
-            '/api/v1/transactions'
-            '/api/v1/domains'
-            '/api/v1/free-domains/me'
+            'GET /api/v1/users/me'
+            'GET /api/v1/wallets/{currency}'
+            'GET /api/v1/transactions'
+            'GET /api/v1/domains'
+            'GET /api/v1/free-domains/me'
+            'GET /api/v1/connections/overview'
+            'GET /api/v1/connections'
+            'POST /api/v1/connections'
+            'POST /api/v1/connections/{connection_id}/test'
+            'GET /api/v1/connections/{connection_id}/github/repos'
           )
           if ! jq -e '(.openapi | type == "string") and (.paths | type == "object")' "$spec" >/dev/null; then
             echo 'BLOCKED: configured API did not return a valid OpenAPI document.'
             exit 1
           fi
           missing=()
-          for route in "${required[@]}"; do
-            if ! jq -e --arg route "$route" '.paths[$route].get != null' "$spec" >/dev/null; then
-              missing+=("GET $route")
+          for operation in "${required[@]}"; do
+            method="${operation%% *}"
+            route="${operation#* }"
+            method_key="$(printf '%s' "$method" | tr '[:upper:]' '[:lower:]')"
+            if ! jq -e --arg route "$route" --arg method "$method_key" '.paths[$route][$method] != null' "$spec" >/dev/null; then
+              missing+=("$operation")
             fi
           done
           if [ "${#missing[@]}" -gt 0 ]; then
-            printf 'BLOCKED: deployed API is missing portal customer GET operations:\n'
+            printf 'BLOCKED: deployed API is missing required customer/AI connection operations:\n'
             printf ' - %s\n' "${missing[@]}"
             exit 1
           fi
-          echo 'PASS: all required customer API GET operations are present.'
+          echo 'PASS: all required customer and AI connection API operations are present.'
