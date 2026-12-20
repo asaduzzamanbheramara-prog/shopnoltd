@@ -124,6 +124,12 @@ cloud API:
 - `SHOPNOLTD_PAYMENT_SERVICE_URL` — payment/wallet/transaction API base URL.
 - `SHOPNOLTD_DOMAIN_SERVICE_URL` — paid-domain API base URL.
 - `SHOPNOLTD_FREEDOMAIN_SERVICE_URL` — free-domain API base URL.
+- `SHOPNOLTD_SOCIAL_SERVICE_URL` — social/profile/connection API base URL.
+- `SHOPNOLTD_MESSAGING_SERVICE_URL` — messaging API base URL.
+- `SHOPNOLTD_MEET_SERVICE_URL` — meeting/call API base URL.
+- `SHOPNOLTD_LIVE_SERVICE_URL` — live-stream API base URL.
+- `SHOPNOLTD_EXCHANGE_SERVICE_URL` — currency-exchange API base URL.
+- `SHOPNOLTD_NOTIFICATION_SERVICE_URL` — notification API base URL.
 
 Each value must be an HTTPS service origin/base path that is actually deployed,
 reachable from the Render API service, and accepts the forwarded Keycloak bearer
@@ -131,6 +137,8 @@ token. Do not point these values at the public portal or at the API service itse
 The Kubernetes service DNS defaults are retained only when
 `KUBERNETES_SERVICE_HOST` is present. Outside Kubernetes, a missing URL fails
 closed with HTTP 503 instead of attempting an unreachable cluster-local hostname.
+
+The social, messaging, meeting, live-stream, exchange, and notification facades also require the explicit cloud origins listed above. Their cluster-local defaults are used only when the process is running inside Kubernetes; an unconfigured external deployment fails closed with HTTP 503.
 
 No Render environment values are populated by this code change: the actual
 service origins and their auth compatibility must be verified before setting them.
