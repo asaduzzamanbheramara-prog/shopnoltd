@@ -37,7 +37,7 @@ export default function AIConnections(){
    {loading&&<div role="status" style={{padding:20,color:'#64748b'}}>Loading connections…</div>}{items.map(x=><section key={x.id} style={{border:'1px solid #e5e7eb',borderRadius:12,padding:16}}>
     <div style={{display:'flex',justifyContent:'space-between',gap:10}}>
      <div style={{display:'flex',gap:8,alignItems:'center',fontWeight:700}}>{x.kind==='github'?<Github size={18}/>:<Server size={18}/>} {x.name}</div>
-     <button type="button" disabled={!!pending[x.id]} onClick={()=>remove(x.id)} style={{...button,color:'#991b1b',opacity:pending[x.id]?.7:1}} aria-label={'Delete '+x.name}><Trash2 size={15}/></button>
+     <button type="button" disabled={!!pending[x.id]} onClick={()=>remove(x.id)} style={{...button,color:'#991b1b',opacity:pending[x.id] ? 0.7 : 1}} aria-label={'Delete '+x.name}><Trash2 size={15}/></button>
     </div>
     <div style={{fontSize:12,color:'#6b7280',marginTop:5}}>{x.base_url||'GitHub API'} · {x.secret_masked||'No credential'}</div>
     <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12}}>
