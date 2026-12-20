@@ -18,7 +18,7 @@ const STATUS_LABEL = {
 }
 
 
-const AGENT_TEXT_EXTENSIONS = /\\.(txt|md|csv|json|xml|ya?ml|js|jsx|ts|tsx|py|go|rs|java|css|html|sql|sh|log|toml|ini|env|yaml)$/i
+const AGENT_TEXT_EXTENSIONS = /\.(txt|md|csv|json|xml|ya?ml|js|jsx|ts|tsx|py|go|rs|java|css|html|sql|sh|log|toml|ini|env|yaml)$/i
 const AGENT_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const AGENT_ATTACHMENT_LIMIT = 128 * 1024
 
@@ -75,7 +75,7 @@ async function extractAgentZip(file) {
     } else throw new Error('This ZIP uses an unsupported compression method.')
     if (contentBytes.length !== uncompressedSize || contentBytes.includes(0)) continue
     const content = decoder.decode(contentBytes)
-    if (content.includes('\\u0000')) continue
+    if (content.includes('\u0000')) continue
     extracted.push({ name: name.slice(-160), content })
     total += contentBytes.length
   }
