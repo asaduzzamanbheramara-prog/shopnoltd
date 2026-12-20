@@ -10,6 +10,8 @@ async function readPolicy(hostname) {
     const request = fetch('https://shopnoltd.onrender.com/api/v1/ads/config?domain=' + encodeURIComponent(hostname), {
       headers: { Accept: 'application/json' },
       credentials: 'same-origin',
+      // A stalled ad-policy API must never leave optional ad components pending indefinitely.
+      signal: AbortSignal.timeout(5000),
     }).then(async response => {
       if (!response.ok) throw new Error('Advertising policy unavailable')
       return response.json()
