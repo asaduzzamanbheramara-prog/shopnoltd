@@ -27,7 +27,8 @@ from playwright.async_api import async_playwright
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.websockets import WebSocketStatefrom browser_config import build_catalog, normalize_config
+from starlette.websockets import WebSocketState
+from browser_config import build_catalog, normalize_config
 from tasks import TaskSink, TaskStore
 from redis.asyncio import Redis
 from jose import JWTError, jwt
