@@ -968,7 +968,7 @@ def normalize_agent_images(raw: object) -> list[dict]:
         if not payload or len(payload) > 3 * 1024 * 1024: raise ValueError('Each image must be no larger than 3 MB.')
         mime = match.group(1)
         valid_signature = (
-            payload.startswith(b"\x89PNG\\r\\n\\x1a\\n") if mime == "image/png" else
+            payload.startswith(b"\x89PNG\r\n\x1a\n") if mime == "image/png" else
             payload.startswith(b"\xff\xd8\xff") if mime == "image/jpeg" else
             payload.startswith(b"RIFF") and payload[8:12] == b"WEBP"
         )
