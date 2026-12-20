@@ -1,4 +1,5 @@
 import importlib.util
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from unittest import TestCase, main
@@ -8,6 +9,55 @@ MODULE_PATH = Path(__file__).with_name("client-sync.py")
 SPEC = importlib.util.spec_from_file_location("client_sync", MODULE_PATH)
 client_sync = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(client_sync)
+
+
+class KeycloakReadinessTests(TestCase):
+    def test_readiness_wait_returns_when_management_endpoint_is_healthy(self):
+        class HealthyResponse:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        with patch.object(client_sync.urllib.request, "urlopen", return_value=HealthyResponse()) as open_url:
+            with patch.object(client_sync.time, "sleep") as sleep:
+                client_sync.wait_for_keycloak_ready(retry_attempts=3, poll_seconds=0)
+
+        open_url.assert_called_once_with(client_sync.KEYCLOAK_HEALTH_URL, timeout=5)
+        sleep.assert_not_called()
+
+    def test_readiness_wait_retries_connection_refused_then_succeeds(self):
+        class HealthyResponse:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        failures = [
+            urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
+            HealthyResponse(),
+        ]
+        with patch.object(client_sync.urllib.request, "urlopen", side_effect=failures) as open_url:
+            with patch.object(client_sync.time, "sleep") as sleep:
+                client_sync.wait_for_keycloak_ready(retry_attempts=3, poll_seconds=0)
+
+        self.assertEqual(open_url.call_count, 2)
+        sleep.assert_called_once_with(0)
+
+    def test_readiness_wait_fails_clearly_after_bounded_retries(self):
+        failure = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+        with patch.object(client_sync.urllib.request, "urlopen", side_effect=failure) as open_url:
+            with patch.object(client_sync.time, "sleep"):
+                with self.assertRaisesRegex(RuntimeError, "did not become ready.*after 2 checks"):
+                    client_sync.wait_for_keycloak_ready(retry_attempts=2, poll_seconds=0)
+
+        self.assertEqual(open_url.call_count, 2)
 
 
 class LoginBrokerFlowTests(TestCase):

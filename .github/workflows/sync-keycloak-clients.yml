@@ -101,5 +101,11 @@ jobs:
           set -euo pipefail
           kubectl -n shopno-identity delete job keycloak-client-sync --ignore-not-found=true --wait=true
           kubectl -n shopno-identity apply -f k8s/services/keycloak/client-sync-job.yaml
-          kubectl -n shopno-identity wait --for=condition=complete job/keycloak-client-sync --timeout=10m
-          kubectl -n shopno-identity logs job/keycloak-client-sync
+          if ! kubectl -n shopno-identity wait --for=condition=complete job/keycloak-client-sync --timeout=10m; then
+            echo "::error::Keycloak client-sync Job did not complete successfully; collecting non-secret diagnostics."
+            kubectl -n shopno-identity describe job/keycloak-client-sync || true
+            kubectl -n shopno-identity get pods -l app.kubernetes.io/component=keycloak-client-sync -o wide || true
+            kubectl -n shopno-identity logs job/keycloak-client-sync --all-containers=true --tail=250 || true
+            exit 1
+          fi
+          kubectl -n shopno-identity logs job/keycloak-client-sync --all-containers=true
