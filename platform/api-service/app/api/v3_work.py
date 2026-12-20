@@ -11,6 +11,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.upstreams import service_url
 from app.core.security import realm_roles, verify_token
 from app.core.currencies import SUPPORTED_CURRENCIES
 from app.models.work import Work, WorkAssignment, WorkSubmission
@@ -20,7 +21,7 @@ from app.services.work_escrow import reserve_work_budget, payout_work_escrow
 
 router = APIRouter(prefix="/work")
 bearer = HTTPBearer()
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+PAYMENTS = service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80")
 
 
 async def db():
