@@ -210,6 +210,15 @@ console.log("2 + 2 =", 2 + 2);`)
   async function copySource() { try { await navigator.clipboard.writeText(source); setOutput('Code copied to clipboard.') } catch { setOutput('Clipboard permission is unavailable.') } }
   async function pasteSource() { try { const value = await navigator.clipboard.readText(); if (value) setSource(value.slice(0, 12000)) } catch { setOutput('Clipboard read permission is unavailable.') } }
   function downloadSource() { const blob = new Blob([source], { type: 'text/javascript;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = terminal ? 'shopno-console.js' : 'main.js'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
+  async function shareSource() {
+    const title = terminal ? 'Shopnoltd console code' : 'Shopnoltd JavaScript code'
+    try {
+      if (navigator.share) { await navigator.share({ title, text: source }); setOutput('Code shared.') }
+      else { await navigator.clipboard.writeText(source); setOutput('Web Share is unavailable; code copied so you can share it.') }
+    } catch (error) {
+      if (error?.name !== 'AbortError') setOutput('Could not share code. Try Copy code instead.')
+    }
+  }
 
   function run() {
     cleanup()
@@ -262,7 +271,7 @@ console.log("2 + 2 =", 2 + 2);`)
     <section style={{ maxWidth: 980, margin: "0 auto", border: "1px solid #263244", borderRadius: 14, overflow: "hidden", background: "#0b1220", color: "#e5edf8", boxShadow: "0 12px 34px rgba(15,23,42,.12)" }}>
       <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 16px", borderBottom: "1px solid #263244" }}>
         <div><div style={{ fontWeight: 700, fontSize: 14 }}>{terminal ? "Live code console" : "Live code runner"}</div><div style={{ color: "#94a3b8", fontSize: 11, marginTop: 3 }}>JavaScript · isolated browser sandbox · 2s limit · no network access</div></div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><button type="button" onClick={pasteSource} style={smallBtn}>Paste</button><button type="button" onClick={copySource} style={smallBtn}>Copy code</button><button type="button" onClick={downloadSource} style={smallBtn}>Download</button><button type="button" onClick={run} disabled={busy} style={{ ...smallBtn, background: busy ? "#475569" : "#10a37f", color: "#fff", borderColor: "transparent" }}>{busy ? "Running…" : "▶ Run code"}</button></div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><button type="button" onClick={pasteSource} style={smallBtn}>Paste</button><button type="button" onClick={copySource} style={smallBtn}>Copy code</button><button type="button" onClick={downloadSource} style={smallBtn}>Download</button><button type="button" onClick={shareSource} style={smallBtn}><Share2 size={13} style={{ verticalAlign: 'middle' }}/> Share</button><button type="button" onClick={run} disabled={busy} style={{ ...smallBtn, background: busy ? "#475569" : "#10a37f", color: "#fff", borderColor: "transparent" }}>{busy ? "Running…" : "▶ Run code"}</button></div>
       </header>
       <label style={{ display: "block", padding: "12px 14px 6px", color: "#94a3b8", fontSize: 11 }}>main.js</label>
       <textarea aria-label="JavaScript code" spellCheck="false" value={source} onChange={event => setSource(event.target.value)} disabled={busy} style={{ display: "block", width: "100%", minHeight: 190, boxSizing: "border-box", resize: "vertical", border: 0, outline: 0, padding: "10px 16px 16px", background: "#0b1220", color: "#dbeafe", font: "13px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace" }} />
