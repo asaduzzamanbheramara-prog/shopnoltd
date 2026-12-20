@@ -76,7 +76,7 @@ const ReleaseReadiness = lazy(() => import('./pages/ReleaseReadiness'))
 import { trackPageView } from './lib/analytics'
 import ConsentManager from './components/ConsentManager'
 import RegionalPreferences from './components/RegionalPreferences'
-import { translate, useLocale, useRegionalPreferences } from './lib/i18n'
+import { observeDocumentTranslations, translate, useLocale, useRegionalPreferences } from './lib/i18n'
 import GoogleAdSenseLoader from './components/GoogleAdSenseLoader'
 import GoogleTagLoader from './components/GoogleTagLoader'
 import GoogleTagManagerLoader from './components/GoogleTagManagerLoader'
@@ -275,6 +275,7 @@ function LocaleDocument() {
   useEffect(() => {
     document.documentElement.lang = preferences.locale || (locale === 'bn' ? 'bn' : 'en')
     document.documentElement.dir = 'ltr'
+    return observeDocumentTranslations(locale)
   }, [locale, preferences.locale])
   return null
 }
