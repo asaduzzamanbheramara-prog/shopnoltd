@@ -22,8 +22,23 @@ MESSAGING = "http://messaging-service.shopno-platform.svc.cluster.local:80"
 MEET = "http://meet-service.shopno-platform.svc.cluster.local:80"
 LIVE = "http://live-service.shopno-platform.svc.cluster.local:80"
 EXCHANGE = "http://exchange-service.shopno-payments.svc.cluster.local:80"
-PAYMENT = "http://payment-service.shopno-payments.svc.cluster.local:80"
-OAUTH = "http://oauth-service.shopno-identity.svc.cluster.local:80"
+def _service_url(env_name: str, kubernetes_default: str) -> str:
+    configured = os.getenv(env_name, "").strip().rstrip("/")
+    if configured:
+        return configured
+    if os.getenv("KUBERNETES_SERVICE_HOST"):
+        return kubernetes_default
+    raise RuntimeError(f"{env_name} must be configured outside Kubernetes")
+
+
+PAYMENT = _service_url(
+    "SHOPNOLTD_PAYMENT_SERVICE_URL",
+    "http://payment-service.shopno-payments.svc.cluster.local:80",
+)
+OAUTH = _service_url(
+    "SHOPNOLTD_OAUTH_SERVICE_URL",
+    "http://oauth-service.shopno-identity.svc.cluster.local:80",
+)
 
 
 async def omnichannel_user_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
