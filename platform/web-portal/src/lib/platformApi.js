@@ -1,21 +1,9 @@
 import { tryRefresh } from './tokenRefresh'
+import { requireApiOrigin } from './apiOrigin'
 
 // Keep browser business traffic on the unified API origin. Older builds
 // only set VITE_API_URL or VITE_API_BASE_URL, so retain those aliases while
 // allowing an explicit VITE_API_BASE override for local/test environments.
-const API_BASE = (
-  import.meta.env.VITE_API_BASE
-  || import.meta.env.VITE_API_BASE_URL
-  || import.meta.env.VITE_API_URL
-  || ''
-).replace(/\/+$/, '')
-
-function requireApiBase() {
-  if (!API_BASE) {
-    throw new Error('Shopnoltd unified API is not configured for this deployment.')
-  }
-  return API_BASE
-}
 const STORAGE_PUBLIC_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
 
 async function request(path, options = {}) {
@@ -27,7 +15,7 @@ async function request(path, options = {}) {
     if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json'
     if (token) headers.Authorization = `Bearer ${token}`
 
-    response = await fetch(`${requireApiBase()}${path}`, { ...options, headers })
+    response = await fetch(`${requireApiOrigin()}${path}`, { ...options, headers })
 
     // Keycloak access tokens are intentionally short-lived. Retry one time
     // after a 401 using the single-flight refresh helper so concurrent API
@@ -57,7 +45,7 @@ async function storageRequest(path, options = {}) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const headers = { ...(options.headers || {}) }
     if (token) headers.Authorization = `Bearer ${token}`
-    response = await fetch(`${requireApiBase()}/api/v1/storage${path}`, { ...options, headers })
+    response = await fetch(`${requireApiOrigin()}/api/v1/storage${path}`, { ...options, headers })
     if (response.status !== 401 || attempt === 1) break
     const refreshed = await tryRefresh()
     if (!refreshed) break
