@@ -48,3 +48,24 @@ def test_unconfigured_versioned_api_upstream_returns_503():
     with pytest.raises(HTTPException) as raised:
         asyncio.run(v1.call("GET", "", "user-token"))
     assert raised.value.status_code == 503
+
+@pytest.mark.parametrize(
+    ("env_name", "default"),
+    [
+        ("SHOPNOLTD_SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_MESSAGING_SERVICE_URL", "http://messaging-service.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_MEET_SERVICE_URL", "http://meet-service.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_LIVE_SERVICE_URL", "http://live-service.shopno-platform.svc.cluster.local:80"),
+        ("SHOPNOLTD_EXCHANGE_SERVICE_URL", "http://exchange-service.shopno-payments.svc.cluster.local:80"),
+        ("SHOPNOLTD_NOTIFICATION_SERVICE_URL", "http://notification-service.shopno-platform.svc.cluster.local:80"),
+    ],
+)
+def test_additional_upstreams_are_cloud_configurable_and_fail_closed(monkeypatch, env_name, default):
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.delenv(env_name, raising=False)
+    assert v1._service_url(env_name, default) == ""
+    monkeypatch.setenv(env_name, "https://cloud.example/base/")
+    assert v1._service_url(env_name, default) == "https://cloud.example/base"
+    monkeypatch.delenv(env_name)
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    assert v1._service_url(env_name, default) == default
