@@ -125,20 +125,18 @@ function LiveCodeRunner({ terminal = false }) {
   const [source, setSource] = useState(`const items = ["Shopno", "Agent", "Workspace"];
 console.log(items.join(" · "));
 console.log("2 + 2 =", 2 + 2);`)
-  const [output, setOutput] = useState("Ready. Run JavaScript in an isolated browser sandbox.")
+  const [output, setOutput] = useState("Ready. Run JavaScript in an isolated, network-blocked worker.")
   const [busy, setBusy] = useState(false)
   const timerRef = useRef(null)
-  const frameRef = useRef(null)
-  const messageHandlerRef = useRef(null)
+  const workerRef = useRef(null)
 
   const cleanup = useCallback(() => {
     clearTimeout(timerRef.current)
-    if (messageHandlerRef.current) {
-      window.removeEventListener("message", messageHandlerRef.current)
-      messageHandlerRef.current = null
+    timerRef.current = null
+    if (workerRef.current) {
+      workerRef.current.terminate()
+      workerRef.current = null
     }
-    frameRef.current?.remove()
-    frameRef.current = null
   }, [])
 
   useEffect(() => () => cleanup(), [cleanup])
@@ -150,54 +148,54 @@ console.log("2 + 2 =", 2 + 2);`)
   function run() {
     cleanup()
     setBusy(true)
-    setOutput("Running in isolated browser sandbox…")
-    const frame = document.createElement("iframe")
-    frame.setAttribute("sandbox", "allow-scripts")
-    frame.setAttribute("aria-hidden", "true")
-    frame.title = "Isolated JavaScript execution sandbox"
-    frame.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;top:-10px;border:0;opacity:0"
-    frameRef.current = frame
-    const safeSource = JSON.stringify(source.slice(0, 12000)).replace(/</g, "\\u003c")
-    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><script>
-      const userCode = ${safeSource};
-      const workerSource = [
-        "const lines = [];",
-        "const clean = value => { try { return typeof value === 'string' ? value : JSON.stringify(value); } catch { return String(value); } };",
-        "['log','info','warn','error','debug'].forEach(level => console[level] = (...args) => { lines.push(args.map(clean).join(' ')); });",
-        "Promise.resolve().then(async () => { try { await (async () => {",
-        userCode,
-        "})(); } catch (error) { console.error(error && error.stack ? error.stack : error); } }).finally(() => postMessage({ type: 'shopno-runner-output', lines: lines.join('\\n').slice(0, 8000) || 'Code finished with no console output.' }));"
-      ].join("\\n");
-      const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
-      try {
-        const worker = new Worker(workerUrl);
-        worker.onmessage = event => { parent.postMessage(event.data, "*"); worker.terminate(); URL.revokeObjectURL(workerUrl); };
-        worker.onerror = () => { parent.postMessage({ type: "shopno-runner-output", lines: "JavaScript worker failed to run this code." }, "*"); worker.terminate(); URL.revokeObjectURL(workerUrl); };
-      } catch (error) {
-        URL.revokeObjectURL(workerUrl);
-        parent.postMessage({ type: "shopno-runner-output", lines: "Isolated worker unavailable in this browser." }, "*");
-      }
-    </script>`
-    const onMessage = (event) => {
-      if (event.source !== frame.contentWindow || event.data?.type !== "shopno-runner-output") return
-      setOutput(String(event.data.lines || "").slice(0, 8000))
+    setOutput("Running in a disposable worker…")
+    let worker
+    try {
+      worker = new Worker(new URL('/agent-code-runner.worker.js', window.location.origin), { name: 'shopnoltd-code-runner' })
+    } catch {
+      setBusy(false)
+      setOutput("Isolated worker unavailable in this browser. Code was not executed.")
+      return
+    }
+    workerRef.current = worker
+    worker.onmessage = (event) => {
+      if (workerRef.current !== worker || event.data?.type !== 'shopno-code-runner-result') return
+      setOutput(String(event.data.output || 'Code finished with no console output.').slice(0, 8000))
       setBusy(false)
       cleanup()
     }
-    messageHandlerRef.current = onMessage
-    window.addEventListener("message", onMessage)
-    document.body.appendChild(frame)
-    timerRef.current = setTimeout(() => {
-      setOutput("Execution stopped: 2-second limit reached. The isolated frame was terminated.")
+    worker.onerror = (event) => {
+      event.preventDefault()
+      if (workerRef.current !== worker) return
+      setOutput("The isolated worker failed to load or execute. Code was stopped.")
       setBusy(false)
       cleanup()
+    }
+    worker.onmessageerror = () => {
+      if (workerRef.current !== worker) return
+      setOutput("The isolated worker returned an unreadable result. Code was stopped.")
+      setBusy(false)
+      cleanup()
+    }
+    timerRef.current = setTimeout(() => {
+      if (workerRef.current !== worker) return
+      cleanup()
+      setBusy(false)
+      setOutput("Execution stopped: the 2-second limit was reached and the worker was terminated.")
     }, 2000)
+    try {
+      worker.postMessage({ source: source.slice(0, 12000) })
+    } catch {
+      setBusy(false)
+      setOutput("Could not send code to the isolated worker.")
+      cleanup()
+    }
   }
 
   return (
     <section style={{ maxWidth: 980, margin: "0 auto", border: "1px solid #263244", borderRadius: 14, overflow: "hidden", background: "#0b1220", color: "#e5edf8", boxShadow: "0 12px 34px rgba(15,23,42,.12)" }}>
       <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 16px", borderBottom: "1px solid #263244" }}>
-        <div><div style={{ fontWeight: 700, fontSize: 14 }}>{terminal ? "Live code console" : "Live code runner"}</div><div style={{ color: "#94a3b8", fontSize: 11, marginTop: 3 }}>JavaScript · isolated browser sandbox · 2s limit · no network access</div></div>
+        <div><div style={{ fontWeight: 700, fontSize: 14 }}>{terminal ? "Live code console" : "Live code runner"}</div><div style={{ color: "#94a3b8", fontSize: 11, marginTop: 3 }}>JavaScript · disposable worker · 2s hard timeout · network blocked</div></div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><button type="button" onClick={pasteSource} style={smallBtn}>Paste</button><button type="button" onClick={copySource} style={smallBtn}>Copy code</button><button type="button" onClick={downloadSource} style={smallBtn}>Download</button><button type="button" onClick={run} disabled={busy} style={{ ...smallBtn, background: busy ? "#475569" : "#10a37f", color: "#fff", borderColor: "transparent" }}>{busy ? "Running…" : "▶ Run code"}</button></div>
       </header>
       <label style={{ display: "block", padding: "12px 14px 6px", color: "#94a3b8", fontSize: 11 }}>main.js</label>
@@ -206,11 +204,10 @@ console.log("2 + 2 =", 2 + 2);`)
         <div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 7 }}>OUTPUT</div>
         <pre aria-live="polite" style={{ margin: 0, minHeight: 44, maxHeight: 180, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "#bbf7d0", font: "12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace" }}>{output}</pre>
       </div>
-      <div style={{ padding: "8px 16px", background: "#111c2e", color: "#94a3b8", fontSize: 11 }}>Runs JavaScript locally in this browser only. No Shopnoltd server files, OS shell, secrets, or external network access.</div>
+      <div style={{ padding: "8px 16px", background: "#111c2e", color: "#94a3b8", fontSize: 11 }}>Runs JavaScript in a disposable worker with a network-denying policy. It cannot access Shopnoltd server files, OS shell, browser storage, or credentials.</div>
     </section>
   )
 }
-
 
 const DEVICE_API = 'https://devices.shopnoltd.dpdns.org'
 const DEVICE_OPERATIONS = [
