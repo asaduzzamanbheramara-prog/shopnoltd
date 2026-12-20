@@ -20,6 +20,12 @@ test('rejects PC-1 tunnels, localhost, private IPv4 and cluster-local hosts', ()
     'https://10.0.0.4',
     'https://192.168.1.20',
     'https://172.20.0.2',
+    'https://100.64.0.1',
+    'https://[::1]',
+    'https://[fc00::1]',
+    'https://[fd12::1]',
+    'https://[fe80::1]',
+    'https://[::ffff:127.0.0.1]',
     'https://service.svc.cluster.local',
   ]) assert.throws(() => normalizeApiOrigin(value), /PC-1 tunnel/)
 })
