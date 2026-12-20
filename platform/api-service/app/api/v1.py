@@ -20,7 +20,9 @@ def _service_url(env_name: str, kubernetes_default: str) -> str:
     """Use an explicit cloud origin, or Kubernetes DNS only inside Kubernetes."""
     configured = os.getenv(env_name, "").strip().rstrip("/")
     if configured:
-        return configured
+        # Bearer tokens are forwarded to these upstreams; require TLS outside
+        # the cluster rather than silently sending credentials over cleartext.
+        return configured if configured.lower().startswith("https://") else ""
     if os.getenv("KUBERNETES_SERVICE_HOST"):
         return kubernetes_default
     return ""
