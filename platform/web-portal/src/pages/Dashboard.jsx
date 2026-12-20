@@ -11,7 +11,7 @@ const API_BASE = `${API_ORIGIN}/api/v1`
 function QuickLink({ service }) {
   const isInternal = service.url.startsWith('/')
   const CardLink = isInternal ? Link : 'a'
-  const navigationProps = isInternal ? { href: undefined, to: service.url } : { href: service.url, target: '_blank', rel: 'noopener noreferrer' }
+  const navigationProps = isInternal ? { to: service.url } : { href: service.url, target: '_blank', rel: 'noopener noreferrer' }
   return (
     <CardLink
       {...navigationProps}
