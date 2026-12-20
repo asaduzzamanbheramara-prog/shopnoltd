@@ -140,6 +140,8 @@ closed with HTTP 503 instead of attempting an unreachable cluster-local hostname
 
 The social, messaging, meeting, live-stream, exchange, and notification facades also require the explicit cloud origins listed above. Their cluster-local defaults are used only when the process is running inside Kubernetes; an unconfigured external deployment fails closed with HTTP 503.
 
+Cloud upstream URL settings are accepted only as HTTPS origins outside Kubernetes because the facade forwards user bearer tokens. Kubernetes service DNS defaults remain HTTP only inside Kubernetes. An external `http://` value is treated as unconfigured and returns HTTP 503.
+
 No Render environment values are populated by this code change: the actual
 service origins and their auth compatibility must be verified before setting them.
 
