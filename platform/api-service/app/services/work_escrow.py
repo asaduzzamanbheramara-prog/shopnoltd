@@ -6,7 +6,9 @@ from decimal import Decimal
 import httpx
 from fastapi import HTTPException
 
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+from app.core.upstreams import service_url
+
+PAYMENTS = service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80")
 
 
 def _headers():
@@ -17,6 +19,8 @@ def _headers():
 
 
 async def _request(path: str, payload: dict):
+    if not PAYMENTS:
+        raise HTTPException(503, "Payment service cloud URL is not configured; no escrow operation was sent")
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.post(f"{PAYMENTS}/api/v1/internal/work-escrow/{path}", headers=_headers(), json=payload)
