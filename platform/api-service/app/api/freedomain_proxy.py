@@ -15,7 +15,7 @@ def _service_url() -> str:
         return configured
     if os.getenv("KUBERNETES_SERVICE_HOST"):
         return "http://freedomain-service.shopno-platform.svc.cluster.local:80"
-    raise RuntimeError("SHOPNOLTD_FREEDOMAIN_SERVICE_URL must be configured outside Kubernetes")
+    return ""
 
 
 FREE_DOMAIN = _service_url()
@@ -30,6 +30,8 @@ async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
 
 
 async def proxy(request: Request, path: str, raw_token: str | None = None):
+    if not FREE_DOMAIN.startswith(("http://", "https://")):
+        raise HTTPException(503, "SHOPNOLTD_FREEDOMAIN_SERVICE_URL is not configured")
     headers = {"Accept": "application/json"}
     if raw_token:
         headers["Authorization"] = f"Bearer {raw_token}"
