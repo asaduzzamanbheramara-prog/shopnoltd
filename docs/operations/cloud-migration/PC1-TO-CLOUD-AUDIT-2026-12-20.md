@@ -82,3 +82,24 @@ The production schema includes user profile, authentication-related, device, con
 ## Actions deliberately not taken
 
 No Render service was repurposed or scaled; no new paid service was created; no Render environment values or secrets were read or changed; no DNS/Cloudflare tunnel route, Keycloak setting, Neon data/schema, GitHub secret, payment, profile, device pairing, or production workload was changed; no local files, WSL distributions, VHDX files, K3s volumes, or containers were deleted.
+
+
+## Additional code-level blockers found during Render portability review
+
+The repository's existing `platform/api-service` is a useful Unified API candidate, but it is **not currently Render-ready** and must not be deployed by simply changing the existing Render service's Dockerfile:
+
+- Its startup imports a shared Redis client whose default host is `redis.shopno-data.svc.cluster.local:6379`. The startup dependency gate requires both PostgreSQL and Redis to answer; the default Redis hostname is Kubernetes-only.
+- The API's `Settings.redis_url` default is also Kubernetes-only. The shared Redis client currently reads `REDIS_HOST` and `REDIS_PORT`, not `REDIS_URL`; setting only `REDIS_URL` would not redirect that client.
+- API facades contain hard-coded Kubernetes service URLs, including social, messaging, meet, live, exchange, payment, OAuth, AI, paid-domain, free-domain and storage services under `*.svc.cluster.local`. These are not reachable from Render without an explicit cloud endpoint strategy.
+- The API startup calls SQLAlchemy `Base.metadata.create_all` and then executes compatibility DDL/updates on the configured database. Do not point this startup at the existing Neon production database until schema ownership, migration ordering, least-privileged permissions, and a tested backup/restore plan are established.
+- The API service's route definitions do include customer-facing facade paths such as `/api/v1/users/me`, `/api/v1/wallets/{currency}`, `/api/v1/transactions`, `/api/v1/domains`, and `/api/v1/free-domains/me`; however, several handlers proxy to the Kubernetes-only upstreams above. Route presence alone is not proof that a route works in the cloud.
+- The existing Render `shopnoltd` service is still configured to build the repository-root `./Dockerfile`, branch `main`, with auto-deploy disabled. The existing second Render service is rooted at `agent-service`. No Render service configuration was changed.
+
+### Safe next implementation sequence
+
+1. Add explicit, validated cloud endpoint settings for every required upstream and fail startup/readiness with a clear missing-dependency report; do not silently fall back to cluster DNS in Render.
+2. Make Redis a deliberate deployment dependency: either provision/use an already-authorized compatible cloud endpoint, or refactor only the routes that truly require Redis and prove their behavior without it. Do not create a new paid resource.
+3. Move startup DDL into reviewed, versioned migrations and make application startup read-only with respect to schema.
+4. Preserve the existing Payment Platform v5 API as a separately tested compatibility surface; do not route customer payment operations to a new backend until authenticated read-only parity and payment regression tests pass.
+5. Add contract tests that exercise the real upstreams and customer authorization, not only OpenAPI route declarations.
+6. Only after those gates pass, prepare a Render deployment plan for the existing first Render service. Keep its current deployment and the second Render Agent service intact until the replacement is validated and rollback is documented.
