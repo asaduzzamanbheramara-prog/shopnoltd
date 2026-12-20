@@ -1,4 +1,13 @@
 export const LEGACY_API_HOSTS = new Set(['shopnoltd.onrender.com']);
+const TUNNEL_SUFFIXES = ['.dpdns.org', '.trycloudflare.com', '.local', '.localhost', '.svc.cluster.local'];
+
+function isPrivateIpv4(host) {
+  const parts = host.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a, b] = parts;
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
 
 export function normalizeApiOrigin(value, { required = true } = {}) {
   const raw = String(value || '').trim();
@@ -11,8 +20,13 @@ export function normalizeApiOrigin(value, { required = true } = {}) {
     throw new Error('VITE_API_BASE must be a valid absolute HTTPS URL.');
   }
   if (parsed.protocol !== 'https:') throw new Error('VITE_API_BASE must use HTTPS.');
-  if (LEGACY_API_HOSTS.has(parsed.hostname.toLowerCase())) {
+  const host = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+  if (LEGACY_API_HOSTS.has(host)) {
     throw new Error('VITE_API_BASE must not point to the legacy Payment Platform v5 service.');
+  }
+  if (TUNNEL_SUFFIXES.some((suffix) => host.endsWith(suffix)) || host === 'localhost' ||
+      host === '127.0.0.1' || host === '::1' || host === '0.0.0.0' || isPrivateIpv4(host)) {
+    throw new Error('VITE_API_BASE must not point to a PC-1 tunnel, local, private, or cluster-internal host.');
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error('VITE_API_BASE must not contain credentials, query parameters, or a fragment.');
