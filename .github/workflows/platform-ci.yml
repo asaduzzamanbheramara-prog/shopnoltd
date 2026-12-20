@@ -193,7 +193,7 @@ jobs:
           cache: npm
           cache-dependency-path: platform/web-portal/package-lock.json
       - run: npm ci
-      - run: npm run build
+      - run: npm run build:ci
       - name: Verify crawlable SEO HTML and canonical URLs
         run: |
           node --input-type=module <<'NODE'
