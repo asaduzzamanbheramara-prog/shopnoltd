@@ -84,6 +84,8 @@ function storageKeyFromBlogUrl(url) {
 
 export const platformApi = {
   me: () => request('/api/v1/users/me'),
+  domains: () => request('/api/v1/domains'),
+  freeDomainsMe: () => request('/api/v1/free-domains/me'),
   analyticsVisitors: (days = 30, limit = 25) => request(`/api/v1/analytics/reports/visitors?days=${encodeURIComponent(days)}&limit=${encodeURIComponent(limit)}`),
   referralMe: () => request('/api/v1/referrals/me'),
   claimReferral: (referral_code, profile_category = null) => request('/api/v1/referrals/claim', { method: 'POST', body: JSON.stringify({ referral_code, profile_category }) }),
