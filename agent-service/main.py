@@ -28,7 +28,7 @@ from playwright.async_api import async_playwright
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 from starlette.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from browser_config import build_catalog, normalize_config
 from jose import JWTError, jwt
 from extension_origin import is_allowed_extension_origin
@@ -1172,6 +1172,46 @@ def root():
 
 @app.get("/health")
 def health(): return {"status": "ok"}
+
+
+def _cloud_endpoint_configured(value: str) -> bool:
+    """Accept only explicit public HTTPS endpoints for independently hosted Agent services."""
+    try:
+        parsed = urlparse(str(value or "").strip())
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not host:
+            return False
+        if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".svc", ".cluster.local")):
+            return False
+        return True
+    except Exception:
+        return False
+
+
+@app.get("/readyz")
+def readyz():
+    """Non-secret deployment readiness diagnostics; does not claim a user browser is connected."""
+    checks = {
+        "model_gateway_url": _cloud_endpoint_configured(LITELLM_URL),
+        "model_gateway_key": bool(LITELLM_KEY.strip()),
+        "model_catalog_url": _cloud_endpoint_configured(AI_MODEL_CATALOG_URL),
+    }
+    ready = all(checks.values())
+    browser = {
+        "mode": BROWSER_MODE,
+        "cdp_endpoint_configured": bool(BROWSER_WS_ENDPOINT),
+        "extension_fallback_supported": True,
+        "live_user_transport": "checked_per_authenticated_session",
+    }
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={
+            "status": "ready" if ready else "not_ready",
+            "checks": checks,
+            "browser": browser,
+            "task_history": "process_memory_only",
+        },
+    )
 
 
 # Authenticated, read-only MCP bridge. It shares the Agent process state so
