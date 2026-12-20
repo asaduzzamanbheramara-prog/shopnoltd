@@ -112,3 +112,25 @@ The repository's existing `platform/api-service` is a useful Unified API candida
 - Removed the Kubernetes Redis URL default from the Unified API Pydantic settings model.
 - These are source changes on this draft PR only. No Redis endpoint has been provisioned or configured, and no Render environment variable has been changed. Render deployment is therefore still blocked until an approved, reachable Redis endpoint is supplied or Redis-dependent behavior is deliberately refactored and tested.
 - The remaining hard-coded Kubernetes upstream URLs, startup schema DDL, data-model reconciliation, auth/payment parity and browser workload verification remain blockers. The Redis change alone does not make the API cloud-ready.
+
+## Cloud upstream configuration required before Render cutover
+
+The unified API no longer assumes Kubernetes service DNS is reachable from a Render
+runtime for the customer identity, payment, paid-domain, or free-domain facades.
+Configure these service base URLs on the Render API service before promoting the
+cloud API:
+
+- `SHOPNOLTD_OAUTH_SERVICE_URL` — authenticated identity/user API base URL.
+- `SHOPNOLTD_PAYMENT_SERVICE_URL` — payment/wallet/transaction API base URL.
+- `SHOPNOLTD_DOMAIN_SERVICE_URL` — paid-domain API base URL.
+- `SHOPNOLTD_FREEDOMAIN_SERVICE_URL` — free-domain API base URL.
+
+Each value must be an HTTPS service origin/base path that is actually deployed,
+reachable from the Render API service, and accepts the forwarded Keycloak bearer
+token. Do not point these values at the public portal or at the API service itself.
+The Kubernetes service DNS defaults are retained only when
+`KUBERNETES_SERVICE_HOST` is present. Outside Kubernetes, a missing URL fails
+closed with HTTP 503 instead of attempting an unreachable cluster-local hostname.
+
+No Render environment values are populated by this code change: the actual
+service origins and their auth compatibility must be verified before setting them.
