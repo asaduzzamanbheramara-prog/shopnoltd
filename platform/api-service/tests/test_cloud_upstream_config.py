@@ -124,6 +124,7 @@ def test_admin_facade_upstreams_require_https_cloud_urls(monkeypatch, env_name, 
         ("SHOPNOLTD_AI_SERVICE_URL", "http://ai-platform.shopno-platform.svc.cluster.local:80"),
         ("SHOPNOLTD_SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80"),
         ("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80"),
+        ("SHOPNOLTD_BILLING_SERVICE_URL", "http://billing-engine.shopno-payments.svc.cluster.local:80"),
     ],
 )
 def test_shared_cloud_upstream_resolver_requires_https_outside_kubernetes(monkeypatch, env_name, default):
