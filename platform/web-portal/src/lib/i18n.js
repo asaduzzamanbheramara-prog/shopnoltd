@@ -163,7 +163,7 @@ export function getRegionalPreferences() {
     }
   } catch { return DEFAULT_REGIONAL_PREFERENCES }
 }
-export function setRegionalPreferences({ country, timezone, currency } = {}) {
+export function setRegionalPreferences({ country, timezone, currency, manualTimezone = false } = {}) {
   const current = getRegionalPreferences()
   const nextCountry = COUNTRY_CURRENCIES[country] ? country : current.country
   const countryChanged = nextCountry !== current.country
@@ -178,6 +178,7 @@ export function setRegionalPreferences({ country, timezone, currency } = {}) {
       window.localStorage.setItem(COUNTRY_STORAGE_KEY, next.country)
       window.localStorage.setItem(TIMEZONE_STORAGE_KEY, next.timezone)
       window.localStorage.setItem(CURRENCY_STORAGE_KEY, next.currency)
+      if (manualTimezone && isValidTimeZone(timezone)) window.localStorage.setItem('shopno_timezone_manual', '1')
     } catch {}
     window.dispatchEvent(new Event(CHANGE_PREFERENCES_EVENT))
   }
@@ -190,17 +191,18 @@ export async function detectAndApplyRegionalPreferences({ force = false } = {}) 
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
   const hasSavedCountry = !!window.localStorage.getItem(COUNTRY_STORAGE_KEY)
   const timezone = browserTimezone()
-  // The device's IANA zone is authoritative unless the user changes it in the settings UI.
+  const manualTimezone = window.localStorage.getItem('shopno_timezone_manual') === '1'
+  const selectedTimezone = manualTimezone ? getRegionalPreferences().timezone : timezone
   const browserCountry = browserRegion() || countryFromTimezone(timezone)
-  if (force || !hasSavedCountry) setRegionalPreferences({ ...(browserCountry ? { country: browserCountry } : {}), timezone })
-  else setRegionalPreferences({ timezone })
+  if (force || !hasSavedCountry) setRegionalPreferences({ ...(browserCountry ? { country: browserCountry } : {}), timezone: selectedTimezone })
+  else if (!manualTimezone) setRegionalPreferences({ timezone })
   try {
     const response = await fetch('/cdn-cgi/trace', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(2500) })
     if (!response.ok) return getRegionalPreferences()
     const trace = await response.text()
     const ipCountry = trace.match(/^loc=([A-Z]{2})$/m)?.[1]
     if (ipCountry && COUNTRY_CURRENCIES[ipCountry] && (force || !hasSavedCountry)) {
-      return setRegionalPreferences({ country: ipCountry, timezone })
+      return setRegionalPreferences({ country: ipCountry, timezone: selectedTimezone })
     }
   } catch {}
   return getRegionalPreferences()
