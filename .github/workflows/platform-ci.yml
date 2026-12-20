@@ -193,6 +193,8 @@ jobs:
           cache: npm
           cache-dependency-path: platform/web-portal/package-lock.json
       - run: npm ci
+      - name: Run web portal authorization and API-origin regression tests
+        run: npm run test:authz
       - run: npm run build:ci
       - name: Verify crawlable SEO HTML and canonical URLs
         run: |
