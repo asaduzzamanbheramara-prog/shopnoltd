@@ -7,7 +7,7 @@ function isIpLiteral(host) {
   if (host.startsWith('[') && host.endsWith(']')) return true;
   const parts = host.split('.');
   return parts.length === 4 &&
-    parts.every((part) => /^\\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
+    parts.every((part) => /^[0-9]{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
 }
 
 export function normalizeApiOrigin(value, { required = true } = {}) {
@@ -21,7 +21,7 @@ export function normalizeApiOrigin(value, { required = true } = {}) {
     throw new Error('VITE_API_BASE must be a valid absolute HTTPS URL.');
   }
   if (parsed.protocol !== 'https:') throw new Error('VITE_API_BASE must use HTTPS.');
-  const host = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+  const host = parsed.hostname.toLowerCase();
   if (LEGACY_API_HOSTS.has(host)) {
     throw new Error('VITE_API_BASE must not point to the legacy Payment Platform v5 service.');
   }
