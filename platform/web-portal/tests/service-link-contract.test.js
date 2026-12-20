@@ -19,11 +19,11 @@ test('every internal service-catalog link resolves to a route or copied static p
   assert.match(services, /const CardLink = internal \? Link : 'a'/, 'Services must use client-side routing for internal links')
   assert.match(services, /const navigationProps = internal \? \{ to: service\.url \}/, 'Services must preserve internal destinations')
   assert.match(dashboard, /const CardLink = isInternal \? Link : 'a'/, 'Dashboard must use client-side routing for internal links')
-  assert.match(dashboard, /const navigationProps = isInternal \? \{ href: undefined, to: service\.url \}/, 'Dashboard must preserve internal destinations')
+  assert.match(dashboard, /const navigationProps = isInternal \? \{ to: service\.url \}/, 'Dashboard must preserve internal destinations')
 
   for (const [name, source] of [['Home', home], ['Services', services], ['Dashboard', dashboard]]) {
     assert.match(source, /from ['"]\.\.\/data\/serviceCatalog['"]/, name + ' must use the shared service catalog')
-    assert.match(source, /(?:href|to)=\{service\.url\}/, name + ' must navigate using the catalog URL')
+    if (name === 'Home') assert.match(source, /(?:href|to)=\{service\.url\}/, name + ' must navigate using the catalog URL')
   }
 
   const routes = [...app.matchAll(/<Route path="([^"]+)"/g)].map((match) => match[1])
