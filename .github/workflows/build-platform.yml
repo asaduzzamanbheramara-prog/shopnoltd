@@ -69,6 +69,7 @@ jobs:
           SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ github.event_name }}
           SERVICE: ${{ inputs.service || '' }}
+          UNIFIED_API_URL: ${{ vars.SHOPNOLTD_UNIFIED_API_URL }}
         shell: bash
         run: |
           set -euo pipefail
@@ -186,6 +187,9 @@ jobs:
                   )
 
               if affected:
+                  if service == 'web-portal' and event_name != 'pull_request' and not os.environ.get('UNIFIED_API_URL', '').strip():
+                      print('Skipping web-portal image publish: SHOPNOLTD_UNIFIED_API_URL is not configured; the production API origin must be verified first.')
+                      continue
                   result.append({
                       'service': service,
                       'dockerfile': dockerfile,
@@ -262,6 +266,8 @@ jobs:
             VITE_SOCIAL_LOGIN_GOOGLE=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
             VITE_SOCIAL_LOGIN_FACEBOOK=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
             VITE_SOCIAL_LOGIN_GITHUB=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
+            VITE_API_BASE=
+            VITE_BUILD_MODE=ci
           push: false
           tags: ${{ matrix.image }}:${{ github.event.pull_request.head.sha }}
 
@@ -316,6 +322,8 @@ jobs:
             VITE_SOCIAL_LOGIN_GOOGLE=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
             VITE_SOCIAL_LOGIN_FACEBOOK=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
             VITE_SOCIAL_LOGIN_GITHUB=${{ matrix.service == 'web-portal' && 'true' || 'false' }}
+            VITE_API_BASE=${{ vars.SHOPNOLTD_UNIFIED_API_URL }}
+            VITE_BUILD_MODE=production
           push: true
           tags: |
             ${{ matrix.image }}:${{ github.sha }}
