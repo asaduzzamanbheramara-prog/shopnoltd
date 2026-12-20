@@ -17,7 +17,6 @@ async function fetchApi(path, options) {
   if (API_ORIGINS.length === 0) {
     throw new Error('Shopnoltd unified API is not configured for this deployment.')
   }
-  if (API_ORIGINS.length === 0) throw new Error('Shopnoltd unified API is not configured for this deployment.')
   let lastNetworkError
 
   for (let index = 0; index < API_ORIGINS.length; index += 1) {
