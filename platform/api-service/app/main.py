@@ -190,7 +190,10 @@ async def readyz():
     async with engine.connect() as c:
         await c.execute(text("SELECT 1"))
     await redis_client.ping()
-    return {"status": "ready"}
+    # Report the actual persistence backend so cloud smoke gates can distinguish
+    # PostgreSQL from a process that is merely responding to health checks.
+    persistence = "postgres" if engine.dialect.name == "postgresql" else engine.dialect.name
+    return {"status": "ready", "persistence": persistence}
 
 
 @app.get("/metrics", include_in_schema=False)
