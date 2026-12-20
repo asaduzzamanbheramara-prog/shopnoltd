@@ -14,7 +14,7 @@ test('every internal service-catalog link resolves to a route or copied static p
 
   const routes = [...app.matchAll(/<Route path="([^"]+)"/g)].map((match) => match[1])
   const staticAssets = new Set(['/software-os-center.html', '/offline-recovery-guide.html'])
-  const paths = [...catalog.matchAll(/['"]\\/[^'"]*['"]/g)]
+  const paths = [...catalog.matchAll(/['"]\/[^'"]*['"]/g)]
     .map((match) => match[0].slice(1, -1))
     .map((value) => value.split(/[?#]/, 1)[0])
 
