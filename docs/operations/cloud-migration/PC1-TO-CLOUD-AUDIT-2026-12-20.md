@@ -232,3 +232,41 @@ promoted.
 ## External database startup safety change on this PR
 
 The Unified API now performs a read-only `SELECT 1` on its configured database at startup when running outside Kubernetes, instead of automatically running `create_all`, compatibility `ALTER TABLE`, index creation, or data updates. External startup schema synchronization requires the explicit `SHOPNOLTD_ALLOW_STARTUP_SCHEMA_SYNC=true` setting. Kubernetes keeps its current compatibility path. This prevents an accidental Render-to-Neon deployment from silently changing production schema, but it does not certify Neon schema compatibility or replace a reviewed migration sequence.
+
+
+## Render dependency inventory follow-up (2026-12-20)
+
+A second read-only inventory was completed across both connected Render workspaces. Environment-variable values were not read.
+
+### Existing Key Value resources
+
+| Workspace | Resource | Plan/region | Persistence | Observed purpose/limitation |
+|---|---|---|---|---|
+| Primary workspace | `shopnoltd-cloud-redis` | Free / Oregon | Off | Available Redis 8.1.13 instance. Candidate for a bounded cache/session dependency only after connectivity, ACL/TLS, eviction behavior, and data-loss implications are tested. |
+| Second workspace | `shopnoltd-agent-grants` | Free / Virginia | Off | Existing Redis 8.1.13 resource. It is in a separate Render workspace and must not be assumed reachable from the Agent service without verifying cross-workspace networking and credentials. |
+
+Neither resource is configured as durable storage: both report persistence mode `off`. Do not use either as the sole durable store for wallet/transaction records, long-lived task history, or other authoritative data. Neon remains the intended relational source of truth. A Redis cache loss must not corrupt authoritative records.
+
+### Current service environment-key inventory
+
+- Primary Render API service `shopnoltd`: `DATABASE_URL`, `ADS_DATABASE_URL`, `PORT` only. No Redis endpoint key is currently present.
+- Second-workspace Agent service `shopnoltd-dashboard`: AI/model, browser, Keycloak, MCP, mail and Neon object-storage keys are present by name; no `AGENT_REDIS_URL` or `REDIS_URL` key is present. Secret values were not accessed.
+- The Agent Kubernetes manifest on the reviewed branch still describes Kubernetes Redis at `redis.shopno-data.svc.cluster.local:6379/5`, and sets task persistence true there. Its Render environment is a separate configuration; do not assume the Kubernetes setting exists in Render.
+- The Agent source's `/health` endpoint returns a static process-level OK response. It does not validate Redis, model gateway, model catalog, Chromium launch, or WebSocket readiness.
+
+### Container/deployment distinction confirmed
+
+- The repository-root `Dockerfile` builds the legacy `app_platform.api.main:app` service on port 8000.
+- `platform/api-service/Dockerfile` builds the Unified API `app.main:app` on port 8080.
+- `agent-service/Dockerfile` builds the Playwright-based Agent service on port 8080.
+- Therefore, changing the current Render API service's Dockerfile/root directory is a backend replacement, not a harmless redeploy. Preserve the current payment API until a separately validated compatibility deployment and rollback path exist.
+
+### Next safe implementation gate
+
+1. Determine whether the existing Primary-workspace Redis can serve the API service through Render private networking and supported credentials/TLS. Its Free plan and persistence-off setting make it a cache/session candidate only, not durable task storage.
+2. Determine whether the second-workspace Redis can be reached by the Agent service. If not, keep task persistence disabled in the cloud until an approved compatible endpoint is available; do not point it at a guessed hostname.
+3. Add an explicit dependency-readiness endpoint to the Agent service that reports boolean readiness for Redis (when required), model catalog, inference gateway, and browser launch without exposing secret values or internal credentials.
+4. Exercise the Agent browser and WebSocket flows from the deployed Render runtime, including two-user isolation and cleanup. A static `/health` response is not acceptance evidence.
+5. Keep the current payment API, both Agent deployments, Neon data, and PC-1 workloads intact until all cutover gates pass.
+
+**No configuration or production resources were changed during this follow-up audit.** No new services were created, no deployments were triggered, and no DNS, secrets, database data/schema, or PC-1 resources were modified.
