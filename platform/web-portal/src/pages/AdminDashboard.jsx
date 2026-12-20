@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
+import { requireApiOrigin } from '../lib/apiOrigin'
 import * as THREE from 'three'
 import {
   Users,
@@ -20,10 +21,7 @@ import {
 // Browser-facing admin data always goes through the platform API facade.
 // Service-owned financial/identity/audit mutations stay behind their
 // validated service APIs and are intentionally not exposed as generic SQL writes.
-const API_BASE =
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_PLATFORM_API_URL ||
-  'https://shopnoltd.onrender.com'
+const API_BASE = () => requireApiOrigin()
 
 const INFRA_API =
   import.meta.env.VITE_ADMIN_INFRASTRUCTURE_URL ||
@@ -57,7 +55,7 @@ async function api(path, options = {}) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const headers = { ...authHeaders(), ...(options.headers || {}) }
     if (token) headers.Authorization = `Bearer ${token}`
-    response = await fetch(`${API_BASE}${path}`, { ...options, headers })
+    response = await fetch(`${API_BASE()}${path}`, { ...options, headers })
     if (response.status !== 401 || attempt === 1) break
     const refreshed = await tryRefresh()
     if (!refreshed) break
