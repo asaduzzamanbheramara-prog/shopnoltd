@@ -130,6 +130,10 @@ cloud API:
 - `SHOPNOLTD_LIVE_SERVICE_URL` — live-stream API base URL.
 - `SHOPNOLTD_EXCHANGE_SERVICE_URL` — currency-exchange API base URL.
 - `SHOPNOLTD_NOTIFICATION_SERVICE_URL` — notification API base URL.
+- `SHOPNOLTD_STORAGE_SERVICE_URL` — private object-storage API base URL.
+- `SHOPNOLTD_AI_SERVICE_URL` — AI inference, provider and model API base URL.
+- `SHOPNOLTD_ANALYTICS_SERVICE_URL` — analytics collection and reporting API base URL.
+- `SHOPNOLTD_AD_SERVICE_URL` — advertising API base URL.
 
 Each value must be an HTTPS service origin/base path that is actually deployed,
 reachable from the Render API service, and accepts the forwarded Keycloak bearer
@@ -210,3 +214,14 @@ The latest observed PR-head workflows for commit `de6ea5c584ea1b5796efd94bbb8fe1
 5. Build a genuine second Render application workload only after reviewing a no-new-paid-resource deployment plan; do not change PgHero or Keycloak.
 6. Keep Neon as the durable relational/object-storage layer, Pages as static frontend delivery, and GitHub Actions as bounded build/deploy automation. None of these replaces a continuously running browser/API process.
 7. Reduce PC-1 workloads only after route, data, auth, backup/restore, browser and load parity are demonstrated.
+
+The cloud-portability review also updated the Direct Payments, Payment Accounts,
+Admin, storage, advertising, analytics, AI, blog, social/work, affiliate, referral,
+and work-escrow facades to use validated cloud upstream URLs. Shared URL resolution
+accepts only HTTPS external origins and preserves Kubernetes DNS only when
+`KUBERNETES_SERVICE_HOST` is present. Payment and referral settlement paths fail
+closed with HTTP 503 if their external payment origin is missing; they do not send
+funds to an implicit cluster-local destination. These are draft-PR source changes,
+not deployed production configuration. The corresponding cloud URL variables must
+point to real, separately deployed service origins before the Render API can be
+promoted.
