@@ -29,8 +29,8 @@ def test_versioned_api_upstream_has_no_implicit_cloud_fallback(monkeypatch):
 @pytest.mark.parametrize(
     ("module", "env_name", "default"),
     [
-        (domain_proxy, "SHOPNOLTD_DOMAIN_SERVICE_URL", "http://domain.internal"),
-        (freedomain_proxy, "SHOPNOLTD_FREEDOMAIN_SERVICE_URL", "http://freedomain.internal"),
+        (domain_proxy, "SHOPNOLTD_DOMAIN_SERVICE_URL", "http://domain-service.shopno-platform.svc.cluster.local:80"),
+        (freedomain_proxy, "SHOPNOLTD_FREEDOMAIN_SERVICE_URL", "http://freedomain-service.shopno-platform.svc.cluster.local:80"),
     ],
 )
 def test_domain_upstreams_require_explicit_cloud_configuration(monkeypatch, module, env_name, default):
