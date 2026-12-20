@@ -1,6 +1,7 @@
 """Unified browser facade for paid domain operations."""
 
 import httpx
+import os
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -8,7 +9,17 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-DOMAIN = "http://domain-service.shopno-platform.svc.cluster.local:80"
+def _service_url() -> str:
+    configured = os.getenv("SHOPNOLTD_DOMAIN_SERVICE_URL", "").strip().rstrip("/")
+    if configured:
+        # This proxy forwards the caller's bearer token; external upstreams must use TLS.
+        return configured if configured.lower().startswith("https://") else ""
+    if os.getenv("KUBERNETES_SERVICE_HOST"):
+        return "http://domain-service.shopno-platform.svc.cluster.local:80"
+    return ""
+
+
+DOMAIN = _service_url()
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -20,6 +31,8 @@ async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
 
 
 async def proxy(request: Request, path: str, raw_token: str | None = None):
+    if not DOMAIN.startswith(("http://", "https://")):
+        raise HTTPException(503, "SHOPNOLTD_DOMAIN_SERVICE_URL is not configured")
     headers = {"Accept": "application/json"}
     if raw_token:
         headers["Authorization"] = f"Bearer {raw_token}"

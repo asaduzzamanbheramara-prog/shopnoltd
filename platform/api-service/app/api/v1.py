@@ -14,16 +14,56 @@ from app.core.connections_overview import build_connections_overview
 
 router = APIRouter()
 bearer = HTTPBearer()
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
+
+
+def _service_url(env_name: str, kubernetes_default: str) -> str:
+    """Use an explicit cloud origin, or Kubernetes DNS only inside Kubernetes."""
+    configured = os.getenv(env_name, "").strip().rstrip("/")
+    if configured:
+        # Bearer tokens are forwarded to these upstreams; require TLS outside
+        # the cluster rather than silently sending credentials over cleartext.
+        return configured if configured.lower().startswith("https://") else ""
+    if os.getenv("KUBERNETES_SERVICE_HOST"):
+        return kubernetes_default
+    return ""
+
+
 AUTOMATION_TOKEN = os.getenv("SHOPNOLTD_INTERNAL_AUTOMATION_TOKEN", "")
 N8N_ACTION_TOKEN = os.getenv("SHOPNOLTD_N8N_ACTION_TOKEN", "")
 N8N_BLOG_DRAFT_TOKEN = os.getenv("SHOPNOLTD_N8N_BLOG_DRAFT_TOKEN", "")
-MESSAGING = "http://messaging-service.shopno-platform.svc.cluster.local:80"
-MEET = "http://meet-service.shopno-platform.svc.cluster.local:80"
-LIVE = "http://live-service.shopno-platform.svc.cluster.local:80"
-EXCHANGE = "http://exchange-service.shopno-payments.svc.cluster.local:80"
-PAYMENT = "http://payment-service.shopno-payments.svc.cluster.local:80"
-OAUTH = "http://oauth-service.shopno-identity.svc.cluster.local:80"
+
+SOCIAL = _service_url(
+    "SHOPNOLTD_SOCIAL_SERVICE_URL",
+    "http://social-service.shopno-platform.svc.cluster.local:80",
+)
+MESSAGING = _service_url(
+    "SHOPNOLTD_MESSAGING_SERVICE_URL",
+    "http://messaging-service.shopno-platform.svc.cluster.local:80",
+)
+MEET = _service_url(
+    "SHOPNOLTD_MEET_SERVICE_URL",
+    "http://meet-service.shopno-platform.svc.cluster.local:80",
+)
+LIVE = _service_url(
+    "SHOPNOLTD_LIVE_SERVICE_URL",
+    "http://live-service.shopno-platform.svc.cluster.local:80",
+)
+EXCHANGE = _service_url(
+    "SHOPNOLTD_EXCHANGE_SERVICE_URL",
+    "http://exchange-service.shopno-payments.svc.cluster.local:80",
+)
+NOTIFICATION = _service_url(
+    "SHOPNOLTD_NOTIFICATION_SERVICE_URL",
+    "http://notification-service.shopno-platform.svc.cluster.local:80",
+)
+PAYMENT = _service_url(
+    "SHOPNOLTD_PAYMENT_SERVICE_URL",
+    "http://payment-service.shopno-payments.svc.cluster.local:80",
+)
+OAUTH = _service_url(
+    "SHOPNOLTD_OAUTH_SERVICE_URL",
+    "http://oauth-service.shopno-identity.svc.cluster.local:80",
+)
 
 
 async def omnichannel_user_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -68,6 +108,8 @@ async def user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
 
 
 async def call(method: str, url: str, user_token: str, **kw):
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Required cloud upstream is not configured")
     headers = {"Authorization": f"Bearer {user_token}"}
     try:
         async with httpx.AsyncClient(timeout=20) as c:
@@ -85,6 +127,8 @@ async def call(method: str, url: str, user_token: str, **kw):
 
 
 async def public_call(method: str, url: str, **kw):
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Required cloud upstream is not configured")
     try:
         async with httpx.AsyncClient(timeout=10) as c:
             r = await c.request(method, url, **kw)
@@ -530,7 +574,7 @@ async def remove_post_reaction(post_id: str, reaction: str, creds: HTTPAuthoriza
 
 
 @router.get("/notifications")
-async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", "http://notification-service.shopno-platform.svc.cluster.local:80/api/v1/notifications/me", creds.credentials)
+async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", f"{NOTIFICATION}/api/v1/notifications/me", creds.credentials)
 
 
 @router.post("/billing/checkout")

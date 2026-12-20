@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
+import { requireApiV1Base } from '../lib/apiOrigin'
 
-const API = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '')
 const MAX_BYTES = 25 * 1024 * 1024
 
 async function storage(path, options = {}) {
@@ -11,7 +11,7 @@ async function storage(path, options = {}) {
   let response
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const headers = { ...(options.headers || {}), Authorization: `Bearer ${token}` }
-    response = await fetch(`${API}/api/v1/storage/drive${path}`, { ...options, headers })
+    response = await fetch(`${requireApiV1Base()}/storage/drive${path}`, { ...options, headers })
     if (response.status !== 401 || attempt === 1) break
 
     // Match the platform API's single-flight refresh behavior so an expired

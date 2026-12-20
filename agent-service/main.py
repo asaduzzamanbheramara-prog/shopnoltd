@@ -25,9 +25,9 @@ import httpx
 from manus import create_manus_task, manus_configured
 from playwright.async_api import async_playwright
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from starlette.websockets import WebSocketState
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.websockets import WebSocketState
 from browser_config import build_catalog, normalize_config
 from tasks import TaskSink, TaskStore
 from redis.asyncio import Redis
@@ -1312,6 +1312,53 @@ async def _ready_redis() -> bool:
         return bool(await asyncio.wait_for(redis_client.ping(), timeout=2.0))
     except Exception:
         return False
+
+
+def _is_cluster_internal_url(value: str) -> bool:
+    try:
+        host = (urlparse(value).hostname or "").lower()
+    except ValueError:
+        return True
+    return not host or host.endswith(".svc") or ".svc." in host or host.endswith(".cluster.local")
+
+
+@app.get("/readyz", include_in_schema=False)
+async def readyz():
+    """Report cloud dependency readiness separately from process liveness.
+
+    This is a configuration/dependency gate, not a synthetic guarantee that a
+    user has paired a browser extension or that a remote CDP session is active.
+    """
+    model_gateway_configured = bool(LITELLM_KEY) and not _is_cluster_internal_url(LITELLM_URL)
+    model_catalog_configured = not _is_cluster_internal_url(AI_MODEL_CATALOG_URL)
+    persistence = {"enabled": task_store is not None, "status": "disabled"}
+    if task_store is not None:
+        try:
+            await asyncio.wait_for(redis_client.ping(), timeout=2)
+            persistence["status"] = "ready"
+        except Exception:
+            persistence["status"] = "unavailable"
+
+    browser = {
+        "mode": BROWSER_MODE,
+        "transport": "cdp" if BROWSER_WS_ENDPOINT else ("local" if BROWSER_MODE == "local" else "extension_fallback"),
+        "endpoint_configured": bool(BROWSER_WS_ENDPOINT) if BROWSER_MODE == "cdp" else True,
+    }
+    checks = {
+        "model_gateway": "configured" if model_gateway_configured else "missing_cloud_endpoint_or_key",
+        "model_catalog": "configured" if model_catalog_configured else "kubernetes_internal_default",
+        "task_persistence": persistence["status"],
+        "browser_transport": "configured" if browser["endpoint_configured"] else "extension_fallback",
+    }
+    ready = model_gateway_configured and model_catalog_configured and persistence["status"] != "unavailable"
+    payload = {
+        "status": "ready" if ready else "not_ready",
+        "checks": checks,
+        "persistence": persistence,
+        "browser": browser,
+        "note": "Extension fallback becomes available per user after authenticated pairing; this endpoint does not claim a browser is already connected.",
+    }
+    return JSONResponse(payload, status_code=200 if ready else 503)
 
 
 # Authenticated, read-only MCP bridge. It shares the Agent process state so

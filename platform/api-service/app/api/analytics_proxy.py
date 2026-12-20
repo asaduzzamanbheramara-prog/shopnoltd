@@ -5,13 +5,16 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.upstreams import service_url
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
-ANALYTICS = "http://analytics-service.shopno-platform.svc.cluster.local:80"
+ANALYTICS = service_url("SHOPNOLTD_ANALYTICS_SERVICE_URL", "http://analytics-service.shopno-platform.svc.cluster.local:80")
 
 
 async def _forward(method: str, path: str, *, token: str | None = None, json_body=None):
+    if not ANALYTICS:
+        raise HTTPException(503, "Analytics service cloud URL is not configured")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         async with httpx.AsyncClient(timeout=8) as client:

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { isPlatformAdmin } from '../lib/jwt'
 import { tryRefresh } from '../lib/tokenRefresh'
+import { requireApiV1Base } from '../lib/apiOrigin'
 
-const API = 'https://shopnoltd.onrender.com/api/v1/ads'
+const API = () => `${requireApiV1Base()}/ads`
 
 function token() {
   return localStorage.getItem('shopno_token') || ''
@@ -12,7 +13,7 @@ async function api(path, options = {}) {
   const run = async (accessToken) => {
     const headers = { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`
-    return fetch(`${API}${path}`, { ...options, headers })
+    return fetch(`${API()}${path}`, { ...options, headers })
   }
 
   let response = await run(token())

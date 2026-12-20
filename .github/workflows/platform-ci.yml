@@ -5,7 +5,7 @@ on:
     branches:
       - main
       - "feat/**"
-      - "fix/mcp-readonly-scope-hardening"
+      - "fix/**"
   pull_request:
     branches:
       - main
@@ -193,7 +193,9 @@ jobs:
           cache: npm
           cache-dependency-path: platform/web-portal/package-lock.json
       - run: npm ci
-      - run: npm run build
+      - name: Run web portal authorization and API-origin regression tests
+        run: npm run test:authz
+      - run: npm run build:ci
       - name: Verify crawlable SEO HTML and canonical URLs
         run: |
           node --input-type=module <<'NODE'

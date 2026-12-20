@@ -7,7 +7,17 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 router = APIRouter()
 bearer = HTTPBearer()
-PAYMENT = "http://payment-service.shopno-payments.svc.cluster.local:80"
+def _service_url() -> str:
+    import os
+    configured = os.getenv("SHOPNOLTD_PAYMENT_SERVICE_URL", "").strip().rstrip("/")
+    if configured:
+        return configured if configured.lower().startswith("https://") else ""
+    if os.getenv("KUBERNETES_SERVICE_HOST"):
+        return "http://payment-service.shopno-payments.svc.cluster.local:80"
+    return ""
+
+
+PAYMENT = _service_url()
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)):
@@ -19,6 +29,8 @@ async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)):
 
 
 async def proxy(method: str, path: str, access_token: str | None = None, **kwargs):
+    if not PAYMENT:
+        raise HTTPException(503, "Payment service cloud URL is not configured")
     headers = {"Authorization": f"Bearer {access_token}"} if access_token else {}
     try:
         async with httpx.AsyncClient(timeout=20) as client:

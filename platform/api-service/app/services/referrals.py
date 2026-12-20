@@ -6,6 +6,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.upstreams import service_url
+
 from app.models.referral import (
     Referral,
     ReferralCode,
@@ -16,7 +18,7 @@ from app.models.referral import (
 
 ADMIN_OFFICE_ALIAS = "admin_office"
 
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+PAYMENTS = service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80")
 
 
 async def resolve_referrer_recipient(s: AsyncSession, referrer_id: str, tenant_id: str) -> str:
@@ -227,6 +229,8 @@ async def settle_referral_reward(
         reward.payment_id = None
         reward.settled_at = datetime.utcnow()
         return reward
+    if not PAYMENTS:
+        raise HTTPException(503, "Payment service cloud URL is not configured; referral completion remains pending")
     key = "referral-settle:" + hashlib.sha256(submission_id.encode()).hexdigest()
     payload = {
         "to_user_id": recipient_id,
@@ -282,6 +286,8 @@ async def settle_platform_commission(
         # If the platform office itself funded the task, its commission remains
         # in that wallet; the payment service correctly rejects self-transfers.
         return None
+    if not PAYMENTS:
+        raise HTTPException(503, "Payment service cloud URL is not configured; platform commission remains pending")
     key = "work-platform-commission:" + hashlib.sha256(submission_id.encode()).hexdigest()
     payload = {
         "to_user_id": recipient_id,

@@ -2,11 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { SERVICES, ADMIN_SERVICES } from '../data/serviceCatalog'
 import { getRoles, isPlatformAdmin } from '../lib/jwt'
-import { authenticatedRequest, getTransactions, getWallet } from '../lib/financialApi'
+import { getTransactions, getWallet } from '../lib/financialApi'
 import { platformApi } from '../lib/platformApi'
-
-const API_ORIGIN = (import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
-const API_BASE = `${API_ORIGIN}/api/v1`
 
 function QuickLink({ service }) {
   const isInternal = service.url.startsWith('/')
@@ -85,23 +82,14 @@ export default function Dashboard() {
     }
     try {
       const results = await Promise.allSettled([
-        withTimeout(authenticatedRequest('/api/v1/users/me'), 'Profile request'),
+        withTimeout(platformApi.me(), 'Profile request'),
         withTimeout(getWallet('BDT'), 'Wallet request'),
         withTimeout(getTransactions(), 'Transactions request'),
         withTimeout(platformApi.notifications(), 'Notifications request'),
         withTimeout(platformApi.activeWorks(), 'Active works request'),
         withTimeout(platformApi.omnichannelConnections(), 'Connections request'),
-        withTimeout(fetch(`${API_BASE}/domains`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then(async (response) => {
-          const data = await response.json().catch(() => null)
-          if (!response.ok) throw new Error(data?.detail || data?.message || `HTTP ${response.status}`)
-          return data
-        }), 'Domains request'),
-        withTimeout(fetch(`${API_BASE}/free-domains/me`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then(async (response) => {
-          const data = await response.json().catch(() => null)
-          if (!response.ok) throw new Error(data?.detail || data?.message || `HTTP ${response.status}`)
-          return data
-        }), 'Free domains request'),
-      ])
+        withTimeout(platformApi.domains(), 'Domains request'),
+        withTimeout(platformApi.freeDomainsMe(), 'Free domains request'),      ])
 
       const [profile, walletResult, transactions, notificationResult, activeWorks, connectionResult, domainResult, freeDomainResult] = results
       if (profile.status === 'fulfilled') {

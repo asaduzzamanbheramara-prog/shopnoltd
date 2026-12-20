@@ -17,9 +17,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.upstreams import service_url
 
 router = APIRouter()
 bearer = HTTPBearer()
+
 
 _configured_ai_url = os.getenv("SHOPNOLTD_AI_PLATFORM_URL", "").strip()
 if _configured_ai_url:
@@ -52,6 +54,7 @@ async def raw_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> st
 
 async def proxy(request: Request, upstream_path: str, token: str):
     if not AI:
+
         raise HTTPException(
             503,
             "AI platform is not configured for this cloud deployment. Set SHOPNOLTD_AI_PLATFORM_URL to the authenticated cloud AI endpoint.",

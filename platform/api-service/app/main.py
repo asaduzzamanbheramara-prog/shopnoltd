@@ -13,6 +13,7 @@ from sqlalchemy import text
 from starlette.responses import Response
 
 from app.core.config import settings
+from app.core.schema_policy import startup_schema_sync_enabled
 from app.core.db import Base, engine
 from app.models.work import Work, WorkAssignment, WorkSubmission  # noqa: F401
 from app.models.work_evidence import WorkTaskConfig, WorkSession, WorkEvidence, WorkEvent, GlobalTaskRate  # noqa: F401
@@ -27,6 +28,14 @@ log = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async def _check_database():
+        # Do not let a new external Render deployment mutate an existing Neon
+        # database during process startup. External schema sync is opt-in only;
+        # Kubernetes retains its established migration compatibility behavior.
+        if not startup_schema_sync_enabled():
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            log.info("api-service.schema_sync_skipped", reason="external_startup_schema_sync_disabled")
+            return
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
             # Idempotent compatibility migration for the reference image added to works.
@@ -190,7 +199,10 @@ async def readyz():
     async with engine.connect() as c:
         await c.execute(text("SELECT 1"))
     await redis_client.ping()
-    return {"status": "ready"}
+    # Report the actual persistence backend so cloud smoke gates can distinguish
+    # PostgreSQL from a process that is merely responding to health checks.
+    persistence = "postgres" if engine.dialect.name == "postgresql" else engine.dialect.name
+    return {"status": "ready", "persistence": persistence}
 
 
 @app.get("/metrics", include_in_schema=False)

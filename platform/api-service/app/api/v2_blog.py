@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.upstreams import service_url
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
+SOCIAL = service_url("SHOPNOLTD_SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80")
 
 
 async def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):
@@ -21,6 +22,8 @@ async def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bear
 
 
 async def call(method: str, path: str, token: str | None = None, **kwargs):
+    if not SOCIAL:
+        raise HTTPException(503, "Social service cloud URL is not configured")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         async with httpx.AsyncClient(timeout=15) as client:

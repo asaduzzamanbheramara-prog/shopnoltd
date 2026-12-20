@@ -3,11 +3,12 @@ import { useLocation } from 'react-router-dom'
 
 const POLICY_CACHE = new Map()
 import { adPlacementForPath } from './adPlacement.js'
+import { requireApiV1Base } from './apiOrigin'
 
 
 async function readPolicy(hostname) {
   if (!POLICY_CACHE.has(hostname)) {
-    const request = fetch('https://shopnoltd.onrender.com/api/v1/ads/config?domain=' + encodeURIComponent(hostname), {
+    const request = fetch(`${requireApiV1Base()}/ads/config?domain=${encodeURIComponent(hostname)}`, {
       headers: { Accept: 'application/json' },
       credentials: 'same-origin',
     }).then(async response => {

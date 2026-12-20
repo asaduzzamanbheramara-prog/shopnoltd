@@ -4,10 +4,12 @@ on:
   pull_request:
     paths:
       - '.github/workflows/cloud-first-smoke-gate.yml'
+      - 'platform/api-service/**'
   push:
     branches: [main]
     paths:
       - '.github/workflows/cloud-first-smoke-gate.yml'
+      - 'platform/api-service/**'
   workflow_dispatch:
 
 permissions:
@@ -26,10 +28,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Render API health
-            url: https://shopnoltd.onrender.com/health
-          - name: Render API readiness and PostgreSQL persistence
-            url: https://shopnoltd.onrender.com/readyz
           - name: Render Agent health
             url: https://shopnoltd-dashboard.onrender.com/health
           - name: Cloudflare Pages portal
@@ -46,22 +44,82 @@ jobs:
           set -euo pipefail
           for attempt in {1..6}; do
             code="$(curl --silent --show-error --location --max-time 20 --output /tmp/response --write-out '%{http_code}' "$CHECK_URL" || true)"
-            if [ "$code" = "200" ] && [ "$CHECK_URL" = "https://shopnoltd.onrender.com/readyz" ]; then
-              if jq -e '.status == "ready" and .persistence == "postgres"' /tmp/response >/dev/null; then
-                echo "PASS: $CHECK_NAME confirms ready status and PostgreSQL persistence"
+            case "$code" in
+              2??)
+                echo "PASS: $CHECK_NAME returned HTTP $code"
                 exit 0
-              fi
-              echo "WAIT: $CHECK_NAME returned HTTP 200 but did not confirm PostgreSQL readiness"
-            else
-              case "$code" in
-                2??|3??|401|403)
-                  echo "PASS: $CHECK_NAME returned HTTP $code"
-                  exit 0
-                  ;;
-              esac
-              echo "WAIT: $CHECK_NAME returned HTTP $code (attempt $attempt/6)"
-            fi
+                ;;
+            esac
+            echo "WAIT: $CHECK_NAME returned HTTP $code (attempt $attempt/6)"
             if [ "$attempt" -lt 6 ]; then sleep 10; fi
           done
-          echo "FAIL: $CHECK_NAME did not satisfy its cloud readiness check: $CHECK_URL"
+          echo "FAIL: $CHECK_NAME did not return a successful response: $CHECK_URL"
           exit 1
+
+  verify-unified-customer-api-contract:
+    name: Verify configured Unified Customer API route contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      API_BASE: ${{ vars.VITE_API_BASE || secrets.VITE_API_BASE || '' }}
+    steps:
+      - name: Require an explicit non-legacy cloud API origin
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$API_BASE" ]; then
+            echo 'BLOCKED: configure VITE_API_BASE only after the cloud Unified Customer API is deployed and verified.'
+            exit 1
+          fi
+          node --input-type=module -e '
+            const value = process.env.API_BASE;
+            const url = new URL(value);
+            const host = url.hostname.toLowerCase();
+            if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
+                (url.pathname !== "/" && url.pathname !== "/api/v1" && url.pathname !== "/api/v1/") ||
+                host === "shopnoltd.onrender.com" || host.endsWith(".dpdns.org") ||
+                host.endsWith(".trycloudflare.com") || host === "localhost" || host.endsWith(".localhost") ||
+                host.endsWith(".svc.cluster.local") || /^\d+(\.\d+){3}$/.test(host) || host.startsWith("[")) {
+              throw new Error("VITE_API_BASE must be a verified public HTTPS DNS origin, not a legacy, tunnel, local, IP-literal, or path-based target.");
+            }
+            console.log("Validated cloud API origin:", url.origin);
+          '
+      - name: Require customer and AI connection operations in deployed OpenAPI
+        shell: bash
+        run: |
+          set -euo pipefail
+          spec=/tmp/shopnoltd-openapi.json
+          base="${API_BASE%/}"
+          base="${base%/api/v1}"
+          curl --fail --silent --show-error --location --max-time 25 "$base/openapi.json" --output "$spec"
+          required=(
+            'GET /api/v1/users/me'
+            'GET /api/v1/wallets/{currency}'
+            'GET /api/v1/transactions'
+            'GET /api/v1/domains'
+            'GET /api/v1/free-domains/me'
+            'GET /api/v1/connections/overview'
+            'GET /api/v1/connections'
+            'POST /api/v1/connections'
+            'POST /api/v1/connections/{connection_id}/test'
+            'GET /api/v1/connections/{connection_id}/github/repos'
+          )
+          if ! jq -e '(.openapi | type == "string") and (.paths | type == "object")' "$spec" >/dev/null; then
+            echo 'BLOCKED: configured API did not return a valid OpenAPI document.'
+            exit 1
+          fi
+          missing=()
+          for operation in "${required[@]}"; do
+            method="${operation%% *}"
+            route="${operation#* }"
+            method_key="$(printf '%s' "$method" | tr '[:upper:]' '[:lower:]')"
+            if ! jq -e --arg route "$route" --arg method "$method_key" '.paths[$route][$method] != null' "$spec" >/dev/null; then
+              missing+=("$operation")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'BLOCKED: deployed API is missing required customer/AI connection operations:\n'
+            printf ' - %s\n' "${missing[@]}"
+            exit 1
+          fi
+          echo 'PASS: all required customer and AI connection API operations are present.'

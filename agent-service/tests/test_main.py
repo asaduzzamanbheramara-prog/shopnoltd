@@ -20,6 +20,28 @@ class AgentRouteTests(unittest.TestCase):
         self.assertIn("/ws/ext", routes)
 
 
+class AgentReadinessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_readiness_rejects_kubernetes_only_model_endpoints(self):
+        with mock.patch.object(main, "LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1"), \
+             mock.patch.object(main, "AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models"):
+            response = await main.readyz()
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.body and __import__("json").loads(response.body)["status"], "not_ready")
+
+    async def test_readiness_reports_extension_fallback_without_claiming_browser_connected(self):
+        with mock.patch.object(main, "LITELLM_URL", "https://litellm.example.com/v1"), \
+             mock.patch.object(main, "AI_MODEL_CATALOG_URL", "https://api.example.com/models"), \
+             mock.patch.object(main, "BROWSER_MODE", "cdp"), \
+             mock.patch.object(main, "BROWSER_WS_ENDPOINT", ""), \
+             mock.patch.object(main, "task_store", None):
+            response = await main.readyz()
+        payload = __import__("json").loads(response.body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payload["browser"]["transport"], "extension_fallback")
+        self.assertEqual(payload["checks"]["browser_transport"], "extension_fallback")
+        self.assertEqual(payload["persistence"]["status"], "disabled")
+
+
 class BrowserConnectionStatusTests(unittest.TestCase):
     def test_extension_fallback_requires_a_live_connected_socket(self):
         from starlette.websockets import WebSocketState

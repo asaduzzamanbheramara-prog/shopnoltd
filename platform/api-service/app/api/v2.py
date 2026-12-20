@@ -17,11 +17,12 @@ from app.models.work_rating import WorkRating
 from app.services.referrals import preflight_referral_reward, resolve_referrer_recipient, settle_referral_reward, settle_referral_reward_from_work_escrow, settle_platform_commission_from_work_escrow
 from app.services.work_escrow import reserve_work_budget, payout_work_escrow, release_unused_work_budget
 from app.core.currencies import SUPPORTED_CURRENCIES
+from app.core.upstreams import service_url
 
 router = APIRouter()
 bearer = HTTPBearer()
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+SOCIAL = service_url("SHOPNOLTD_SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80")
+PAYMENTS = service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80")
 
 TASK_TYPES = {
     "simple", "job", "follow", "like", "comment", "share", "view", "visit",
@@ -43,6 +44,8 @@ async def db():
 
 
 async def social_call(method: str, path: str, token: str, **kwargs):
+    if not SOCIAL:
+        raise HTTPException(503, "Social service cloud URL is not configured")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         async with httpx.AsyncClient(timeout=15) as client:
@@ -59,6 +62,8 @@ async def social_call(method: str, path: str, token: str, **kwargs):
 
 
 async def settle_reward(user, submission_id: str, amount: Decimal, currency: str, token: str):
+    if not PAYMENTS:
+        raise HTTPException(503, "Payment service cloud URL is not configured; submission remains pending")
     key = "work-settle:" + hashlib.sha256(f"{submission_id}:{user['worker_id']}".encode()).hexdigest()
     payload = {
         "to_user_id": user["worker_id"],

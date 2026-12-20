@@ -11,6 +11,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.upstreams import service_url
 from app.core.security import realm_roles, verify_token
 from app.core.currencies import SUPPORTED_CURRENCIES
 from app.models.work import Work, WorkAssignment, WorkSubmission
@@ -20,7 +21,7 @@ from app.services.work_escrow import reserve_work_budget, payout_work_escrow
 
 router = APIRouter(prefix="/work")
 bearer = HTTPBearer()
-PAYMENTS = "http://payment-service.shopno-payments.svc.cluster.local:80"
+PAYMENTS = service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80")
 
 
 async def db():
@@ -794,6 +795,8 @@ async def approve_submission(submission_id: str, creds: HTTPAuthorizationCredent
                 amount=gross_amount - amount - referral_amount, escrow_payout=escrow_payout,
             )
         else:
+            if not PAYMENTS:
+                raise HTTPException(503, "Payment service cloud URL is not configured; submission remains pending")
             key = "work-evidence-settle:" + hashlib.sha256(sub.id.encode()).hexdigest()
             payload = {
                 "to_user_id": sub.worker_id, "currency": currency, "amount": float(amount),

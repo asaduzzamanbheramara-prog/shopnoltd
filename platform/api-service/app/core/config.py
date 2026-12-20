@@ -11,10 +11,13 @@ class Settings(BaseSettings):
     app_name: str = "shopnoltd-api-service"
     env: str = "production"
     database_url: str
-    redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
+    # External deployments must supply REDIS_URL. The shared client retains
+    # the Kubernetes host/port fallback only when running inside Kubernetes.
+    redis_url: str | None = None
     # Comma-separated exact origins for approved custom domains. Shopnoltd's own
     # apex/subdomains are covered by cors_origin_regex below.
     cors_origins: str = ""
+
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_jwks_url: str | None = None
     keycloak_audience: str = "api-service"

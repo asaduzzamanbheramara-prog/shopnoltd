@@ -30,6 +30,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Build
+        env:
+          # PR builds compile against a reserved non-routable origin only.
+          # Release builds must use the verified Unified Customer API origin.
+          VITE_API_BASE: ${{ github.event_name == 'pull_request' && 'https://api.example.invalid' || vars.VITE_API_BASE }}
         run: npm run build
 
   manifests:

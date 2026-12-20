@@ -8,7 +8,9 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-STORAGE = "http://storage-service.shopno-platform.svc.cluster.local:80"
+from app.core.upstreams import service_url
+
+STORAGE = service_url("SHOPNOLTD_STORAGE_SERVICE_URL", "http://storage-service.shopno-platform.svc.cluster.local:80")
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -21,6 +23,8 @@ async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
 
 @router.api_route("/storage/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def storage(request: Request, path: str, raw_token: str = Depends(token)):
+    if not STORAGE:
+        raise HTTPException(503, "Storage service cloud URL is not configured")
     headers = {"Accept": request.headers.get("accept", "application/json"), "Authorization": f"Bearer {raw_token}"}
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
