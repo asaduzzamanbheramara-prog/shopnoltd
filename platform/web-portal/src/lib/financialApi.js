@@ -4,19 +4,21 @@ import { decodeToken } from './jwt'
 // Keep browser financial traffic on the unified API origin. The API service
 // proxies to payment-service internally, so payment/exchange hosts are never
 // exposed as browser dependencies.
-export const FINANCIAL_API_URL =
-  import.meta.env.VITE_API_URL ||
+export const FINANCIAL_API_URL = (
+  import.meta.env.VITE_API_BASE ||
   import.meta.env.VITE_API_BASE_URL ||
-  'https://shopnoltd.onrender.com'
+  import.meta.env.VITE_API_URL ||
+  ''
+).replace(/\/+$/, '')
 
 const TOKEN_EXPIRY_BUFFER_SECONDS = 60
-const API_FALLBACK_URL = 'https://shopnoltd.onrender.com'
-const API_ORIGINS = [...new Set([FINANCIAL_API_URL, API_FALLBACK_URL].map((url) => url.replace(/\/+$/, '')))]
+const API_ORIGINS = FINANCIAL_API_URL ? [FINANCIAL_API_URL] : []
 
 // A transient DNS, TLS, or edge-to-origin failure must not blank the signed-in
 // dashboard. Retry once through the alternate first-party API hostname; HTTP
 // application errors (401/403/4xx) are returned unchanged for normal handling.
 async function fetchApi(path, options) {
+  if (!API_ORIGINS.length) throw new Error('Shopnoltd Unified API origin is not configured.')
   let lastNetworkError
 
   for (let index = 0; index < API_ORIGINS.length; index += 1) {

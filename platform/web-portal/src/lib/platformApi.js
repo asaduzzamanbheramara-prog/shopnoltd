@@ -7,11 +7,12 @@ const API_BASE = (
   import.meta.env.VITE_API_BASE
   || import.meta.env.VITE_API_BASE_URL
   || import.meta.env.VITE_API_URL
-  || 'https://shopnoltd.onrender.com'
+  || ''
 ).replace(/\/+$/, '')
 const STORAGE_PUBLIC_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
 
 async function request(path, options = {}) {
+  if (!API_BASE) throw new Error('Shopnoltd Unified API origin is not configured.')
   let token = localStorage.getItem('shopno_token')
   let response
 
@@ -44,6 +45,7 @@ async function request(path, options = {}) {
 // may still point at the public storage endpoint so published images remain
 // cacheable without requiring a bearer token on every <img> request.
 async function storageRequest(path, options = {}) {
+  if (!API_BASE) throw new Error('Shopnoltd Unified API origin is not configured.')
   let token = localStorage.getItem('shopno_token')
   let response
 
