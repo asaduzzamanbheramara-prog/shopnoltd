@@ -516,6 +516,8 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
     extension_live = bool(
         extension and getattr(extension, "client_state", None) == WebSocketState.CONNECTED
     )
+    if extension_live:
+        return await _extension_browser_action(user, ui, args)
     if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
         return await _extension_browser_action(user, ui, args)
     try:
@@ -1033,7 +1035,7 @@ def browser_connection_status(user: str) -> dict:
             isolated_connected = bool(session["browser"].is_connected())
         except Exception:
             isolated_connected = False
-    extension_fallback = extension_connected and BROWSER_MODE == "cdp"
+    extension_fallback = extension_connected
     use_extension = extension_fallback and not isolated_connected
     return {
         "extension_connected": extension_connected,
