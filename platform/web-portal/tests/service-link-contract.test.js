@@ -31,7 +31,7 @@ test('every internal service-catalog link resolves to a route or copied static p
   assert.deepEqual(missing, [], 'service-catalog links must not point to missing SPA routes')
 })
 
-test('every external service-catalog link has a public root ingress to a UI endpoint', async () => {
+test('every external service-catalog link maps to its own public root ingress', async () => {
   const catalog = await readFile(resolve(root, 'src/data/serviceCatalog.js'), 'utf8')
   const ingressByHost = new Map([
     ['kobo.shopnoltd.dpdns.org', 'k8s/services/kobotoolbox/ingress.yaml'],
@@ -43,7 +43,6 @@ test('every external service-catalog link has a public root ingress to a UI endp
     ['chatwoot.shopnoltd.dpdns.org', 'k8s/services/chatwoot/ingress.yaml'],
     ['devices.shopnoltd.dpdns.org', 'k8s/services/remote-device/ui-ingress.yaml'],
     ['admin-portal.shopnoltd.dpdns.org', 'k8s/services/admin-portal/ingress.yaml'],
-    ['android.shopnoltd.dpdns.org', 'k8s/services/android-cloud/ingress.yaml'],
     ['argocd.shopnoltd.dpdns.org', 'k8s/services/argocd/ingress.yaml'],
   ])
   const hosts = [...new Set([...catalog.matchAll(/https:\/\/([^/'"\s]+)/g)].map((match) => match[1]))]
@@ -52,7 +51,9 @@ test('every external service-catalog link has a public root ingress to a UI endp
     const ingressPath = ingressByHost.get(host)
     assert.ok(ingressPath, 'External service host ' + host + ' has no verified UI ingress mapping')
     const ingress = await readFile(resolve(repositoryRoot, ingressPath), 'utf8')
-    assert.ok(ingress.includes('host: ' + host), host + ' must be declared in its ingress')
-    assert.match(ingress, /- path: \/\s+pathType: Prefix[\s\S]*?backend:/, host + ' must route its root path to a service')
+    const escapedHost = host.replace(/\./g, '\\.')
+    const rule = ingress.match(new RegExp('(?:^|\\n)    - host: ' + escapedHost + '\\n([\\s\\S]*?)(?=\\n    - host: |$)'))
+    assert.ok(rule, host + ' must have an explicit ingress rule')
+    assert.match(rule[1], /- path: \/\s+pathType: Prefix[\s\S]*?backend:/, host + ' must route its own root path to a service')
   }
 })
