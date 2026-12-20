@@ -942,7 +942,34 @@ sinks: dict[str, TaskSink] = {}
 TASK_MAX_SECONDS = int(os.environ.get("TASK_MAX_SECONDS", "1800"))
 
 
-async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog: list):
+def normalize_agent_images(raw: object) -> list[dict]:
+    if raw is None: return []
+    if not isinstance(raw, list) or len(raw) > 4: raise ValueError("Attach no more than four images per task.")
+    images = []
+    total = 0
+    for item in raw:
+        if not isinstance(item, dict): raise ValueError("Invalid image attachment.")
+        data_url = item.get("data_url")
+        if not isinstance(data_url, str): raise ValueError("Invalid image attachment data.")
+        match = re.fullmatch(r"data:(image/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})", data_url)
+        if not match: raise ValueError("Only PNG, JPEG, and WebP image attachments are supported.")
+        try: payload = base64.b64decode(match.group(2), validate=True)
+        except Exception as exc: raise ValueError("Image attachment encoding is invalid.") from exc
+        if not payload or len(payload) > 3 * 1024 * 1024: raise ValueError("Each image must be no larger than 3 MB.")
+        mime = match.group(1)
+        valid_signature = (
+            payload.startswith(b"\x89PNG\r\n\x1a\n") if mime == "image/png" else
+            payload.startswith(b"\xff\xd8\xff") if mime == "image/jpeg" else
+            payload.startswith(b"RIFF") and payload[8:12] == b"WEBP"
+        )
+        if not valid_signature: raise ValueError("Image data does not match its declared format.")
+        total += len(payload)
+        if total > 5 * 1024 * 1024: raise ValueError("Images exceed the 5 MB total task limit.")
+        images.append({"name": str(item.get("name") or "image")[:160], "url": data_url})
+    return images
+
+
+async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog: list, images: list | None = None):
     user = claims["sub"]
     hist = histories.setdefault(user, [])
     failed_models: set[str] = set()
@@ -951,8 +978,10 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
     try:
         async def loop():
             nonlocal active_model
-            hist.append({"role": "user", "content": goal})
-            await sink.send_json({"type": "user", "text": goal})
+            user_content = [{"type": "text", "text": goal}]
+            user_content.extend({"type": "image_url", "image_url": {"url": item["url"], "detail": "auto"}} for item in (images or []))
+            hist.append({"role": "user", "content": user_content if images else goal})
+            await sink.send_json({"type": "user", "text": goal + (f"\\n[{len(images)} image attachment(s)]" if images else "" )})
             if is_affmine_inspection_request(goal):
                 args = {"action": "inspect"}
                 await sink.send_json({"type": "tool", "name": "affmine_admin", "args": args})
@@ -1077,10 +1106,17 @@ async def ui_socket(ws: WebSocket):
             if msg.get("type") == "cancel":
                 if cur and cur.task and cur.status == "running": cur.task.cancel()
                 continue
-            goal = str(msg.get("goal", "")).strip()[:4000]
+            goal = str(msg.get("goal", "")).strip()[:128000]
             model = str(msg.get("model") or DEFAULT_MODEL)
-            if not goal:
+            try:
+                images = normalize_agent_images(msg.get("images"))
+            except ValueError as exc:
+                await ws.send_json({"type": "error", "text": str(exc)})
                 continue
+            if not goal and not images:
+                continue
+            if images and not goal:
+                goal = "Please inspect and describe the attached image(s), then help with the user's request."
             catalog = await get_model_catalog(claims)
             catalog_names = {item["model_key"] for item in catalog}
             if model != "auto" and model not in catalog_names and (not ALLOWED_MODELS or model not in ALLOWED_MODELS):
@@ -1094,7 +1130,7 @@ async def ui_socket(ws: WebSocket):
             sink = TaskSink(user)
             sinks[user] = sink
             await sink.attach(ws); attached = sink
-            sink.task = asyncio.create_task(run_task(claims, sink, goal, model, catalog))
+            sink.task = asyncio.create_task(run_task(claims, sink, goal, model, catalog, images))
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
