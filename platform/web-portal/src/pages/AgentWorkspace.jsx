@@ -32,6 +32,7 @@ function fileAsDataUrl(file) {
 }
 
 async function extractAgentZip(file) {
+  if (file.size > 10 * 1024 * 1024) throw new Error('ZIP archive must be smaller than 10 MB.')
   const bytes = new Uint8Array(await file.arrayBuffer())
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const decoder = new TextDecoder('utf-8', { fatal: false })
@@ -41,6 +42,7 @@ async function extractAgentZip(file) {
   }
   if (end < 0) throw new Error('ZIP central directory is missing or invalid.')
   const count = view.getUint16(end + 10, true)
+  if (count > 200) throw new Error('ZIP archive contains too many entries (maximum 200).')
   let cursor = view.getUint32(end + 16, true)
   const extracted = []
   let total = 0
@@ -658,7 +660,8 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
   // short-lived authenticated grant automatically after the signed-in workspace connects.
   // This never enrolls a new device or bypasses the extension's own pairing controls.
   useEffect(() => {
-    if (status !== 'connected' || extensionConnected || extensionAutoConnectRef.current) return
+    if (extensionConnected) { extensionAutoConnectRef.current = false; return }
+    if (status !== 'connected' || extensionAutoConnectRef.current) return
     if (!globalThis.chrome?.runtime?.sendMessage) return
     extensionAutoConnectRef.current = true
     connectAgentBrowser()
