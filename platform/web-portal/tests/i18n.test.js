@@ -101,7 +101,7 @@ test('IP country selects the automatic country currency while explicit settings 
     },
     dispatchEvent: () => true,
   }
-  globalThis.fetch = async () => ({ ok: true, text: async () => 'loc=BD\\nip=192.0.2.1\\n' })
+  globalThis.fetch = async () => ({ ok: true, text: async () => 'loc=BD\nip=192.0.2.1\n' })
   try {
     const detected = await detectAndApplyRegionalPreferences()
     assert.equal(detected.country, 'BD')
