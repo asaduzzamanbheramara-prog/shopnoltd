@@ -966,6 +966,13 @@ def normalize_agent_images(raw: object) -> list[dict]:
         try: payload = base64.b64decode(match.group(2), validate=True)
         except Exception as exc: raise ValueError('Image attachment encoding is invalid.') from exc
         if not payload or len(payload) > 3 * 1024 * 1024: raise ValueError('Each image must be no larger than 3 MB.')
+        mime = match.group(1)
+        valid_signature = (
+            payload.startswith(b"\\x89PNG\\r\\n\\x1a\\n") if mime == "image/png" else
+            payload.startswith(b"\\xff\\xd8\\xff") if mime == "image/jpeg" else
+            payload.startswith(b"RIFF") and payload[8:12] == b"WEBP"
+        )
+        if not valid_signature: raise ValueError('Image data does not match its declared format.')
         total += len(payload)
         if total > 5 * 1024 * 1024: raise ValueError('Images exceed the 5 MB total task limit.')
         images.append({'name': str(item.get('name') or 'image')[:160], 'url': data_url})
