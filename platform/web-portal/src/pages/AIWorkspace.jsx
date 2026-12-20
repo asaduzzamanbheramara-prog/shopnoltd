@@ -403,13 +403,45 @@ export default function AIWorkspace() {
     if (!SpeechRecognition) { setError('Voice input is not supported by this browser. Use Chrome or Edge.'); return }
     if (listening) { recognitionRef.current?.stop(); return }
     const recognition = new SpeechRecognition()
-    recognition.lang = document.documentElement.lang || 'en-US'; recognition.interimResults = true; recognition.continuous = false
+    recognition.lang = document.documentElement.lang || navigator.language || 'en-US'
+    recognition.interimResults = true
+    recognition.continuous = false
     recognition.onstart = () => setListening(true)
-    recognition.onresult = (event) => { const transcript = Array.from(event.results).map((r) => r[0].transcript).join(''); setPrompt((current) => `${current}${current ? ' ' : ''}${transcript}`) }
-    recognition.onerror = (event) => setError(event.error === 'not-allowed' ? 'Microphone permission was denied.' : `Voice input failed: ${event.error}`)
-    recognition.onend = () => setListening(false)
+    // SpeechRecognition includes earlier final results in every event. Append
+    // only newly-finalized results so interim updates are never duplicated.
+    recognition.onresult = (event) => {
+      const transcript = Array.from(event.results)
+        .slice(event.resultIndex)
+        .filter((result) => result.isFinal)
+        .map((result) => result[0]?.transcript || '')
+        .join(' ')
+        .trim()
+      if (transcript) setPrompt((current) => `${current}${current ? ' ' : ''}${transcript}`)
+    }
+    recognition.onerror = (event) => {
+      const messages = {
+        'not-allowed': 'Microphone permission was denied. Allow microphone access for shopnoltd.dpdns.org in browser site settings.',
+        'service-not-allowed': 'The browser speech service is unavailable or blocked.',
+        'audio-capture': 'No usable microphone was found. Check your input device and operating-system microphone privacy settings.',
+        'network': 'Voice service network error. Check your internet connection and retry.',
+        'no-speech': 'No speech was detected. Check microphone input and try again.',
+        'aborted': 'Voice input was stopped.'
+      }
+      setError(messages[event.error] || `Voice input failed: ${event.error || 'unavailable'}`)
+      setListening(false)
+      if (recognitionRef.current === recognition) recognitionRef.current = null
+    }
+    recognition.onend = () => {
+      setListening(false)
+      if (recognitionRef.current === recognition) recognitionRef.current = null
+    }
     recognitionRef.current = recognition
-    recognition.start()
+    try { recognition.start() }
+    catch {
+      setListening(false)
+      recognitionRef.current = null
+      setError('Could not start microphone. Check browser permission and try again.')
+    }
   }
 
   function stopGeneration() { abortRef.current?.abort() }
@@ -572,7 +604,7 @@ export default function AIWorkspace() {
         <div className="shopno-ai-composer" style={{ flex: '0 0 auto', padding: '12px max(18px, calc((100% - 820px) / 2)) 18px', background: '#fff' }}>
           {attachments.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginBottom: 8 }}>{attachments.map((file) => <div key={file.id} style={{ display: 'flex', alignItems: 'center', gap: 7, border: '1px solid #d1d5db', borderRadius: 10, padding: '6px 8px', fontSize: 12, background: '#f9fafb' }}><FileText size={14} /><span title={file.note || file.name}>{file.name}</span>{file.note && <span style={{ color: '#b45309' }}>· {file.note}</span>}<button onClick={() => removeAttachment(file.id)} aria-label={`Remove ${file.name}`} style={{ border: 0, background: 'transparent', cursor: 'pointer' }}>×</button></div>)}</div>}
           <form onSubmit={submit} style={{ position: 'relative', border: '1px solid #d1d5db', borderRadius: 16, boxShadow: '0 2px 8px rgba(0,0,0,.06)', background: '#fff' }}>
-            <textarea ref={inputRef} value={prompt} onChange={(e) => setPrompt(e.target.value)} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e) } }} rows={1} placeholder="Message Shopnoltd AI…" disabled={loading || loadingModels || !models.length} style={{ display: 'block', width: '100%', minHeight: 52, maxHeight: 180, boxSizing: 'border-box', border: 0, outline: 0, resize: 'none', borderRadius: 16, padding: '15px 150px 15px 48px', font: 'inherit', lineHeight: 1.45 }} />
+            <textarea ref={inputRef} value={prompt} onChange={(e) => setPrompt(e.target.value)} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(e) } }} rows={1} placeholder="Message Shopnoltd AI…" disabled={loading || loadingModels || !models.length} style={{ display: 'block', width: '100%', minHeight: 52, maxHeight: 180, boxSizing: 'border-box', border: 0, outline: 0, resize: 'none', borderRadius: 16, padding: '15px 150px 15px 48px', font: 'inherit', lineHeight: 1.45 }} />
             <label title="Attach files" aria-label="Attach files" style={{ position: 'absolute', left: 9, bottom: 9, width: 36, height: 36, display: 'grid', placeItems: 'center', color: '#4b5563', cursor: 'pointer' }}><Paperclip size={18} /><input type="file" multiple accept=".pdf,.doc,.docx,.txt,.md,.csv,.xls,.xlsx,.json,.xml,.yaml,.yml,.js,.jsx,.ts,.tsx,.py,.go,.rs,.java,.css,.html,.sql,.sh,image/*,video/mp4,video/webm,.mp4,.webm" onChange={addFiles} style={{ display: 'none' }} /></label>
             <button type="button" onClick={startMic} disabled={loading} aria-label={listening ? 'Stop microphone' : 'Use microphone'} title={listening ? 'Stop microphone' : 'Voice input'} style={{ position: 'absolute', right: 94, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: listening ? '#fee2e2' : 'transparent', color: listening ? '#b91c1c' : '#4b5563', cursor: 'pointer' }}><Mic size={17} /></button>
             {loading ? <button type="button" onClick={stopGeneration} aria-label="Stop generation" title="Stop generation" style={{ position: 'absolute', right: 52, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: '#111827', color: '#fff', cursor: 'pointer' }}><Square size={15} /></button> : <button type="submit" disabled={!prompt.trim() || !models.length} aria-label="Send message" title="Send message" style={{ position: 'absolute', right: 9, bottom: 9, width: 36, height: 36, border: 0, borderRadius: 10, display: 'grid', placeItems: 'center', background: !prompt.trim() || !models.length ? '#d1d5db' : '#111827', color: '#fff', cursor: 'pointer' }}><Send size={17} /></button>}
