@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { trackEvent } from "../lib/analytics";
+import { requireApiV1Base } from "../lib/apiOrigin";
 
 // All browser domain traffic stays on the unified API origin. The API service
 // forwards to the owning domain-service and preserves its authorization rules.
@@ -14,7 +15,7 @@ async function request(path, options = {}) {
   const token = getToken();
   let response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(`${requireApiV1Base()}${path}`, {
       ...options,
       headers: { Accept: "application/json", ...(options.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) },
     });
