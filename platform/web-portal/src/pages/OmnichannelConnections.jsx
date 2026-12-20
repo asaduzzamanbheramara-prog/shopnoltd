@@ -67,7 +67,7 @@ export default function OmnichannelConnections() {
   const [oauthProfiles, setOauthProfiles] = useState([])
   const [pendingSelection, setPendingSelection] = useState(null)
   const [selectedOAuthAccounts, setSelectedOAuthAccounts] = useState([])
-  const [form, setForm] = useState(EMPTY)
+  const [form, setForm] = useState(() => {\n    const requestedPlatform = new URLSearchParams(window.location.search).get('platform')?.toLowerCase()\n    return PLATFORMS.includes(requestedPlatform) ? { ...EMPTY, platform: requestedPlatform } : EMPTY\n  })
   const [editing, setEditing] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
