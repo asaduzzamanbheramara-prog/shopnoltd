@@ -93,8 +93,14 @@ export default function Dashboard() {
       ])
 
       const [profile, walletResult, transactions, notificationResult, activeWorks, connectionResult, domainResult, freeDomainResult] = results
-      if (profile.status === 'fulfilled') setMe(profile.value)
-      else throw profile.reason
+      if (profile.status === 'fulfilled') {
+        setMe(profile.value)
+      } else {
+        // Keep the signed-in workspace usable when the profile facade is
+        // temporarily unavailable; the other dashboard requests may still succeed.
+        setMe({ email: 'Account', roles: [] })
+        setError(`Profile unavailable: ${profile.reason?.message || 'Unable to load account details.'}`)
+      }
       if (walletResult.status === 'fulfilled') setWallet(walletResult.value)
       if (transactions.status === 'fulfilled') {
         const rows = asArrayOrNull(transactions.value)
@@ -170,6 +176,7 @@ export default function Dashboard() {
 
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto', padding: 'clamp(28px, 6vw, 48px) clamp(14px, 4vw, 24px) 80px', fontFamily: 'system-ui, sans-serif' }}>
+      {error && <div role="status" style={{ marginBottom: 16, padding: 12, borderRadius: 8, background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412' }}>{error} Other available dashboard sections are still shown. <button type="button" onClick={loadDashboard} disabled={refreshing} style={{ marginLeft: 8 }}>Retry</button></div>}
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ marginBottom: 8 }}>Welcome, {me.email || me.id}</h1>
