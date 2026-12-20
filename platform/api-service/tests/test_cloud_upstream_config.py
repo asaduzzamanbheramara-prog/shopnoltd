@@ -11,6 +11,8 @@ def test_versioned_api_upstream_uses_explicit_cloud_urls(monkeypatch):
     monkeypatch.setenv("SHOPNOLTD_PAYMENT_SERVICE_URL", "https://payments.example/")
     monkeypatch.setenv("SHOPNOLTD_OAUTH_SERVICE_URL", "https://identity.example/")
     assert v1._service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment.internal") == "https://payments.example"
+    monkeypatch.setenv("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payments.example")
+    assert v1._service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment.internal") == ""
     assert v1._service_url("SHOPNOLTD_OAUTH_SERVICE_URL", "http://oauth.internal") == "https://identity.example"
 
 
@@ -39,6 +41,8 @@ def test_domain_upstreams_require_explicit_cloud_configuration(monkeypatch, modu
     assert module._service_url() == ""
     monkeypatch.setenv(env_name, "https://domains.example/")
     assert module._service_url() == "https://domains.example"
+    monkeypatch.setenv(env_name, "http://domains.example")
+    assert module._service_url() == ""
     monkeypatch.delenv(env_name)
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
     assert module._service_url() == default
