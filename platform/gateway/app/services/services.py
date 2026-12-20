@@ -2,9 +2,10 @@
 Registry of internal service URLs the gateway fronts with Traefik.
 
 Kubernetes defaults are retained for the current cluster. During cloud migration,
-each independently deployed upstream can be overridden with its existing
-SHOPNOLTD_*_SERVICE_URL environment variable. Never put credentials in these
-URLs; use Render's private environment configuration for any separate secrets.
+independently deployed upstreams can be overridden only where an existing,
+semantically matching SHOPNOLTD_*_SERVICE_URL variable is defined. Never put
+credentials in these URLs; use Render's private environment configuration for
+separate secrets.
 """
 
 import os
@@ -15,9 +16,10 @@ def _svc(name: str, namespace: str, port: int = 80) -> str:
     return f"http://{name}.{namespace}.svc.cluster.local:{port}"
 
 
-# Service key -> (Kubernetes fallback, cloud environment variable).
+# Service key -> (Kubernetes fallback, matching cloud environment variable).
 _SERVICE_TARGETS = {
-    "auth": (_svc("auth-service", "shopno-identity"), "SHOPNOLTD_OAUTH_SERVICE_URL"),
+    # No auth-service-specific cloud URL exists in the current API contract.
+    "auth": (_svc("auth-service", "shopno-identity"), None),
     "payment": (_svc("payment-service", "shopno-payments"), "SHOPNOLTD_PAYMENT_SERVICE_URL"),
     "exchange": (_svc("exchange-service", "shopno-payments"), "SHOPNOLTD_EXCHANGE_SERVICE_URL"),
     "domain": (_svc("domain-service", "shopno-platform"), "SHOPNOLTD_DOMAIN_SERVICE_URL"),
