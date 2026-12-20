@@ -28,7 +28,7 @@ def _service_url(env_name: str, kubernetes_default: str) -> str:
         return configured
     if os.getenv("KUBERNETES_SERVICE_HOST"):
         return kubernetes_default
-    raise RuntimeError(f"{env_name} must be configured outside Kubernetes")
+    return ""
 
 
 PAYMENT = _service_url(
@@ -83,6 +83,8 @@ async def user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
 
 
 async def call(method: str, url: str, user_token: str, **kw):
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Required cloud upstream is not configured")
     headers = {"Authorization": f"Bearer {user_token}"}
     try:
         async with httpx.AsyncClient(timeout=20) as c:
@@ -100,6 +102,8 @@ async def call(method: str, url: str, user_token: str, **kw):
 
 
 async def public_call(method: str, url: str, **kw):
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Required cloud upstream is not configured")
     try:
         async with httpx.AsyncClient(timeout=10) as c:
             r = await c.request(method, url, **kw)
