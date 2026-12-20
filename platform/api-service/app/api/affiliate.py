@@ -24,12 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
 from app.core.security import verify_token
+from app.core.upstreams import service_url
 from app.models.affiliate import AdGemPostbackEvent, AffiliateClick, AffiliateConversion, AffiliateOffer, AffiliateSandboxConversion
 
 router = APIRouter(prefix="/affiliate", tags=["affiliate"])
 bearer = HTTPBearer()
-EXCHANGE_URL = "http://exchange-service.shopno-payments.svc.cluster.local:80"
-PAYMENT_URL = "http://payment-service.shopno-payments.svc.cluster.local:80"
+EXCHANGE_URL = service_url("SHOPNOLTD_EXCHANGE_SERVICE_URL", "http://exchange-service.shopno-payments.svc.cluster.local:80")
+PAYMENT_URL = service_url("SHOPNOLTD_PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80")
 
 
 async def db():
