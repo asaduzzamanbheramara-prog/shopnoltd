@@ -1,32 +1,32 @@
 """
 Registry of internal service URLs the gateway fronts with Traefik.
 
-Names/ports here are derived from the actual k8s manifests under k8s/services/*
-(namespace: shopno-platform, standard port 8080 unless noted). Two entries
-(social, messaging) don't have a matching k8s/services/<name> directory yet —
-they're included with a best-guess name so routes.py doesn't crash, but flagged
-below. Add the real k8s Service for those (or correct the name here) before
-relying on routing to them.
+Keep these addresses aligned with the Kubernetes Service manifests. Kubernetes
+Service DNS uses the Service's actual namespace and exposed port (not the
+container targetPort). Only services with a checked Service manifest belong
+here; add a route only after its Service manifest exists.
 """
 
-NAMESPACE = "shopno-platform"
 
-
-def _svc(name: str, port: int = 8080) -> str:
-    return f"http://{name}.{NAMESPACE}.svc.cluster.local:{port}"
+def _svc(name: str, namespace: str, port: int = 80) -> str:
+    return f"http://{name}.{namespace}.svc.cluster.local:{port}"
 
 
 SERVICES = {
-    "auth": _svc("auth-service"),
-    "payment": _svc("payment-service"),
-    "billing": _svc("billing-engine"),
-    "exchange": _svc("exchange-service"),
-    "social": _svc("social-service"),  # TODO: no k8s/services/social-service yet
-    "messaging": _svc("messaging-service"),  # TODO: no k8s/services/messaging-service yet
-    "notification": _svc("notification-service"),
-    "storage": _svc("storage-service"),
-    "ai": _svc("ai-platform", 80),
-    "analytics": _svc("analytics-service"),
-    "api": _svc("api-service"),
-    "audit": _svc("audit-service"),
+    # k8s/services/auth-service/service.yaml
+    "auth": _svc("auth-service", "shopno-identity"),
+    # k8s/services/payment-service/service.yaml
+    "payment": _svc("payment-service", "shopno-payments"),
+    # k8s/services/exchange-service/service.yaml
+    "exchange": _svc("exchange-service", "shopno-payments"),
+    # k8s/services/domain-service/service.yaml
+    "domain": _svc("domain-service", "shopno-platform"),
+    # k8s/services/notification-service/service.yaml
+    "notification": _svc("notification-service", "shopno-platform"),
+    # k8s/services/storage-service/service.yaml
+    "storage": _svc("storage-service", "shopno-platform"),
+    # k8s/services/analytics-service/service.yaml
+    "analytics": _svc("analytics-service", "shopno-platform"),
+    # k8s/services/api-service/service.yaml
+    "api": _svc("api-service", "shopno-platform"),
 }
