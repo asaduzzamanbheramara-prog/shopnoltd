@@ -17,7 +17,9 @@ export function normalizeApiOrigin(value, { required = true } = {}) {
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error('VITE_API_BASE must not contain credentials, query parameters, or a fragment.');
   }
-  const path = parsed.pathname.replace(/\\/+$/, '').replace(/\\/api\\/v1$/i, '');
+  let path = parsed.pathname;
+  while (path.endsWith('/') && path.length > 1) path = path.slice(0, -1);
+  if (path.toLowerCase().endsWith('/api/v1')) path = path.slice(0, -7);
   if (path && path !== '/') throw new Error('VITE_API_BASE must be an API origin, optionally ending in /api/v1.');
   return parsed.origin;
 }
