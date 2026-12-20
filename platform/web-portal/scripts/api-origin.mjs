@@ -2,12 +2,24 @@ export const LEGACY_API_HOSTS = new Set(['shopnoltd.onrender.com']);
 const TUNNEL_SUFFIXES = ['.dpdns.org', '.trycloudflare.com', '.local', '.localhost', '.svc.cluster.local'];
 
 function isIpLiteral(host) {
-  // The public API must be addressed by a DNS hostname, never by a raw IP.
-  // URL.hostname keeps IPv6 literals bracketed; IPv4 is returned without brackets.
+  // URL.hostname keeps IPv6 literals bracketed and canonicalizes IPv4 variants.
   if (host.startsWith('[') && host.endsWith(']')) return true;
   const parts = host.split('.');
   return parts.length === 4 &&
     parts.every((part) => /^[0-9]{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
+}
+
+function isPublicDnsHostname(host) {
+  // Require a fully-qualified DNS hostname. This rejects malformed labels,
+  // single-label/internal names, underscores, and numeric shorthand hosts.
+  if (!host || host.length > 253 || host.endsWith('.')) return false;
+  const labels = host.split('.');
+  if (labels.length < 2) return false;
+  return labels.every((label) =>
+    label.length >= 1 &&
+    label.length <= 63 &&
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)
+  );
 }
 
 export function normalizeApiOrigin(value, { required = true } = {}) {
@@ -25,9 +37,10 @@ export function normalizeApiOrigin(value, { required = true } = {}) {
   if (LEGACY_API_HOSTS.has(host)) {
     throw new Error('VITE_API_BASE must not point to the legacy Payment Platform v5 service.');
   }
-  if (isIpLiteral(host) || TUNNEL_SUFFIXES.some((suffix) => host.endsWith(suffix)) ||
+  if (isIpLiteral(host) || !isPublicDnsHostname(host) ||
+      TUNNEL_SUFFIXES.some((suffix) => host.endsWith(suffix)) ||
       host === 'localhost' || host.endsWith('.localhost')) {
-    throw new Error('VITE_API_BASE must not point to a PC-1 tunnel, local, private, or cluster-internal host.');
+    throw new Error('VITE_API_BASE must use a public DNS hostname, not a PC-1 tunnel, local, private, or cluster-internal host.');
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error('VITE_API_BASE must not contain credentials, query parameters, or a fragment.');
