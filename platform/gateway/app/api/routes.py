@@ -1,4 +1,4 @@
-"""Generates Traefik dynamic config from the live service registry."""
+"""Generates Traefik dynamic config from the verified service registry."""
 
 from datetime import datetime
 
@@ -19,25 +19,21 @@ async def admin(creds: HTTPAuthorizationCredentials = Depends(bearer)):
 HOSTS = {
     "auth": "auth.shopnoltd.dpdns.org",
     "payment": "billing.shopnoltd.dpdns.org",
-    "billing": "billing.shopnoltd.dpdns.org",
     "exchange": "billing.shopnoltd.dpdns.org",
-    "social": "chat.shopnoltd.dpdns.org",
-    "messaging": "chat.shopnoltd.dpdns.org",
+    "domain": "domain.shopnoltd.dpdns.org",
     "notification": "shopnoltd.dpdns.org",
     "storage": "shopnoltd.dpdns.org",
-    "ai": "api.shopnoltd.dpdns.org",
+    "analytics": "api.shopnoltd.dpdns.org",
     "api": "api.shopnoltd.dpdns.org",
-    "search": "api.shopnoltd.dpdns.org",
-    "audit": "api.shopnoltd.dpdns.org",
 }
 
 
 @router.get("/traefik.yml")
 async def traefik_config():
-    """Produces Traefik dynamic config that fronts every service."""
+    """Produces Traefik dynamic config for services with verified manifests."""
     http_routers, http_services, http_middlewares = {}, {}, {}
     for svc, url in SERVICES.items():
-        host = HOSTS.get(svc, "api.shopnoltd.dpdns.org")
+        host = HOSTS[svc]
         rid = f"shopno-{svc}"
         http_routers[rid] = {
             "rule": f"Host(`{host}`) && PathPrefix(`/{svc}`)",
@@ -64,4 +60,4 @@ async def traefik_config():
 
 @router.get("/list")
 async def list_routes(user=Depends(admin)):
-    return [{"service": s, "url": u, "host": HOSTS.get(s, "")} for s, u in SERVICES.items()]
+    return [{"service": s, "url": u, "host": HOSTS[s]} for s, u in SERVICES.items()]
