@@ -103,3 +103,12 @@ The repository's existing `platform/api-service` is a useful Unified API candida
 4. Preserve the existing Payment Platform v5 API as a separately tested compatibility surface; do not route customer payment operations to a new backend until authenticated read-only parity and payment regression tests pass.
 5. Add contract tests that exercise the real upstreams and customer authorization, not only OpenAPI route declarations.
 6. Only after those gates pass, prepare a Render deployment plan for the existing first Render service. Keep its current deployment and the second Render Agent service intact until the replacement is validated and rollback is documented.
+
+
+## Follow-up implementation on this PR branch
+
+- Updated the shared async Redis client to accept an explicit `REDIS_URL` (including authenticated/TLS URL forms supported by redis-py), while retaining `REDIS_HOST`/`REDIS_PORT` only for Kubernetes deployments.
+- The client now refuses to silently use the Kubernetes-only default outside Kubernetes. This makes a missing cloud Redis configuration fail clearly rather than appearing as a mysterious connection timeout.
+- Removed the Kubernetes Redis URL default from the Unified API Pydantic settings model.
+- These are source changes on this draft PR only. No Redis endpoint has been provisioned or configured, and no Render environment variable has been changed. Render deployment is therefore still blocked until an approved, reachable Redis endpoint is supplied or Redis-dependent behavior is deliberately refactored and tested.
+- The remaining hard-coded Kubernetes upstream URLs, startup schema DDL, data-model reconciliation, auth/payment parity and browser workload verification remain blockers. The Redis change alone does not make the API cloud-ready.
