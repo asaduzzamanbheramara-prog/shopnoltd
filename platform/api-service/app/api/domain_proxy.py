@@ -12,7 +12,8 @@ bearer = HTTPBearer()
 def _service_url() -> str:
     configured = os.getenv("SHOPNOLTD_DOMAIN_SERVICE_URL", "").strip().rstrip("/")
     if configured:
-        return configured
+        # This proxy forwards the caller's bearer token; external upstreams must use TLS.
+        return configured if configured.lower().startswith("https://") else ""
     if os.getenv("KUBERNETES_SERVICE_HOST"):
         return "http://domain-service.shopno-platform.svc.cluster.local:80"
     return ""
