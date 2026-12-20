@@ -59,7 +59,54 @@ export function useLocale() {
  useEffect(()=>{ const update=()=>setCurrentLocale(getLocale()); window.addEventListener(CHANGE_EVENT,update); return ()=>window.removeEventListener(CHANGE_EVENT,update) },[])
  return locale
 }
-export function translate(message,locale='en') { return translations[locale]?.[message] || message }
+const reverseTranslations = Object.freeze(Object.fromEntries(Object.entries(translations.bn).map(([source, translated]) => [translated, source])))
+export function translate(message,locale='en') {
+ const value = String(message ?? '')
+ if (locale === 'bn') return translations.bn[value] || value
+ return reverseTranslations[value] || value
+}
+
+// Keep all currently mounted and dynamically-rendered UI copy in sync with the
+// selected locale. Only exact, reviewed dictionary entries are translated.
+export function observeDocumentTranslations(locale) {
+ if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
+ const ignored = 'SCRIPT,STYLE,NOSCRIPT,CODE,PRE,TEXTAREA,INPUT'
+ const translateText = node => {
+   const raw = node.nodeValue || ''
+   const match = raw.match(/^(\\s*)([\\s\\S]*?)(\\s*)$/)
+   if (!match || !match[2]) return
+   const next = match[1] + translate(match[2], locale) + match[3]
+   if (next !== raw) node.nodeValue = next
+ }
+ const translateElement = element => {
+   if (!(element instanceof Element) || element.closest(ignored)) return
+   for (const name of ['aria-label', 'title', 'placeholder']) {
+     const value = element.getAttribute(name)
+     if (value) {
+       const next = translate(value, locale)
+       if (next !== value) element.setAttribute(name, next)
+     }
+   }
+   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+   const nodes = []
+   while (walker.nextNode()) nodes.push(walker.currentNode)
+   nodes.forEach(translateText)
+ }
+ const apply = () => translateElement(document.documentElement)
+ apply()
+ const observer = new MutationObserver(records => {
+   for (const record of records) {
+     if (record.type === 'characterData') translateText(record.target)
+     else if (record.type === 'attributes') translateElement(record.target)
+     else for (const node of record.addedNodes) {
+       if (node.nodeType === Node.TEXT_NODE) translateText(node)
+       else if (node.nodeType === Node.ELEMENT_NODE) translateElement(node)
+     }
+   }
+ })
+ observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'title', 'placeholder'] })
+ return () => observer.disconnect()
+}
 export function sortByLocale(items,getLabel=item=>item?.name??'',locale='en') {
  const collator=new Intl.Collator(locale,{sensitivity:'base',numeric:true})
  return [...items].sort((a,b)=>collator.compare(getLabel(a),getLabel(b)))
