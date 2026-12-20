@@ -122,6 +122,7 @@ cloud API:
 
 - `SHOPNOLTD_OAUTH_SERVICE_URL` — authenticated identity/user API base URL.
 - `SHOPNOLTD_PAYMENT_SERVICE_URL` — payment/wallet/transaction API base URL.
+- `SHOPNOLTD_BILLING_SERVICE_URL` — billing-engine API base URL for service health and billing integrations.
 - `SHOPNOLTD_DOMAIN_SERVICE_URL` — paid-domain API base URL.
 - `SHOPNOLTD_FREEDOMAIN_SERVICE_URL` — free-domain API base URL.
 - `SHOPNOLTD_SOCIAL_SERVICE_URL` — social/profile/connection API base URL.
