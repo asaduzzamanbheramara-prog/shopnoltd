@@ -140,7 +140,7 @@ function countryFromTimezone(zone) {
   }
   return byCity[city] || null
 }
-const detectedCountry = browserRegion() || countryFromTimezone(browserTimezone()) || 'US'
+const detectedCountry = countryFromTimezone(browserTimezone()) || browserRegion() || 'US'
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
   country: detectedCountry,
   timezone: browserTimezone(),
@@ -193,7 +193,7 @@ export async function detectAndApplyRegionalPreferences({ force = false } = {}) 
   const timezone = browserTimezone()
   const manualTimezone = window.localStorage.getItem('shopno_timezone_manual') === '1'
   const selectedTimezone = manualTimezone ? getRegionalPreferences().timezone : timezone
-  const browserCountry = browserRegion() || countryFromTimezone(timezone)
+  const browserCountry = countryFromTimezone(timezone) || browserRegion()
   if (force || !hasSavedCountry) setRegionalPreferences({ ...(browserCountry ? { country: browserCountry } : {}), timezone: selectedTimezone })
   else if (!manualTimezone) setRegionalPreferences({ timezone })
   try {
