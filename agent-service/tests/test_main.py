@@ -328,3 +328,33 @@ class AffmineInspectionRoutingTests(unittest.TestCase):
         self.assertIn("draft: 12", summary)
         self.assertIn("Incentive-enabled offers: 0", summary)
         self.assertIn("No sync", summary)
+
+
+class AgentImageAttachmentTests(unittest.TestCase):
+    def test_accepts_valid_png_image_data(self):
+        payload = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p1sAAAAASUVORK5CYII="
+        result = main.normalize_agent_images([{"name": "pixel.png", "data_url": "data:image/png;base64," + payload}])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["name"], "pixel.png")
+        self.assertTrue(result[0]["url"].startswith("data:image/png;base64,"))
+
+    def test_rejects_unapproved_image_mime(self):
+        with self.assertRaises(ValueError):
+            main.normalize_agent_images([{"data_url": "data:image/svg+xml;base64,PHN2Zz4="}])
+
+    def test_rejects_mismatched_image_signature(self):
+        with self.assertRaises(ValueError):
+            main.normalize_agent_images([{"data_url": "data:image/png;base64,aGVsbG8="}])
+
+    def test_rejects_more_than_four_images(self):
+        with self.assertRaises(ValueError):
+            main.normalize_agent_images([{"data_url": "x"}] * 5)
+
+    def test_durable_history_does_not_store_inline_image_payloads(self):
+        history = [{"role": "user", "content": [
+            {"type": "text", "text": "What is this?"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,SECRET"}}
+        ]}]
+        safe = main.history_without_inline_images(history)
+        self.assertNotIn("SECRET", str(safe))
+        self.assertIn("What is this?", str(safe))
