@@ -270,3 +270,23 @@ Neither resource is configured as durable storage: both report persistence mode 
 5. Keep the current payment API, both Agent deployments, Neon data, and PC-1 workloads intact until all cutover gates pass.
 
 **No configuration or production resources were changed during this follow-up audit.** No new services were created, no deployments were triggered, and no DNS, secrets, database data/schema, or PC-1 resources were modified.
+
+
+## 2026-12-20 follow-up: runtime readiness and Redis configuration
+
+A source-level inspection after the Render inventory found additional cutover blockers:
+
+- The Agent service exposes `/health` as an unconditional process response. It does not expose a readiness endpoint, and its startup hook only enters the MCP session manager. A Render `/health` 200 therefore does not establish that Redis task persistence, the LiteLLM gateway/model catalog, or a remote Chromium/CDP endpoint is usable.
+- Agent browser execution in CDP mode requires `BROWSER_WS_ENDPOINT`; without it the implementation can fall back to the authenticated browser extension. This is a valid fallback path, but it is not equivalent to a cloud-hosted isolated Chromium session.
+- Agent defaults for `LITELLM_URL`, `AI_MODEL_CATALOG_URL`, `AGENT_REDIS_URL`, and the affiliate API URL still reference Kubernetes-only service DNS names. Render deployments must explicitly provide reachable cloud endpoints before these features can be considered ready.
+- Agent task persistence is disabled unless `AGENT_PERSIST_TASK_DATA=true`. If enabled, its Redis client defaults to Kubernetes-only Redis DNS unless `AGENT_REDIS_URL` is supplied. The existing Render Redis resources have persistence disabled; Redis must not be treated as durable task history.
+- Unified API imports a shared Redis client from `shopno_core.database.redis` and blocks startup on PostgreSQL plus Redis dependency checks. The service-local `app.core.redis_client` file is not the imported client, so its optional setting alone does not prove the runtime Redis configuration. The actual shared-core client and its packaging/configuration must be traced before setting production environment variables.
+- Unified API `/readyz` checks PostgreSQL and Redis, while `/health` only returns process status. The current Render legacy Payment v5 service is still not the Unified API and must not be repointed by changing its Dockerfile.
+
+### Safe next gate
+
+1. Trace the exact `shopno_core.database.redis` implementation and the dependency package version included in the Unified API image.
+2. Verify network reachability and authentication for the existing Redis resources from the intended Render service locations; do not assume cross-workspace private networking.
+3. Add an Agent readiness contract that distinguishes process health from configured persistence, model gateway/catalog, and browser transport readiness; test the extension-only fallback separately.
+4. Keep the existing Payment v5 API untouched. Run the Unified API as an independently validated service only after all upstreams, database migrations, auth, route contracts, and rollback are ready.
+5. Do not disable PC-1 services or claim RAM/storage relief until the cloud service path passes end-to-end tests and a verified restore/stability window.
