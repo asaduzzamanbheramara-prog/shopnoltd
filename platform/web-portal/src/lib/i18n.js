@@ -91,6 +91,7 @@ BD:'BDT',IN:'INR',PK:'PKR',LK:'LKR',NP:'NPR',BT:'BTN',MV:'MVR',AF:'AFN',CN:'CNY'
 AE:'AED',SA:'SAR',QA:'QAR',KW:'KWD',BH:'BHD',OM:'OMR',IL:'ILS',JO:'JOD',LB:'LBP',IQ:'IQD',IR:'IRR',YE:'YER',EG:'EGP',ZA:'ZAR',NG:'NGN',KE:'KES',UG:'UGX',TZ:'TZS',GH:'GHS',ET:'ETB',MA:'MAD',DZ:'DZD',TN:'TND',LY:'LYD',SD:'SDG',RW:'RWF',SN:'XOF',CI:'XOF',BF:'XOF',ML:'XOF',NE:'XOF',TG:'XOF',BJ:'XOF',CM:'XAF',GA:'XAF',CG:'XAF',TD:'XAF',CF:'XAF',GQ:'XAF',ZM:'ZMW',ZW:'ZWG',MW:'MWK',MZ:'MZN',AO:'AOA',BW:'BWP',NA:'NAD',SZ:'SZL',LS:'LSL',MU:'MUR',SC:'SCR',MG:'MGA',KM:'KMF',
 CR:'CRC',PA:'PAB',GT:'GTQ',HN:'HNL',SV:'USD',NI:'NIO',BZ:'BZD',DO:'DOP',JM:'JMD',TT:'TTD',BS:'BSD',BB:'BBD',GY:'GYD',SR:'SRD',UY:'UYU',PY:'PYG',BO:'BOB',VE:'VES',EC:'USD',KZ:'KZT',UZ:'UZS',KG:'KGS',TJ:'TJS',TM:'TMT'
 })
+const COUNTRY_TIMEZONES = Object.freeze({BD:'Asia/Dhaka',IN:'Asia/Kolkata',PK:'Asia/Karachi',NP:'Asia/Kathmandu',LK:'Asia/Colombo',US:'America/New_York',CA:'America/Toronto',GB:'Europe/London',IE:'Europe/Dublin',FR:'Europe/Paris',DE:'Europe/Berlin',ES:'Europe/Madrid',IT:'Europe/Rome',NL:'Europe/Amsterdam',CH:'Europe/Zurich',JP:'Asia/Tokyo',KR:'Asia/Seoul',CN:'Asia/Shanghai',SG:'Asia/Singapore',MY:'Asia/Kuala_Lumpur',TH:'Asia/Bangkok',ID:'Asia/Jakarta',PH:'Asia/Manila',AE:'Asia/Dubai',SA:'Asia/Riyadh',AU:'Australia/Sydney',NZ:'Pacific/Auckland',ZA:'Africa/Johannesburg',NG:'Africa/Lagos',KE:'Africa/Nairobi',EG:'Africa/Cairo',BR:'America/Sao_Paulo',MX:'America/Mexico_City',AR:'America/Argentina/Buenos_Aires'})
 const COUNTRY_NAMES = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null
 export const SUPPORTED_COUNTRIES = Object.freeze(Object.entries(COUNTRY_CURRENCIES)
   .map(([code, currency]) => ({ code, label: COUNTRY_NAMES?.of(code) || code, currency }))
@@ -160,9 +161,9 @@ export function setRegionalPreferences({ country, timezone, currency } = {}) {
   const countryChanged = nextCountry !== current.country
   const next = {
     country: nextCountry,
-    timezone: isValidTimeZone(timezone) ? timezone : (countryChanged ? browserTimezone() : current.timezone),
+    timezone: isValidTimeZone(timezone) ? timezone : (countryChanged ? (COUNTRY_TIMEZONES[nextCountry] || current.timezone) : current.timezone),
     currency: isValidCurrency(currency) ? currency : (countryChanged ? COUNTRY_CURRENCIES[nextCountry] : current.currency),
-    locale: getLocale() === 'bn' ? 'bn-BD' : (navigator.language || `en-${nextCountry}`),
+    locale: getLocale() === 'bn' ? 'bn-BD' : (typeof navigator !== 'undefined' ? navigator.language : `en-${nextCountry}`),
   }
   if (typeof window !== 'undefined') {
     try {
