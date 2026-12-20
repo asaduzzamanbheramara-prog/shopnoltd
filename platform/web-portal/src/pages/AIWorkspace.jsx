@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, Bot, Check, ChevronDown, Copy, Download, Eye, FileText, FolderKanban, ListTodo, Maximize2, Menu, MessageSquare, Mic, Minimize2, Monitor, Paperclip, Plus, PlusCircle, RefreshCw, Send, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
-import { authenticatedRequest, authenticatedStreamRequest } from '../lib/financialApi'
+import { aiPlatformRequest, aiPlatformStreamRequest } from '../lib/aiPlatformApi'
 import AgentWorkspace from './AgentWorkspace'
 import { MAX_IMAGE_INPUT_BYTES, MAX_VIDEO_INPUT_BYTES, copyToClipboard, downloadBlob, friendlyError, prepareImage, prepareVideo, resolveLanguage, splitBlocks, svgDataUrl, svgToJpegBlob, svgToPngBlob } from './aiChatHelpers'
 
 async function request(path, options = {}) {
-  return authenticatedRequest(`/api/v1/ai${path}`, options)
+  return aiPlatformRequest(`/api/v1${path}`, options)
 }
 
 async function requestStream(path, options = {}) {
-  return authenticatedStreamRequest(`/api/v1/ai${path}`, options)
+  return aiPlatformStreamRequest(`/api/v1${path}`, options)
 }
 
 const STORAGE_KEY = 'shopno_ai_chats_v3'
