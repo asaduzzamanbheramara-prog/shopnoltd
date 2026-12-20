@@ -22,6 +22,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
+      VITE_API_BASE: ${{ vars.VITE_API_BASE || secrets.VITE_API_BASE || '' }}
       VITE_SOCIAL_LOGIN_GOOGLE: 'true'
       VITE_SOCIAL_LOGIN_FACEBOOK: 'true'
       VITE_SOCIAL_LOGIN_GITHUB: 'true'
@@ -39,6 +40,18 @@ jobs:
       - name: Install portal dependencies
         run: npm ci --prefix platform/web-portal
 
+      - name: Require a verified Unified Customer API origin
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$VITE_API_BASE" || {
+            echo "::error::Set VITE_API_BASE as a GitHub Actions variable or secret to the verified cloud Unified Customer API origin."
+            exit 1
+          }
+          case "$VITE_API_BASE" in
+            https://*) ;;
+            *) echo "::error::VITE_API_BASE must be an HTTPS origin."; exit 1 ;;
+          esac
       - name: Build portal with social sign-in enabled
         run: npm run build --prefix platform/web-portal
 
