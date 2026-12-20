@@ -1,6 +1,7 @@
 """Unified browser facade for free Shopnoltd tenant domains."""
 
 import httpx
+import os
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -8,7 +9,16 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-FREE_DOMAIN = "http://freedomain-service.shopno-platform.svc.cluster.local:80"
+def _service_url() -> str:
+    configured = os.getenv("SHOPNOLTD_FREEDOMAIN_SERVICE_URL", "").strip().rstrip("/")
+    if configured:
+        return configured
+    if os.getenv("KUBERNETES_SERVICE_HOST"):
+        return "http://freedomain-service.shopno-platform.svc.cluster.local:80"
+    raise RuntimeError("SHOPNOLTD_FREEDOMAIN_SERVICE_URL must be configured outside Kubernetes")
+
+
+FREE_DOMAIN = _service_url()
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
