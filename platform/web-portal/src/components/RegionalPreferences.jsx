@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   SUPPORTED_COUNTRIES,
   SUPPORTED_CURRENCIES,
@@ -14,22 +14,51 @@ import {
 export default function RegionalPreferences() {
   const locale = useLocale()
   const preferences = useRegionalPreferences()
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
 
   useEffect(() => {
     detectAndApplyRegionalPreferences().catch(() => {})
+    const media = window.matchMedia('(max-width: 760px)')
+    const update = () => setIsMobile(media.matches)
+    update()
+    media.addEventListener?.('change', update)
+    return () => media.removeEventListener?.('change', update)
   }, [])
 
   return (
-    <details style={{ position: 'relative', color: '#0f172a', flexShrink: 0 }}>
+    <details style={{ position: 'relative', color: '#0f172a', flexShrink: 0, minWidth: 0 }}>
       <summary
         aria-label="Language and regional settings"
         title="Language, country, currency and time zone"
-        style={{ cursor: 'pointer', listStyle: 'none', color: 'white', border: '1px solid rgba(255,255,255,.55)', borderRadius: 8, padding: '7px 10px', fontSize: 13, whiteSpace: 'nowrap' }}
+        style={{ cursor: 'pointer', listStyle: 'none', color: 'white', border: '1px solid rgba(255,255,255,.55)', borderRadius: 8, padding: '8px 9px', fontSize: 13, whiteSpace: 'nowrap', minHeight: 40, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
       >
-        {locale === 'bn' ? 'বাংলা' : '🌐 Region'} · {preferences.country}
+        <span aria-hidden="true">🌐</span>
+        <span>{locale === 'bn' ? 'বাংলা' : 'Region'}</span>
+        <span>· {preferences.country}</span>
       </summary>
-      <section style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 1200, width: 300, maxWidth: 'min(88vw, 340px)', maxHeight: '75vh', overflowY: 'auto', padding: 14, border: '1px solid #cbd5e1', borderRadius: 12, background: 'white', boxShadow: '0 12px 32px rgba(15,23,42,.2)', display: 'grid', gap: 10 }}>
-        <strong>Language & regional settings</strong>
+      <section
+        aria-label="Language and regional settings panel"
+        style={{
+          position: isMobile ? 'fixed' : 'absolute',
+          ...(isMobile
+            ? { top: 'calc(env(safe-area-inset-top, 0px) + 72px)', left: 12, right: 12, width: 'auto', maxWidth: 'none', maxHeight: 'calc(100dvh - 88px)' }
+            : { right: 0, top: 'calc(100% + 8px)', width: 320, maxWidth: 'min(88vw, 360px)', maxHeight: 'min(75vh, 620px)' }),
+          zIndex: 1300,
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          WebkitOverflowScrolling: 'touch',
+          padding: 16,
+          paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
+          border: '1px solid #cbd5e1',
+          borderRadius: 12,
+          background: 'white',
+          boxShadow: '0 12px 32px rgba(15,23,42,.28)',
+          display: 'grid',
+          gap: 12,
+          boxSizing: 'border-box',
+        }}
+      >
+        <strong style={{ fontSize: 16, lineHeight: 1.35 }}>Language & regional settings</strong>
         <label style={labelStyle}>
           Language
           <select aria-label="Language" value={locale} onChange={event => setLocale(event.target.value)} style={selectStyle}>
@@ -54,10 +83,10 @@ export default function RegionalPreferences() {
             {SUPPORTED_TIMEZONES.map(zone => <option key={zone} value={zone}>{zone}</option>)}
           </select>
         </label>
-        <small style={{ color: '#475569', lineHeight: 1.45 }}>
+        <small style={{ color: '#475569', lineHeight: 1.5 }}>
           Country is detected from Cloudflare's country signal when available. Language starts from your browser preference; time zone starts from your device. Your choices are saved on this device.
         </small>
-        <button type="button" onClick={() => detectAndApplyRegionalPreferences({ force: true })} style={{ ...selectStyle, cursor: 'pointer', fontWeight: 600 }}>
+        <button type="button" onClick={() => detectAndApplyRegionalPreferences({ force: true })} style={{ ...selectStyle, cursor: 'pointer', fontWeight: 600, background: '#eff6ff', borderColor: '#93c5fd' }}>
           Detect my region again
         </button>
       </section>
@@ -65,14 +94,17 @@ export default function RegionalPreferences() {
   )
 }
 
-const labelStyle = { display: 'grid', gap: 4, fontSize: 13 }
+const labelStyle = { display: 'grid', gap: 6, fontSize: 14, lineHeight: 1.35, minWidth: 0 }
 const selectStyle = {
   width: '100%',
+  minWidth: 0,
+  minHeight: 44,
   boxSizing: 'border-box',
-  padding: '8px 9px',
+  padding: '10px 11px',
   border: '1px solid #cbd5e1',
-  borderRadius: 7,
+  borderRadius: 8,
   background: 'white',
   color: '#0f172a',
   font: 'inherit',
+  fontSize: 14,
 }

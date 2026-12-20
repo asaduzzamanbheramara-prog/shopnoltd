@@ -59,7 +59,59 @@ export function useLocale() {
  useEffect(()=>{ const update=()=>setCurrentLocale(getLocale()); window.addEventListener(CHANGE_EVENT,update); return ()=>window.removeEventListener(CHANGE_EVENT,update) },[])
  return locale
 }
-export function translate(message,locale='en') { return translations[locale]?.[message] || message }
+const reverseTranslations = Object.freeze(Object.fromEntries(Object.entries(translations.bn).map(([source, translated]) => [translated, source])))
+export function translate(message,locale='en') {
+ const value = String(message ?? '')
+ if (locale === 'bn') return translations.bn[value] || value
+ return reverseTranslations[value] || value
+}
+
+// Keep all currently mounted and dynamically-rendered UI copy in sync with the
+// selected locale. Only exact, reviewed dictionary entries are translated.
+export function observeDocumentTranslations(locale) {
+ if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
+ const ignored = 'SCRIPT,STYLE,NOSCRIPT,CODE,PRE,TEXTAREA,INPUT'
+ const translateText = node => {
+   const raw = node.nodeValue || ''
+   const match = raw.match(/^(\s*)([\s\S]*?)(\s*)$/)
+   if (!match || !match[2]) return
+   const next = match[1] + translate(match[2], locale) + match[3]
+   if (next !== raw) node.nodeValue = next
+ }
+ const translateAttributes = element => {
+   if (!(element instanceof Element) || element.closest(ignored)) return
+   for (const name of ['aria-label', 'title', 'placeholder']) {
+     const value = element.getAttribute(name)
+     if (value) {
+       const next = translate(value, locale)
+       if (next !== value) element.setAttribute(name, next)
+     }
+   }
+ }
+ const translateElement = element => {
+   if (!(element instanceof Element) || element.closest(ignored)) return
+   translateAttributes(element)
+   element.querySelectorAll('*').forEach(translateAttributes)
+   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+   const nodes = []
+   while (walker.nextNode()) nodes.push(walker.currentNode)
+   nodes.forEach(translateText)
+ }
+ const apply = () => translateElement(document.documentElement)
+ apply()
+ const observer = new MutationObserver(records => {
+   for (const record of records) {
+     if (record.type === 'characterData') translateText(record.target)
+     else if (record.type === 'attributes') translateElement(record.target)
+     else for (const node of record.addedNodes) {
+       if (node.nodeType === Node.TEXT_NODE) translateText(node)
+       else if (node.nodeType === Node.ELEMENT_NODE) translateElement(node)
+     }
+   }
+ })
+ observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'title', 'placeholder'] })
+ return () => observer.disconnect()
+}
 export function sortByLocale(items,getLabel=item=>item?.name??'',locale='en') {
  const collator=new Intl.Collator(locale,{sensitivity:'base',numeric:true})
  return [...items].sort((a,b)=>collator.compare(getLabel(a),getLabel(b)))
@@ -118,7 +170,7 @@ function isValidCurrency(value) {
   } catch { return false }
 }
 function browserTimezone() {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' }
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York' } catch { return 'America/New_York' }
 }
 function browserRegion() {
   try {
@@ -140,12 +192,13 @@ function countryFromTimezone(zone) {
   }
   return byCity[city] || null
 }
-const detectedCountry = countryFromTimezone(browserTimezone()) || browserRegion() || 'US'
+// Start with a predictable US baseline; same-origin IP country detection then
+// selects the visitor's local country/currency unless they saved a preference.
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
-  country: detectedCountry,
+  country: 'US',
   timezone: browserTimezone(),
-  currency: COUNTRY_CURRENCIES[detectedCountry] || 'USD',
-  locale: typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US',
+  currency: 'USD',
+  locale: 'en-US',
 })
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
@@ -193,18 +246,24 @@ export async function detectAndApplyRegionalPreferences({ force = false } = {}) 
   const timezone = browserTimezone()
   const manualTimezone = window.localStorage.getItem('shopno_timezone_manual') === '1'
   const selectedTimezone = manualTimezone ? getRegionalPreferences().timezone : timezone
-  const browserCountry = countryFromTimezone(timezone) || browserRegion()
-  if (force || !hasSavedCountry) setRegionalPreferences({ ...(browserCountry ? { country: browserCountry } : {}), timezone: selectedTimezone })
-  else if (!manualTimezone) setRegionalPreferences({ timezone })
+  let ipCountry = null
   try {
     const response = await fetch('/cdn-cgi/trace', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(2500) })
-    if (!response.ok) return getRegionalPreferences()
-    const trace = await response.text()
-    const ipCountry = trace.match(/^loc=([A-Z]{2})$/m)?.[1]
-    if (ipCountry && COUNTRY_CURRENCIES[ipCountry] && (force || !hasSavedCountry)) {
-      return setRegionalPreferences({ country: ipCountry, timezone: selectedTimezone })
+    if (response.ok) {
+      const trace = await response.text()
+      ipCountry = trace.match(/^loc=([A-Z]{2})$/m)?.[1] || null
     }
   } catch {}
+  // IP country determines the automatic currency. Explicit saved selections
+  // remain authoritative unless the visitor asks to detect the region again.
+  if (ipCountry && COUNTRY_CURRENCIES[ipCountry] && (force || !hasSavedCountry)) {
+    return setRegionalPreferences({ country: ipCountry, timezone: selectedTimezone })
+  }
+  if (force || !hasSavedCountry) {
+    const browserCountry = countryFromTimezone(timezone) || browserRegion() || 'US'
+    return setRegionalPreferences({ country: browserCountry, timezone: selectedTimezone })
+  }
+  if (!manualTimezone) setRegionalPreferences({ timezone: selectedTimezone })
   return getRegionalPreferences()
 }
 
