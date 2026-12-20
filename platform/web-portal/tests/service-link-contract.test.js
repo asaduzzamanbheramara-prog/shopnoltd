@@ -8,10 +8,18 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repositoryRoot = resolve(root, '../..')
 
 test('every internal service-catalog link resolves to a route or copied static page', async () => {
-  const [catalog, app] = await Promise.all([
+  const [catalog, app, home, services, dashboard] = await Promise.all([
     readFile(resolve(root, 'src/data/serviceCatalog.js'), 'utf8'),
     readFile(resolve(root, 'src/main.jsx'), 'utf8'),
+    readFile(resolve(root, 'src/pages/Home.jsx'), 'utf8'),
+    readFile(resolve(root, 'src/pages/Services.jsx'), 'utf8'),
+    readFile(resolve(root, 'src/pages/Dashboard.jsx'), 'utf8'),
   ])
+
+  for (const [name, source] of [['Home', home], ['Services', services], ['Dashboard', dashboard]]) {
+    assert.match(source, /from ['"]\.\.\/data\/serviceCatalog['"]/, name + ' must use the shared service catalog')
+    assert.match(source, /(?:href|to)=\{service\.url\}/, name + ' must navigate using the catalog URL')
+  }
 
   const routes = [...app.matchAll(/<Route path="([^"]+)"/g)].map((match) => match[1])
   const staticAssets = new Set(['/software-os-center.html', '/offline-recovery-guide.html'])
