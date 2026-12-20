@@ -87,16 +87,20 @@ jobs:
             '/api/v1/domains'
             '/api/v1/free-domains/me'
           )
+          if ! jq -e '(.openapi | type == "string") and (.paths | type == "object")' "$spec" >/dev/null; then
+            echo 'BLOCKED: deployed API did not return a valid OpenAPI document.'
+            exit 1
+          fi
           missing=()
           for route in "${required[@]}"; do
-            if ! jq -e --arg route "$route" '.paths[$route] != null' "$spec" >/dev/null; then
-              missing+=("$route")
+            if ! jq -e --arg route "$route" '.paths[$route].get != null' "$spec" >/dev/null; then
+              missing+=("GET $route")
             fi
           done
           if [ "${#missing[@]}" -gt 0 ]; then
-            printf 'BLOCKED: deployed API is missing portal customer routes:\n'
+            printf 'BLOCKED: deployed API is missing portal customer GET operations:\n'
             printf ' - %s\n' "${missing[@]}"
             echo 'Do not promote the portal until a cloud-hosted Unified Customer API exposes these routes.'
             exit 1
           fi
-          echo 'PASS: all required customer API routes are present.'
+          echo 'PASS: all required customer API GET operations are present.'
