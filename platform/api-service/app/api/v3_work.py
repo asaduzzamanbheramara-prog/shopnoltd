@@ -795,6 +795,8 @@ async def approve_submission(submission_id: str, creds: HTTPAuthorizationCredent
                 amount=gross_amount - amount - referral_amount, escrow_payout=escrow_payout,
             )
         else:
+            if not PAYMENTS:
+                raise HTTPException(503, "Payment service cloud URL is not configured; submission remains pending")
             key = "work-evidence-settle:" + hashlib.sha256(sub.id.encode()).hexdigest()
             payload = {
                 "to_user_id": sub.worker_id, "currency": currency, "amount": float(amount),
