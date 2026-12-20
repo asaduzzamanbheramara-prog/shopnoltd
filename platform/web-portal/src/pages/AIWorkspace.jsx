@@ -154,7 +154,7 @@ export default function AIWorkspace() {
   const [canRetry, setCanRetry] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
-  const [mode, setMode] = useState('chat')
+  const [mode, setMode] = useState('agent')
   const [workspaceView, setWorkspaceView] = useState('chat')
   const [panelHeight, setPanelHeight] = useState(() => Math.max(440, (typeof window === 'undefined' ? 800 : window.innerHeight) - 300))
   const [atBottom, setAtBottom] = useState(true)
