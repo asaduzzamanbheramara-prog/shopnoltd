@@ -134,3 +134,69 @@ closed with HTTP 503 instead of attempting an unreachable cluster-local hostname
 
 No Render environment values are populated by this code change: the actual
 service origins and their auth compatibility must be verified before setting them.
+
+
+## Live cloud inventory refresh (2026-12-20)
+
+This section records a fresh read-only check of both connected Render accounts and the Neon production branch. It supersedes assumptions that the account labels alone prove two dedicated, fully migrated application servers.
+
+### Actual Render service inventory
+
+| Render account | Service | Type / configuration | Current role |
+|---|---|---|---|
+| Primary | `shopnoltd` | Free Docker web service, Oregon, 1 instance, root `./Dockerfile`, branch `main`, auto-deploy off | Existing Platform v5 API/payment compatibility service |
+| Primary | `shopnoltd-keycloak-cloud` | Web service | Identity |
+| Primary | `shopnoltd-web-portal` | Static site | Existing portal delivery |
+| Render 2nd account | `shopnoltd-dashboard` | Free Docker web service, Virginia, 1 instance, root `agent-service`, branch `ops/render-agentserver-adoption`, auto-deploy on | Agent/dashboard |
+| Render 2nd account | `PgHero-dpg-d5mal114tr6s73cgm0g0-a` | Web service | Database monitoring utility |
+
+**Important:** the two Render accounts do not currently contain two general-purpose API servers. The second account has the Agent/dashboard service plus PgHero; the first has the existing API, Keycloak and static site. Do not repurpose PgHero or Keycloak as the second application server.
+
+### Render resource samples
+
+A fresh short-window metrics sample reported the following limits and observed memory:
+
+| Service | Reported memory limit | Latest observed memory sample | Reported CPU limit |
+|---|---:|---:|---:|
+| `shopnoltd` API | 512 MiB | about 57 MiB (one instance); earlier sample about 92 MiB | 0.15 CPU |
+| `shopnoltd-dashboard` | 512 MiB | about 78 MiB | 0.15 CPU |
+
+These are brief monitoring samples, not sustained load tests or a capacity guarantee. They do not establish that browser sessions, concurrent AI inference, WebSockets or customer traffic can safely run on these Free instances. Keep browser concurrency conservative until load and isolation tests pass.
+
+### API environment configuration audit (names only; no secret values read)
+
+The existing Render API currently lists only these service-level environment variable names: `ADS_DATABASE_URL`, `DATABASE_URL`, and `PORT`.
+
+The following required cloud configuration names are **not present** in that service-level list:
+
+- `REDIS_URL` / `REDIS_HOST` — required by the current shared Redis client path unless Redis-dependent behavior is safely removed or redesigned.
+- `SHOPNOLTD_OAUTH_SERVICE_URL`
+- `SHOPNOLTD_PAYMENT_SERVICE_URL`
+- `SHOPNOLTD_DOMAIN_SERVICE_URL`
+- `SHOPNOLTD_FREEDOMAIN_SERVICE_URL`
+
+Render's environment-variable listing does not include values and may omit variables inherited from linked environment groups. Therefore, this check confirms only that the names are not in the service-level variable list; linked groups must be reviewed separately in the Render dashboard before any configuration change.
+
+The Agent service's service-level variable names include `DATABASE_URL`, `BROWSER_MODE`, `BROWSER_CONCURRENCY`, `AI_MODEL_CATALOG_URL`, `LITELLM_URL`, `LITELLM_KEY`, and Neon private-storage settings. Names only were inspected; values were not read. This does not prove that the configured endpoints are reachable or that browser execution is production-ready.
+
+### Neon production branch and storage
+
+- Production branch `br-super-sun-a14qcovg` is Ready and is the default/protected-state review target; current metadata reports it is not protected.
+- The branch contains the existing `neondb`, `shopnoltd_db`, `keycloak_auth`, and `ads` databases.
+- Private object-storage bucket `shopnoltd-assets` exists.
+- The `shopnoltd_db` catalog summary reports approximately 67.8 MB logical size at this check.
+- No database rows, schema, bucket objects, credentials, or connection strings were changed or exported.
+
+### Current GitHub validation status
+
+The latest observed PR-head workflows for commit `de6ea5c584ea1b5796efd94bbb8fe12babcbdae6` were still queued/pending at the time of this refresh, including CI, Platform CI, Security Scan, Cloud-first production smoke gate and Production Release Gate. No passing result is claimed. Keep PR #1086 Draft and do not merge or deploy until the tests complete and the live customer-route contract genuinely passes.
+
+### Safe next steps
+
+1. Continue the cloud-portability work in the PR branch; add real tests for cloud upstream selection and fail-closed behavior.
+2. Review linked Render environment groups in the dashboard; do not copy or print secret values into GitHub or chat.
+3. Map each customer facade to an actually deployed cloud implementation. Do not invent upstream URLs or route payment/wallet traffic to the wrong service.
+4. Resolve Redis deliberately without adding paid resources: confirm an already-authorized endpoint or refactor and test the dependent features before deployment.
+5. Build a genuine second Render application workload only after reviewing a no-new-paid-resource deployment plan; do not change PgHero or Keycloak.
+6. Keep Neon as the durable relational/object-storage layer, Pages as static frontend delivery, and GitHub Actions as bounded build/deploy automation. None of these replaces a continuously running browser/API process.
+7. Reduce PC-1 workloads only after route, data, auth, backup/restore, browser and load parity are demonstrated.
