@@ -1,32 +1,49 @@
 """
 Registry of internal service URLs the gateway fronts with Traefik.
 
-Names/ports here are derived from the actual k8s manifests under k8s/services/*
-(namespace: shopno-platform, standard port 8080 unless noted). Two entries
-(social, messaging) don't have a matching k8s/services/<name> directory yet —
-they're included with a best-guess name so routes.py doesn't crash, but flagged
-below. Add the real k8s Service for those (or correct the name here) before
-relying on routing to them.
+Kubernetes defaults are retained for the current cluster. During cloud migration,
+independently deployed upstreams can be overridden only where an existing,
+semantically matching SHOPNOLTD_*_SERVICE_URL variable is defined. Never put
+credentials in these URLs; use Render's private environment configuration for
+separate secrets.
 """
 
-NAMESPACE = "shopno-platform"
+import os
+from urllib.parse import urlsplit
 
 
-def _svc(name: str, port: int = 8080) -> str:
-    return f"http://{name}.{NAMESPACE}.svc.cluster.local:{port}"
+def _svc(name: str, namespace: str, port: int = 80) -> str:
+    return f"http://{name}.{namespace}.svc.cluster.local:{port}"
+
+
+# Service key -> (Kubernetes fallback, matching cloud environment variable).
+_SERVICE_TARGETS = {
+    # No auth-service-specific cloud URL exists in the current API contract.
+    "auth": (_svc("auth-service", "shopno-identity"), None),
+    "payment": (_svc("payment-service", "shopno-payments"), "SHOPNOLTD_PAYMENT_SERVICE_URL"),
+    "exchange": (_svc("exchange-service", "shopno-payments"), "SHOPNOLTD_EXCHANGE_SERVICE_URL"),
+    "domain": (_svc("domain-service", "shopno-platform"), "SHOPNOLTD_DOMAIN_SERVICE_URL"),
+    "notification": (_svc("notification-service", "shopno-platform"), "SHOPNOLTD_NOTIFICATION_SERVICE_URL"),
+    "storage": (_svc("storage-service", "shopno-platform"), "SHOPNOLTD_STORAGE_SERVICE_URL"),
+    "analytics": (_svc("analytics-service", "shopno-platform"), "SHOPNOLTD_ANALYTICS_SERVICE_URL"),
+    "api": (_svc("api-service", "shopno-platform"), None),
+}
+
+
+def _target(fallback: str, env_name: str | None) -> str:
+    override = os.getenv(env_name, "").strip() if env_name else ""
+    if not override:
+        return fallback
+
+    parsed = urlsplit(override)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+        raise ValueError(
+            f"{env_name} must be an HTTPS origin/base URL without embedded credentials"
+        )
+    return override.rstrip("/")
 
 
 SERVICES = {
-    "auth": _svc("auth-service"),
-    "payment": _svc("payment-service"),
-    "billing": _svc("billing-engine"),
-    "exchange": _svc("exchange-service"),
-    "social": _svc("social-service"),  # TODO: no k8s/services/social-service yet
-    "messaging": _svc("messaging-service"),  # TODO: no k8s/services/messaging-service yet
-    "notification": _svc("notification-service"),
-    "storage": _svc("storage-service"),
-    "ai": _svc("ai-platform", 80),
-    "analytics": _svc("analytics-service"),
-    "api": _svc("api-service"),
-    "audit": _svc("audit-service"),
+    service: _target(fallback, env_name)
+    for service, (fallback, env_name) in _SERVICE_TARGETS.items()
 }
