@@ -50,9 +50,9 @@ test('every external service-catalog link has a public root ingress to a UI endp
 
   for (const host of hosts) {
     const ingressPath = ingressByHost.get(host)
-    assert.ok(ingressPath, \`External service host \${host} has no verified UI ingress mapping\`)
+    assert.ok(ingressPath, 'External service host ' + host + ' has no verified UI ingress mapping')
     const ingress = await readFile(resolve(repositoryRoot, ingressPath), 'utf8')
-    assert.ok(ingress.includes(\`host: \${host}\`), \`\${host} must be declared in its ingress\`)
-    assert.match(ingress, /- path: \/\s+pathType: Prefix[\s\S]*?backend:/, \`\${host} must route its root path to a service\`)
+    assert.ok(ingress.includes('host: ' + host), host + ' must be declared in its ingress')
+    assert.match(ingress, /- path: \/\s+pathType: Prefix[\s\S]*?backend:/, host + ' must route its root path to a service')
   }
 })
