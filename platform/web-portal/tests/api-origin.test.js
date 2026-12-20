@@ -21,6 +21,8 @@ test('rejects PC-1 tunnels, localhost, private IPv4 and cluster-local hosts', ()
     'https://192.168.1.20',
     'https://172.20.0.2',
     'https://100.64.0.1',
+    'https://203.0.113.10',
+    'https://8.8.8.8',
     'https://[::1]',
     'https://[fc00::1]',
     'https://[fd12::1]',
