@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: session-manager
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/session-manager:6b13aab405e81f9bf1c97497bd6d9f9aad2f97e6
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/session-manager:4ece4aed4cc42525bb88dfa377a401fa7096f7a9
           imagePullPolicy: Always
           env:
             - name: DATABASE_URL
