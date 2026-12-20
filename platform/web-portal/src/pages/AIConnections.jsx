@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, CheckCircle2, Github, Plus, RefreshCw, Server, Trash2, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { authenticatedRequest } from '../lib/financialApi'
+import { aiPlatformRequest } from '../lib/aiPlatformApi'
 
 const API='/api/v1/connections'
-async function request(path, options={}) { return authenticatedRequest(API+path, options) }
+async function request(path, options={}) { return aiPlatformRequest(API+path, options) }
 
 const button={border:'1px solid #d1d5db',borderRadius:8,padding:'8px 11px',background:'#fff',cursor:'pointer'}
 const input={width:'100%',boxSizing:'border-box',padding:9,border:'1px solid #d1d5db',borderRadius:8}
