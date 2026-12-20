@@ -151,7 +151,7 @@ export function getRegionalPreferences() {
       country,
       timezone: isValidTimeZone(storedTimezone) ? storedTimezone : browserTimezone(),
       currency: isValidCurrency(storedCurrency) ? storedCurrency : COUNTRY_CURRENCIES[country] || 'USD',
-      locale: language === 'bn' ? 'bn-BD' : (navigator.language || `en-${country}`),
+      locale: language === 'bn' ? 'bn-BD' : `en-${country}`,
     }
   } catch { return DEFAULT_REGIONAL_PREFERENCES }
 }
@@ -163,7 +163,7 @@ export function setRegionalPreferences({ country, timezone, currency } = {}) {
     country: nextCountry,
     timezone: isValidTimeZone(timezone) ? timezone : (countryChanged ? (COUNTRY_TIMEZONES[nextCountry] || current.timezone) : current.timezone),
     currency: isValidCurrency(currency) ? currency : (countryChanged ? COUNTRY_CURRENCIES[nextCountry] : current.currency),
-    locale: getLocale() === 'bn' ? 'bn-BD' : (typeof navigator !== 'undefined' ? navigator.language : `en-${nextCountry}`),
+    locale: getLocale() === 'bn' ? 'bn-BD' : `en-${nextCountry}`,
   }
   if (typeof window !== 'undefined') {
     try {
