@@ -5,6 +5,7 @@ from fastapi import HTTPException
 
 from app.api import admin_proxy, direct_payment_proxy, domain_proxy, freedomain_proxy, payment_account_proxy, v1
 from app.core.upstreams import service_url
+from app.core.schema_policy import startup_schema_sync_enabled
 
 
 def test_versioned_api_upstream_uses_explicit_cloud_urls(monkeypatch):
@@ -138,3 +139,16 @@ def test_shared_cloud_upstream_resolver_requires_https_outside_kubernetes(monkey
     monkeypatch.delenv(env_name)
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
     assert service_url(env_name, default) == default
+
+def test_external_startup_schema_sync_is_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.delenv("SHOPNOLTD_ALLOW_STARTUP_SCHEMA_SYNC", raising=False)
+    assert startup_schema_sync_enabled() is False
+    monkeypatch.setenv("SHOPNOLTD_ALLOW_STARTUP_SCHEMA_SYNC", "true")
+    assert startup_schema_sync_enabled() is True
+
+
+def test_kubernetes_keeps_legacy_startup_schema_sync(monkeypatch):
+    monkeypatch.delenv("SHOPNOLTD_ALLOW_STARTUP_SCHEMA_SYNC", raising=False)
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    assert startup_schema_sync_enabled() is True
