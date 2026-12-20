@@ -10,9 +10,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.upstreams import service_url
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
+AD = service_url("SHOPNOLTD_AD_SERVICE_URL", "http://ad-service.shopno-platform.svc.cluster.local:8080")
 
 
 async def raw_token(
@@ -49,7 +51,9 @@ async def ads_proxy(
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
 
-    upstream_url = f"http://ad-service.shopno-platform.svc.cluster.local:8080/v1/ads/{path}"
+    if not AD:
+        raise HTTPException(503, "Advertising service cloud URL is not configured")
+    upstream_url = f"{AD}/v1/ads/{path}"
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             upstream = await client.request(
