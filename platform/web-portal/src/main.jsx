@@ -75,6 +75,7 @@ const AdvertisingControl = lazy(() => import('./pages/AdvertisingControl'))
 const ReleaseReadiness = lazy(() => import('./pages/ReleaseReadiness'))
 import { trackPageView } from './lib/analytics'
 import ConsentManager from './components/ConsentManager'
+import RegionalPreferences from './components/RegionalPreferences'
 import GoogleAdSenseLoader from './components/GoogleAdSenseLoader'
 import GoogleTagLoader from './components/GoogleTagLoader'
 import GoogleTagManagerLoader from './components/GoogleTagManagerLoader'
@@ -178,6 +179,7 @@ function Nav() {
       <Link to="/" style={{ color: 'white', display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 20, textDecoration: 'none', whiteSpace: 'nowrap', minWidth: 0 }}>
         <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="Shopnoltd" style={{ height: 28, width: 28, objectFit: 'contain', flexShrink: 0 }} />Shopnoltd
       </Link>
+      <RegionalPreferences />
       {isMobile && <button type="button" aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)} style={{ color: 'white', background: 'rgba(255,255,255,.12)', border: '1px solid rgba(255,255,255,.55)', borderRadius: 8, padding: '8px 12px', font: 'inherit', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>{menuOpen ? 'Close ✕' : 'Menu ☰'}</button>}
     </div>
     <div style={{
