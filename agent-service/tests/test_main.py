@@ -403,3 +403,37 @@ class AffmineInspectionRoutingTests(unittest.TestCase):
         self.assertIn("draft: 12", summary)
         self.assertIn("Incentive-enabled offers: 0", summary)
         self.assertIn("No sync", summary)
+
+
+class CloudReadinessTests(unittest.TestCase):
+    def test_readiness_requires_explicit_https_cloud_dependencies(self):
+        with mock.patch.object(main, "LITELLM_URL", "https://llm.example.com/v1"), \
+             mock.patch.object(main, "LITELLM_KEY", "test-key"), \
+             mock.patch.object(main, "AI_MODEL_CATALOG_URL", "https://catalog.example.com/models"), \
+             mock.patch.object(main, "BROWSER_WS_ENDPOINT", "wss://browser.example.com/cdp"):
+            response = main.readyz()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.body and __import__("json").loads(response.body)["status"], "ready")
+        payload = __import__("json").loads(response.body)
+        self.assertEqual(payload["task_history"], "process_memory_only")
+        self.assertEqual(payload["browser"]["live_user_transport"], "checked_per_authenticated_session")
+
+    def test_readiness_rejects_kubernetes_internal_defaults(self):
+        with mock.patch.object(main, "LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1"), \
+             mock.patch.object(main, "LITELLM_KEY", "test-key"), \
+             mock.patch.object(main, "AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/models"):
+            response = main.readyz()
+        self.assertEqual(response.status_code, 503)
+        payload = __import__("json").loads(response.body)
+        self.assertEqual(payload["status"], "not_ready")
+        self.assertFalse(payload["checks"]["model_gateway_url"])
+        self.assertFalse(payload["checks"]["model_catalog_url"])
+
+    def test_readiness_requires_model_gateway_key(self):
+        with mock.patch.object(main, "LITELLM_URL", "https://llm.example.com/v1"), \
+             mock.patch.object(main, "LITELLM_KEY", ""), \
+             mock.patch.object(main, "AI_MODEL_CATALOG_URL", "https://catalog.example.com/models"):
+            response = main.readyz()
+        self.assertEqual(response.status_code, 503)
+        payload = __import__("json").loads(response.body)
+        self.assertFalse(payload["checks"]["model_gateway_key"])
