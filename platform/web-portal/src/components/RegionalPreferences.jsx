@@ -50,7 +50,7 @@ export default function RegionalPreferences() {
         </label>
         <label style={labelStyle}>
           Time zone
-          <select aria-label="Time zone" value={preferences.timezone} onChange={event => setRegionalPreferences({ timezone: event.target.value })} style={selectStyle}>
+          <select aria-label="Time zone" value={preferences.timezone} onChange={event => setRegionalPreferences({ timezone: event.target.value, manualTimezone: true })} style={selectStyle}>
             {SUPPORTED_TIMEZONES.map(zone => <option key={zone} value={zone}>{zone}</option>)}
           </select>
         </label>
