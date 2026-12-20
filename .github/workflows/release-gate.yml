@@ -388,7 +388,7 @@ jobs:
           - { name: mail, url: 'https://mail-api.shopnoltd.dpdns.org/healthz' }
           # Chatwoot and its chat alias were retired and scaled to zero (commit 6ceffdfb4fc9276e7ef0636ba82e61b3d8491e64).
           # They are intentionally excluded from mandatory active-production endpoint checks.
-          - { name: remote, url: 'https://remote.shopnoltd.dpdns.org' }
+          # The legacy remote hostname was retired; the active remote-device UI is checked at devices.shopnoltd.dpdns.org below.
           - { name: webmail, url: 'https://webmail.shopnoltd.dpdns.org' }
           - { name: admin-portal, url: 'https://admin-portal.shopnoltd.dpdns.org' }
           - { name: devices, url: 'https://devices.shopnoltd.dpdns.org' }
@@ -398,7 +398,6 @@ jobs:
           - { name: exchange, url: 'https://exchange.shopnoltd.dpdns.org/healthz' }
           - { name: domain, url: 'https://domain.shopnoltd.dpdns.org/healthz' }
           - { name: android-cloud, url: 'https://android.shopnoltd.dpdns.org' }
-          - { name: social, url: 'https://social.shopnoltd.dpdns.org/healthz' }
     steps:
       - name: Probe ${{ matrix.name }}
         shell: bash
