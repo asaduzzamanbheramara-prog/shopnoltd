@@ -73,12 +73,12 @@ export function observeDocumentTranslations(locale) {
  const ignored = 'SCRIPT,STYLE,NOSCRIPT,CODE,PRE,TEXTAREA,INPUT'
  const translateText = node => {
    const raw = node.nodeValue || ''
-   const match = raw.match(/^(\\s*)([\\s\\S]*?)(\\s*)$/)
+   const match = raw.match(/^(\s*)([\s\S]*?)(\s*)$/)
    if (!match || !match[2]) return
    const next = match[1] + translate(match[2], locale) + match[3]
    if (next !== raw) node.nodeValue = next
  }
- const translateElement = element => {
+ const translateAttributes = element => {
    if (!(element instanceof Element) || element.closest(ignored)) return
    for (const name of ['aria-label', 'title', 'placeholder']) {
      const value = element.getAttribute(name)
@@ -87,6 +87,11 @@ export function observeDocumentTranslations(locale) {
        if (next !== value) element.setAttribute(name, next)
      }
    }
+ }
+ const translateElement = element => {
+   if (!(element instanceof Element) || element.closest(ignored)) return
+   translateAttributes(element)
+   element.querySelectorAll('*').forEach(translateAttributes)
    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
    const nodes = []
    while (walker.nextNode()) nodes.push(walker.currentNode)
