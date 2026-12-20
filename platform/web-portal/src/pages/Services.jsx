@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { SERVICES, BUSINESS_SERVICES, CONNECTED_PLATFORMS, ADMIN_SERVICES } from '../data/serviceCatalog'
 import { isPlatformAdmin } from '../lib/jwt'
 import { AdsterraResponsiveBanner } from '../components/AdsterraAds'
@@ -12,13 +13,15 @@ function ServiceCard({ service, admin = false }) {
   const action = admin ? 'Open administration' : businessApp ? 'Create application' : integration ? 'Configure integration' : internal ? 'Open workspace' : 'Open service'
   const badge = internal ? (businessApp ? 'Business app' : 'Shopnoltd') : integration ? 'Integration' : 'External service'
   const badgeStyle = businessApp ? { color: '#b45309', background: '#fffbeb' } : internal ? { color: '#047857', background: '#ecfdf5' } : integration ? { color: '#7c3aed', background: '#f5f3ff' } : { color: '#0369a1', background: '#eff6ff' }
+  const CardLink = internal ? Link : 'a'
+  const navigationProps = internal ? { to: service.url } : { href: service.url, target: '_blank', rel: 'noopener noreferrer' }
   return (
-    <a href={service.url} target={internal ? undefined : '_blank'} rel={internal ? undefined : 'noopener noreferrer'} style={{ textDecoration: 'none', color: 'inherit', border: '1px solid #e2e8f0', borderRadius: 16, padding: 22, background: 'white', boxShadow: '0 3px 12px rgba(15,23,42,.06)', display: 'flex', flexDirection: 'column', minHeight: 190 }}>
+    <CardLink {...navigationProps} style={{ textDecoration: 'none', color: 'inherit', border: '1px solid #e2e8f0', borderRadius: 16, padding: 22, background: 'white', boxShadow: '0 3px 12px rgba(15,23,42,.06)', display: 'flex', flexDirection: 'column', minHeight: 190 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}><span style={{ fontSize: 34 }}>{service.icon}</span><span style={{ ...badgeStyle, fontSize: 12, fontWeight: 700, padding: '5px 8px', borderRadius: 999 }}>{badge}</span></div>
       <h2 style={{ margin: '12px 0 8px', fontSize: 20 }}>{service.name}</h2>
       <p style={{ color: '#64748b', lineHeight: 1.5, margin: 0, flex: 1 }}>{service.description}</p>
       <span style={{ color: '#0284c7', fontWeight: 700, marginTop: 16 }}>{action} →</span>
-    </a>
+    </CardLink>
   )
 }
 

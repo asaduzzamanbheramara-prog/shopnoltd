@@ -8,17 +8,25 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repositoryRoot = resolve(root, '../..')
 
 test('every internal service-catalog link resolves to a route or copied static page', async () => {
-  const [catalog, app, home, services, dashboard] = await Promise.all([
+  const [catalog, app, home, services, dashboard, automation] = await Promise.all([
     readFile(resolve(root, 'src/data/serviceCatalog.js'), 'utf8'),
     readFile(resolve(root, 'src/main.jsx'), 'utf8'),
     readFile(resolve(root, 'src/pages/Home.jsx'), 'utf8'),
     readFile(resolve(root, 'src/pages/Services.jsx'), 'utf8'),
     readFile(resolve(root, 'src/pages/Dashboard.jsx'), 'utf8'),
+    readFile(resolve(root, 'src/pages/AutomationCenter.jsx'), 'utf8'),
   ])
+
+  assert.doesNotMatch(automation, /https:\/\/remote\.shopnoltd\.dpdns\.org/, 'Automation Center must not link to the retired remote UI host')
+  assert.match(automation, /https:\/\/devices\.shopnoltd\.dpdns\.org/, 'Automation Center must link to the verified device UI host')
+  assert.match(services, /const CardLink = internal \? Link : 'a'/, 'Services must use client-side routing for internal links')
+  assert.match(services, /const navigationProps = internal \? \{ to: service\.url \}/, 'Services must preserve internal destinations')
+  assert.match(dashboard, /const CardLink = isInternal \? Link : 'a'/, 'Dashboard must use client-side routing for internal links')
+  assert.match(dashboard, /const navigationProps = isInternal \? \{ to: service\.url \}/, 'Dashboard must preserve internal destinations')
 
   for (const [name, source] of [['Home', home], ['Services', services], ['Dashboard', dashboard]]) {
     assert.match(source, /from ['"]\.\.\/data\/serviceCatalog['"]/, name + ' must use the shared service catalog')
-    assert.match(source, /(?:href|to)=\{service\.url\}/, name + ' must navigate using the catalog URL')
+    if (name === 'Home') assert.match(source, /(?:href|to)=\{service\.url\}/, name + ' must navigate using the catalog URL')
   }
 
   const routes = [...app.matchAll(/<Route path="([^"]+)"/g)].map((match) => match[1])

@@ -343,7 +343,7 @@ export default function AutomationCenter() {
             <p style={muted}>Device inventory and approved diagnostics use Shopnoltd Executor. Interactive desktop screen/input requires a separately enrolled remote-desktop agent.</p>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               <Link to="/devices" style={{ fontWeight: 700 }}>Device Center →</Link>
-              <a href="https://remote.shopnoltd.dpdns.org/" target="_blank" rel="noopener noreferrer" style={{ fontWeight: 700 }}>Remote Desktop →</a>
+              <a href="https://devices.shopnoltd.dpdns.org/" target="_blank" rel="noopener noreferrer" style={{ fontWeight: 700 }}>Remote Desktop →</a>
             </div>
           </div>
           <div style={panel}>

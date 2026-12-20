@@ -7,7 +7,7 @@ import { decodeToken } from './jwt'
 export const FINANCIAL_API_URL =
   import.meta.env.VITE_API_URL ||
   import.meta.env.VITE_API_BASE_URL ||
-  'https://shopnoltd.onrender.com'
+  'https://shopnoltd-unified-api-akda.onrender.com'
 
 const TOKEN_EXPIRY_BUFFER_SECONDS = 60
 const API_FALLBACK_URL = 'https://shopnoltd.onrender.com'

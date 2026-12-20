@@ -5,21 +5,21 @@ import { getRoles, isPlatformAdmin } from '../lib/jwt'
 import { authenticatedRequest, getTransactions, getWallet } from '../lib/financialApi'
 import { platformApi } from '../lib/platformApi'
 
-const API_ORIGIN = (import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
+const API_ORIGIN = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd-unified-api-akda.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
 const API_BASE = `${API_ORIGIN}/api/v1`
 
 function QuickLink({ service }) {
   const isInternal = service.url.startsWith('/')
+  const CardLink = isInternal ? Link : 'a'
+  const navigationProps = isInternal ? { to: service.url } : { href: service.url, target: '_blank', rel: 'noopener noreferrer' }
   return (
-    <a
-      href={service.url}
-      target={isInternal ? undefined : '_blank'}
-      rel={isInternal ? undefined : 'noopener noreferrer'}
+    <CardLink
+      {...navigationProps}
       style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'inherit', padding: '14px 16px', background: 'white', border: '1px solid #e2e8f0', borderRadius: 10 }}
     >
       <span style={{ fontSize: 22 }}>{service.icon}</span>
       <span style={{ fontWeight: 600, color: '#0f172a' }}>{service.name}</span>
-    </a>
+    </CardLink>
   )
 }
 
