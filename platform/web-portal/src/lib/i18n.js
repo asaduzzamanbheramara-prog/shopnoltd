@@ -170,7 +170,7 @@ function isValidCurrency(value) {
   } catch { return false }
 }
 function browserTimezone() {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' }
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York' } catch { return 'America/New_York' }
 }
 function browserRegion() {
   try {
@@ -192,12 +192,13 @@ function countryFromTimezone(zone) {
   }
   return byCity[city] || null
 }
-const detectedCountry = countryFromTimezone(browserTimezone()) || browserRegion() || 'US'
+// Start with a predictable US baseline; same-origin IP country detection then
+// selects the visitor's local country/currency unless they saved a preference.
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
-  country: detectedCountry,
+  country: 'US',
   timezone: browserTimezone(),
-  currency: COUNTRY_CURRENCIES[detectedCountry] || 'USD',
-  locale: typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US',
+  currency: 'USD',
+  locale: 'en-US',
 })
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
@@ -245,18 +246,24 @@ export async function detectAndApplyRegionalPreferences({ force = false } = {}) 
   const timezone = browserTimezone()
   const manualTimezone = window.localStorage.getItem('shopno_timezone_manual') === '1'
   const selectedTimezone = manualTimezone ? getRegionalPreferences().timezone : timezone
-  const browserCountry = countryFromTimezone(timezone) || browserRegion()
-  if (force || !hasSavedCountry) setRegionalPreferences({ ...(browserCountry ? { country: browserCountry } : {}), timezone: selectedTimezone })
-  else if (!manualTimezone) setRegionalPreferences({ timezone })
+  let ipCountry = null
   try {
     const response = await fetch('/cdn-cgi/trace', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(2500) })
-    if (!response.ok) return getRegionalPreferences()
-    const trace = await response.text()
-    const ipCountry = trace.match(/^loc=([A-Z]{2})$/m)?.[1]
-    if (ipCountry && COUNTRY_CURRENCIES[ipCountry] && (force || !hasSavedCountry)) {
-      return setRegionalPreferences({ country: ipCountry, timezone: selectedTimezone })
+    if (response.ok) {
+      const trace = await response.text()
+      ipCountry = trace.match(/^loc=([A-Z]{2})$/m)?.[1] || null
     }
   } catch {}
+  // IP country determines the automatic currency. Explicit saved selections
+  // remain authoritative unless the visitor asks to detect the region again.
+  if (ipCountry && COUNTRY_CURRENCIES[ipCountry] && (force || !hasSavedCountry)) {
+    return setRegionalPreferences({ country: ipCountry, timezone: selectedTimezone })
+  }
+  if (force || !hasSavedCountry) {
+    const browserCountry = countryFromTimezone(timezone) || browserRegion() || 'US'
+    return setRegionalPreferences({ country: browserCountry, timezone: selectedTimezone })
+  }
+  if (!manualTimezone) setRegionalPreferences({ timezone: selectedTimezone })
   return getRegionalPreferences()
 }
 
