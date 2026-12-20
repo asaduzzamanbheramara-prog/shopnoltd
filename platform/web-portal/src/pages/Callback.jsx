@@ -15,6 +15,11 @@ export default function Callback() {
     const returnedState = params.get('state')
     const oauthError = params.get('error')
     const oauthErrorDescription = params.get('error_description')
+
+    // Authorization codes and state values must not remain in the address bar,
+    // browser history, screenshots, or copied links after the callback is read.
+    window.history.replaceState({}, document.title, window.location.pathname)
+
     const verifier = sessionStorage.getItem('pkce_verifier')
     const expectedState = sessionStorage.getItem('oidc_state')
 
@@ -25,9 +30,11 @@ export default function Callback() {
       return
     }
     if (!code || !verifier || !expectedState || returnedState !== expectedState) {
-      setError('Authentication state validation failed. Please try again.')
+      setError('This sign-in attempt expired or was opened in a different browser tab. Start again from this tab and keep it open until sign-in finishes.')
       sessionStorage.removeItem('pkce_verifier')
       sessionStorage.removeItem('oidc_state')
+      sessionStorage.removeItem('shopno_auth_intent')
+      sessionStorage.removeItem('shopno_auth_method')
       return
     }
 
@@ -117,6 +124,6 @@ export default function Callback() {
       .catch((err) => setError(err.message))
   }, [navigate])
 
-  if (error) return <div style={{ maxWidth: 640, margin: '80px auto', padding: 24 }}><h2>Authentication failed</h2><p>{error}</p><a href="/login">Return to login</a></div>
+  if (error) return <div style={{ maxWidth: 640, margin: '80px auto', padding: 24 }}><h2>Authentication failed</h2><p>{error}</p><a href="/login">Restart sign-in</a></div>
   return <div style={{ maxWidth: 640, margin: '80px auto', padding: 24, textAlign: 'center' }}>Completing sign in…</div>
 }
