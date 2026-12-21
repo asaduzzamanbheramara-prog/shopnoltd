@@ -28,14 +28,14 @@ data:
           noTLSVerify: false
       - hostname: domain.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
-      # Keep the public API hostname on the Render API origin.
+      # Keep the public API hostname on the active Unified API service.
       # Explicit Host and SNI are required because the public hostname differs
       # from the Render service hostname. Other hostnames remain on local ingress.
       - hostname: api.shopnoltd.dpdns.org
-        service: https://shopnoltd.onrender.com
+        service: https://shopnoltd-unified-api-akda.onrender.com
         originRequest:
-          httpHostHeader: shopnoltd.onrender.com
-          originServerName: shopnoltd.onrender.com
+          httpHostHeader: shopnoltd-unified-api-akda.onrender.com
+          originServerName: shopnoltd-unified-api-akda.onrender.com
           noTLSVerify: false
       # Route public authentication directly to the cloud Keycloak service.
       # This removes the dependency on the PC-1 Kubernetes ingress once a tunnel
