@@ -1,0 +1,50 @@
+# Separate cloud blueprint for the Shopnoltd Unified API.
+# Keep isolated from the root frontend blueprint; no PC-1/Kubernetes endpoints
+# are embedded. Supply managed service URLs and credentials in the Render UI.
+services:
+  - type: web
+    name: shopnoltd-unified-api
+    runtime: docker
+    repo: https://github.com/asaduzzamanbheramara-prog/shopnoltd
+    branch: fix/cloud-api-downstream-routing-20261221
+    region: singapore
+    plan: free
+    dockerfilePath: ./platform/api-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: CLOUD_RUNTIME
+        value: "true"
+      - key: AUTO_MIGRATE_DATABASE
+        value: "false"
+      - key: ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: KEYCLOAK_ISSUER
+        sync: false
+      - key: KEYCLOAK_AUDIENCE
+        sync: false
+      - key: KEYCLOAK_JWKS_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: OAUTH_SERVICE_URL
+        sync: false
+      - key: PAYMENT_SERVICE_URL
+        sync: false
+      - key: EXCHANGE_SERVICE_URL
+        sync: false
+      - key: SOCIAL_SERVICE_URL
+        sync: false
+      - key: MESSAGING_SERVICE_URL
+        sync: false
+      - key: MEET_SERVICE_URL
+        sync: false
+      - key: LIVE_SERVICE_URL
+        sync: false
+      - key: NOTIFICATION_SERVICE_URL
+        sync: false
