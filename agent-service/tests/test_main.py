@@ -457,3 +457,53 @@ class AgentImageAttachmentTests(unittest.TestCase):
     def test_rejects_more_than_four_images(self):
         with self.assertRaises(ValueError):
             main.normalize_agent_images([{"data_url": "x"}] * 5)
+
+
+class TokenAudienceTests(unittest.IsolatedAsyncioTestCase):
+    async def _verify(self, claims):
+        with (
+            mock.patch.object(main.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
+            mock.patch.object(
+                main, "_jwks",
+                new=mock.AsyncMock(return_value={"keys": [{"kid": "test-kid", "alg": "RS256"}]}),
+            ),
+            mock.patch.object(main.jwt, "decode", return_value=claims) as decode,
+        ):
+            result = await main.verify_token("test-token")
+        return result, decode
+
+    async def test_accepts_first_party_portal_account_audience(self):
+        result, decode = await self._verify({
+            "sub": "user-123",
+            "aud": ["account"],
+            "azp": "shopnoltd-web",
+            "realm_access": {"roles": ["user"]},
+        })
+        self.assertEqual(result["roles"], ["user"])
+        self.assertEqual(decode.call_args.kwargs["audience"], None)
+        self.assertEqual(decode.call_args.kwargs["issuer"], main.ISSUER)
+        self.assertEqual(decode.call_args.kwargs["options"], {"verify_aud": False})
+
+    async def test_accepts_configured_agent_audience(self):
+        result, _ = await self._verify({
+            "sub": "user-123",
+            "aud": [main.AUDIENCE],
+            "azp": "other-client",
+        })
+        self.assertEqual(result["sub"], "user-123")
+
+    async def test_rejects_account_audience_from_unapproved_client(self):
+        with self.assertRaises(main.JWTError):
+            await self._verify({
+                "sub": "user-123",
+                "aud": ["account"],
+                "azp": "untrusted-client",
+            })
+
+    async def test_rejects_malformed_audience_claim(self):
+        with self.assertRaises(main.JWTError):
+            await self._verify({
+                "sub": "user-123",
+                "aud": {"unexpected": "object"},
+                "azp": "shopnoltd-web",
+            })
