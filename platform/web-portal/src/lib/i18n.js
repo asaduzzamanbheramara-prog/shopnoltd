@@ -192,13 +192,16 @@ function countryFromTimezone(zone) {
   }
   return byCity[city] || null
 }
-// Start with a predictable US baseline; same-origin IP country detection then
-// selects the visitor's local country/currency unless they saved a preference.
+// Derive the initial region from the device time zone first, then the browser
+// locale. Cloudflare's same-origin country signal can refine this on page load.
+// This avoids briefly defaulting every international visitor to US conventions.
+const DEFAULT_TIMEZONE = browserTimezone()
+const DEFAULT_COUNTRY = countryFromTimezone(DEFAULT_TIMEZONE) || browserRegion() || 'US'
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
-  country: 'US',
-  timezone: browserTimezone(),
-  currency: 'USD',
-  locale: 'en-US',
+  country: DEFAULT_COUNTRY,
+  timezone: DEFAULT_TIMEZONE,
+  currency: COUNTRY_CURRENCIES[DEFAULT_COUNTRY] || 'USD',
+  locale: `en-${DEFAULT_COUNTRY}`,
 })
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
