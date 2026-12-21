@@ -20,6 +20,8 @@ DEFAULTS = {
     "ads": "http://ad-service.shopno-platform.svc.cluster.local:8080",
     "domain": "http://domain-service.shopno-platform.svc.cluster.local:80",
     "free_domain": "http://freedomain-service.shopno-platform.svc.cluster.local:80",
+    "meet": "http://meet-service.shopno-platform.svc.cluster.local:80",
+    "live": "http://live-service.shopno-platform.svc.cluster.local:80",
 }
 
 
@@ -37,6 +39,8 @@ ENV_KEYS = {
     "ads": ("AD_SERVICE_URL", "SHOPNOLTD_AD_SERVICE_URL"),
     "domain": ("DOMAIN_SERVICE_URL", "SHOPNOLTD_DOMAIN_SERVICE_URL"),
     "free_domain": ("FREE_DOMAIN_SERVICE_URL", "SHOPNOLTD_FREE_DOMAIN_SERVICE_URL"),
+    "meet": ("MEET_SERVICE_URL", "SHOPNOLTD_MEET_SERVICE_URL"),
+    "live": ("LIVE_SERVICE_URL", "SHOPNOLTD_LIVE_SERVICE_URL"),
 }
 
 
