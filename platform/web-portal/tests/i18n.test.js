@@ -55,7 +55,6 @@ test('platform regional defaults remain US / USD / English / Eastern Time', asyn
   assert.equal(DEFAULT_REGIONAL_PREFERENCES.currency, 'USD')
   assert.equal(DEFAULT_REGIONAL_PREFERENCES.locale, 'en-US')
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'US'))
-  assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'US'))
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'IN'))
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'GB'))
   assert.match(formatCurrency(12), /12/)
