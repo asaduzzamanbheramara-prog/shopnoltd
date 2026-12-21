@@ -2,9 +2,18 @@
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 
 log = logging.getLogger(__name__)
+
+
+def _safe_error_detail(exc: Exception) -> str:
+    """Keep actionable driver errors while removing credentials/connection URLs."""
+    detail = str(exc)
+    detail = re.sub(r"(?i)(postgres(?:ql)?(?:\\+asyncpg)?://)[^\\s\"']+", r"\\1[redacted]", detail)
+    detail = re.sub(r"(?i)(password|passwd|pwd)=([^&\\s]+)", r"\\1=[redacted]", detail)
+    return detail[:240]
 
 
 async def wait_for_dependencies(
@@ -30,12 +39,14 @@ async def wait_for_dependencies(
         except Exception as exc:
             failed_dependency = "PostgreSQL"
             error_type = type(exc).__name__
+            error_detail = _safe_error_detail(exc)
         if failed_dependency is None:
             try:
                 await redis_client.ping()
             except Exception as exc:
                 failed_dependency = "Redis"
                 error_type = type(exc).__name__
+                error_detail = _safe_error_detail(exc)
 
         if failed_dependency is None:
             if attempt > 1:
@@ -60,10 +71,11 @@ async def wait_for_dependencies(
             )
 
         log.warning(
-            "%s %s readiness check failed (%s; attempt %d/%d); retrying in %.1fs",
+            "%s %s readiness check failed (%s: %s; attempt %d/%d); retrying in %.1fs",
             service_name,
             failed_dependency,
             error_type,
+            error_detail,
             attempt,
             max_attempts,
             delay,
