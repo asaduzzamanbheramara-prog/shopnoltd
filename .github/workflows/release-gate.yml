@@ -391,6 +391,7 @@ jobs:
           # The legacy remote hostname was retired; the active remote-device UI is checked at devices.shopnoltd.dpdns.org below.
           - { name: webmail, url: 'https://webmail.shopnoltd.dpdns.org' }
           - { name: admin-portal, url: 'https://admin-portal.shopnoltd.dpdns.org' }
+          - { name: admin, url: 'https://admin.shopnoltd.dpdns.org/healthz' }
           - { name: devices, url: 'https://devices.shopnoltd.dpdns.org' }
           - { name: argocd, url: 'https://argocd.shopnoltd.dpdns.org' }
           - { name: billing, url: 'https://billing.shopnoltd.dpdns.org/healthz' }
