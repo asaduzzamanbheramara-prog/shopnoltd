@@ -11,6 +11,7 @@ on:
       - 'k8s/**'
       - '.github/workflows/post-deployment-smoke.yml'
       - '.github/workflows/self-hosted-k3s-gitops.yml'
+      - '.github/workflows/cloudflare-api-tunnel-origin-repair.yml'
   workflow_dispatch:
 
 permissions:
@@ -145,6 +146,15 @@ jobs:
           - name: home
             url: https://shopnoltd.dpdns.org
             mode: web
+          - name: dashboard-route
+            url: https://shopnoltd.dpdns.org/dashboard
+            mode: web
+          - name: connections-route
+            url: https://shopnoltd.dpdns.org/connections
+            mode: web
+          - name: ai-route
+            url: https://shopnoltd.dpdns.org/ai
+            mode: web
           - name: services
             url: https://shopnoltd.dpdns.org/services
             mode: web
@@ -210,9 +220,10 @@ jobs:
             mode: web
           # AI Platform is intentionally scaled to zero on the free-tier PC-1 cluster.
           # Do not treat its disabled endpoint as a production availability failure.
-          - name: billing
-            url: https://billing.shopnoltd.dpdns.org/healthz
-            mode: health
+          # Billing is a frontend alias served by the web portal, not the retired billing-engine API.
+          - name: billing-ui
+            url: https://billing.shopnoltd.dpdns.org
+            mode: web
           - name: payment-ui
             url: https://payment.shopnoltd.dpdns.org
             mode: web
@@ -231,6 +242,9 @@ jobs:
           - name: devices
             url: https://devices.shopnoltd.dpdns.org
             mode: web
+          - name: devices-backend
+            url: https://devices.shopnoltd.dpdns.org/healthz
+            mode: health
           - name: android-cloud
             url: https://android.shopnoltd.dpdns.org
             mode: web
