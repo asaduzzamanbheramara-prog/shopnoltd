@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'platform/web-portal/**'
+      - '.github/workflows/cloudflare-pages-deploy.yml'
   workflow_dispatch:
 
 permissions:
@@ -47,6 +48,19 @@ jobs:
 
       - name: Validate Pages deploy credential
         run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "Set either CLOUDFLARE_PAGES_API_TOKEN or CLOUDFLARE_API_TOKEN in repository Actions secrets."; exit 1; }
+      - name: Inspect Pages custom-domain binding without changing DNS
+        shell: bash
+        run: |
+          set -euo pipefail
+          domains="$(curl --silent --show-error --max-time 20 \\
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+            -H "Content-Type: application/json" \\
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/shopnoltd-web-portal/domains" || true)"
+          if jq -e '.success == true' <<<"$domains" >/dev/null 2>&1; then
+            jq -r '.result[]? | [.name, (.status // "unknown")] | @tsv' <<<"$domains" || true
+          else
+            echo "Pages domain inventory unavailable with this token; deployment will continue without DNS changes."
+          fi
       - name: Deploy production branch to Cloudflare Pages
         run: >-
           npx --yes wrangler@4 pages deploy platform/web-portal/dist
