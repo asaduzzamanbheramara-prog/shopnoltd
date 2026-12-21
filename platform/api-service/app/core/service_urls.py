@@ -44,12 +44,20 @@ ENV_KEYS = {
 }
 
 
+def _cloud_runtime_enabled() -> bool:
+    """Read the deployment-mode flag without treating non-empty 'false' as true."""
+    return (os.getenv("CLOUD_RUNTIME") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def service_url(name: str) -> str:
     """Return configured cloud URL or in-cluster default; never guess a cloud URL."""
     for key in ENV_KEYS.get(name, ()):
         value = (os.getenv(key) or "").strip().rstrip("/")
         if value:
             return value
-    if os.getenv("KUBERNETES_SERVICE_HOST"):
+    # Some managed container platforms expose Kubernetes service variables even
+    # though the app is not attached to the user's Kubernetes service network.
+    # CLOUD_RUNTIME is authoritative: never send cloud traffic to PC-1/K3s DNS.
+    if os.getenv("KUBERNETES_SERVICE_HOST") and not _cloud_runtime_enabled():
         return DEFAULTS.get(name, "")
     return ""
