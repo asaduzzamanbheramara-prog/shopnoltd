@@ -1,0 +1,91 @@
+name: K3s ingress and tunnel read-only audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/k3s-ingress-readonly-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-k3s-ingress-readonly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 8
+    steps:
+      - name: Checkout audit definition
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Prepare bounded kubectl
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl=$(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            mkdir -p "$RUNNER_TEMP/shopnoltd-audit-bin"
+            cat > "$RUNNER_TEMP/shopnoltd-audit-bin/kubectl" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          SH
+            chmod 0755 "$RUNNER_TEMP/shopnoltd-audit-bin/kubectl"
+            echo "$RUNNER_TEMP/shopnoltd-audit-bin" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "::error::No kubectl or K3s binary found on self-hosted runner."
+            exit 1
+          fi
+
+      - name: Read cluster, ingress, cloudflared and unhealthy pod state
+        shell: bash
+        run: |
+          set -euo pipefail
+          k() { timeout 20s kubectl --request-timeout=15s "$@"; }
+
+          echo "===== CLUSTER NODES ====="
+          k get nodes -o wide || true
+
+          echo "===== INGRESS CONTROLLER DEPLOYMENTS ====="
+          k -n ingress-nginx get deployments,pods,svc,endpoints -o wide || true
+          echo "===== INGRESS CONTROLLER ENDPOINTS ====="
+          k -n ingress-nginx get endpoints ingress-nginx-controller -o yaml || true
+          echo "===== INGRESS CONTROLLER EVENTS ====="
+          k -n ingress-nginx get events --sort-by=.lastTimestamp | tail -n 50 || true
+
+          echo "===== CLOUDFLARED DEPLOYMENT AND PODS ====="
+          k -n shopno-ingress get deployment cloudflared -o wide || true
+          k -n shopno-ingress get pods -l app.kubernetes.io/name=cloudflared -o wide || true
+          echo "===== CLOUDFLARED LOG TAIL ====="
+          pod="$(k -n shopno-ingress get pods -l app.kubernetes.io/name=cloudflared -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+          if [ -n "$pod" ]; then
+            k -n shopno-ingress logs "$pod" --tail=80 || true
+          fi
+
+          echo "===== INGRESS RULES FOR CRITICAL HOSTS ====="
+          k get ingress -A -o json | jq -r '
+            .items[]
+            | select(any(.spec.rules[]?; ((.host // "") | test("devices|payment|exchange|android|domain|billing|api|shopnoltd"))))
+            | [.metadata.namespace,.metadata.name,([.spec.rules[]? | .host] | join(",")),([.spec.rules[]?.http.paths[]? | ((.path // "/") + " -> " + .backend.service.name + ":" + (.backend.service.port.number // .backend.service.port.name | tostring))] | join("; "))]
+            | @tsv
+          ' || true
+
+          echo "===== NON-READY POD SUMMARY ====="
+          k get pods -A -o json | jq -r '
+            .items[]
+            | select(.status.phase != "Running" or ([.status.containerStatuses[]? | select(.ready != true)] | length > 0) or ([.status.containerStatuses[]? | select((.restartCount // 0) > 3)] | length > 0))
+            | [.metadata.namespace,.metadata.name,.status.phase,([.status.containerStatuses[]? | ((.name // "") + ":ready=" + ((.ready // false)|tostring) + ":restarts=" + ((.restartCount // 0)|tostring))] | join(","))]
+            | @tsv
+          ' || true
+
+          echo "===== AUDIT COMPLETE: READ ONLY; NO RESOURCES CHANGED ====="
