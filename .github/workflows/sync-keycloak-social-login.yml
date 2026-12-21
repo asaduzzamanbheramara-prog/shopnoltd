@@ -104,6 +104,66 @@ jobs:
               )
           token = token_data["access_token"]
 
+          # Create the durable master-realm admin account using the same
+          # protected Actions credential. Keep the temporary bootstrap user
+          # as a recovery fallback until the permanent login is verified.
+          admin_status, admin_users = request(
+              "GET", "/admin/realms/master/users?username=admin&exact=true", token=token
+          )
+          if admin_status != 200 or not isinstance(admin_users, list):
+              raise SystemExit("Unable to inspect permanent master admin account.")
+          permanent_admin = next((u for u in admin_users if u.get("username") == "admin"), None)
+          if permanent_admin is None:
+              create_status, _ = request(
+                  "POST", "/admin/realms/master/users", token=token,
+                  data={"username": "admin", "enabled": True}
+              )
+              if create_status != 201:
+                  raise SystemExit(f"Unable to create permanent master admin (HTTP {create_status}).")
+              admin_status, admin_users = request(
+                  "GET", "/admin/realms/master/users?username=admin&exact=true", token=token
+              )
+              permanent_admin = next((u for u in (admin_users or []) if u.get("username") == "admin"), None)
+          if not permanent_admin or not permanent_admin.get("id"):
+              raise SystemExit("Permanent master admin was not returned after creation.")
+          permanent_admin_id = permanent_admin["id"]
+          password_status, _ = request(
+              "PUT", f"/admin/realms/master/users/{permanent_admin_id}/reset-password",
+              token=token, data={"type": "password", "value": admin_password, "temporary": False}
+          )
+          if password_status not in (200, 204):
+              raise SystemExit(f"Unable to set permanent master admin password (HTTP {password_status}).")
+          clients_status, management_clients = request(
+              "GET", "/admin/realms/master/clients?clientId=realm-management", token=token
+          )
+          management_client = next(
+              (x for x in (management_clients or []) if x.get("clientId") == "realm-management"), None
+          )
+          if clients_status != 200 or not management_client or not management_client.get("id"):
+              raise SystemExit("Unable to locate master realm-management client.")
+          management_client_id = management_client["id"]
+          role_status, realm_admin_role = request(
+              "GET", f"/admin/realms/master/clients/{management_client_id}/roles/realm-admin", token=token
+          )
+          if role_status != 200 or not realm_admin_role:
+              raise SystemExit("Unable to locate master realm-admin role.")
+          mapping_status, _ = request(
+              "POST",
+              f"/admin/realms/master/users/{permanent_admin_id}/role-mappings/clients/{management_client_id}",
+              token=token, data=[realm_admin_role]
+          )
+          if mapping_status not in (200, 204):
+              raise SystemExit(f"Unable to grant permanent master admin role (HTTP {mapping_status}).")
+          verify_status, verify_token = request(
+              "POST", "/realms/master/protocol/openid-connect/token",
+              data={"grant_type":"password","client_id":"admin-cli","username":"admin","password":admin_password},
+              form=True,
+          )
+          if verify_status != 200 or not verify_token or not verify_token.get("access_token"):
+              raise SystemExit("Permanent master admin authentication verification failed.")
+          token = verify_token["access_token"]
+          print("[OK] Permanent master-realm admin created and login verified.")
+
           permission_status, _ = request(
               "GET", f"/admin/realms/{realm}/identity-provider/instances", token=token
           )
