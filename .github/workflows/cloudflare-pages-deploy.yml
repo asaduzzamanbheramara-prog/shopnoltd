@@ -48,29 +48,65 @@ jobs:
 
       - name: Validate Pages deploy credential
         run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "Set either CLOUDFLARE_PAGES_API_TOKEN or CLOUDFLARE_API_TOKEN in repository Actions secrets."; exit 1; }
-      - name: Inspect Pages custom-domain binding without changing DNS
+      - name: Attach Shopnoltd UI subdomains to Cloudflare Pages
         shell: bash
         run: |
           python - <<'PY'
-          import json, os
+          import json, os, sys, time
           from urllib.request import Request, urlopen
           from urllib.error import HTTPError, URLError
 
-          url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/shopnoltd-web-portal/domains"
-          req = Request(url, headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "Accept": "application/json"})
-          try:
-              with urlopen(req, timeout=20) as response:
-                  payload = json.load(response)
-              if payload.get("success"):
-                  domains = payload.get("result") or []
-                  if not domains:
-                      print("Pages project has no custom domains attached.")
-                  for item in domains:
-                      print(f"Pages custom domain: {item.get('name')} status={item.get('status', 'unknown')}")
-              else:
-                  print("Pages domain inventory unavailable; deployment continues without DNS changes.")
-          except (HTTPError, URLError, TimeoutError):
-              print("Pages domain inventory unavailable; deployment continues without DNS changes.")
+          base = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/pages/projects/shopnoltd-web-portal/domains"
+          token = os.environ["CLOUDFLARE_API_TOKEN"]
+          headers = {"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json"}
+          wanted = [
+              "billing.shopnoltd.dpdns.org",
+              "payment.shopnoltd.dpdns.org",
+              "exchange.shopnoltd.dpdns.org",
+              "admin.shopnoltd.dpdns.org",
+              "support.shopnoltd.dpdns.org",
+          ]
+
+          def request(url, method="GET", body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = Request(url, data=data, headers=headers, method=method)
+              with urlopen(req, timeout=30) as response:
+                  return json.load(response)
+
+          initial = request(base)
+          if not initial.get("success"):
+              raise SystemExit("Could not read Cloudflare Pages domain inventory.")
+          existing = {x.get("name"): x for x in (initial.get("result") or [])}
+          for domain in wanted:
+              if domain in existing:
+                  print(f"Already attached: {domain} ({existing[domain].get('status', 'unknown')})")
+                  continue
+              try:
+                  result = request(base, "POST", {"name": domain})
+                  if not result.get("success"):
+                      errors = result.get("errors") or []
+                      message = "; ".join(str(x.get("message", "Cloudflare rejected domain")) for x in errors)
+                      raise RuntimeError(message or "Cloudflare rejected domain attachment")
+                  print(f"Attached Pages custom domain: {domain}")
+              except HTTPError as exc:
+                  body = exc.read().decode("utf-8", "replace")
+                  raise SystemExit(f"Cloudflare rejected {domain} (HTTP {exc.code}); response: {body[:500]}")
+
+          deadline = time.time() + 150
+          while True:
+              current = request(base)
+              items = {x.get("name"): x for x in (current.get("result") or [])}
+              pending = []
+              for domain in wanted:
+                  status = (items.get(domain) or {}).get("status", "missing")
+                  print(f"Pages domain status: {domain} = {status}")
+                  if status != "active":
+                      pending.append(domain)
+              if not pending:
+                  break
+              if time.time() >= deadline:
+                  raise SystemExit("Pages custom domains did not all become active: " + ", ".join(pending))
+              time.sleep(10)
           PY
       - name: Deploy production branch to Cloudflare Pages
         run: >-
