@@ -20,7 +20,7 @@ nav[aria-label="Main navigation"] > div:nth-child(2) {
   flex: 1 1 0;
   width: 0 !important;
   min-width: 0;
-  display: flex !important;
+  display: flex;
   flex-flow: row wrap !important;
   align-items: center !important;
   justify-content: flex-end !important;
@@ -76,7 +76,7 @@ main {
   nav[aria-label="Main navigation"] > div:nth-child(2) {
     flex: initial;
     width: auto !important;
-    display: flex !important;
+    display: flex;
     flex-direction: column !important;
     align-items: stretch !important;
     justify-content: flex-start !important;

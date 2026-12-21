@@ -42,7 +42,7 @@ export default function RegionalPreferences() {
           position: isMobile ? 'fixed' : 'absolute',
           ...(isMobile
             ? { top: 'calc(env(safe-area-inset-top, 0px) + 72px)', left: 12, right: 12, width: 'auto', maxWidth: 'none', maxHeight: 'calc(100dvh - 88px)' }
-            : { right: 0, top: 'calc(100% + 8px)', width: 320, maxWidth: 'min(88vw, 360px)', maxHeight: 'min(75vh, 620px)' }),
+            : { left: 0, right: 'auto', top: 'calc(100% + 8px)', width: 'min(320px, calc(100vw - 24px))', maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(75vh, 620px)' }),
           zIndex: 1300,
           overflowY: 'auto',
           overscrollBehavior: 'contain',
