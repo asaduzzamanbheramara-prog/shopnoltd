@@ -14,6 +14,11 @@ def _async_database_url(raw_url: str):
         raise ValueError(
             "DATABASE_URL must use PostgreSQL; the API service requires asyncpg"
         )
+
+    # Neon/libpq connection strings may include channel_binding=require.
+    # asyncpg does not accept that libpq-only keyword, so remove it before
+    # SQLAlchemy passes the remaining query parameters to asyncpg.connect().
+    url = url.difference_update_query(["channel_binding"])
     return url
 
 
