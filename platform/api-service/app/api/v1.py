@@ -535,7 +535,7 @@ async def remove_post_reaction(post_id: str, reaction: str, creds: HTTPAuthoriza
 
 
 @router.get("/notifications")
-async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", f"{service_url("notification")}/api/v1/notifications/me", creds.credentials)
+async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", f"{service_url('notification')}/api/v1/notifications/me", creds.credentials)
 
 
 @router.post("/billing/checkout")
