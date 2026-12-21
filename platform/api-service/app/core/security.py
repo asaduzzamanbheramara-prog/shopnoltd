@@ -48,7 +48,8 @@ async def verify_token(token: str) -> dict:
             token,
             key,
             algorithms=[key["alg"]],
-            # Validate the signature and issuer here; the audience policy below is\n            # checked explicitly because this JWT wrapper accepts only a single audience string.\n            audience=None,
+            # Validate the signature and issuer here; enforce accepted audiences below.
+            audience=None,
             issuer=settings.keycloak_issuer,
             options={"verify_aud": False, "verify_iss": True},
         )
