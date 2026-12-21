@@ -1,0 +1,124 @@
+{
+  "realm": "shopnoltd",
+  "enabled": true,
+  "displayName": "Shopnoltd",
+  "registrationAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "rememberMe": true,
+  "verifyEmail": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "platform_admin",
+        "description": "Full access across all tenants — Shopnoltd staff only."
+      },
+      {
+        "name": "tenant_owner",
+        "description": "Manages one tenant: its customers, theme, texts, plugins."
+      },
+      {
+        "name": "customer",
+        "description": "End customer — can self-service their own profile only."
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "shopnoltd-web",
+      "name": "Shopnoltd Web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "https://shopnoltd.dpdns.org/callback",
+        "https://shopnoltd.dpdns.org/*",
+        "https://web-portal.shopnoltd.dpdns.org/callback",
+        "https://web-portal.shopnoltd.dpdns.org/*",
+        "https://devices.shopnoltd.dpdns.org/",
+        "https://devices.shopnoltd.dpdns.org/callback",
+        "https://device.shopnoltd.dpdns.org/",
+        "https://device.shopnoltd.dpdns.org/callback",
+        "https://android.shopnoltd.dpdns.org/",
+        "https://android.shopnoltd.dpdns.org/callback",
+        "https://shopnoltd.dpdns.org/android-cloud/callback",
+        "https://admin-portal.shopnoltd.dpdns.org/callback",
+        "https://files.shopnoltd.dpdns.org/callback",
+        "https://mail-api.shopnoltd.dpdns.org/docs/oauth2-redirect",
+        "http://localhost:5173/callback",
+        "https://fix-connections-overview-res.shopnoltd-web-portal.pages.dev/callback",
+        "https://fix-cloudflare-pages-preview.shopnoltd-web-portal.pages.dev/callback",
+        "https://5327e148.shopnoltd-web-portal.pages.dev/callback",
+        "https://42edaa09.shopnoltd-web-portal.pages.dev/callback",
+        "https://cloudflare-pages-preview-202.shopnoltd-web-portal.pages.dev/callback",
+        "shopnoltdcollect://oauth/callback"
+      ],
+      "webOrigins": [
+        "https://shopnoltd.dpdns.org",
+        "https://web-portal.shopnoltd.dpdns.org",
+        "https://devices.shopnoltd.dpdns.org",
+        "https://device.shopnoltd.dpdns.org",
+        "https://android.shopnoltd.dpdns.org",
+        "https://shopnoltd.dpdns.org/android-cloud",
+        "https://admin-portal.shopnoltd.dpdns.org",
+        "https://files.shopnoltd.dpdns.org",
+        "https://mail-api.shopnoltd.dpdns.org/docs/oauth2-redirect",
+        "http://localhost:5173",
+        "https://fix-connections-overview-res.shopnoltd-web-portal.pages.dev",
+        "https://fix-cloudflare-pages-preview.shopnoltd-web-portal.pages.dev",
+        "https://5327e148.shopnoltd-web-portal.pages.dev",
+        "https://42edaa09.shopnoltd-web-portal.pages.dev",
+        "https://cloudflare-pages-preview-202.shopnoltd-web-portal.pages.dev"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://shopnoltd.dpdns.org/*"
+      }
+    },
+    {
+      "clientId": "web-portal",
+      "name": "Shopnoltd Web Portal",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "https://web-portal.shopnoltd.dpdns.org/*",
+        "https://web-portal.shopnoltd.dpdns.org/callback",
+        "https://shopnoltd.dpdns.org/*",
+        "https://shopnoltd.dpdns.org/callback",
+        "https://billing.shopnoltd.dpdns.org/*",
+        "https://billing.shopnoltd.dpdns.org/callback",
+        "https://payment.shopnoltd.dpdns.org/*",
+        "https://payment.shopnoltd.dpdns.org/callback",
+        "https://exchange.shopnoltd.dpdns.org/*",
+        "https://exchange.shopnoltd.dpdns.org/callback",
+        "https://admin.shopnoltd.dpdns.org/*",
+        "https://admin.shopnoltd.dpdns.org/callback",
+        "https://support.shopnoltd.dpdns.org/*",
+        "https://support.shopnoltd.dpdns.org/callback"
+      ],
+      "webOrigins": [
+        "https://shopnoltd.dpdns.org",
+        "https://web-portal.shopnoltd.dpdns.org",
+        "https://billing.shopnoltd.dpdns.org",
+        "https://payment.shopnoltd.dpdns.org",
+        "https://exchange.shopnoltd.dpdns.org",
+        "https://admin.shopnoltd.dpdns.org",
+        "https://support.shopnoltd.dpdns.org"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://web-portal.shopnoltd.dpdns.org/*"
+      }
+    }
+  ]
+}
