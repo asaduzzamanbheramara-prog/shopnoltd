@@ -192,11 +192,12 @@ function countryFromTimezone(zone) {
   }
   return byCity[city] || null
 }
-// Start with a predictable US baseline; same-origin IP country detection then
-// selects the visitor's local country/currency unless they saved a preference.
+// Shopnoltd's platform-wide baseline is always United States / USD / English
+// / Eastern Time. Visitor-specific region detection may personalize that
+// visitor's saved preferences after load; it must never redefine platform defaults.
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
   country: 'US',
-  timezone: browserTimezone(),
+  timezone: 'America/New_York',
   currency: 'USD',
   locale: 'en-US',
 })
