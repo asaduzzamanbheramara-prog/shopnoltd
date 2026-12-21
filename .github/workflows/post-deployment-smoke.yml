@@ -1,4 +1,5 @@
 name: Post-deployment smoke
+# Re-run the read-only public endpoint matrix after production tunnel-origin repairs.
 
 on:
   workflow_run:
