@@ -1,9 +1,10 @@
 """Resolve service endpoints for the current runtime.
 
-Cloud deployments must use explicit public service URLs. Kubernetes DNS is
-used only when the process is actually running inside Kubernetes.
+Cloud deployments must use explicit service URLs. Kubernetes DNS is used only
+when the process is actually running inside Kubernetes.
 """
 import os
+from urllib.parse import urlsplit
 
 
 DEFAULTS = {
@@ -49,12 +50,30 @@ def _cloud_runtime_enabled() -> bool:
     return (os.getenv("CLOUD_RUNTIME") or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _normalize_endpoint(value: str) -> str:
+    """Make a configured host URL-safe without changing explicit schemes.
+
+    Internal Kubernetes service names use HTTP. Other scheme-less service hosts
+    use HTTPS. Unsupported schemes and malformed host strings fail closed.
+    """
+    value = value.strip().rstrip("/")
+    if not value:
+        return ""
+    if "://" not in value:
+        scheme = "http" if ".svc.cluster.local" in value or value.endswith(".svc") else "https"
+        value = f"{scheme}://{value}"
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
+        return ""
+    return value
+
+
 def service_url(name: str) -> str:
-    """Return configured cloud URL or in-cluster default; never guess a cloud URL."""
+    """Return a normalized configured URL or a safe in-cluster default."""
     for key in ENV_KEYS.get(name, ()):
-        value = (os.getenv(key) or "").strip().rstrip("/")
+        value = (os.getenv(key) or "").strip()
         if value:
-            return value
+            return _normalize_endpoint(value)
     # Some managed container platforms expose Kubernetes service variables even
     # though the app is not attached to the user's Kubernetes service network.
     # CLOUD_RUNTIME is authoritative: never send cloud traffic to PC-1/K3s DNS.
