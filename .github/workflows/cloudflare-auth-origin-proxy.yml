@@ -29,9 +29,7 @@ jobs:
         run: |
           set +x
           response_file="$(mktemp)"
-          http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \\
-            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
-            https://api.cloudflare.com/client/v4/user/tokens/verify)"
+          http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/user/tokens/verify")"
           token_success="$(jq -r '.success // false' "$response_file")"
           token_status="$(jq -r '.result.status // "unknown"' "$response_file")"
           error_codes="$(jq -r '[.errors[]?.code] | join(",")' "$response_file")"
