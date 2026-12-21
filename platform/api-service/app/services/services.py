@@ -1,31 +1,24 @@
-"""Upstream service health checker."""
-
+"""Runtime-aware upstream service health checker."""
 import asyncio
-
 import httpx
+from app.core.service_urls import service_url
 
-SERVICES = {
-    "auth": "http://oauth-service.shopno-identity.svc.cluster.local:80",
-    "payment": "http://payment-service.shopno-payments.svc.cluster.local:80",
-    "billing": "http://billing-engine.shopno-payments.svc.cluster.local:80",
-    "exchange": "http://exchange-service.shopno-payments.svc.cluster.local:80",
-    "social": "http://social-service.shopno-platform.svc.cluster.local:80",
-    "messaging": "http://messaging-service.shopno-platform.svc.cluster.local:80",
-    "notification": "http://notification-service.shopno-platform.svc.cluster.local:80",
-    "storage": "http://storage-service.shopno-platform.svc.cluster.local:80",
-    "ai": "http://ai-platform.shopno-platform.svc.cluster.local:80",
-    "analytics": "http://analytics-service.shopno-platform.svc.cluster.local:80",
-}
+SERVICE_NAMES = ("auth", "payment", "billing", "exchange", "social", "messaging", "notification", "storage", "ai", "analytics")
 
 
 async def health() -> dict:
-    async def check(name, url):
+    async def check(name: str):
+        url = service_url(name)
+        if not url:
+            return name, "not_configured"
         try:
-            async with httpx.AsyncClient(timeout=3) as c:
-                r = await c.get(f"{url}/healthz")
-            return name, "ok" if r.status_code == 200 else f"down:{r.status_code}"
-        except Exception as e:
-            return name, f"down:{e.__class__.__name__}"
+            async with httpx.AsyncClient(timeout=3) as client:
+                response = await client.get(f"{url}/healthz")
+            return name, "ok" if response.status_code == 200 else f"down:{response.status_code}"
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout):
+            return name, "down:unreachable"
+        except httpx.HTTPError:
+            return name, "down:http_error"
 
-    results = await asyncio.gather(*[check(n, u) for n, u in SERVICES.items()])
-    return {n: s for n, s in results}
+    results = await asyncio.gather(*(check(name) for name in SERVICE_NAMES))
+    return dict(results)
