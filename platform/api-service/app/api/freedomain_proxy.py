@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.service_urls import service_url
 
 router = APIRouter()
 bearer = HTTPBearer()
-FREE_DOMAIN = "http://freedomain-service.shopno-platform.svc.cluster.local:80"
+FREE_DOMAIN = service_url("free_domain")
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -20,6 +21,8 @@ async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
 
 
 async def proxy(request: Request, path: str, raw_token: str | None = None):
+    if not FREE_DOMAIN:
+        raise HTTPException(503, "Free-domain service is not configured for this cloud runtime")
     headers = {"Accept": "application/json"}
     if raw_token:
         headers["Authorization"] = f"Bearer {raw_token}"
