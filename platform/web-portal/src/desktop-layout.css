@@ -1,0 +1,85 @@
+/* Shopnoltd responsive shell: keep navigation and ad placements in document flow. */
+:root { color-scheme: light; }
+html, body, #root { min-height: 100%; }
+body { margin: 0; overflow-x: clip; }
+#root { width: 100%; min-width: 0; }
+nav[aria-label="Main navigation"] {
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  align-items: center !important;
+  gap: clamp(14px, 2vw, 28px) !important;
+  min-height: 76px;
+  padding: 12px clamp(18px, 3vw, 40px) !important;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, .10);
+}
+nav[aria-label="Main navigation"] > div:first-child {
+  flex: 0 0 auto;
+  gap: 14px !important;
+}
+nav[aria-label="Main navigation"] > div:nth-child(2) {
+  flex: 1 1 0;
+  width: 0 !important;
+  min-width: 0;
+  display: flex !important;
+  flex-flow: row wrap !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  align-content: center;
+  gap: 4px clamp(10px, 1.15vw, 18px) !important;
+  overflow: visible !important;
+}
+nav[aria-label="Main navigation"] > div:nth-child(2) > a,
+nav[aria-label="Main navigation"] > div:nth-child(2) > button {
+  flex: 0 0 auto;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  line-height: 1.35;
+}
+nav[aria-label="Main navigation"] > div:nth-child(2) > a {
+  padding: 7px 2px !important;
+}
+main {
+  min-width: 0;
+}
+[aria-label^="Advertisement"],
+[aria-label="Native advertisement"],
+[aria-label="Additional advertisements"] {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  box-sizing: border-box !important;
+  max-width: min(100%, 760px) !important;
+  width: 100% !important;
+  margin: 24px auto !important;
+  overflow: hidden;
+}
+[aria-label^="Advertisement"] iframe,
+[aria-label="Native advertisement"] iframe,
+[aria-label="Additional advertisements"] iframe {
+  max-width: 100% !important;
+}
+@media (min-width: 761px) {
+  nav[aria-label="Main navigation"] { min-height: 84px; }
+}
+@media (min-width: 761px) and (max-width: 1120px) {
+  nav[aria-label="Main navigation"] { align-items: flex-start !important; }
+  nav[aria-label="Main navigation"] > div:nth-child(2) { justify-content: flex-start !important; }
+}
+@media (max-width: 760px) {
+  nav[aria-label="Main navigation"] {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    min-height: 0;
+    padding: 10px 14px !important;
+  }
+  nav[aria-label="Main navigation"] > div:first-child { width: 100%; }
+  nav[aria-label="Main navigation"] > div:nth-child(2) {
+    flex: initial;
+    width: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 2px !important;
+  }
+}
