@@ -70,7 +70,15 @@ jobs:
                       raw = res.read()
                       return res.status, json.loads(raw) if raw else None
               except urllib.error.HTTPError as exc:
-                  return exc.code, None
+                  # Keep diagnostics useful without exposing OAuth response bodies or descriptions.
+                  try:
+                      raw_error = exc.read()
+                      parsed = json.loads(raw_error) if raw_error else {}
+                      error_code = parsed.get("error") if isinstance(parsed, dict) else None
+                  except Exception:
+                      error_code = None
+                  safe_codes = {"invalid_grant", "invalid_client", "unauthorized_client", "access_denied"}
+                  return exc.code, {"_safe_error": error_code if error_code in safe_codes else "unclassified"}
 
           discovery = urllib.request.urlopen(base + "/realms/" + realm + "/.well-known/openid-configuration", timeout=20)
           if discovery.status != 200:
@@ -82,7 +90,18 @@ jobs:
               form=True,
           )
           if code != 200 or not token_data or not token_data.get("access_token"):
-              raise SystemExit("Keycloak admin authentication failed; no provider settings were changed.")
+              safe_error = token_data.get("_safe_error", "unclassified") if isinstance(token_data, dict) else "unclassified"
+              hints = {
+                  "invalid_grant": "The admin username/password was rejected, or the account is disabled.",
+                  "invalid_client": "The admin-cli client authentication was rejected; inspect Keycloak client configuration.",
+                  "unauthorized_client": "The admin-cli client is not permitted to use this grant.",
+                  "access_denied": "Keycloak denied the admin authentication request.",
+                  "unclassified": "Inspect Keycloak authentication logs for the matching request; response details are intentionally suppressed."
+              }
+              raise SystemExit(
+                  f"Keycloak admin authentication failed (HTTP {code}; OAuth error: {safe_error}). "
+                  f"{hints[safe_error]} No provider settings were changed."
+              )
           token = token_data["access_token"]
 
           permission_status, _ = request(
