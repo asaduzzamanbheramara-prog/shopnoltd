@@ -10,12 +10,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.service_urls import service_url
 
 router = APIRouter()
 bearer = HTTPBearer()
-PAYMENT = "http://payment-service.shopno-payments.svc.cluster.local:80"
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
-OAUTH = "http://oauth-service.shopno-identity.svc.cluster.local:80"
+PAYMENT = service_url("payment")
+SOCIAL = service_url("social")
+OAUTH = service_url("auth")
 
 
 async def current_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -33,6 +34,8 @@ async def current_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -
 
 
 async def proxy(request: Request, base: str, path: str, token: str, *, content: bytes | None = None):
+    if not base:
+        raise HTTPException(status_code=503, detail="Admin upstream service is not configured for this cloud runtime")
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
