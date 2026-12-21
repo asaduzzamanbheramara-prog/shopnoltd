@@ -14,16 +14,16 @@ from app.core.connections_overview import build_connections_overview
 
 router = APIRouter()
 bearer = HTTPBearer()
-SOCIAL = "http://social-service.shopno-platform.svc.cluster.local:80"
+SOCIAL = os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/")
 AUTOMATION_TOKEN = os.getenv("SHOPNOLTD_INTERNAL_AUTOMATION_TOKEN", "")
 N8N_ACTION_TOKEN = os.getenv("SHOPNOLTD_N8N_ACTION_TOKEN", "")
 N8N_BLOG_DRAFT_TOKEN = os.getenv("SHOPNOLTD_N8N_BLOG_DRAFT_TOKEN", "")
-MESSAGING = "http://messaging-service.shopno-platform.svc.cluster.local:80"
-MEET = "http://meet-service.shopno-platform.svc.cluster.local:80"
-LIVE = "http://live-service.shopno-platform.svc.cluster.local:80"
-EXCHANGE = "http://exchange-service.shopno-payments.svc.cluster.local:80"
-PAYMENT = "http://payment-service.shopno-payments.svc.cluster.local:80"
-OAUTH = "http://oauth-service.shopno-identity.svc.cluster.local:80"
+MESSAGING = os.getenv("MESSAGING_SERVICE_URL", "http://messaging-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+MEET = os.getenv("MEET_SERVICE_URL", "http://meet-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+LIVE = os.getenv("LIVE_SERVICE_URL", "http://live-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+EXCHANGE = os.getenv("EXCHANGE_SERVICE_URL", "http://exchange-service.shopno-payments.svc.cluster.local:80").rstrip("/")
+PAYMENT = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
+OAUTH = os.getenv("OAUTH_SERVICE_URL", "http://oauth-service.shopno-identity.svc.cluster.local:80").rstrip("/")
 
 
 async def omnichannel_user_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -530,7 +530,7 @@ async def remove_post_reaction(post_id: str, reaction: str, creds: HTTPAuthoriza
 
 
 @router.get("/notifications")
-async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", "http://notification-service.shopno-platform.svc.cluster.local:80/api/v1/notifications/me", creds.credentials)
+async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", f"{os.getenv('NOTIFICATION_SERVICE_URL', 'http://notification-service.shopno-platform.svc.cluster.local:80').rstrip('/')}/api/v1/notifications/me", creds.credentials)
 
 
 @router.post("/billing/checkout")
