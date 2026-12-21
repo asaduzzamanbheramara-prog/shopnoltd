@@ -114,7 +114,29 @@ async def verify_token(token: str) -> dict:
         key = next((k for k in (await _jwks(True))["keys"] if k["kid"] == header["kid"]), None)
     if key is None:
         raise JWTError("signing key not found")
-    claims = jwt.decode(token, key, algorithms=[key["alg"]], audience=AUDIENCE, issuer=ISSUER)
+    # Validate signature, issuer and expiry first. Keycloak access tokens can carry
+    # multiple audiences, including "account" for first-party portal clients.
+    # Enforce the audience allow-list explicitly after signature validation.
+    claims = jwt.decode(
+        token,
+        key,
+        algorithms=[key["alg"]],
+        audience=None,
+        issuer=ISSUER,
+        options={"verify_aud": False},
+    )
+    raw_aud = claims.get("aud", [])
+    if isinstance(raw_aud, str):
+        token_audiences = {raw_aud}
+    elif isinstance(raw_aud, list) and all(isinstance(item, str) for item in raw_aud):
+        token_audiences = set(raw_aud)
+    else:
+        raise JWTError("malformed token audience")
+    if AUDIENCE not in token_audiences and not (
+        "account" in token_audiences
+        and claims.get("azp") in {"shopnoltd-web", "web-portal"}
+    ):
+        raise JWTError("token is not intended for Shopno Agent")
     # Match api-service realm-role handling without trusting client roles.
     roles = set(claims.get("roles", []) or [])
     roles.update((claims.get("realm_access") or {}).get("roles", []) or [])
