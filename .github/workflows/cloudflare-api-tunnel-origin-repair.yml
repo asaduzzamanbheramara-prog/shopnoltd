@@ -1,0 +1,115 @@
+name: Repair Cloudflare API tunnel origin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cloudflare-api-tunnel-origin-repair.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-cloudflare-api-tunnel-origin
+  cancel-in-progress: false
+
+jobs:
+  repair-api-route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "b91594fd560c58a09c43fdcb70752971"
+      CLOUDFLARE_TUNNEL_ID: "5d6e037a-7c09-4788-8532-11dba5fc1a72"
+      API_HOST: "api.shopnoltd.dpdns.org"
+      API_ORIGIN: "https://shopnoltd-unified-api-akda.onrender.com"
+    steps:
+      - name: Validate token, tunnel and healthy Render origin
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is missing; no tunnel changes made."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          api="https://api.cloudflare.com/client/v4"
+          headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+          verify="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/user/tokens/verify")"
+          jq -e '.success == true and .result.status == "active"' <<<"$verify" >/dev/null
+          tunnel="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$api/accounts/$CLOUDFLARE_ACCOUNT_ID/cfd_tunnel/$CLOUDFLARE_TUNNEL_ID")"
+          jq -e --arg id "$CLOUDFLARE_TUNNEL_ID" '.success == true and .result.id == $id and .result.status == "healthy"' <<<"$tunnel" >/dev/null
+          code="$(curl --silent --show-error --max-time 20 -o /tmp/shopnoltd-origin-health.json -w '%{http_code}' "$API_ORIGIN/healthz")"
+          test "$code" = "200"
+          jq -e '.status == "ok"' /tmp/shopnoltd-origin-health.json >/dev/null
+          echo "PASS: Cloudflare token active, tunnel healthy, Render API origin healthy."
+
+      - name: Add API origin route while preserving every existing tunnel route
+        id: apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          api="https://api.cloudflare.com/client/v4"
+          headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+          endpoint="$api/accounts/$CLOUDFLARE_ACCOUNT_ID/cfd_tunnel/$CLOUDFLARE_TUNNEL_ID/configurations"
+          before="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$endpoint")"
+          jq -e '.success == true and (.result.config.ingress | type == "array" and length > 0)' <<<"$before" >/dev/null
+          original_config="$(jq -c '.result.config' <<<"$before")"
+          # Remove only stale entries for this exact hostname, then insert the
+          # healthy Render origin immediately before the terminal 404 fallback.
+          body="$(jq -c --arg host "$API_HOST" --arg origin "$API_ORIGIN" '
+            .result.config as $cfg
+            | ($cfg.ingress // []) | map(select(.hostname != $host)) as $routes
+            | {config: ($cfg | .ingress = (
+                if (($routes[-1].service // "") == "http_status:404") then
+                  ($routes[0:-1] + [{
+                    hostname: $host,
+                    service: $origin,
+                    originRequest: {
+                      httpHostHeader: "shopnoltd-unified-api-akda.onrender.com",
+                      originServerName: "shopnoltd-unified-api-akda.onrender.com",
+                      noTLSVerify: false
+                    }
+                  }] + [$routes[-1]])
+                else
+                  ($routes + [{
+                    hostname: $host,
+                    service: $origin,
+                    originRequest: {
+                      httpHostHeader: "shopnoltd-unified-api-akda.onrender.com",
+                      originServerName: "shopnoltd-unified-api-akda.onrender.com",
+                      noTLSVerify: false
+                    }
+                  }])
+                end
+              ))}
+          ' <<<"$before")"
+          updated="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PUT "$endpoint" --data "$body")"
+          jq -e '.success == true' <<<"$updated" >/dev/null
+          verified="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$endpoint")"
+          jq -e --arg host "$API_HOST" --arg origin "$API_ORIGIN" '
+            [.result.config.ingress[] | select(.hostname == $host and .service == $origin)] | length == 1
+          ' <<<"$verified" >/dev/null
+          echo "Tunnel route updated and read-back verified; all unrelated ingress rules preserved."
+
+          # Test through Cloudflare's public hostname. If propagation or the
+          # origin check fails, restore the exact previous remote config.
+          ok=0
+          for attempt in $(seq 1 12); do
+            code="$(curl --silent --show-error --max-time 12 -o /tmp/shopnoltd-public-api-health.json -w '%{http_code}' "https://$API_HOST/healthz" || true)"
+            if [ "$code" = "200" ] && jq -e '.status == "ok"' /tmp/shopnoltd-public-api-health.json >/dev/null 2>&1; then
+              ok=1
+              echo "PASS: https://$API_HOST/healthz returned HTTP 200 with status=ok (attempt $attempt)."
+              break
+            fi
+            echo "WAIT: public API health returned HTTP ${code:-none} (attempt $attempt/12)."
+            sleep 5
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::Public API did not become healthy; restoring the exact previous Cloudflare tunnel configuration."
+            rollback="$(jq -cn --argjson config "$original_config" '{config:$config}')"
+            restored="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PUT "$endpoint" --data "$rollback")"
+            jq -e '.success == true' <<<"$restored" >/dev/null
+            echo "Rollback submitted successfully; no unrelated tunnel routes were changed."
+            exit 1
+          fi
