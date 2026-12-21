@@ -57,12 +57,43 @@ jobs:
           original_config="$(jq -c '.result.config' <<<"$before")"
           # Remove only stale entries for this exact hostname, then insert the
           # healthy Render origin immediately before the terminal 404 fallback.
-          body="$(jq -c --arg host "$API_HOST" --arg origin "$API_ORIGIN" '
+          ingress="http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
+          messaging_path="^/api/v1/(conversations|messages)(/.*)?$"
+          meet_path="^/api/v1/meet(/.*)?$"
+          live_path="^/api/v1/live(/.*)?$"
+          body="$(jq -c --arg host "$API_HOST" --arg origin "$API_ORIGIN" --arg ingress "$ingress" \
+            --arg messaging_path "$messaging_path" --arg meet_path "$meet_path" --arg live_path "$live_path" '
             .result.config as $cfg
-            | ($cfg.ingress // []) | map(select(.hostname != $host)) as $routes
+            | ($cfg.ingress // [])
+            | map(select(
+                .hostname != $host or
+                ((.path // "") != "" and
+                 (.path // "") != $messaging_path and
+                 (.path // "") != $meet_path and
+                 (.path // "") != $live_path)
+              )) as $routes
             | {config: ($cfg | .ingress = (
-                if (($routes[-1].service // "") == "http_status:404") then
-                  ($routes[0:-1] + [{
+                (if (($routes[-1].service // "") == "http_status:404") then $routes[0:-1] else $routes end)
+                + [
+                  {
+                    hostname: $host,
+                    path: $messaging_path,
+                    service: $ingress,
+                    originRequest: {httpHostHeader: $host}
+                  },
+                  {
+                    hostname: $host,
+                    path: $meet_path,
+                    service: $ingress,
+                    originRequest: {httpHostHeader: $host}
+                  },
+                  {
+                    hostname: $host,
+                    path: $live_path,
+                    service: $ingress,
+                    originRequest: {httpHostHeader: $host}
+                  },
+                  {
                     hostname: $host,
                     service: $origin,
                     originRequest: {
@@ -70,18 +101,9 @@ jobs:
                       originServerName: "shopnoltd-unified-api-akda.onrender.com",
                       noTLSVerify: false
                     }
-                  }] + [$routes[-1]])
-                else
-                  ($routes + [{
-                    hostname: $host,
-                    service: $origin,
-                    originRequest: {
-                      httpHostHeader: "shopnoltd-unified-api-akda.onrender.com",
-                      originServerName: "shopnoltd-unified-api-akda.onrender.com",
-                      noTLSVerify: false
-                    }
-                  }])
-                end
+                  }
+                ]
+                + (if (($routes[-1].service // "") == "http_status:404") then [$routes[-1]] else [] end)
               ))}
           ' <<<"$before")"
           updated="$(curl --fail-with-body --silent --show-error "${headers[@]}" -X PUT "$endpoint" --data "$body")"
