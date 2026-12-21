@@ -9,6 +9,10 @@ RUN /opt/keycloak/bin/kc.sh build
 FROM quay.io/keycloak/keycloak:26.7.1
 
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
+# Render builds from platform/keycloak, so keep the declarative realm export
+# inside this build context and import it on first startup. Keycloak's import
+# is non-destructive for an already-existing realm.
+COPY realm-shopnoltd.json /opt/keycloak/data/import/realm-shopnoltd.json
 
 ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
-CMD ["start","--optimized"]
+CMD ["start","--optimized","--import-realm"]
