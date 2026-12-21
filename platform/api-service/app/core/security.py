@@ -48,9 +48,9 @@ async def verify_token(token: str) -> dict:
             token,
             key,
             algorithms=[key["alg"]],
-            audience=[settings.keycloak_audience, "account"],
+            # Validate the signature and issuer here; the audience policy below is\n            # checked explicitly because this JWT wrapper accepts only a single audience string.\n            audience=None,
             issuer=settings.keycloak_issuer,
-            options={"verify_aud": True, "verify_iss": True},
+            options={"verify_aud": False, "verify_iss": True},
         )
         # Browser-issued Shopnoltd access tokens currently carry Keycloak's
         # built-in "account" audience. Accept that audience only when the
