@@ -1,4 +1,5 @@
 name: K3s ingress and tunnel read-only audit
+# Read-only diagnostics; this workflow never applies or deletes cluster resources.
 
 on:
   push:
