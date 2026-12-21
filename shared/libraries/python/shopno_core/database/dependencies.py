@@ -11,8 +11,8 @@ log = logging.getLogger(__name__)
 def _safe_error_detail(exc: Exception) -> str:
     """Keep actionable driver errors while removing credentials/connection URLs."""
     detail = str(exc)
-    detail = re.sub(r"(?i)(postgres(?:ql)?(?:\\+asyncpg)?://)[^\\s\"']+", r"\\1[redacted]", detail)
-    detail = re.sub(r"(?i)(password|passwd|pwd)=([^&\\s]+)", r"\\1=[redacted]", detail)
+    detail = re.sub(r"(?i)(postgres(?:ql)?(?:\+asyncpg)?://)[^\s\"']+", r"\1[redacted]", detail)
+    detail = re.sub(r"(?i)(password|passwd|pwd)=([^&\s]+)", r"\1=[redacted]", detail)
     return detail[:240]
 
 
@@ -25,15 +25,12 @@ async def wait_for_dependencies(
     initial_delay: float = 1.0,
     max_delay: float = 10.0,
 ) -> None:
-    """Wait for PostgreSQL and Redis, logging which dependency is unavailable.
-
-    Exception messages are deliberately omitted from retry logs to avoid
-    exposing connection strings or credentials.
-    """
+    """Wait for PostgreSQL and Redis, logging which dependency is unavailable."""
     delay = initial_delay
     for attempt in range(1, max_attempts + 1):
         failed_dependency = None
         error_type = None
+        error_detail = None
         try:
             await database_check()
         except Exception as exc:
