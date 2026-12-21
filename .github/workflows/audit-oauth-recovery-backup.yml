@@ -22,6 +22,17 @@ jobs:
       - name: Checkout Shopnoltd source
         uses: actions/checkout@v4
 
+      - name: Validate private backup access without exposing credentials
+        shell: bash
+        env:
+          BACKUP_REPOSITORY: ${{ secrets.BACKUP_REPOSITORY }}
+          BACKUP_REPOSITORY_TOKEN: ${{ secrets.BACKUP_REPOSITORY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${BACKUP_REPOSITORY:-}" || { echo "::error::BACKUP_REPOSITORY Actions secret is empty or unavailable to this workflow"; exit 1; }
+          test -n "${BACKUP_REPOSITORY_TOKEN:-}" || { echo "::error::BACKUP_REPOSITORY_TOKEN Actions secret is empty or unavailable to this workflow"; exit 1; }
+          echo "Private backup repository and access token are present (values withheld)."
+
       - name: Checkout private disaster-recovery repository
         uses: actions/checkout@v4
         with:
