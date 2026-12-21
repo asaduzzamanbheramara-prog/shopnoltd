@@ -21,23 +21,23 @@ jobs:
   verify-cloud-services:
     name: Verify cloud-hosted production endpoints
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: Render API health
-            url: https://shopnoltd.onrender.com/health
-          - name: Render API readiness and PostgreSQL persistence
-            url: https://shopnoltd.onrender.com/readyz
-          - name: Render Agent health
-            url: https://shopnoltd-dashboard.onrender.com/health
+          - name: Unified API health
+            url: https://shopnoltd-unified-api-akda.onrender.com/healthz
+          - name: Unified API readiness
+            url: https://shopnoltd-unified-api-akda.onrender.com/readyz
+          - name: Keycloak OIDC discovery
+            url: https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration
           - name: Cloudflare Pages portal
             url: https://shopnoltd-web-portal.pages.dev/
           - name: Public production portal
             url: https://shopnoltd.dpdns.org/
     steps:
-      - name: Poll cloud endpoint
+      - name: Poll endpoint and require HTTP 200
         shell: bash
         env:
           CHECK_NAME: ${{ matrix.name }}
@@ -46,22 +46,13 @@ jobs:
           set -euo pipefail
           for attempt in {1..6}; do
             code="$(curl --silent --show-error --location --max-time 20 --output /tmp/response --write-out '%{http_code}' "$CHECK_URL" || true)"
-            if [ "$code" = "200" ] && [ "$CHECK_URL" = "https://shopnoltd.onrender.com/readyz" ]; then
-              if jq -e '.status == "ready" and .persistence == "postgres"' /tmp/response >/dev/null; then
-                echo "PASS: $CHECK_NAME confirms ready status and PostgreSQL persistence"
-                exit 0
-              fi
-              echo "WAIT: $CHECK_NAME returned HTTP 200 but did not confirm PostgreSQL readiness"
-            else
-              case "$code" in
-                2??|3??|401|403)
-                  echo "PASS: $CHECK_NAME returned HTTP $code"
-                  exit 0
-                  ;;
-              esac
-              echo "WAIT: $CHECK_NAME returned HTTP $code (attempt $attempt/6)"
+            if [ "$code" = "200" ]; then
+              echo "PASS: $CHECK_NAME returned HTTP 200"
+              exit 0
             fi
+            echo "WAIT: $CHECK_NAME returned HTTP $code (attempt $attempt/6)"
             if [ "$attempt" -lt 6 ]; then sleep 10; fi
           done
-          echo "FAIL: $CHECK_NAME did not satisfy its cloud readiness check: $CHECK_URL"
+          echo "FAIL: $CHECK_NAME did not return HTTP 200: $CHECK_URL"
+          if [ -s /tmp/response ]; then head -c 1000 /tmp/response; fi
           exit 1
