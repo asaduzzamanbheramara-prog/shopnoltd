@@ -105,14 +105,37 @@ async def public_call(method: str, url: str, **kw):
     return r.json() if r.text else None
 
 
+def _verified_profile(claims: dict) -> dict:
+    """Return the signed-in identity from verified OIDC claims.
+
+    The cloud API has no separately deployed OAuth profile service yet, so
+    identity bootstrap must not depend on an empty OAUTH_SERVICE_URL.
+    This deliberately returns only claims signed by the configured issuer;
+    it does not fabricate database-backed profile or financial data.
+    """
+    raw_roles = set(claims.get("roles", []) or [])
+    raw_roles.update((claims.get("realm_access") or {}).get("roles", []) or [])
+    raw_roles.update((claims.get("realm_roles") or []))
+    return {
+        "id": claims.get("sub"),
+        "sub": claims.get("sub"),
+        "email": claims.get("email"),
+        "username": claims.get("preferred_username"),
+        "name": claims.get("name"),
+        "tenant_id": claims.get("tenant_id") or claims.get("tenantId") or "default",
+        "roles": sorted(raw_roles),
+        "email_verified": bool(claims.get("email_verified", False)),
+    }
+
+
 @router.get("/me")
 async def me(creds: HTTPAuthorizationCredentials = Depends(bearer)):
-    return await call("GET", f"{OAUTH}/api/v1/users/me", creds.credentials)
+    return _verified_profile(await verify_token(creds.credentials))
 
 
 @router.get("/users/me")
 async def users_me(creds: HTTPAuthorizationCredentials = Depends(bearer)):
-    return await call("GET", f"{OAUTH}/api/v1/users/me", creds.credentials)
+    return _verified_profile(await verify_token(creds.credentials))
 
 
 @router.get("/wallets")
