@@ -10,12 +10,11 @@ export const FINANCIAL_API_URL =
   'https://shopnoltd-unified-api-akda.onrender.com'
 
 const TOKEN_EXPIRY_BUFFER_SECONDS = 60
-const API_FALLBACK_URL = 'https://shopnoltd.onrender.com'
-const API_ORIGINS = [...new Set([FINANCIAL_API_URL, API_FALLBACK_URL].map((url) => url.replace(/\/+$/, '')))]
+const API_ORIGINS = [FINANCIAL_API_URL.replace(/\/+$/, '')]
 
-// A transient DNS, TLS, or edge-to-origin failure must not blank the signed-in
-// dashboard. Retry once through the alternate first-party API hostname; HTTP
-// application errors (401/403/4xx) are returned unchanged for normal handling.
+// Keep all authenticated financial traffic on the same Unified API origin as
+// the rest of the platform. Do not silently fall back to the legacy API, which
+// has a different route/auth contract.
 async function fetchApi(path, options) {
   let lastNetworkError
 
