@@ -37,8 +37,15 @@ data:
           httpHostHeader: shopnoltd.onrender.com
           originServerName: shopnoltd.onrender.com
           noTLSVerify: false
+      # Route public authentication directly to the cloud Keycloak service.
+      # This removes the dependency on the PC-1 Kubernetes ingress once a tunnel
+      # connector is online. Keep Host and TLS SNI aligned with the Render origin.
       - hostname: auth.shopnoltd.dpdns.org
-        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
+        service: https://shopnoltd-keycloak-cloud.onrender.com
+        originRequest:
+          httpHostHeader: shopnoltd-keycloak-cloud.onrender.com
+          originServerName: shopnoltd-keycloak-cloud.onrender.com
+          noTLSVerify: false
       - hostname: billing.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: chat.shopnoltd.dpdns.org
