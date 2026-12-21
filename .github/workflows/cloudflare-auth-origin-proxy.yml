@@ -23,6 +23,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Verify Cloudflare API token (safe diagnostic)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set +x
+          response_file="$(mktemp)"
+          http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \\
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+            https://api.cloudflare.com/client/v4/user/tokens/verify)"
+          token_success="$(jq -r '.success // false' "$response_file")"
+          token_status="$(jq -r '.result.status // "unknown"' "$response_file")"
+          error_codes="$(jq -r '[.errors[]?.code] | join(",")' "$response_file")"
+          echo "Cloudflare token verification HTTP: $http_code"
+          echo "Cloudflare token verification success: $token_success"
+          echo "Cloudflare token status: $token_status"
+          echo "Cloudflare API error codes: ${error_codes:-none}"
+          rm -f "$response_file"
+          test "$http_code" = "200" && test "$token_success" = "true" && test "$token_status" = "active"
+
       - name: Deploy auth proxy to Cloudflare Workers
         uses: cloudflare/wrangler-action@v3
         with:
