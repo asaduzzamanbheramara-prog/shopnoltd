@@ -84,6 +84,22 @@ jobs:
               raise SystemExit("Keycloak admin authentication failed; no provider settings were changed.")
           token = token_data["access_token"]
 
+          permission_status, _ = request(
+              "GET", f"/admin/realms/{realm}/identity-provider/instances", token=token
+          )
+          if permission_status == 403:
+              raise SystemExit(
+                  "Keycloak admin authentication succeeded, but this account lacks "
+                  "identity-provider administration permission. Grant view-identity-providers "
+                  "and manage-identity-providers on the shopnoltd-realm client in the master "
+                  "realm, then rerun. No provider settings were changed."
+              )
+          if permission_status != 200:
+              raise SystemExit(
+                  f"Keycloak identity-provider permission preflight failed (HTTP {permission_status}); "
+                  "no provider settings were changed."
+              )
+
           providers = [
               ("google", "google", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "openid profile email", True),
               ("facebook", "facebook", "FACEBOOK_LOGIN_APP_ID", "FACEBOOK_LOGIN_APP_SECRET", "email public_profile", False),
