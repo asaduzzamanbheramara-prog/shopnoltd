@@ -71,7 +71,8 @@ jobs:
                  (.path // "") != $messaging_path and
                  (.path // "") != $meet_path and
                  (.path // "") != $live_path)
-              )) as $routes
+              ))
+            | map(select(.hostname != "*.shopnoltd.dpdns.org")) as $routes
             | {config: ($cfg | .ingress = (
                 (if (($routes[-1].service // "") == "http_status:404") then $routes[0:-1] else $routes end)
                 + [
@@ -101,6 +102,10 @@ jobs:
                       originServerName: "shopnoltd-unified-api-akda.onrender.com",
                       noTLSVerify: false
                     }
+                  },
+                  {
+                    hostname: "*.shopnoltd.dpdns.org",
+                    service: $ingress
                   }
                 ]
                 + (if (($routes[-1].service // "") == "http_status:404") then [$routes[-1]] else [] end)
