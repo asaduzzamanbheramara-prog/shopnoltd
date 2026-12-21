@@ -10,20 +10,21 @@ from fastapi.responses import Response
 
 from app.core.financial_registry import GATEWAY_REGISTRY, PAYOUT_PROVIDERS
 from app.core.security import verify_token
+from app.core.service_urls import service_url
 from app.core.connections_overview import build_connections_overview
 
 router = APIRouter()
 bearer = HTTPBearer()
-SOCIAL = os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+SOCIAL = service_url("social")
 AUTOMATION_TOKEN = os.getenv("SHOPNOLTD_INTERNAL_AUTOMATION_TOKEN", "")
 N8N_ACTION_TOKEN = os.getenv("SHOPNOLTD_N8N_ACTION_TOKEN", "")
 N8N_BLOG_DRAFT_TOKEN = os.getenv("SHOPNOLTD_N8N_BLOG_DRAFT_TOKEN", "")
-MESSAGING = os.getenv("MESSAGING_SERVICE_URL", "http://messaging-service.shopno-platform.svc.cluster.local:80").rstrip("/")
-MEET = os.getenv("MEET_SERVICE_URL", "http://meet-service.shopno-platform.svc.cluster.local:80").rstrip("/")
-LIVE = os.getenv("LIVE_SERVICE_URL", "http://live-service.shopno-platform.svc.cluster.local:80").rstrip("/")
-EXCHANGE = os.getenv("EXCHANGE_SERVICE_URL", "http://exchange-service.shopno-payments.svc.cluster.local:80").rstrip("/")
-PAYMENT = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
-OAUTH = os.getenv("OAUTH_SERVICE_URL", "http://oauth-service.shopno-identity.svc.cluster.local:80").rstrip("/")
+MESSAGING = service_url("messaging")
+MEET = service_url("meet")
+LIVE = service_url("live")
+EXCHANGE = service_url("exchange")
+PAYMENT = service_url("payment")
+OAUTH = service_url("auth")
 
 
 async def omnichannel_user_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -68,6 +69,8 @@ async def user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
 
 
 async def call(method: str, url: str, user_token: str, **kw):
+    if not url or ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
+        raise HTTPException(status_code=503, detail="Required upstream service is not configured for this cloud runtime")
     headers = {"Authorization": f"Bearer {user_token}"}
     try:
         async with httpx.AsyncClient(timeout=20) as c:
@@ -85,6 +88,8 @@ async def call(method: str, url: str, user_token: str, **kw):
 
 
 async def public_call(method: str, url: str, **kw):
+    if not url or ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
+        raise HTTPException(status_code=503, detail="Required upstream service is not configured for this cloud runtime")
     try:
         async with httpx.AsyncClient(timeout=10) as c:
             r = await c.request(method, url, **kw)
@@ -530,7 +535,7 @@ async def remove_post_reaction(post_id: str, reaction: str, creds: HTTPAuthoriza
 
 
 @router.get("/notifications")
-async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", f"{os.getenv('NOTIFICATION_SERVICE_URL', 'http://notification-service.shopno-platform.svc.cluster.local:80').rstrip('/')}/api/v1/notifications/me", creds.credentials)
+async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", f"{service_url('notification')}/api/v1/notifications/me", creds.credentials)
 
 
 @router.post("/billing/checkout")
