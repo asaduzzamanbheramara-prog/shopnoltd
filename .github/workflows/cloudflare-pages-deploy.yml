@@ -56,10 +56,66 @@ jobs:
           --commit-hash "$GITHUB_SHA"
           --commit-message "Shopnoltd web portal $GITHUB_SHA"
 
-      - name: Report pending UI subdomain DNS migration
+      - name: Audit Cloudflare DNS records for UI subdomain migration
         if: always()
         shell: bash
         run: |
-          echo "The Pages build/deploy is independent of optional UI subdomain bindings."
-          echo "billing/payment/exchange/admin/support must not be switched until their exact DNS records are safely migrated."
-          echo "Existing Cloudflare Tunnel and live API routes are intentionally left unchanged."
+          python - <<'PY'
+          import json, os
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          token = os.environ["CLOUDFLARE_API_TOKEN"]
+          headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+          wanted = [
+              "billing.shopnoltd.dpdns.org",
+              "payment.shopnoltd.dpdns.org",
+              "exchange.shopnoltd.dpdns.org",
+              "admin.shopnoltd.dpdns.org",
+              "support.shopnoltd.dpdns.org",
+          ]
+
+          def get(url):
+              req = Request(url, headers=headers)
+              with urlopen(req, timeout=20) as response:
+                  return json.load(response)
+
+          zones = []
+          for name in ("shopnoltd.dpdns.org", "dpdns.org"):
+              try:
+                  payload = get("https://api.cloudflare.com/client/v4/zones?name=" + name)
+                  if payload.get("success"):
+                      zones.extend(payload.get("result") or [])
+              except (HTTPError, URLError, TimeoutError):
+                  continue
+          seen = set()
+          for zone in zones:
+              zid = zone.get("id")
+              zname = zone.get("name")
+              if not zid or zid in seen:
+                  continue
+              seen.add(zid)
+              print(f"Cloudflare zone available for DNS audit: {zname}")
+              for hostname in wanted:
+                  try:
+                      payload = get(f"https://api.cloudflare.com/client/v4/zones/{zid}/dns_records?name={hostname}")
+                      if not payload.get("success"):
+                          print(f"DNS audit unavailable for {hostname}")
+                          continue
+                      records = payload.get("result") or []
+                      if not records:
+                          print(f"DNS record missing: {hostname}")
+                      for record in records:
+                          print("DNS record: " + json.dumps({
+                              "name": record.get("name"),
+                              "type": record.get("type"),
+                              "content": record.get("content"),
+                              "proxied": record.get("proxied"),
+                          }, sort_keys=True))
+                  except (HTTPError, URLError, TimeoutError):
+                      print(f"DNS read permission unavailable for {hostname}")
+          if not seen:
+              print("Cloudflare DNS zone is not visible to this token. No DNS records were changed.")
+          PY
+          echo "Pages deployment remains independent of optional UI DNS migration."
+          echo "No existing DNS records, tunnel routes, APIs, or local services were changed by this audit."
