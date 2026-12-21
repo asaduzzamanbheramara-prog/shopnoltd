@@ -1,18 +1,20 @@
 """Privacy-safe public collection and protected analytics reporting facade."""
 
-import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.service_urls import service_url
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
-ANALYTICS = os.getenv("ANALYTICS_SERVICE_URL", "http://analytics-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+ANALYTICS = service_url("analytics")
 
 
 async def _forward(method: str, path: str, *, token: str | None = None, json_body=None):
+    if not ANALYTICS:
+        raise HTTPException(503, "Analytics service is not configured for this cloud runtime")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         async with httpx.AsyncClient(timeout=8) as client:
