@@ -21,7 +21,7 @@ jobs:
     env:
       KEYCLOAK_BASE_URL: https://auth.shopnoltd.dpdns.org
       KEYCLOAK_REALM: shopnoltd
-      KEYCLOAK_ADMIN_USER: ${{ secrets.KEYCLOAK_ADMIN_USER || 'shopnoltd-admin' }}
+      KEYCLOAK_ADMIN_USER: ${{ secrets.KEYCLOAK_ADMIN_USER || 'admin' }}
       KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
       # OAuth client IDs are public identifiers; reuse the already-configured app IDs when no Actions secret override exists.
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID || '530228436303-2k8sl5mdjfotsvkcqgtcktcb7q2b78fn.apps.googleusercontent.com' }}
