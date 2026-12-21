@@ -133,27 +133,18 @@ jobs:
           )
           if password_status not in (200, 204):
               raise SystemExit(f"Unable to set permanent master admin password (HTTP {password_status}).")
-          clients_status, management_clients = request(
-              "GET", "/admin/realms/master/clients?clientId=realm-management", token=token
+          role_status, admin_role = request(
+              "GET", "/admin/realms/master/roles/admin", token=token
           )
-          management_client = next(
-              (x for x in (management_clients or []) if x.get("clientId") == "realm-management"), None
-          )
-          if clients_status != 200 or not management_client or not management_client.get("id"):
-              raise SystemExit("Unable to locate master realm-management client.")
-          management_client_id = management_client["id"]
-          role_status, realm_admin_role = request(
-              "GET", f"/admin/realms/master/clients/{management_client_id}/roles/realm-admin", token=token
-          )
-          if role_status != 200 or not realm_admin_role:
-              raise SystemExit("Unable to locate master realm-admin role.")
+          if role_status != 200 or not admin_role:
+              raise SystemExit("Unable to locate master global admin role.")
           mapping_status, _ = request(
               "POST",
-              f"/admin/realms/master/users/{permanent_admin_id}/role-mappings/clients/{management_client_id}",
-              token=token, data=[realm_admin_role]
+              f"/admin/realms/master/users/{permanent_admin_id}/role-mappings/realm",
+              token=token, data=[admin_role]
           )
           if mapping_status not in (200, 204):
-              raise SystemExit(f"Unable to grant permanent master admin role (HTTP {mapping_status}).")
+              raise SystemExit(f"Unable to grant master global admin role (HTTP {mapping_status}).")
           verify_status, verify_token = request(
               "POST", "/realms/master/protocol/openid-connect/token",
               data={"grant_type":"password","client_id":"admin-cli","username":"admin","password":admin_password},
