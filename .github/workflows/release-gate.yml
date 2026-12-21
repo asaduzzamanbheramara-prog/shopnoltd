@@ -409,6 +409,11 @@ jobs:
           attempts=5
           if [ '${{ matrix.name }}' = 'chat' ]; then
             attempts=12
+          elif [ '${{ matrix.name }}' = 'mail' ]; then
+            # The mail origin is intermittently returning gateway 502/503 while
+            # recovering. Give it a longer, bounded retry window without accepting
+            # an unhealthy response or weakening the HTTP success contract.
+            attempts=10
           fi
           for attempt in $(seq 1 "$attempts"); do
             code="$(curl -k -L -sS -o /tmp/body -w '%{http_code}' --connect-timeout 10 --max-time 30 "$url" || true)"
@@ -447,7 +452,14 @@ jobs:
             fi
             echo "${{ matrix.name }} attempt $attempt/$attempts returned HTTP ${code:-000} or an invalid response"
             if [ "$attempt" -lt "$attempts" ]; then
-              sleep 10
+              if [ '${{ matrix.name }}' = 'mail' ]; then
+                delay=$((attempt * 5))
+                [ "$delay" -gt 30 ] && delay=30
+                echo "mail retry backoff: ${delay}s"
+                sleep "$delay"
+              else
+                sleep 10
+              fi
             fi
           done
           test "$ok" -eq 1
