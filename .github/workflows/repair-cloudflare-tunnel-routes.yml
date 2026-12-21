@@ -80,25 +80,45 @@ jobs:
               sys.exit("Tunnel ingress catch-all is not recognizable; refusing to change it.")
 
           desired = {
+              "admin.shopnoltd.dpdns.org": "http://admin-portal:3000",
               "admin-portal.shopnoltd.dpdns.org": "http://admin-portal:3000",
               "domain.shopnoltd.dpdns.org": "http://domain-service:8080",
               "devices.shopnoltd.dpdns.org": "http://gateway:8080",
+              "payment.shopnoltd.dpdns.org": "http://payment-service:8080",
+              "payment-service.shopnoltd.dpdns.org": "http://payment-service:8080",
               "billing.shopnoltd.dpdns.org": "http://payment-service:8080",
           }
+          preserved = []
+          target_rules = {}
+          for rule in ingress:
+              hostname = rule.get("hostname") if isinstance(rule, dict) else None
+              if hostname in desired:
+                  if hostname not in target_rules:
+                      target_rules[hostname] = dict(rule)
+              else:
+                  preserved.append(rule)
+
+          ordered_targets = []
           updated = []
           for hostname, service in desired.items():
-              matches = [rule for rule in ingress if rule.get("hostname") == hostname]
-              if matches:
-                  for rule in matches:
-                      old = rule.get("service")
-                      rule["service"] = service
-                      if old != service:
-                          updated.append((hostname, old, service))
-              else:
-                  ingress.insert(len(ingress) - 1, {"hostname": hostname, "service": service})
-                  updated.append((hostname, "(missing route)", service))
+              rule = target_rules.get(hostname, {"hostname": hostname})
+              old = rule.get("service", "(missing route)")
+              rule["service"] = service
+              ordered_targets.append(rule)
+              if old != service:
+                  updated.append((hostname, old, service))
 
-          # Preserve every unrelated route and origin setting; keep the catch-all last.
+          # Exact hostname routes must precede any wildcard route.
+          wildcard_index = next(
+              (i for i, rule in enumerate(preserved)
+               if isinstance(rule, dict) and "*" in str(rule.get("hostname", ""))),
+              None,
+          )
+          if wildcard_index is None:
+              wildcard_index = len(preserved) - 1
+          ingress = preserved[:wildcard_index] + ordered_targets + preserved[wildcard_index:]
+          config["ingress"] = ingress
+
           payload = {"config": config}
           saved = call("PUT", payload)
           if not saved.get("success"):
@@ -106,10 +126,10 @@ jobs:
           verified = call("GET")
           if not verified.get("success"):
               sys.exit("Update was accepted but read-back verification failed.")
+          verified_ingress = (verified.get("result") or {}).get("config", {}).get("ingress", [])
           actual = {
               rule.get("hostname"): rule.get("service")
-              for rule in (verified.get("result") or {}).get("config", {}).get("ingress", [])
-              if rule.get("hostname")
+              for rule in verified_ingress if rule.get("hostname")
           }
           failures = []
           for hostname, service in desired.items():
@@ -120,6 +140,9 @@ jobs:
           print("Cloudflare tunnel configuration updated and read-back verified.")
           for hostname, old, new in updated:
               print(f"UPDATED {hostname}: {old} -> {new}")
+          print("VERIFIED INGRESS ORDER:")
+          for index, rule in enumerate(verified_ingress):
+              print(f"  {index}: {rule.get('hostname', '<catch-all>')} -> {rule.get('service')}")
           if not updated:
               print("All targeted routes already matched the desired Docker origins.")
-          print(f"Preserved {len(ingress) - len(desired)} other ingress rules.")
+          print(f"Preserved {len(ingress) - len(desired)} unrelated ingress rules.")
