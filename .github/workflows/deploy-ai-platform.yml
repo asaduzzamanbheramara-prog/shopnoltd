@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_ai_platform:
-        description: "Deploy only k8s/services/ai-platform and wait for readiness"
+        description: "Roll out only the AI Platform Deployment and verify readiness"
         required: true
         type: boolean
         default: false
@@ -24,32 +24,52 @@ jobs:
           ref: main
           fetch-depth: 1
 
-      - name: Verify cluster access and render AI manifests
+      - name: Verify cluster access and target image
         shell: bash
         run: |
           set -euo pipefail
           command -v kubectl
           test -s "${KUBECONFIG:-$HOME/.kube/config}"
           kubectl --request-timeout=20s cluster-info >/dev/null
-          kubectl kustomize k8s/services/ai-platform >/tmp/ai-platform-rendered.yaml
-          grep -q 'kind: Deployment' /tmp/ai-platform-rendered.yaml
-          grep -q 'name: ai-platform' /tmp/ai-platform-rendered.yaml
-          echo "Applying AI-platform-only manifests from $(git rev-parse HEAD)."
+          grep -q 'kind: Deployment' k8s/services/ai-platform/deployment.yaml
+          grep -q 'name: ai-platform' k8s/services/ai-platform/deployment.yaml
+          grep -q 'ai-platform:1ecbf3f61028dfcec61b87f70b0307ba5d4be74e' k8s/services/ai-platform/deployment.yaml
+          echo "Target image verified; only the AI Platform Deployment will be applied."
 
-      - name: Apply AI platform only
+      - name: Apply and wait for AI Platform Deployment
         shell: bash
         run: |
           set -euo pipefail
-          kubectl apply -k k8s/services/ai-platform
+          # Avoid re-applying Ingress and NetworkPolicy objects here. Their
+          # NGINX admission webhook is intermittently timing out; the existing
+          # routing and policy objects are left untouched.
+          kubectl apply -f k8s/services/ai-platform/deployment.yaml
           kubectl -n shopno-platform rollout status deployment/ai-platform --timeout=600s
           kubectl -n shopno-platform get deployment/ai-platform -o wide
+          kubectl -n shopno-platform get pods -l app.kubernetes.io/name=ai-platform -o wide
 
-      - name: Verify AI health and default-provider rollout
+      - name: Verify health, readiness, and model route
         shell: bash
         run: |
           set -euo pipefail
-          kubectl -n shopno-platform get pods -l app.kubernetes.io/name=ai-platform -o wide
-          kubectl -n shopno-platform get deployment ai-platform -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
           curl --fail --silent --show-error --max-time 20 https://ai-platform.shopnoltd.dpdns.org/healthz
           echo
-          echo 'AI platform only rollout completed.'
+          curl --fail --silent --show-error --max-time 20 https://ai-platform.shopnoltd.dpdns.org/readyz
+          echo
+          code="$(curl --silent --show-error --max-time 20 -o /tmp/ai-model-catalog.json -w '%{http_code}' https://ai-platform.shopnoltd.dpdns.org/api/v1/inference/models)"
+          if [[ "$code" != "401" && "$code" != "403" ]]; then
+            echo "Expected authenticated model-catalog route to return 401/403 without a token; got HTTP $code"
+            cat /tmp/ai-model-catalog.json || true
+            exit 1
+          fi
+          echo "Model catalog route is present and correctly requires authentication (HTTP $code)."
+          echo "AI Platform only rollout completed."
+
+      - name: Collect AI Platform diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          kubectl -n shopno-platform get deployment,replicaset,pod,service,endpoints -l app.kubernetes.io/name=ai-platform -o wide
+          kubectl -n shopno-platform describe deployment ai-platform
+          kubectl -n shopno-platform get events --sort-by=.lastTimestamp | tail -n 40
