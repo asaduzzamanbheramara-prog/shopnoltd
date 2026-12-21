@@ -21,7 +21,7 @@ from app.core.security import verify_token
 router = APIRouter()
 bearer = HTTPBearer()
 
-_configured_ai_url = os.getenv("SHOPNOLTD_AI_PLATFORM_URL", "").strip()
+_configured_ai_url = (os.getenv("SHOPNOLTD_AI_PLATFORM_URL") or os.getenv("AI_PLATFORM_URL") or "").strip()
 if _configured_ai_url:
     _parsed_ai_url = urlsplit(_configured_ai_url)
     if (
