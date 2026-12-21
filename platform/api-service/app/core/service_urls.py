@@ -1,0 +1,55 @@
+"""Resolve service endpoints for the current runtime.
+
+Cloud deployments must use explicit public service URLs. Kubernetes DNS is
+used only when the process is actually running inside Kubernetes.
+"""
+import os
+
+
+DEFAULTS = {
+    "auth": "http://oauth-service.shopno-identity.svc.cluster.local:80",
+    "payment": "http://payment-service.shopno-payments.svc.cluster.local:80",
+    "billing": "http://billing-engine.shopno-payments.svc.cluster.local:80",
+    "exchange": "http://exchange-service.shopno-payments.svc.cluster.local:80",
+    "social": "http://social-service.shopno-platform.svc.cluster.local:80",
+    "messaging": "http://messaging-service.shopno-platform.svc.cluster.local:80",
+    "notification": "http://notification-service.shopno-platform.svc.cluster.local:80",
+    "storage": "http://storage-service.shopno-platform.svc.cluster.local:80",
+    "ai": "http://ai-platform.shopno-platform.svc.cluster.local:80",
+    "analytics": "http://analytics-service.shopno-platform.svc.cluster.local:80",
+    "ads": "http://ad-service.shopno-platform.svc.cluster.local:8080",
+    "domain": "http://domain-service.shopno-platform.svc.cluster.local:80",
+    "free_domain": "http://freedomain-service.shopno-platform.svc.cluster.local:80",
+    "meet": "http://meet-service.shopno-platform.svc.cluster.local:80",
+    "live": "http://live-service.shopno-platform.svc.cluster.local:80",
+}
+
+
+ENV_KEYS = {
+    "auth": ("OAUTH_SERVICE_URL", "SHOPNOLTD_OAUTH_SERVICE_URL"),
+    "payment": ("PAYMENT_SERVICE_URL", "SHOPNOLTD_PAYMENT_SERVICE_URL"),
+    "billing": ("BILLING_SERVICE_URL", "SHOPNOLTD_BILLING_SERVICE_URL"),
+    "exchange": ("EXCHANGE_SERVICE_URL", "SHOPNOLTD_EXCHANGE_SERVICE_URL"),
+    "social": ("SOCIAL_SERVICE_URL", "SHOPNOLTD_SOCIAL_SERVICE_URL"),
+    "messaging": ("MESSAGING_SERVICE_URL", "SHOPNOLTD_MESSAGING_SERVICE_URL"),
+    "notification": ("NOTIFICATION_SERVICE_URL", "SHOPNOLTD_NOTIFICATION_SERVICE_URL"),
+    "storage": ("STORAGE_SERVICE_URL", "SHOPNOLTD_STORAGE_SERVICE_URL"),
+    "ai": ("SHOPNOLTD_AI_PLATFORM_URL", "AI_PLATFORM_URL", "AI_SERVICE_URL"),
+    "analytics": ("ANALYTICS_SERVICE_URL", "SHOPNOLTD_ANALYTICS_SERVICE_URL"),
+    "ads": ("AD_SERVICE_URL", "SHOPNOLTD_AD_SERVICE_URL"),
+    "domain": ("DOMAIN_SERVICE_URL", "SHOPNOLTD_DOMAIN_SERVICE_URL"),
+    "free_domain": ("FREE_DOMAIN_SERVICE_URL", "SHOPNOLTD_FREE_DOMAIN_SERVICE_URL"),
+    "meet": ("MEET_SERVICE_URL", "SHOPNOLTD_MEET_SERVICE_URL"),
+    "live": ("LIVE_SERVICE_URL", "SHOPNOLTD_LIVE_SERVICE_URL"),
+}
+
+
+def service_url(name: str) -> str:
+    """Return configured cloud URL or in-cluster default; never guess a cloud URL."""
+    for key in ENV_KEYS.get(name, ()):
+        value = (os.getenv(key) or "").strip().rstrip("/")
+        if value:
+            return value
+    if os.getenv("KUBERNETES_SERVICE_HOST"):
+        return DEFAULTS.get(name, "")
+    return ""
