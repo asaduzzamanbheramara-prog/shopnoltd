@@ -112,7 +112,7 @@ jobs:
                       raise SystemExit(f"Unable to create {alias} provider (HTTP {status}).")
                   action = "created"
               else:
-                  raise SystemExit(f"Unable to inspect {alias} provider (HTTP {status})."
+                  raise SystemExit(f"Unable to inspect {alias} provider (HTTP {status}).")
               verify_status, verified = request("GET", path, token=token)
               if verify_status != 200 or not verified or not verified.get("enabled"):
                   raise SystemExit(f"{alias} provider failed post-save verification.")
