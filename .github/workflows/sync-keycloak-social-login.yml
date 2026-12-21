@@ -26,9 +26,9 @@ jobs:
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       FACEBOOK_LOGIN_APP_ID: ${{ secrets.FACEBOOK_LOGIN_APP_ID }}
-      FACEBOOK_LOGIN_APP_SECRET: ${{ secrets.FACEBOOK_LOGIN_APP_SECRET }}
-      GITHUB_CLIENT_ID: ${{ secrets.GITHUB_CLIENT_ID }}
-      GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET }}
+      FACEBOOK_LOGIN_APP_SECRET: ${{ secrets.FACEBOOK_LOGIN_APP_SECRET || secrets.FACEBOOK_APP_SECRET }}
+      GITHUB_CLIENT_ID: ${{ secrets.GITHUB_CLIENT_ID || secrets.SHOPNOLTD_GITHUB_CLIENT_ID }}
+      GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET || secrets.SHOPNOLTD_GITHUB_CLIENT_SECRET }}
     steps:
       - name: Verify required credentials are present without printing them
         shell: bash
