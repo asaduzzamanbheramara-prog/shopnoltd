@@ -1,9 +1,9 @@
 FROM node:20-alpine AS build
 WORKDIR /app
-ARG VITE_API_URL=https://shopnoltd.onrender.com
-ARG VITE_API_BASE_URL=https://shopnoltd.onrender.com
-ARG VITE_API_BASE=https://shopnoltd.onrender.com
-ARG VITE_PAYMENT_API_URL=https://shopnoltd.onrender.com
+ARG VITE_API_URL=https://shopnoltd-unified-api-akda.onrender.com
+ARG VITE_API_BASE_URL=https://shopnoltd-unified-api-akda.onrender.com
+ARG VITE_API_BASE=https://shopnoltd-unified-api-akda.onrender.com
+ARG VITE_PAYMENT_API_URL=https://shopnoltd-unified-api-akda.onrender.com
 ARG VITE_KEYCLOAK_URL=https://auth.shopnoltd.dpdns.org
 ARG VITE_KEYCLOAK_REALM=shopnoltd
 ARG VITE_KEYCLOAK_CLIENT_ID=shopnoltd-web
