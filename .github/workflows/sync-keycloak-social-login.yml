@@ -23,9 +23,9 @@ jobs:
       KEYCLOAK_REALM: shopnoltd
       KEYCLOAK_ADMIN_USER: ${{ secrets.KEYCLOAK_ADMIN_USER || 'shopnoltd-admin' }}
       KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      # OAuth client IDs are public identifiers; reuse the already-configured app IDs when no Actions secret override exists.\n      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID || '530228436303-2k8sl5mdjfotsvkcqgtcktcb7q2b78fn.apps.googleusercontent.com' }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-      FACEBOOK_LOGIN_APP_ID: ${{ secrets.FACEBOOK_LOGIN_APP_ID }}
+      FACEBOOK_LOGIN_APP_ID: ${{ secrets.FACEBOOK_LOGIN_APP_ID || '1239063184913011' }}
       FACEBOOK_LOGIN_APP_SECRET: ${{ secrets.FACEBOOK_LOGIN_APP_SECRET || secrets.FACEBOOK_APP_SECRET }}
       GITHUB_CLIENT_ID: ${{ secrets.GITHUB_CLIENT_ID || secrets.SHOPNOLTD_GITHUB_CLIENT_ID }}
       GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET || secrets.SHOPNOLTD_GITHUB_CLIENT_SECRET }}
