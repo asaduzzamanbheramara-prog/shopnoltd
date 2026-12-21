@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      KEYCLOAK_BASE_URL: https://auth.shopnoltd.dpdns.org
+      # Use the Render origin for CI admin calls; Keycloak still advertises the public auth.shopnoltd.dpdns.org issuer.\n      KEYCLOAK_BASE_URL: https://shopnoltd-keycloak-cloud.onrender.com
       KEYCLOAK_REALM: shopnoltd
       KEYCLOAK_ADMIN_USER: ${{ secrets.KEYCLOAK_ADMIN_USER || 'shopnoltd-admin' }}
       KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
