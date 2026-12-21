@@ -117,7 +117,7 @@ jobs:
             'live-service': ('platform/live-service/Dockerfile', '.'),
             'mail-service': ('platform/mail-service/Dockerfile', '.'),
             'social-service': ('platform/social-service/Dockerfile', '.'),
-            'keycloak': ('platform/keycloak/Dockerfile', '.'),
+            'keycloak': ('platform/keycloak/Dockerfile', 'platform/keycloak'),
             'session-manager': ('platform/session-manager/Dockerfile', '.'),
             'vpn-service': ('services/vpn-service/Dockerfile', 'services/vpn-service'),
             'billing-engine': ('billing-engine/Dockerfile', 'billing-engine'),
