@@ -48,12 +48,13 @@ test('locale formatters use Intl and preserve explicit currency choice', async (
 })
 
 
-test('regional preferences default from the device region and format dates in the selected zone', async () => {
+test('platform regional defaults remain US / USD / English / Eastern Time', async () => {
   const { DEFAULT_REGIONAL_PREFERENCES, SUPPORTED_COUNTRIES, formatCurrency, formatDateTime } = await import('../src/lib/i18n.js')
-  assert.equal(DEFAULT_REGIONAL_PREFERENCES.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York')
-  assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === DEFAULT_REGIONAL_PREFERENCES.country))
-  assert.match(DEFAULT_REGIONAL_PREFERENCES.currency, /^[A-Z]{3}$/)
-  assert.equal(DEFAULT_REGIONAL_PREFERENCES.locale, `en-${DEFAULT_REGIONAL_PREFERENCES.country}`)
+  assert.equal(DEFAULT_REGIONAL_PREFERENCES.country, 'US')
+  assert.equal(DEFAULT_REGIONAL_PREFERENCES.timezone, 'America/New_York')
+  assert.equal(DEFAULT_REGIONAL_PREFERENCES.currency, 'USD')
+  assert.equal(DEFAULT_REGIONAL_PREFERENCES.locale, 'en-US')
+  assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'US'))
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'US'))
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'IN'))
   assert.ok(SUPPORTED_COUNTRIES.some(item => item.code === 'GB'))
