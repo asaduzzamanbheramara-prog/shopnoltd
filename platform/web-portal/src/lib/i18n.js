@@ -192,16 +192,14 @@ function countryFromTimezone(zone) {
   }
   return byCity[city] || null
 }
-// Derive the initial region from the device time zone first, then the browser
-// locale. Cloudflare's same-origin country signal can refine this on page load.
-// This avoids briefly defaulting every international visitor to US conventions.
-const DEFAULT_TIMEZONE = browserTimezone()
-const DEFAULT_COUNTRY = countryFromTimezone(DEFAULT_TIMEZONE) || browserRegion() || 'US'
+// Shopnoltd's platform-wide baseline is always United States / USD / English
+// / Eastern Time. Visitor-specific region detection may personalize that
+// visitor's saved preferences after load; it must never redefine platform defaults.
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
-  country: DEFAULT_COUNTRY,
-  timezone: DEFAULT_TIMEZONE,
-  currency: COUNTRY_CURRENCIES[DEFAULT_COUNTRY] || 'USD',
-  locale: `en-${DEFAULT_COUNTRY}`,
+  country: 'US',
+  timezone: 'America/New_York',
+  currency: 'USD',
+  locale: 'en-US',
 })
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
