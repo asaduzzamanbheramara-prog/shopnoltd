@@ -1,4 +1,4 @@
-"""Cloud runtime must reject PC-1/Kubernetes-only dependencies."""
+"""Cloud runtime rejects unsafe endpoints but tolerates absent optional adapters."""
 import pytest
 
 from app.core.config import CLOUD_DOWNSTREAM_URLS, Settings
@@ -44,12 +44,13 @@ def test_cloud_runtime_rejects_automatic_database_migrations(monkeypatch):
         settings.validate_cloud_runtime_dependencies()
 
 
-def test_cloud_runtime_rejects_missing_downstream_urls(monkeypatch):
-    _set_valid_downstreams(monkeypatch)
-    monkeypatch.delenv(CLOUD_DOWNSTREAM_URLS[0], raising=False)
+def test_cloud_runtime_allows_missing_downstream_urls(monkeypatch):
+    for name in CLOUD_DOWNSTREAM_URLS:
+        monkeypatch.delenv(name, raising=False)
 
-    with pytest.raises(RuntimeError, match="missing downstream service URLs"):
-        _cloud_settings().validate_cloud_runtime_dependencies()
+    # The API may start during a staged rollout. Missing adapters remain empty,
+    # are reported as not_configured, and their proxy routes fail closed with 503.
+    _cloud_settings().validate_cloud_runtime_dependencies()
 
 
 @pytest.mark.parametrize(

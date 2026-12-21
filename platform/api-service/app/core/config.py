@@ -87,7 +87,7 @@ class Settings(BaseSettings):
     keycloak_audience: str = "api-service"
 
     def validate_cloud_runtime_dependencies(self) -> None:
-        """Refuse cloud startup while any dependency still targets PC/Kubernetes defaults."""
+        """Reject unsafe cloud dependencies; missing optional services stay unavailable."""
         if not self.cloud_runtime:
             return
 
@@ -102,10 +102,10 @@ class Settings(BaseSettings):
         if _is_local_or_cluster_host(redis_host):
             problems.append("REDIS_URL must target a reachable managed cloud Redis service")
 
-        missing = [name for name in CLOUD_DOWNSTREAM_URLS if not (getattr(self, name.lower()) or "").strip()]
-        if missing:
-            problems.append("missing downstream service URLs: " + ", ".join(missing))
-
+        # Downstream adapters are optional during a staged cloud migration. An absent
+        # URL is never guessed: service_url() returns empty and proxy calls fail closed
+        # with HTTP 503 while /cluster reports not_configured. Do not block the whole
+        # API process merely because a separately deployed feature is not ready yet.
         invalid = []
         for name in CLOUD_DOWNSTREAM_URLS:
             raw = (getattr(self, name.lower()) or "").strip()
