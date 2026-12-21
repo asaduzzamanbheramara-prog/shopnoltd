@@ -79,36 +79,45 @@ jobs:
           if not isinstance(ingress[-1], dict) or "service" not in ingress[-1]:
               sys.exit("Tunnel ingress catch-all is not recognizable; refusing to change it.")
 
-          desired = {
-              "admin.shopnoltd.dpdns.org": "http://admin-portal:3000",
-              "admin-portal.shopnoltd.dpdns.org": "http://admin-portal:3000",
-              "domain.shopnoltd.dpdns.org": "http://domain-service:8080",
-              "devices.shopnoltd.dpdns.org": "http://gateway:8080",
-              "payment.shopnoltd.dpdns.org": "http://payment-service:8080",
-              "payment-service.shopnoltd.dpdns.org": "http://payment-service:8080",
-              "billing.shopnoltd.dpdns.org": "http://payment-service:8080",
-          }
+          desired = [
+              {"hostname": "api.shopnoltd.dpdns.org",
+               "service": "https://shopnoltd-unified-api-akda.onrender.com",
+               "originRequest": {"httpHostHeader": "shopnoltd-unified-api-akda.onrender.com",
+                                 "originServerName": "shopnoltd-unified-api-akda.onrender.com",
+                                 "noTLSVerify": False}},
+              {"hostname": "admin.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "admin-portal.shopnoltd.dpdns.org", "path": "/api",
+               "service": "https://shopnoltd-unified-api-akda.onrender.com",
+               "originRequest": {"httpHostHeader": "shopnoltd-unified-api-akda.onrender.com",
+                                 "originServerName": "shopnoltd-unified-api-akda.onrender.com",
+                                 "noTLSVerify": False}},
+              {"hostname": "admin-portal.shopnoltd.dpdns.org", "service": "http://admin-portal:3000"},
+              {"hostname": "domain.shopnoltd.dpdns.org", "service": "http://domain-service:8080"},
+              {"hostname": "devices.shopnoltd.dpdns.org", "service": "http://gateway:8080"},
+              {"hostname": "billing.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "payment.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "exchange.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "support.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "payment-service.shopnoltd.dpdns.org", "service": "http://payment-service:8080"},
+              {"hostname": "mail-api.shopnoltd.dpdns.org",
+               "service": "https://172.23.143.248:31098",
+               "originRequest": {"httpHostHeader": "mail-api.shopnoltd.dpdns.org",
+                                 "originServerName": "mail-api.shopnoltd.dpdns.org",
+                                 "noTLSVerify": True}},
+              {"hostname": "web-portal.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "*.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+          ]
+          managed_hosts = {rule["hostname"] for rule in desired}
+          old_services = {}
           preserved = []
-          target_rules = {}
           for rule in ingress:
               hostname = rule.get("hostname") if isinstance(rule, dict) else None
-              if hostname in desired:
-                  if hostname not in target_rules:
-                      target_rules[hostname] = dict(rule)
+              if hostname in managed_hosts:
+                  old_services.setdefault(hostname, rule.get("service", "(missing route)"))
               else:
                   preserved.append(rule)
 
-          ordered_targets = []
-          updated = []
-          for hostname, service in desired.items():
-              rule = target_rules.get(hostname, {"hostname": hostname})
-              old = rule.get("service", "(missing route)")
-              rule["service"] = service
-              ordered_targets.append(rule)
-              if old != service:
-                  updated.append((hostname, old, service))
-
-          # Exact hostname routes must precede any wildcard route.
+          # Replace duplicate/obsolete host rules and place exact hosts before wildcard.
           wildcard_index = next(
               (i for i, rule in enumerate(preserved)
                if isinstance(rule, dict) and "*" in str(rule.get("hostname", ""))),
@@ -116,7 +125,7 @@ jobs:
           )
           if wildcard_index is None:
               wildcard_index = len(preserved) - 1
-          ingress = preserved[:wildcard_index] + ordered_targets + preserved[wildcard_index:]
+          ingress = preserved[:wildcard_index] + desired + preserved[wildcard_index:]
           config["ingress"] = ingress
 
           payload = {"config": config}
@@ -128,21 +137,32 @@ jobs:
               sys.exit("Update was accepted but read-back verification failed.")
           verified_ingress = (verified.get("result") or {}).get("config", {}).get("ingress", [])
           actual = {
-              rule.get("hostname"): rule.get("service")
+              (rule.get("hostname"), rule.get("path")): rule.get("service")
               for rule in verified_ingress if rule.get("hostname")
           }
           failures = []
-          for hostname, service in desired.items():
-              if actual.get(hostname) != service:
-                  failures.append(f"{hostname}: expected {service}, got {actual.get(hostname)}")
+          for rule in desired:
+              key = (rule["hostname"], rule.get("path"))
+              if actual.get(key) != rule["service"]:
+                  failures.append(f"{key}: expected {rule['service']}, got {actual.get(key)}")
           if failures:
               sys.exit("Tunnel update read-back mismatch: " + "; ".join(failures))
+          wildcard_positions = [
+              i for i, rule in enumerate(verified_ingress)
+              if "*" in str(rule.get("hostname", ""))
+          ]
+          exact_positions = [
+              i for i, rule in enumerate(verified_ingress)
+              if rule.get("hostname") in managed_hosts and "*" not in str(rule.get("hostname", ""))
+          ]
+          if wildcard_positions and exact_positions and min(wildcard_positions) < max(exact_positions):
+              sys.exit("Exact hostname rules are still shadowed by a wildcard rule.")
           print("Cloudflare tunnel configuration updated and read-back verified.")
-          for hostname, old, new in updated:
-              print(f"UPDATED {hostname}: {old} -> {new}")
+          for hostname, old in old_services.items():
+              new = next((r["service"] for r in desired if r["hostname"] == hostname), None)
+              if old != new:
+                  print(f"UPDATED {hostname}: {old} -> {new}")
           print("VERIFIED INGRESS ORDER:")
           for index, rule in enumerate(verified_ingress):
-              print(f"  {index}: {rule.get('hostname', '<catch-all>')} -> {rule.get('service')}")
-          if not updated:
-              print("All targeted routes already matched the desired Docker origins.")
+              print(f"  {index}: {rule.get('hostname', '<catch-all>')} {rule.get('path', '')} -> {rule.get('service')}")
           print(f"Preserved {len(ingress) - len(desired)} unrelated ingress rules.")
