@@ -1,0 +1,31 @@
+name: Deploy Shopnoltd auth origin proxy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "platform/cloudflare/auth-proxy/**"
+      - ".github/workflows/cloudflare-auth-origin-proxy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-auth-origin-proxy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy auth proxy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: b91594fd560c58a09c43fdcb70752971
+          command: deploy --config platform/cloudflare/auth-proxy/wrangler.toml
