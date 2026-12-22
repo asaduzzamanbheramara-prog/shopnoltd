@@ -1,10 +1,6 @@
 name: Repair Shopnoltd Cloudflare Tunnel routes
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/repair-cloudflare-tunnel-routes.yml'
   workflow_dispatch:
 
 permissions:
@@ -93,7 +89,21 @@ jobs:
                                  "noTLSVerify": False}},
               {"hostname": "admin-portal.shopnoltd.dpdns.org", "service": "http://admin-portal:3000"},
               {"hostname": "domain.shopnoltd.dpdns.org", "service": "http://domain-service:8080"},
-              {"hostname": "devices.shopnoltd.dpdns.org", "service": "http://gateway:8080"},
+              {"hostname": "ai-platform.shopnoltd.dpdns.org",
+               "service": "https://172.23.143.248:31098",
+               "originRequest": {"httpHostHeader": "ai-platform.shopnoltd.dpdns.org",
+                                 "originServerName": "ai-platform.shopnoltd.dpdns.org",
+                                 "noTLSVerify": True}},
+              {"hostname": "devices.shopnoltd.dpdns.org",
+               "service": "https://172.23.143.248:31098",
+               "originRequest": {"httpHostHeader": "remote.shopnoltd.dpdns.org",
+                                 "originServerName": "remote.shopnoltd.dpdns.org",
+                                 "noTLSVerify": True}},
+              {"hostname": "remote.shopnoltd.dpdns.org",
+               "service": "https://172.23.143.248:31098",
+               "originRequest": {"httpHostHeader": "remote.shopnoltd.dpdns.org",
+                                 "originServerName": "remote.shopnoltd.dpdns.org",
+                                 "noTLSVerify": True}},
               {"hostname": "billing.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
               {"hostname": "payment.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
               {"hostname": "exchange.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
