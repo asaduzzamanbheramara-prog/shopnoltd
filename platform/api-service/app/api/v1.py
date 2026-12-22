@@ -91,7 +91,10 @@ async def call(method: str, url: str, user_token: str, **kw):
 
 
 async def public_call(method: str, url: str, **kw):
-    if not url or ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
+    # Public downstream requests must fail closed before httpx sees a malformed URL.
+    if not url or not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Required upstream service URL is missing or invalid for this runtime")
+    if ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
         raise HTTPException(status_code=503, detail="Required upstream service is not configured for this cloud runtime")
     try:
         async with httpx.AsyncClient(timeout=10) as c:
@@ -318,6 +321,8 @@ async def omnichannel_oauth_authorize_url(provider: str, platform: str, creds: H
 @router.get("/omnichannel/oauth/start/{provider}/{platform}")
 async def omnichannel_oauth_start(provider: str, platform: str, creds: HTTPAuthorizationCredentials = Depends(bearer)):
     token = await omnichannel_user_token(creds)
+    if not SOCIAL or not SOCIAL.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Social service URL is missing or invalid for this runtime")
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
             r = await client.get(
@@ -341,6 +346,8 @@ async def omnichannel_oauth_start(provider: str, platform: str, creds: HTTPAutho
 
 @router.get("/omnichannel/oauth/callback")
 async def omnichannel_oauth_callback(code: str | None = None, state: str | None = None, error: str | None = None):
+    if not SOCIAL or not SOCIAL.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Social service URL is missing or invalid for this runtime")
     params = {"code": code, "state": state, "error": error}
     params = {k: v for k, v in params.items() if v is not None}
     try:
@@ -459,6 +466,8 @@ async def blog_delete(post_id: str, creds: HTTPAuthorizationCredentials = Depend
 
 @router.post("/webhook/moneybag/ipn")
 async def moneybag_webhook(request: Request):
+    if not PAYMENT or not PAYMENT.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Payment service URL is missing or invalid for this runtime")
     body = await request.body()
     headers = {key: value for key, value in request.headers.items() if key.lower().startswith("x-webhook-")}
     try:
