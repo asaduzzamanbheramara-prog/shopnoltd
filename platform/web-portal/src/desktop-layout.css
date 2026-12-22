@@ -82,4 +82,26 @@ main {
     justify-content: flex-start !important;
     gap: 2px !important;
   }
+  /* The mobile drawer is a fixed, independently scrollable viewport. */
+  nav[aria-label="Main navigation"] > div:nth-child(2) {
+    min-height: 0 !important;
+    height: calc(100vh - 64px) !important;
+    height: calc(100dvh - 64px) !important;
+    max-height: calc(100vh - 64px) !important;
+    max-height: calc(100dvh - 64px) !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain !important;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  /* Respect the React menu toggle despite the desktop shell's display rules. */
+  nav[aria-label="Main navigation"] > div:nth-child(2)[style*="display: none"] {
+    display: none !important;
+  }
+  nav[aria-label="Main navigation"] > div:nth-child(2)[style*="display: grid"] {
+    display: flex !important;
+  }
+
 }
