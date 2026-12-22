@@ -22,6 +22,24 @@ CLOUD_DOWNSTREAM_URLS = (
     "STORAGE_SERVICE_URL",
 )
 
+# Explicit HTTPS-only public service origins used for the temporary Cloudflare
+# bridge. Keep this exact-host allowlist narrow; never permit arbitrary *.dpdns.org
+# targets from a cloud API process.
+APPROVED_CLOUD_BRIDGE_HOSTS = frozenset({
+    "ads.shopnoltd.dpdns.org",
+    "billing.shopnoltd.dpdns.org",
+    "domain.shopnoltd.dpdns.org",
+    "exchange.shopnoltd.dpdns.org",
+    "free-domains.shopnoltd.dpdns.org",
+    "live.shopnoltd.dpdns.org",
+    "meet.shopnoltd.dpdns.org",
+    "notification.shopnoltd.dpdns.org",
+    "oauth.shopnoltd.dpdns.org",
+    "payment-service.shopnoltd.dpdns.org",
+    "social.shopnoltd.dpdns.org",
+    "storage.shopnoltd.dpdns.org",
+})
+
 
 def _is_local_or_cluster_host(host: str | None) -> bool:
     if not host:
@@ -102,20 +120,28 @@ class Settings(BaseSettings):
         if _is_local_or_cluster_host(redis_host):
             problems.append("REDIS_URL must target a reachable managed cloud Redis service")
 
-        # Downstream adapters are optional during a staged cloud migration. An absent
-        # URL is never guessed: service_url() returns empty and proxy calls fail closed
-        # with HTTP 503 while /cluster reports not_configured. Do not block the whole
-        # API process merely because a separately deployed feature is not ready yet.
+        # Downstream adapters may use the explicitly approved HTTPS Cloudflare
+        # bridge while their K3s workloads are migrated to cloud-native services.
+        # Missing optional services still fail closed with HTTP 503.
         invalid = []
         for name in CLOUD_DOWNSTREAM_URLS:
             raw = (getattr(self, name.lower()) or "").strip()
             if not raw:
                 continue
             parsed = urlparse(raw)
-            if parsed.scheme not in {"http", "https"} or _is_local_or_cluster_host(parsed.hostname):
+            host = (parsed.hostname or "").lower().rstrip(".")
+            approved_bridge = (
+                parsed.scheme == "https"
+                and host in APPROVED_CLOUD_BRIDGE_HOSTS
+                and not parsed.username
+                and not parsed.password
+            )
+            if parsed.scheme not in {"http", "https"} or (
+                _is_local_or_cluster_host(host) and not approved_bridge
+            ):
                 invalid.append(name)
         if invalid:
-            problems.append("downstream URLs must use reachable cloud hosts (not localhost/Kubernetes): " + ", ".join(invalid))
+            problems.append("downstream URLs must use reachable cloud hosts or approved HTTPS bridge hosts: " + ", ".join(invalid))
 
         if "keycloak_issuer" not in self.model_fields_set or not self.keycloak_issuer.strip():
             problems.append("KEYCLOAK_ISSUER must be explicitly configured for cloud identity")
