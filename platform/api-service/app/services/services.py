@@ -11,9 +11,12 @@ async def health() -> dict:
         url = service_url(name)
         if not url:
             return name, "not_configured"
+        # The AI agent service exposes /health; the other platform services
+        # expose /healthz. Keep the probe aligned with each service contract.
+        health_path = "/health" if name == "ai" else "/healthz"
         try:
             async with httpx.AsyncClient(timeout=3) as client:
-                response = await client.get(f"{url}/healthz")
+                response = await client.get(f"{url}{health_path}")
             return name, "ok" if response.status_code == 200 else f"down:{response.status_code}"
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout):
             return name, "down:unreachable"
