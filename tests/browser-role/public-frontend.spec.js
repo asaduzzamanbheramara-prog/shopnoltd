@@ -334,3 +334,43 @@ test('purchase conversion is emitted only after the payment API confirms complet
   })
   expect(await page.evaluate(() => sessionStorage.getItem('shopno_pending_checkout'))).toBeNull()
 })
+
+
+test('mobile navigation scrolls independently and privacy control stays outside the menu layer', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const response = await page.goto(baseURL, { waitUntil: 'domcontentloaded' })
+  await dismissConsentBanner(page)
+  expect(response?.status()).toBeLessThan(400)
+
+  const menuButton = page.getByRole('button', { name: 'Open navigation menu' })
+  await menuButton.click()
+  const menu = page.locator('nav[aria-label="Main navigation"] > div:nth-child(2)')
+  await expect(menu).toBeVisible()
+
+  const before = await menu.evaluate(element => ({
+    overflowY: getComputedStyle(element).overflowY,
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+  }))
+  expect(before.overflowY).toMatch(/auto|scroll/)
+  expect(before.scrollHeight).toBeGreaterThan(before.clientHeight)
+
+  await menu.evaluate(element => { element.scrollTop = element.scrollHeight })
+  await expect.poll(() => menu.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+  const lastLink = page.locator('nav[aria-label="Main navigation"]').getByRole('link', { name: 'Contact', exact: true })
+  await lastLink.scrollIntoViewIfNeeded()
+  const lastBounds = await lastLink.boundingBox()
+  expect(lastBounds).not.toBeNull()
+  expect(lastBounds.y).toBeGreaterThanOrEqual(64)
+  expect(lastBounds.y + lastBounds.height).toBeLessThanOrEqual(568)
+
+  const layers = await page.evaluate(() => {
+    const drawer = document.querySelector('nav[aria-label="Main navigation"] > div:nth-child(2)')
+    const privacy = document.querySelector('button[aria-label="Open privacy settings"]')
+    return {
+      drawerZ: Number.parseInt(getComputedStyle(drawer).zIndex, 10),
+      privacyZ: Number.parseInt(getComputedStyle(privacy).zIndex, 10),
+    }
+  })
+  expect(layers.drawerZ).toBeGreaterThan(layers.privacyZ)
+})
