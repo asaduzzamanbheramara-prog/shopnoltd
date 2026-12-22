@@ -30,6 +30,7 @@ export default function UniversalConnectionsHub() {
     catch (error) { setOverviewError(error.message || 'Could not load connection summary.') }
     finally { setRefreshing(false) }
   }
+  const componentAvailable = (name) => overview?.health?.components?.[name] === 'available'
   useEffect(() => {
     let active = true
     platformApi.connectionsOverview()
@@ -64,10 +65,10 @@ export default function UniversalConnectionsHub() {
         </div>
         {overview ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 10, marginTop: 13 }}>
           {[
-            ['Providers', overview.summary?.provider_count ?? 0],
-            ['Configured providers', overview.summary?.configured_provider_count ?? 0],
-            ['Connected accounts', overview.summary?.connected_account_count ?? 0],
-            ['Capabilities', overview.summary?.capability_count ?? 0],
+            ['Providers', componentAvailable('providers') ? (overview.summary?.provider_count ?? 0) : '—'],
+            ['Configured providers', componentAvailable('providers') ? (overview.summary?.configured_provider_count ?? 0) : '—'],
+            ['Connected accounts', componentAvailable('connections') ? (overview.summary?.connected_account_count ?? 0) : '—'],
+            ['Capabilities', componentAvailable('capabilities') ? (overview.summary?.capability_count ?? 0) : '—'],
           ].map(([label, value]) => <div key={label} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 12 }}>
             <div style={{ color: '#64748b', fontSize: 12 }}>{label}</div>
             <div style={{ fontSize: 25, fontWeight: 750, marginTop: 3 }}>{value}</div>
@@ -90,7 +91,7 @@ export default function UniversalConnectionsHub() {
               <span style={{ fontWeight: 650, textTransform: 'capitalize' }}>{String(name).replace(/[-_]/g, ' ')}</span>
               <span style={{ color: configured ? '#047857' : '#64748b', fontSize: 12, fontWeight: 700 }}>{configured ? 'Configured' : 'Not configured'}</span>
             </div>
-          })}</div> : <p style={{ color: '#64748b', fontSize: 13 }}>No provider records were returned for this account.</p>}
+          })}</div> : <p style={{ color: '#64748b', fontSize: 13 }}>{componentAvailable('providers') ? 'No provider records are connected to this account.' : 'Provider data is unavailable right now; retry after the service recovers.'}</p>}
         </section>
         <section style={card}>
           <h2 style={{ fontSize: 17, margin: '0 0 10px' }}>Connected accounts</h2>
@@ -102,7 +103,7 @@ export default function UniversalConnectionsHub() {
               <span style={{ fontWeight: 650, overflowWrap: 'anywhere' }}>{name}</span>
               <span style={{ color: statusColor, fontSize: 12, fontWeight: 700, textTransform: 'capitalize' }}>{status.replace(/[-_]/g, ' ')}</span>
             </div>
-          })}</div> : <p style={{ color: '#64748b', fontSize: 13 }}>No external accounts are connected to this Shopnoltd account yet.</p>}
+          })}</div> : <p style={{ color: '#64748b', fontSize: 13 }}>{componentAvailable('connections') ? 'No external accounts are connected to this Shopnoltd account yet.' : 'Connection data is unavailable right now; no account count is being inferred.'}</p>}
         </section>
       </div>}
       {overview && <section style={{ ...card, marginBottom: 16 }}>
@@ -110,7 +111,7 @@ export default function UniversalConnectionsHub() {
         {overview.capabilities?.length ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>{overview.capabilities.map((capability, index) => {
           const label = [capability?.platform, capability?.action || capability?.capability || capability?.name].filter(Boolean).join(' · ') || `Capability ${index + 1}`
           return <span key={`${label}-${index}`} style={{ border: '1px solid #cbd5e1', borderRadius: 999, padding: '5px 9px', color: '#334155', fontSize: 12 }}>{label}</span>
-        })}</div> : <p style={{ color: '#64748b', fontSize: 13 }}>No capability records were returned.</p>}
+        })}</div> : <p style={{ color: '#64748b', fontSize: 13 }}>{componentAvailable('capabilities') ? 'No capability records are currently available for this account.' : 'Capability data is unavailable right now; retry after the service recovers.'}</p>}
       </section>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(235px,1fr))', gap: 12 }}>
         <section style={card}><Puzzle size={22}/><h2 style={{ fontSize: 18, margin: '9px 0 5px' }}>Browser extensions</h2><p style={{ color: '#64748b', fontSize: 13, lineHeight: 1.55 }}>Connect the Shopno Agent Browser extension for approved tab automation. Browser Profile presence pairing is a separate, limited integration.</p><button type="button" style={action} onClick={() => setTab('extensions')}>Manage browser</button></section>
