@@ -1,0 +1,96 @@
+name: Repair Shopnoltd payment-service tunnel route
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-payment-tunnel-route-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    name: Patch only the payment-service hostname
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
+      TUNNEL_ID: '5d6e037a-7c09-4788-8532-11dba5fc1a72'
+    steps:
+      - name: Read, patch one hostname, and verify
+        shell: python
+        run: |
+          import json
+          import os
+          import sys
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          hostname = "payment-service.shopnoltd.dpdns.org"
+          expected = "http://payment-service.shopno-payments.svc.cluster.local:80"
+          token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+          if not token:
+              sys.exit("Missing Cloudflare tunnel API token Actions secret.")
+          endpoint = (
+              "https://api.cloudflare.com/client/v4/accounts/"
+              + os.environ["CLOUDFLARE_ACCOUNT_ID"]
+              + "/cfd_tunnel/" + os.environ["TUNNEL_ID"]
+              + "/configurations"
+          )
+          headers = {
+              "Authorization": "Bearer " + token,
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+
+          def call(method, payload=None):
+              body = None if payload is None else json.dumps(payload).encode()
+              request = Request(endpoint, data=body, headers=headers, method=method)
+              try:
+                  with urlopen(request, timeout=25) as response:
+                      return json.load(response)
+              except HTTPError as exc:
+                  detail = exc.read().decode("utf-8", "replace")[:1000]
+                  sys.exit(f"Cloudflare {method} failed ({exc.code}): {detail}")
+              except (URLError, TimeoutError) as exc:
+                  sys.exit(f"Cloudflare API network error: {exc}")
+
+          current = call("GET")
+          if not current.get("success"):
+              sys.exit("Could not read current tunnel configuration.")
+          result = current.get("result") or {}
+          config = result.get("config") or {}
+          ingress = config.get("ingress")
+          if not isinstance(ingress, list) or not ingress:
+              sys.exit("Tunnel ingress is missing; refusing to replace unknown configuration.")
+          if not isinstance(ingress[-1], dict) or "service" not in ingress[-1]:
+              sys.exit("Tunnel catch-all is not recognizable; refusing to update.")
+          matches = [
+              rule for rule in ingress
+              if isinstance(rule, dict) and rule.get("hostname") == hostname
+              and not rule.get("path")
+          ]
+          if len(matches) != 1:
+              sys.exit(f"Expected exactly one route for {hostname}; found {len(matches)}. No change made.")
+          previous = matches[0].get("service")
+          if previous != expected:
+              matches[0]["service"] = expected
+          saved = call("PUT", {"config": config})
+          if not saved.get("success"):
+              sys.exit("Cloudflare rejected the targeted tunnel update.")
+          verified = call("GET")
+          if not verified.get("success"):
+              sys.exit("Update accepted but read-back failed.")
+          after = (verified.get("result") or {}).get("config", {}).get("ingress", [])
+          final = [
+              rule.get("service") for rule in after
+              if isinstance(rule, dict) and rule.get("hostname") == hostname
+              and not rule.get("path")
+          ]
+          if final != [expected]:
+              sys.exit(f"Read-back mismatch for {hostname}: {final}")
+          print(f"VERIFIED {hostname}: {previous} -> {expected}")
+          print(f"Preserved {len(after) - 1} other ingress rules unchanged.")
