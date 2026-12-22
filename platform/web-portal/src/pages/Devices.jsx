@@ -88,6 +88,7 @@ export default function Devices({ admin = false }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [tokenResult, setTokenResult] = useState('')
+  const [showTokenResult, setShowTokenResult] = useState(false)
   const [enrollmentDevice, setEnrollmentDevice] = useState(null)
   const [connectAllBusy, setConnectAllBusy] = useState(false)
 
@@ -156,7 +157,8 @@ export default function Devices({ admin = false }) {
         const targetPlatform = platformOf(nextNative)
         const paired = await request('/api/devices/' + encodeURIComponent(nextNative.id) + '/pairing', { method: 'POST', body: JSON.stringify({ platform: targetPlatform }) })
         if (!paired?.pairing_secret) throw new Error('The device service did not return a one-time pairing code. No installer was run.')
-        setTokenResult(paired.pairing_secret)
+        setShowTokenResult(false)
+      setTokenResult(paired.pairing_secret)
         setEnrollmentDevice({ id: nextNative.id, name: nextNative.name, platform: targetPlatform })
         status.push('One-time setup code prepared for ' + (nextNative.name || targetPlatform) + '. Run the displayed setup command on that target device; after it reports online, press Connect All again for the next device.')
       } else {
@@ -199,6 +201,7 @@ export default function Devices({ admin = false }) {
         method: 'POST',
         body: JSON.stringify({ platform: String(device.platform || '').toLowerCase() }),
       })
+      setShowTokenResult(false)
       setTokenResult(result.pairing_secret || '')
       setEnrollmentDevice({ id: device.id, name: device.name, platform: device.platform })
       setNotice('A one-time pairing code was created. It expires in 10 minutes and is consumed by the target device installer.')
@@ -215,6 +218,7 @@ export default function Devices({ admin = false }) {
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({ session_mode: sessionMode }) })
       if (!result?.pairing_secret) throw new Error('The browser pairing service did not return a pairing code. Refresh and try again.')
+      setShowTokenResult(false)
       setTokenResult(result.pairing_secret)
       setEnrollmentDevice({ id: device.id, name: device.name, platform: 'browser', sessionMode })
       setNotice(sessionMode === 'renewable' ? 'Renewable browser pairing code created. It expires in 10 minutes and can be used once.' : '12-hour browser pairing code created. It expires in 10 minutes and can be used once.')
@@ -234,6 +238,7 @@ export default function Devices({ admin = false }) {
     if (!Number.isInteger(hours) || hours < 1 || hours > 168) return setError('Enter a whole number between 1 and 168.')
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/shares', { method: 'POST', body: JSON.stringify({ expires_in_hours: hours }) })
+      setShowTokenResult(false)
       setTokenResult(result.share_url || '')
       setEnrollmentDevice(null)
       setNotice('Single-use invitation created. Share it only with the intended Shopnoltd user.')
@@ -276,9 +281,10 @@ export default function Devices({ admin = false }) {
     {tokenResult && <div style={{ ...card, borderColor: '#93c5fd' }}>
       <b>{tokenResult.startsWith('http') ? 'Single-use device invitation' : enrollmentDevice?.platform === 'browser' ? 'One-time Browser Extension pairing code' : 'One-time device pairing code'}</b>
       <p style={{ color: '#64748b', fontSize: 13 }}>{tokenResult.startsWith('http') ? 'This single-use invitation expires at the time shown by the invitation service. Share it only with the intended Shopnoltd user.' : 'This pairing code expires in 10 minutes, is valid for this device and platform only, and can be used once. Keep it private; the local installer exchanges it directly over HTTPS.'}</p>
-      <code style={{ display: 'block', overflowWrap: 'anywhere', padding: 10, background: '#f1f5f9', borderRadius: 8 }}>{tokenResult}</code>
+      <code aria-label={showTokenResult ? 'Sensitive one-time credential' : 'Hidden sensitive one-time credential'} style={{ display: 'block', overflowWrap: 'anywhere', padding: 10, background: '#f1f5f9', borderRadius: 8, filter: showTokenResult ? 'none' : 'blur(6px)', userSelect: showTokenResult ? 'text' : 'none' }}>{tokenResult}</code>
       <button type="button" style={{ ...button, marginTop: 10 }} onClick={() => copy(tokenResult)}><Copy size={15}/> Copy</button>
-      <button type="button" style={{ ...button, marginTop: 10, marginLeft: 8, background: '#475569' }} onClick={() => { setTokenResult(''); setEnrollmentDevice(null) }}>Hide</button>
+      <button type="button" style={{ ...button, marginTop: 10, marginLeft: 8, background: '#475569' }} onClick={() => setShowTokenResult(value => !value)}>{showTokenResult ? 'Hide code' : 'Reveal code'}</button>
+      <button type="button" style={{ ...button, marginTop: 10, marginLeft: 8, background: '#475569' }} onClick={() => { setTokenResult(''); setEnrollmentDevice(null); setShowTokenResult(false) }}>Dismiss</button>
       {String(enrollmentDevice?.platform || '').toLowerCase() === 'browser' && <div style={{ marginTop: 16, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
         <h3 style={{ margin: '0 0 6px' }}>Browser Profile Presence · Separate from Agent Browser</h3>
         <p style={{ color: '#64748b', fontSize: 13 }}>This one-time pairing reports browser-profile presence only; it does not connect the AI Agent to your tabs. For live browser automation, install the Shopnoltd Agent Browser extension from Automation Center, open AI Workspace, and use Connect Chrome / Edge. The Agent can only use tabs you open or explicitly attach and site permissions you grant.</p>
