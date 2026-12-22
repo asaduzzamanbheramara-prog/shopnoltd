@@ -255,13 +255,18 @@ export async function detectAndApplyRegionalPreferences({ force = false } = {}) 
       ipCountry = trace.match(/^loc=([A-Z]{2})$/m)?.[1] || null
     }
   } catch {}
-  // IP country determines the automatic currency. Explicit saved selections
-  // remain authoritative unless the visitor asks to detect the region again.
+  // Prefer a recognized device time zone when the visitor explicitly asks
+  // to detect again. This avoids VPN/proxy egress locations overriding the
+  // device's configured local region. Cloudflare remains the first fallback.
+  const deviceCountry = countryFromTimezone(timezone)
+  if ((force || !hasSavedCountry) && deviceCountry) {
+    return setRegionalPreferences({ country: deviceCountry, timezone: selectedTimezone })
+  }
   if (ipCountry && COUNTRY_CURRENCIES[ipCountry] && (force || !hasSavedCountry)) {
     return setRegionalPreferences({ country: ipCountry, timezone: selectedTimezone })
   }
   if (force || !hasSavedCountry) {
-    const browserCountry = countryFromTimezone(timezone) || browserRegion() || 'US'
+    const browserCountry = browserRegion() || 'US'
     return setRegionalPreferences({ country: browserCountry, timezone: selectedTimezone })
   }
   if (!manualTimezone) setRegionalPreferences({ timezone: selectedTimezone })
