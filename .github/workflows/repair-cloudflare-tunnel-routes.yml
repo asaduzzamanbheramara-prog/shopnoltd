@@ -108,7 +108,7 @@ jobs:
               {"hostname": "payment.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
               {"hostname": "exchange.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
               {"hostname": "support.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
-              {"hostname": "payment-service.shopnoltd.dpdns.org", "service": "http://payment-service:8080"},
+              {"hostname": "payment-service.shopnoltd.dpdns.org", "service": "http://payment-service.shopno-payments.svc.cluster.local:80"},
               {"hostname": "mail-api.shopnoltd.dpdns.org",
                "service": "https://172.23.143.248:31098",
                "originRequest": {"httpHostHeader": "mail-api.shopnoltd.dpdns.org",
