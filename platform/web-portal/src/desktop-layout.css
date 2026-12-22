@@ -101,7 +101,17 @@ main {
     display: none !important;
   }
   nav[aria-label="Main navigation"] > div:nth-child(2)[style*="display: grid"] {
-    display: flex !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-auto-rows: minmax(44px, auto);
+    align-content: start !important;
+    column-gap: 10px !important;
+    row-gap: 2px !important;
+  }
+  @media (max-width: 360px) {
+    nav[aria-label="Main navigation"] > div:nth-child(2)[style*="display: grid"] {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
   }
 
 }
