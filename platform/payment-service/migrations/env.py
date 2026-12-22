@@ -26,8 +26,13 @@ if config.config_file_name is not None:
 # ALEMBIC_DATABASE_URL may override DATABASE_URL when explicitly supplied.
 db_url = os.environ.get("ALEMBIC_DATABASE_URL") or os.environ.get("DATABASE_URL")
 
-if db_url:
-    config.set_main_option("sqlalchemy.url", db_url)
+if not db_url:
+    raise RuntimeError(
+        "Database URL is required for migrations. Set ALEMBIC_DATABASE_URL "
+        "or DATABASE_URL explicitly; refusing to use a bundled fallback."
+    )
+
+config.set_main_option("sqlalchemy.url", db_url)
 
 target_metadata = Base.metadata
 
