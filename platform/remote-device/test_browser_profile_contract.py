@@ -79,9 +79,20 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("Realme 35 Android", DEVICES_UI)
         self.assertIn("ChatGPT Browser Agent", DEVICES_UI)
         self.assertIn("const nextNative = [linux, pc2, android, pc1].find(d => d && !(d.executor_enabled && d.status === 'online'))", DEVICES_UI)
-        self.assertIn("One-time setup code prepared", DEVICES_UI)
+        self.assertIn("Website-first native Auto Connect is temporarily paused", DEVICES_UI)
         self.assertIn("Render: cloud service detected", DEVICES_UI)
         self.assertNotIn("request('/api/devices', { method: 'POST'", DEVICES_UI[DEVICES_UI.index("async function connectAllMyDevices()"):DEVICES_UI.index("async function addDevice(event)")])
+
+    def test_website_first_native_autoconnect_fails_closed(self):
+        self.assertIn("Website-first native Auto Connect is temporarily paused", DEVICES_UI)
+        native_pairing = DEVICES_UI[DEVICES_UI.index("async function createPairing(device)"):DEVICES_UI.index("async function createBrowserPairing(device)")]
+        self.assertNotIn("/api/devices/", native_pairing)
+        self.assertNotIn("pairing_secret", native_pairing)
+        self.assertIn("status_code=410", GATEWAY)
+        self.assertIn("status_code=410", GATEWAY_CONFIGMAP)
+        legacy_native = LEGACY_UI[LEGACY_UI.index("async function prepareAutoConnect(id)"):LEGACY_UI.index("function copyDevicePageLink()")]
+        self.assertIn("temporarily paused", legacy_native)
+        self.assertNotIn("pairing_secret", legacy_native)
 
     def test_browser_profiles_are_blocked_from_meshcentral_routes(self):
         message = "Browser profiles cannot use MeshCentral; browser-session integration is not implemented."
