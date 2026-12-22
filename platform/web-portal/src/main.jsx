@@ -1,5 +1,6 @@
 import './devShim.js'
 import './desktop-layout.css'
+import ChunkLoadErrorBoundary from './components/ChunkLoadErrorBoundary'
 import React, { Suspense, lazy, useEffect } from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Link, useNavigate, useLocation } from 'react-router-dom'
@@ -428,6 +429,6 @@ function App() {
   </Routes></Suspense></BrowserRouter>
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(<App />)
+ReactDOM.createRoot(document.getElementById('root')).render(<ChunkLoadErrorBoundary><App /></ChunkLoadErrorBoundary>)
 import { scheduleTokenRefresh } from './lib/tokenRefresh'
 scheduleTokenRefresh()
