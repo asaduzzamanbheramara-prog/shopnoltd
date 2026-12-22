@@ -192,14 +192,13 @@ function countryFromTimezone(zone) {
   }
   return byCity[city] || null
 }
-// Shopnoltd's platform-wide baseline is always United States / USD / English
-// / Eastern Time. Visitor-specific region detection may personalize that
-// visitor's saved preferences after load; it must never redefine platform defaults.
+// Shopnoltd's platform-wide default market is Bangladesh. Visitors can
+// still choose another country, currency, time zone or language in settings.
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
-  country: 'US',
-  timezone: 'America/New_York',
-  currency: 'USD',
-  locale: 'en-US',
+  country: 'BD',
+  timezone: 'Asia/Dhaka',
+  currency: 'BDT',
+  locale: 'en-BD',
 })
 export function getRegionalPreferences() {
   if (typeof window === 'undefined') return DEFAULT_REGIONAL_PREFERENCES
@@ -211,7 +210,7 @@ export function getRegionalPreferences() {
     const language = getLocale()
     return {
       country,
-      timezone: isValidTimeZone(storedTimezone) ? storedTimezone : browserTimezone(),
+      timezone: isValidTimeZone(storedTimezone) ? storedTimezone : DEFAULT_REGIONAL_PREFERENCES.timezone,
       currency: isValidCurrency(storedCurrency) ? storedCurrency : COUNTRY_CURRENCIES[country] || 'USD',
       locale: language === 'bn' ? 'bn-BD' : `en-${country}`,
     }
