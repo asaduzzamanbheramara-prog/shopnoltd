@@ -27,7 +27,11 @@ services:
     envVars:
       - key: ENV
         value: production
+      # Runtime role: least-privilege read/write only; no DDL.
       - key: DATABASE_URL
+        sync: false
+      # Separate database-owner URL, used only by a one-off migration job.
+      - key: ALEMBIC_DATABASE_URL
         sync: false
       - key: REDIS_URL
         sync: false
