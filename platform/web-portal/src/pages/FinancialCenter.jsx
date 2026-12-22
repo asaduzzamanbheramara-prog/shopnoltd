@@ -106,7 +106,7 @@ function FinancialNavigation() {
 }
 
 function WalletView() {
-  const [currency, setCurrency] = useState('BDT')
+  const [currency, setCurrency] = useState('USD')
   const [wallet, setWallet] = useState(null)
   const [ledger, setLedger] = useState([])
   const [error, setError] = useState(null)

@@ -403,7 +403,7 @@ async def create_work(body: dict, s: AsyncSession = Depends(db), user=Depends(cu
         if len(reference_image) > 6_500_000: raise HTTPException(422, "reference_image is too large (max ~6MB)")
     work = Work(tenant_id=user.get("tenant_id", "default"), creator_id=user["sub"], title=title, description=description,
                 requirements=str(body.get("requirements", "")) or None, reference_image=reference_image, before_post_screenshot=before_post_screenshot, task_type=task_type, platform=platform,
-                reward_amount=reward_decimal, payout_share_percent=70, currency=currency, max_workers=max_workers, deadline=deadline, status="draft")
+                reward_amount=reward_decimal, payout_share_percent=60, currency=currency, max_workers=max_workers, deadline=deadline, status="draft")
     s.add(work); await s.commit(); await s.refresh(work)
     return await enriched_work(s, work, user["sub"])
 
