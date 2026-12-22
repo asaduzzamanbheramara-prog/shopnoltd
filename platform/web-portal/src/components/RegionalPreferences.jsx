@@ -84,7 +84,7 @@ export default function RegionalPreferences() {
           </select>
         </label>
         <small style={{ color: '#475569', lineHeight: 1.5 }}>
-          Country is detected from Cloudflare's country signal when available. Language starts from your browser preference; time zone starts from your device. Your choices are saved on this device.
+          When you detect again, Shopnoltd first uses your device time zone if it maps to a country, then Cloudflare's country signal, then your browser language. A VPN or proxy can make network location differ from your device location. Your choices are saved on this device.
         </small>
         <button type="button" onClick={() => detectAndApplyRegionalPreferences({ force: true })} style={{ ...selectStyle, cursor: 'pointer', fontWeight: 600, background: '#eff6ff', borderColor: '#93c5fd' }}>
           Detect my region again
