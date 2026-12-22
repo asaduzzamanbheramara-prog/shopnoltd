@@ -125,6 +125,11 @@ export default function Devices({ admin = false }) {
     try {
       const result = await request('/api/devices')
       const current = Array.isArray(result) ? result : []
+      if (current.length === 0) {
+        setNotice('No devices are registered to this Shopnoltd account yet. Add your first device, then use Auto Connect on its device card. No device or pairing record was created.')
+        await load({ quiet: true })
+        return
+      }
       const profileText = d => String(d.name || '') + ' ' + String(d.hostname || '')
       const platformOf = d => String(d.platform || '').toLowerCase()
       const pc1 = current.find(d => platformOf(d) === 'windows' && !/render/i.test(profileText(d)) && /(pc\s*[- ]?\s*1|^shopnoltd(?:\s+shopnoltd)?$)/i.test(profileText(d).trim()))
