@@ -34,11 +34,26 @@ from jose import JWTError, jwt
 from extension_origin import is_allowed_extension_origin
 from extension_grants import issue_extension_grant, consume_extension_grant
 
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
+# Kubernetes keeps its in-cluster defaults. Cloud deployments must provide explicit
+# reachable service URLs so a Render replica never silently calls PC-1/K3s services.
+IN_KUBERNETES = bool(os.environ.get("KUBERNETES_SERVICE_HOST"))
+CLOUD_RUNTIME = os.environ.get("SHOPNOLTD_CLOUD_RUNTIME", "").lower() == "true" or bool(os.environ.get("RENDER"))
+
+def _dependency_url(name: str, kubernetes_default: str) -> str:
+    configured = os.environ.get(name, "").strip()
+    if configured:
+        return configured.rstrip("/")
+    if IN_KUBERNETES:
+        return kubernetes_default.rstrip("/")
+    if CLOUD_RUNTIME:
+        raise RuntimeError(f"{name} must be configured for cloud runtime; refusing PC-1/K3s fallback")
+    return kubernetes_default.rstrip("/")
+
+LITELLM_URL = _dependency_url("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "")
 ALLOWED_MODELS = [m.strip() for m in os.environ.get("ALLOWED_MODELS", "").split(",") if m.strip()]
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "auto")
-AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models")
+AI_MODEL_CATALOG_URL = _dependency_url("AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models")
 MODEL_COOLDOWN_SECONDS = max(15, int(os.environ.get("MODEL_COOLDOWN_SECONDS", "90")))
 if DEFAULT_MODEL != "auto" and ALLOWED_MODELS and DEFAULT_MODEL not in ALLOWED_MODELS:
     DEFAULT_MODEL = "auto"
@@ -51,6 +66,8 @@ RATE_PER_HOUR = int(os.environ.get("RATE_PER_HOUR", "30"))
 UI_MAX_SECONDS = int(os.environ.get("UI_MAX_SECONDS", "1800"))      # extend by re-sending {"type":"auth"}
 EXT_MAX_SECONDS = int(os.environ.get("EXT_MAX_SECONDS", "28800"))   # extension has no refresh path yet
 ISSUER = os.environ.get("KEYCLOAK_ISSUER", "https://auth.shopnoltd.dpdns.org/realms/shopnoltd")
+if CLOUD_RUNTIME and "KEYCLOAK_ISSUER" not in os.environ:
+    raise RuntimeError("KEYCLOAK_ISSUER must point to the verified cloud Keycloak realm")
 JWKS_URL = os.environ.get("KEYCLOAK_JWKS_URL") or f"{ISSUER}/protocol/openid-connect/certs"
 AUDIENCE = os.environ.get("KEYCLOAK_AUDIENCE", "api-service")
 # Shell is OFF by default. Turn on only inside a locked-down per-user sandbox, and only admins may use it.
@@ -64,8 +81,12 @@ if BROWSER_MODE not in {"cdp", "local"}:
 if BROWSER_MODE == "cdp" and not BROWSER_WS_ENDPOINT:
     # Keep extension fallback available when no CDP endpoint is configured.
     pass
-AFFILIATE_API_URL = os.environ.get("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local").rstrip("/")
-DEVICE_API_URL = os.environ.get("DEVICE_API_URL", "https://devices.shopnoltd.dpdns.org").rstrip("/")
+AFFILIATE_API_URL = _dependency_url("AFFILIATE_API_URL", "http://api-service.shopno-platform.svc.cluster.local")
+DEVICE_API_URL = os.environ.get("DEVICE_API_URL", "").strip().rstrip("/")
+if CLOUD_RUNTIME and not DEVICE_API_URL:
+    raise RuntimeError("DEVICE_API_URL must be explicitly configured for cloud runtime")
+if not DEVICE_API_URL:
+    DEVICE_API_URL = "https://devices.shopnoltd.dpdns.org"
 DEVICE_DIAGNOSTIC_OPERATIONS = {
     "system.info", "windows.info", "wsl.info", "k3s.info", "k8s.pods",
     "k8s.services", "host.diagnostics", "disk.status", "memory.status",
