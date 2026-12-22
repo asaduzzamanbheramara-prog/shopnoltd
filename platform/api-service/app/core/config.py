@@ -31,6 +31,7 @@ APPROVED_CLOUD_BRIDGE_HOSTS = frozenset({
     "domain.shopnoltd.dpdns.org",
     "exchange.shopnoltd.dpdns.org",
     "free-domains.shopnoltd.dpdns.org",
+    "freedomain.shopnoltd.dpdns.org",
     "freedomain-service.shopnoltd.dpdns.org",
     "live.shopnoltd.dpdns.org",
     "meet.shopnoltd.dpdns.org",
