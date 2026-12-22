@@ -28,6 +28,26 @@ log = structlog.get_logger()
 async def lifespan(app: FastAPI):
     async def _check_database():
         async with engine.begin() as conn:
+            # Migrate an existing legacy referrals table BEFORE create_all: ReferralReward
+            # has a VARCHAR foreign key to referrals.id, while the legacy table stores an
+            # integer. Running create_all first can fail while creating referral_rewards.
+            if await conn.scalar(text("SELECT to_regclass('public.referrals')")) is not None:
+                # Referral compatibility migration: the legacy referrals table used integer
+                # user_id/referred_user_id columns. The current ORM uses string identifiers
+                # and expects referrer_id, referral_code, claimed_at, and active. Preserve
+                # legacy rows by converting IDs to text and carrying forward their mapping.
+                await conn.execute(text("ALTER TABLE referrals ALTER COLUMN id TYPE VARCHAR(64) USING id::text"))
+                await conn.execute(text("ALTER TABLE referrals ALTER COLUMN referred_id TYPE VARCHAR(128) USING referred_id::text"))
+                await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS referrer_id VARCHAR(128)"))
+                await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32) NOT NULL DEFAULT ''"))
+                await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS source VARCHAR(24) NOT NULL DEFAULT 'direct'"))
+                await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"))
+                await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS active INTEGER NOT NULL DEFAULT 1"))
+                await conn.execute(text("UPDATE referrals SET referrer_id = user_id::text WHERE referrer_id IS NULL AND user_id IS NOT NULL"))
+                await conn.execute(text("UPDATE referrals SET referred_id = referred_user_id::text WHERE referred_id IS NULL AND referred_user_id IS NOT NULL"))
+                await conn.execute(text("UPDATE referrals SET referral_code = 'LEGACY-' || upper(substr(md5(referrer_id), 1, 12)) WHERE referral_code = '' AND referrer_id IS NOT NULL"))
+                await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_referrals_referrer_id ON referrals (referrer_id)"))
+                await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_referrals_referral_code ON referrals (referral_code)"))
             await conn.run_sync(Base.metadata.create_all)
             # Idempotent compatibility migration for the reference image added to works.
             # Keep this DDL static; it is safe to run on every startup and upgrades
@@ -46,22 +66,6 @@ async def lifespan(app: FastAPI):
             await conn.execute(text("ALTER TABLE shopnoltd_affiliate_offers ADD COLUMN IF NOT EXISTS network_incentive VARCHAR(16) NOT NULL DEFAULT 'unknown'"))
             await conn.execute(text("ALTER TABLE shopnoltd_affiliate_conversions ADD COLUMN IF NOT EXISTS provider_payment_reference VARCHAR(128)"))
             await conn.execute(text("ALTER TABLE shopnoltd_affiliate_conversions ADD COLUMN IF NOT EXISTS wallet_transaction_id VARCHAR(64)"))
-            # Referral compatibility migration: the legacy referrals table used integer
-            # user_id/referred_user_id columns. The current ORM uses string identifiers
-            # and expects referrer_id, referral_code, claimed_at, and active. Preserve
-            # legacy rows by converting IDs to text and carrying forward their mapping.
-            await conn.execute(text("ALTER TABLE referrals ALTER COLUMN id TYPE VARCHAR(64) USING id::text"))
-            await conn.execute(text("ALTER TABLE referrals ALTER COLUMN referred_id TYPE VARCHAR(128) USING referred_id::text"))
-            await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS referrer_id VARCHAR(128)"))
-            await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32) NOT NULL DEFAULT ''"))
-            await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS source VARCHAR(24) NOT NULL DEFAULT 'direct'"))
-            await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"))
-            await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS active INTEGER NOT NULL DEFAULT 1"))
-            await conn.execute(text("UPDATE referrals SET referrer_id = user_id::text WHERE referrer_id IS NULL AND user_id IS NOT NULL"))
-            await conn.execute(text("UPDATE referrals SET referred_id = referred_user_id::text WHERE referred_id IS NULL AND referred_user_id IS NOT NULL"))
-            await conn.execute(text("UPDATE referrals SET referral_code = 'LEGACY-' || upper(substr(md5(referrer_id), 1, 12)) WHERE referral_code = '' AND referrer_id IS NOT NULL"))
-            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_referrals_referrer_id ON referrals (referrer_id)"))
-            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_referrals_referral_code ON referrals (referral_code)"))
             await conn.execute(text("ALTER TABLE referral_policies ADD COLUMN IF NOT EXISTS fallback_referrer_id VARCHAR(128) NOT NULL DEFAULT 'admin_office'"))
             await conn.execute(text("UPDATE referral_policies SET fallback_referrer_id = 'admin_office' WHERE fallback_referrer_id IS NULL OR fallback_referrer_id = ''"))
             await conn.execute(text("""
