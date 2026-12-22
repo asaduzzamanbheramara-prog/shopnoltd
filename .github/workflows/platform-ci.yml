@@ -6,10 +6,12 @@ on:
       - main
       - "feat/**"
       - "fix/**"
+      - "infra/unified-api-render-blueprint-20261219"
   pull_request:
     branches:
       - main
       - "ops/cloud-ai-platform-endpoint-20261219"
+      - "infra/unified-api-render-blueprint-20261219"
   workflow_dispatch:
 
 permissions:
