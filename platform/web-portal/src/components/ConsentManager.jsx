@@ -50,7 +50,7 @@ export default function ConsentManager() {
       onClick={() => window.dispatchEvent(new Event('shopno:open-privacy-settings'))}
       aria-label="Open privacy settings"
       style={{
-        position: 'fixed', left: 12, bottom: 12, zIndex: 1090,
+        position: 'fixed', right: 12, bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))', zIndex: 900,
         border: '1px solid #cbd5e1', borderRadius: 999, background: '#fff',
         color: '#172033', padding: '8px 12px', fontSize: 12, fontWeight: 700,
         boxShadow: '0 2px 12px rgba(15,23,42,.12)', cursor: 'pointer',
