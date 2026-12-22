@@ -6,9 +6,11 @@ on:
       - main
       - "feat/**"
       - "fix/mcp-readonly-scope-hardening"
+      - "infra/unified-api-render-blueprint-20261219"
   pull_request:
     branches:
       - main
+      - "infra/unified-api-render-blueprint-20261219"
   workflow_dispatch:
 
 permissions:
