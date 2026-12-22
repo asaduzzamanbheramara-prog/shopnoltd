@@ -17,7 +17,6 @@ export default function RegionalPreferences() {
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
 
   useEffect(() => {
-    detectAndApplyRegionalPreferences().catch(() => {})
     const media = window.matchMedia('(max-width: 760px)')
     const update = () => setIsMobile(media.matches)
     update()
@@ -84,7 +83,7 @@ export default function RegionalPreferences() {
           </select>
         </label>
         <small style={{ color: '#475569', lineHeight: 1.5 }}>
-          When you detect again, Shopnoltd first uses your device time zone if it maps to a country, then Cloudflare's country signal, then your browser language. A VPN or proxy can make network location differ from your device location. Your choices are saved on this device.
+          Shopnoltd starts with United States / USD / English / Eastern Time. Use “Detect my region again” only if you want to replace these defaults with your device region. Detection checks your device time zone first, then Cloudflare's country signal, then your browser language. Your choices are saved on this device.
         </small>
         <button type="button" onClick={() => detectAndApplyRegionalPreferences({ force: true })} style={{ ...selectStyle, cursor: 'pointer', fontWeight: 600, background: '#eff6ff', borderColor: '#93c5fd' }}>
           Detect my region again
