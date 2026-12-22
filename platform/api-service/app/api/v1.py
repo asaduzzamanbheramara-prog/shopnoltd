@@ -69,7 +69,11 @@ async def user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
 
 
 async def call(method: str, url: str, user_token: str, **kw):
-    if not url or ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
+    # Guard against empty/malformed cloud service URLs before handing them to httpx.
+    # This returns a controlled 503 instead of an UnsupportedProtocol 500.
+    if not url or not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Required upstream service URL is missing or invalid for this runtime")
+    if ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
         raise HTTPException(status_code=503, detail="Required upstream service is not configured for this cloud runtime")
     headers = {"Authorization": f"Bearer {user_token}"}
     try:
