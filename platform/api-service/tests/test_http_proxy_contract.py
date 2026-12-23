@@ -113,7 +113,7 @@ def test_ai_proxy_returns_upstream_status_and_body():
         try:
             response = await ai_proxy.proxy(request, "/api/v1/inference", "test-token")
             assert response.status_code == 429
-            assert response.json() == {"detail": "rate limited"}
+            assert response.body == b'{"detail": "rate limited"}'
         finally:
             ai_proxy.AI = original_ai
             await client.aclose()
