@@ -59,7 +59,6 @@ resources:
 - services/redis
 - services/minio
 - services/keycloak
-- services/gitea
 - services/code-server
 - services/code-server-isolated
 - services/agent-browser
