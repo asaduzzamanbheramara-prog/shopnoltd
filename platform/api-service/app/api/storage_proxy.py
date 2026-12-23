@@ -38,6 +38,6 @@ async def storage(request: Request, path: str, raw_token: str = Depends(token)):
             content=await request.body(),
             timeout=httpx.Timeout(60.0, connect=10.0),
         )
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+    except httpx.RequestError as exc:
         raise HTTPException(503, "Storage service unavailable") from exc
     return Response(content=upstream.content, status_code=upstream.status_code, media_type=upstream.headers.get("content-type", "application/json").split(";", 1)[0])
