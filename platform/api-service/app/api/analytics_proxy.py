@@ -20,7 +20,7 @@ async def _forward(request: Request, method: str, path: str, *, token: str | Non
     try:
         client = get_outbound_http_client(request)
         response = await client.request(method, f"{ANALYTICS}{path}", headers=headers, json=json_body, timeout=8)
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+    except httpx.RequestError as exc:
         raise HTTPException(503, "Analytics service unavailable") from exc
     if response.status_code >= 400:
         try:
