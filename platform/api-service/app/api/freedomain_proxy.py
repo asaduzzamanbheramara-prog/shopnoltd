@@ -32,12 +32,12 @@ async def proxy(request: Request, path: str, raw_token: str | None = None):
     try:
         client = get_outbound_http_client(request)
         upstream = await client.request(
-                request.method,
-                f"{FREE_DOMAIN}{path}",
-                headers=headers,
-                params=dict(request.query_params),
-                content=await request.body(),
-            )
+            request.method,
+            f"{FREE_DOMAIN}{path}",
+            headers=headers,
+            params=dict(request.query_params),
+            content=await request.body(),
+        )
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
         raise HTTPException(503, "Free-domain service unavailable") from exc
     return Response(content=upstream.content, status_code=upstream.status_code, media_type=upstream.headers.get("content-type", "application/json").split(";", 1)[0])
