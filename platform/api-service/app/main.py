@@ -184,9 +184,15 @@ async def lifespan(app: FastAPI):
         log.info("api-service.started", env=settings.env)
         yield
     finally:
-        await outbound_http.aclose()
-        await engine.dispose()
-        await redis_client.aclose()
+        # Attempt every cleanup even if closing one client raises. A failure in
+        # outbound HTTP cleanup must not leak the SQLAlchemy engine or Redis pool.
+        try:
+            await outbound_http.aclose()
+        finally:
+            try:
+                await engine.dispose()
+            finally:
+                await redis_client.aclose()
 
 
 app = FastAPI(title="Shopnoltd Unified API Service", version="0.4.2", lifespan=lifespan)
