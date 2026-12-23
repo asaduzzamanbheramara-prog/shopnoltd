@@ -47,7 +47,7 @@ async def public_payment_accounts(request: Request):
 
 @router.get("/admin/payment-accounts")
 async def admin_payment_accounts(request: Request, access_token: str = Depends(token)):
-    return await proxy("GET", "/api/v1/payment-accounts/admin", access_token)
+    return await proxy(request, "GET", "/api/v1/payment-accounts/admin", access_token)
 
 
 @router.post("/admin/payment-accounts", status_code=201)
