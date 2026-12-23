@@ -1,7 +1,7 @@
 """Runtime-aware upstream service health checker."""
 import asyncio
 import httpx
-from fastapi import HTTPException, Request
+from fastapi import Request
 from app.core.http_client import get_outbound_http_client
 from app.core.service_urls import service_url
 
