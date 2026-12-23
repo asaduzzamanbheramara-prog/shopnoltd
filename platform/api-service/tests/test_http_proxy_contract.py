@@ -119,3 +119,61 @@ def test_ai_proxy_returns_upstream_status_and_body():
             await client.aclose()
 
     asyncio.run(run())
+
+
+def test_service_health_checks_reuse_application_client(monkeypatch):
+    async def run():
+        from app.services import services
+
+        observed = []
+
+        async def handler(request):
+            observed.append(str(request.url))
+            return httpx.Response(200)
+
+        app = FastAPI()
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        app.state.outbound_http = client
+        request = _request(app)
+        monkeypatch.setattr(services, "SERVICE_NAMES", ("auth", "payment"))
+        monkeypatch.setattr(services, "service_url", lambda name: f"https://{name}.example.test")
+        try:
+            result = await services.health(request)
+            assert result == {"auth": "ok", "payment": "ok"}
+            assert observed == [
+                "https://auth.example.test/healthz",
+                "https://payment.example.test/healthz",
+            ]
+        finally:
+            await client.aclose()
+
+    asyncio.run(run())
+
+
+def test_authenticated_blog_proxy_reuses_application_client(monkeypatch):
+    async def run():
+        from app.api import v2_blog_user
+
+        observed = {}
+
+        async def handler(request):
+            observed["url"] = str(request.url)
+            observed["authorization"] = request.headers.get("authorization")
+            return httpx.Response(200, json={"posts": []})
+
+        app = FastAPI()
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        app.state.outbound_http = client
+        request = _request(app, path="/blog/mine")
+        monkeypatch.setattr(v2_blog_user, "SOCIAL", "https://social.example.test")
+        try:
+            result = await v2_blog_user.call(request, "/api/v1/blog/mine", "blog-token")
+            assert result == {"posts": []}
+            assert observed == {
+                "url": "https://social.example.test/api/v1/blog/mine",
+                "authorization": "Bearer blog-token",
+            }
+        finally:
+            await client.aclose()
+
+    asyncio.run(run())
