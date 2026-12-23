@@ -1,5 +1,6 @@
 """Public API facade for the Shopnoltd advertising service.
 
+import httpx
 Authenticated advertiser/publisher/admin operations use the normal Keycloak
 bearer token. The publisher ad-tag serve endpoint is intentionally public and
 remains fail-closed until paid-serving gates are complete.
