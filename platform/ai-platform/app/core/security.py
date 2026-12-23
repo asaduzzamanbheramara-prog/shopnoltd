@@ -55,17 +55,39 @@ async def _jwks():
 
 
 async def verify_token(token: str) -> dict:
+    """Verify Keycloak tokens for AI clients and the signed-in Shopnoltd web app.
+
+    Keycloak web-user tokens commonly carry the built-in `account` audience
+    with the web client in `azp`; service tokens may carry the explicit
+    `ai-platform` audience. Accept only these exact, known client identities.
+    """
     try:
         header = jwt.get_unverified_header(token)
         keys = await _jwks()
         key = next(key for key in keys["keys"] if key["kid"] == header["kid"])
-        return jwt.decode(
+        claims = jwt.decode(
             token,
             key,
             algorithms=[key["alg"]],
-            audience=settings.keycloak_audience,
-            options={"verify_aud": True},
+            issuer=settings.keycloak_issuer,
+            options={"verify_aud": False, "verify_iss": True},
         )
+
+        raw_audience = claims.get("aud")
+        if isinstance(raw_audience, str):
+            audiences = {raw_audience}
+        elif isinstance(raw_audience, list) and all(isinstance(item, str) for item in raw_audience):
+            audiences = set(raw_audience)
+        else:
+            raise JWTError("malformed token audience")
+
+        web_user_token = (
+            "account" in audiences
+            and claims.get("azp") in {"shopnoltd-web", "web-portal"}
+        )
+        if settings.keycloak_audience not in audiences and not web_user_token:
+            raise JWTError("token audience is not authorized for AI Platform")
+        return claims
     except (JWTError, StopIteration, KeyError) as exc:
         raise ValueError(f"invalid token: {exc}") from exc
 
