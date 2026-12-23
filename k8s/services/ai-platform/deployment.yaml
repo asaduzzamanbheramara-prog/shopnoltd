@@ -98,7 +98,10 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 5
             timeoutSeconds: 5
-            failureThreshold: 24
+            # The application waits up to roughly 9.5 minutes for PostgreSQL and
+            # Redis before Uvicorn binds its socket. Allow that bounded retry
+            # window to complete instead of killing a healthy-but-waiting process.
+            failureThreshold: 150
           volumeMounts:
             - name: data
               mountPath: /var/lib/ai-platform
