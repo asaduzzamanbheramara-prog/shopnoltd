@@ -70,7 +70,7 @@ async def ads_proxy(
             params=request.query_params,
             content=await request.body(),
         )
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+    except httpx.RequestError as exc:
         raise HTTPException(503, "Advertising service unavailable") from exc
 
     media_type = upstream.headers.get("content-type", "application/json").split(";")[0]
