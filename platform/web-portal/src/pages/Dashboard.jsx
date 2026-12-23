@@ -117,8 +117,13 @@ export default function Dashboard() {
         setError(`Profile unavailable: ${profile.reason?.message || 'Unable to load account details.'}`)
       }
       setWallet(walletResult.status === 'fulfilled' ? walletResult.value : null)
+      const transactionRows = transactions.status === 'fulfilled' ? asArrayOrNull(transactions.value) : null
+      setTransactionCount(transactionRows === null ? null : transactionRows.length)
+      if (transactions.status === 'fulfilled' && transactionRows === null) {
+        setPanelErrors((current) => ({ ...current, transactions: 'Unexpected response format (expected a list).' }))
+      }
       const collections = [
-        ['transactions', transactions, setTransactionCount], ['notifications', notificationResult, setNotifications],
+        ['notifications', notificationResult, setNotifications],
         ['works', activeWorks, setWorks], ['connections', connectionResult, setPlatformConnections],
         ['domains', domainResult, setDomains], ['freeDomains', freeDomainResult, setFreeDomains],
       ]
@@ -128,7 +133,6 @@ export default function Dashboard() {
         if (result.status === 'fulfilled' && rows === null) {
           setPanelErrors((current) => ({ ...current, [name]: 'Unexpected response format (expected a list).' }))
         }
-        if (name === 'transactions') setTransactionCount(rows === null ? null : rows.length)
       }
     } catch (err) {
       console.error('Dashboard profile request failed:', err)
