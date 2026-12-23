@@ -1,10 +1,10 @@
 """Unified browser facade for paid domain operations."""
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.http_client import get_outbound_http_client
 from app.core.service_urls import service_url
 
 router = APIRouter()
@@ -31,7 +31,7 @@ async def proxy(request: Request, path: str, raw_token: str | None = None):
     if request.headers.get("idempotency-key"):
         headers["Idempotency-Key"] = request.headers["idempotency-key"]
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        client = get_outbound_http_client(request)
             upstream = await client.request(
                 request.method,
                 f"{DOMAIN}{path}",
