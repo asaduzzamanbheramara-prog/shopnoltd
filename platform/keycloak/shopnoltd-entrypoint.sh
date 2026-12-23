@@ -11,12 +11,29 @@ if [ "${KC_BOOTSTRAP_ADMIN_RECOVERY:-false}" = "true" ]; then
     --no-prompt
 fi
 
-# Render's current Free instance has a 512 MiB memory ceiling. Supply a
-# conservative fallback only when the operator has not configured JVM flags.
-# Never overwrite a non-empty JAVA_OPTS_APPEND supplied by the deployment.
-if [ -z "${JAVA_OPTS_APPEND:-}" ]; then
-  export JAVA_OPTS_APPEND="-Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=32m -Xss512k"
-  echo "Using bounded Keycloak JVM memory defaults (operator override absent)"
-fi
+# Render Free instances have a 512 MiB memory ceiling. Preserve operator JVM
+# flags, adding conservative caps only where no explicit cap was supplied.
+JAVA_OPTS_APPEND="${JAVA_OPTS_APPEND:-}"
+case " $JAVA_OPTS_APPEND " in
+  *" -Xmx"*|*" -XX:MaxRAMPercentage="*) ;;
+  *) JAVA_OPTS_APPEND="${JAVA_OPTS_APPEND:+$JAVA_OPTS_APPEND }-Xmx256m" ;;
+esac
+case " $JAVA_OPTS_APPEND " in
+  *" -XX:MaxMetaspaceSize="*) ;;
+  *) JAVA_OPTS_APPEND="$JAVA_OPTS_APPEND -XX:MaxMetaspaceSize=128m" ;;
+esac
+case " $JAVA_OPTS_APPEND " in
+  *" -XX:ReservedCodeCacheSize="*) ;;
+  *) JAVA_OPTS_APPEND="$JAVA_OPTS_APPEND -XX:ReservedCodeCacheSize=48m" ;;
+esac
+case " $JAVA_OPTS_APPEND " in
+  *" -XX:MaxDirectMemorySize="*) ;;
+  *) JAVA_OPTS_APPEND="$JAVA_OPTS_APPEND -XX:MaxDirectMemorySize=32m" ;;
+esac
+case " $JAVA_OPTS_APPEND " in
+  *" -Xss"*) ;;
+  *) JAVA_OPTS_APPEND="$JAVA_OPTS_APPEND -Xss512k" ;;
+esac
+export JAVA_OPTS_APPEND
 
 exec /opt/keycloak/bin/kc.sh "$@"
