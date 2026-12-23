@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
 - cert-manager/letsencrypt-prod-issuer.yaml
 - storage/disabled-pvc-bind-hooks.yaml
+- storage/retained-keycloak-pvc.yaml
 - namespaces/shopno-platform.yaml
 - namespaces/shopno-apps.yaml
 - namespaces/shopno-data.yaml
@@ -58,7 +59,6 @@ resources:
 - services/postgres
 - services/redis
 - services/minio
-- services/keycloak
 - services/code-server
 - services/code-server-isolated
 - services/agent-browser
