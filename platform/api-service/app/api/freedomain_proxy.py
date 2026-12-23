@@ -1,5 +1,6 @@
 """Unified browser facade for free Shopnoltd tenant domains."""
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
