@@ -40,7 +40,7 @@ async def proxy(request: Request, path: str, raw_token: str | None = None):
             params=dict(request.query_params),
             content=await request.body(),
         )
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+    except httpx.RequestError as exc:
         raise HTTPException(503, "Domain service unavailable") from exc
     return Response(
         content=upstream.content,
