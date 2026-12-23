@@ -1,5 +1,6 @@
 """Unified browser facade for authenticated storage mutations and reads."""
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
