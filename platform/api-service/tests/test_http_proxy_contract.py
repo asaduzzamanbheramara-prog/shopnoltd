@@ -1,6 +1,7 @@
 """Regression tests for pooled and streaming API proxy behavior."""
 
 import asyncio
+import json
 import httpx
 from fastapi import FastAPI, HTTPException
 from starlette.requests import Request
@@ -231,7 +232,7 @@ def test_work_escrow_uses_shared_client_and_internal_auth(monkeypatch):
             assert result == {"status": "reserved"}
             assert observed["url"] == "https://payments.example.test/api/v1/internal/work-escrow/reserve"
             assert observed["auth"] == "test-internal-key"
-            assert observed["payload"] == b'{"work_id":"work-1"}'
+            assert json.loads(observed["payload"]) == {"work_id": "work-1"}
         finally:
             await client.aclose()
 
