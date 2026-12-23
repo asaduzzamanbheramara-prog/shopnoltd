@@ -772,7 +772,8 @@ async def approve_submission(submission_id: str, request: Request, creds: HTTPAu
         if share < 100:
             if currency.upper() != w.currency.upper():
                 raise HTTPException(409, "verified reward currency does not match the funded task currency")
-            await reserve_work_budget(w)
+            outbound_http = request.app.state.outbound_http
+            await reserve_work_budget(w, http_client=outbound_http)
             platform_user_id = await resolve_referrer_recipient(s, "admin_office", w.tenant_id)
             await preflight_referral_reward(
                 s, referred_id=sub.worker_id, submission_id=sub.id, base_amount=gross_amount,
@@ -780,7 +781,9 @@ async def approve_submission(submission_id: str, request: Request, creds: HTTPAu
             )
 
             async def escrow_payout(recipient_id, payout_amount, scope, note):
-                return await payout_work_escrow(w, recipient_id, payout_amount, scope, note)
+                return await payout_work_escrow(
+                    w, recipient_id, payout_amount, scope, note, http_client=outbound_http
+                )
 
             await escrow_payout(sub.worker_id, amount, f"verified-worker:{sub.id}", f"work:{sub.id}:verified-time")
             referral_reward = await settle_referral_reward_from_work_escrow(
