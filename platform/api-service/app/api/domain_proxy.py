@@ -33,7 +33,7 @@ async def proxy(request: Request, path: str, raw_token: str | None = None):
         headers["Idempotency-Key"] = request.headers["idempotency-key"]
     try:
         client = get_outbound_http_client(request)
-            upstream = await client.request(
+        upstream = await client.request(
                 request.method,
                 f"{DOMAIN}{path}",
                 headers=headers,
