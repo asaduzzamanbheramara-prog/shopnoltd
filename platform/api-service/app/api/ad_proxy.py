@@ -5,8 +5,9 @@ bearer token. The publisher ad-tag serve endpoint is intentionally public and
 remains fail-closed until paid-serving gates are complete.
 """
 
-import httpx
 import os
+
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -63,12 +64,12 @@ async def ads_proxy(
     try:
         client = get_outbound_http_client(request)
         upstream = await client.request(
-                request.method,
-                upstream_url,
-                headers=headers,
-                params=request.query_params,
-                content=await request.body(),
-            )
+            request.method,
+            upstream_url,
+            headers=headers,
+            params=request.query_params,
+            content=await request.body(),
+        )
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
         raise HTTPException(503, "Advertising service unavailable") from exc
 
