@@ -1,8 +1,6 @@
 """Regression tests for pooled and streaming API proxy behavior."""
 
 import asyncio
-from types import SimpleNamespace
-
 import httpx
 from fastapi import FastAPI
 from starlette.requests import Request
@@ -51,6 +49,11 @@ def test_ai_stream_proxy_returns_streaming_response_and_forwards_auth():
     async def run():
         observed = {}
 
+        class EventStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"data: first\n\n"
+                yield b"data: second\n\n"
+
         async def handler(request):
             observed["url"] = str(request.url)
             observed["authorization"] = request.headers.get("authorization")
@@ -61,7 +64,7 @@ def test_ai_stream_proxy_returns_streaming_response_and_forwards_auth():
                     "content-type": "text/event-stream",
                     "cache-control": "no-cache",
                 },
-                content=b"data: first\n\ndata: second\n\n",
+                stream=EventStream(),
             )
 
         app = FastAPI()
@@ -110,7 +113,7 @@ def test_ai_proxy_returns_upstream_status_and_body():
         try:
             response = await ai_proxy.proxy(request, "/api/v1/inference", "test-token")
             assert response.status_code == 429
-            assert response.body == b'{"detail":"rate limited"}'
+            assert response.json() == {"detail": "rate limited"}
         finally:
             ai_proxy.AI = original_ai
             await client.aclose()
