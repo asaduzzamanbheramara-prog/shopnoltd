@@ -28,7 +28,7 @@ async def call(request: Request, method: str, path: str, token: str | None = Non
     try:
         client = get_outbound_http_client(request)
         response = await client.request(method, f"{SOCIAL}{path}", headers=headers, timeout=15, **kwargs)
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+    except httpx.RequestError as exc:
         raise HTTPException(503, "Blog service unavailable") from exc
     if response.status_code >= 400:
         try:
