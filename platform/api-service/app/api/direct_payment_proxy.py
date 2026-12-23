@@ -28,7 +28,7 @@ async def proxy(request: Request, method: str, path: str, access_token: str, **k
     try:
         client = get_outbound_http_client(request)
         response = await client.request(method, f"{PAYMENT}{path}", headers={"Authorization": f"Bearer {access_token}"}, timeout=20, **kwargs)
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+    except httpx.RequestError as exc:
         raise HTTPException(503, "Payment service unavailable") from exc
     detail = response.text
     if response.status_code >= 400:
