@@ -207,3 +207,58 @@ def test_authenticated_blog_proxy_reuses_application_client(monkeypatch):
             await client.aclose()
 
     asyncio.run(run())
+
+
+def test_work_escrow_uses_shared_client_and_internal_auth(monkeypatch):
+    async def run():
+        from app.services import work_escrow
+
+        observed = {}
+
+        async def handler(request):
+            observed["url"] = str(request.url)
+            observed["auth"] = request.headers.get("x-work-escrow-api-key")
+            observed["payload"] = await request.aread()
+            return httpx.Response(200, json={"status": "reserved"})
+
+        monkeypatch.setenv("WORK_ESCROW_INTERNAL_API_KEY", "test-internal-key")
+        monkeypatch.setattr(work_escrow, "PAYMENTS", "https://payments.example.test")
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            result = await work_escrow._request(
+                "reserve", {"work_id": "work-1"}, http_client=client
+            )
+            assert result == {"status": "reserved"}
+            assert observed["url"] == "https://payments.example.test/api/v1/internal/work-escrow/reserve"
+            assert observed["auth"] == "test-internal-key"
+            assert observed["payload"] == b'{"work_id":"work-1"}'
+        finally:
+            await client.aclose()
+
+    asyncio.run(run())
+
+
+def test_work_escrow_pool_timeout_returns_retryable_503(monkeypatch):
+    async def run():
+        from app.services import work_escrow
+
+        async def handler(request):
+            raise httpx.PoolTimeout("outbound pool exhausted", request=request)
+
+        monkeypatch.setenv("WORK_ESCROW_INTERNAL_API_KEY", "test-internal-key")
+        monkeypatch.setattr(work_escrow, "PAYMENTS", "https://payments.example.test")
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            try:
+                await work_escrow._request(
+                    "reserve", {"work_id": "work-1"}, http_client=client
+                )
+            except HTTPException as exc:
+                assert exc.status_code == 503
+                assert "payment service unavailable" in exc.detail
+            else:
+                raise AssertionError("pool timeout must return HTTP 503")
+        finally:
+            await client.aclose()
+
+    asyncio.run(run())
