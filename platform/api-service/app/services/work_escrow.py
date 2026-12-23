@@ -29,7 +29,9 @@ async def _request(path: str, payload: dict, http_client: httpx.AsyncClient | No
                     f"{PAYMENTS}/api/v1/internal/work-escrow/{path}",
                     headers=_headers(), json=payload,
                 )
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+    except httpx.TimeoutException as exc:
+        # Includes connection-pool exhaustion: preserve a retryable 503 instead
+        # of leaking an unhandled 500 during a temporary concurrency spike.
         raise HTTPException(503, "Work escrow payment service unavailable; no task status was changed") from exc
     if response.status_code >= 400:
         try:
