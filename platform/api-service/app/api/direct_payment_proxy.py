@@ -50,19 +50,19 @@ async def direct_payment_account_create(request: Request, body: dict, access_tok
 
 @router.get("/direct-payments/admin/submissions")
 async def direct_payment_admin_submissions(request: Request, access_token: str = Depends(token)):
-    return await proxy("GET", "/api/v1/direct-payments/admin/submissions", access_token)
+    return await proxy(request, "GET", "/api/v1/direct-payments/admin/submissions", access_token)
 
 
 @router.post("/direct-payments/intents", status_code=201)
 async def direct_payment_intent(request: Request, body: dict, access_token: str = Depends(token)):
-    return await proxy("POST", "/api/v1/direct-payments/intents", access_token, json=body)
+    return await proxy(request, "POST", "/api/v1/direct-payments/intents", access_token, json=body)
 
 
 @router.get("/direct-payments/intents/{intent_id}")
 async def direct_payment_intent_detail(request: Request, intent_id: str, access_token: str = Depends(token)):
-    return await proxy("GET", f"/api/v1/direct-payments/intents/{intent_id}", access_token)
+    return await proxy(request, "GET", f"/api/v1/direct-payments/intents/{intent_id}", access_token)
 
 
 @router.post("/direct-payments/intents/{intent_id}/submit", status_code=201)
 async def direct_payment_submit(request: Request, intent_id: str, body: dict, access_token: str = Depends(token)):
-    return await proxy("POST", f"/api/v1/direct-payments/intents/{intent_id}/submit", access_token, json=body)
+    return await proxy(request, "POST", f"/api/v1/direct-payments/intents/{intent_id}/submit", access_token, json=body)
