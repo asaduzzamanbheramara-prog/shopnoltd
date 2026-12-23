@@ -16,10 +16,19 @@ def _headers():
     return {"X-Work-Escrow-API-Key": key}
 
 
-async def _request(path: str, payload: dict):
+async def _request(path: str, payload: dict, http_client: httpx.AsyncClient | None = None):
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.post(f"{PAYMENTS}/api/v1/internal/work-escrow/{path}", headers=_headers(), json=payload)
+        if http_client is not None:
+            response = await http_client.post(
+                f"{PAYMENTS}/api/v1/internal/work-escrow/{path}",
+                headers=_headers(), json=payload, timeout=20,
+            )
+        else:
+            async with httpx.AsyncClient(timeout=20) as fallback_client:
+                response = await fallback_client.post(
+                    f"{PAYMENTS}/api/v1/internal/work-escrow/{path}",
+                    headers=_headers(), json=payload,
+                )
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
         raise HTTPException(503, "Work escrow payment service unavailable; no task status was changed") from exc
     if response.status_code >= 400:
@@ -31,15 +40,15 @@ async def _request(path: str, payload: dict):
     return response.json()
 
 
-async def reserve_work_budget(work):
+async def reserve_work_budget(work, http_client: httpx.AsyncClient | None = None):
     amount = (Decimal(str(work.reward_amount)) * Decimal(int(work.max_workers))).quantize(Decimal("0.00000001"))
     return await _request("reserve", {
         "tenant_id": work.tenant_id, "creator_id": work.creator_id,
         "work_id": work.id, "currency": work.currency, "amount": str(amount),
-    })
+    }, http_client=http_client)
 
 
-async def payout_work_escrow(work, recipient_id: str, amount: Decimal, idempotency_scope: str, note: str):
+async def payout_work_escrow(work, recipient_id: str, amount: Decimal, idempotency_scope: str, note: str, http_client: httpx.AsyncClient | None = None):
     amount = Decimal(str(amount)).quantize(Decimal("0.00000001"))
     if amount <= 0:
         return {"status": "skipped", "amount": "0"}
@@ -49,7 +58,7 @@ async def payout_work_escrow(work, recipient_id: str, amount: Decimal, idempoten
         "work_id": work.id, "recipient_id": recipient_id,
         "currency": work.currency, "amount": str(amount),
         "idempotency_key": key, "note": note[:128],
-    })
+    }, http_client=http_client)
 
 
 async def release_unused_work_budget(work):
