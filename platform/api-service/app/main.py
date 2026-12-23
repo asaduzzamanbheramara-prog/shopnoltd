@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import os
 
 import structlog
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import generate_latest
@@ -166,11 +167,26 @@ async def lifespan(app: FastAPI):
             await conn.execute(text("ALTER TABLE global_task_rates ADD COLUMN IF NOT EXISTS currency VARCHAR(16) NOT NULL DEFAULT 'USD'"))
             await conn.execute(text("ALTER TABLE global_task_rates DROP CONSTRAINT IF EXISTS global_task_rates_pkey"))
             await conn.execute(text("ALTER TABLE global_task_rates ADD PRIMARY KEY (platform, task_type, currency)"))
-    await wait_for_dependencies("api-service", _check_database, redis_client)
-    log.info("api-service.started", env=settings.env)
-    yield
-    await engine.dispose()
-    await redis_client.aclose()
+    # Reuse a bounded connection pool across service facades. This avoids creating
+    # and tearing down sockets/TLS state for every API request while keeping
+    # concurrency and idle keep-alive sockets explicitly capped.
+    outbound_http = httpx.AsyncClient(
+        timeout=httpx.Timeout(30.0, connect=10.0),
+        limits=httpx.Limits(
+            max_connections=40,
+            max_keepalive_connections=16,
+            keepalive_expiry=15.0,
+        ),
+    )
+    app.state.outbound_http = outbound_http
+    try:
+        await wait_for_dependencies("api-service", _check_database, redis_client)
+        log.info("api-service.started", env=settings.env)
+        yield
+    finally:
+        await outbound_http.aclose()
+        await engine.dispose()
+        await redis_client.aclose()
 
 
 app = FastAPI(title="Shopnoltd Unified API Service", version="0.4.2", lifespan=lifespan)
