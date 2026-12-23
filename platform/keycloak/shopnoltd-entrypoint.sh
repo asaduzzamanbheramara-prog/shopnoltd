@@ -5,7 +5,7 @@ set -eu
 # operator-provided heap policy. Render's Keycloak service has a 512 MiB limit;
 # leave room for metaspace, direct buffers, TLS, threads and native allocations.
 case " ${JAVA_OPTS_APPEND:-} " in
-  *" -Xmx"*|*" -XX:MaxRAMPercentage="*|*" -XX:MaxRAMPercentage "*)
+  *" -Xmx"*|*" -XX:InitialRAMPercentage="*|*" -XX:InitialRAMPercentage "*|*" -XX:MaxRAMPercentage="*|*" -XX:MaxRAMPercentage "*)
     echo "Using configured Keycloak JVM heap limits"
     ;;
   *)
