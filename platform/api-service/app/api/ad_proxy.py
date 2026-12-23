@@ -1,11 +1,11 @@
 """Public API facade for the Shopnoltd advertising service.
 
-import httpx
 Authenticated advertiser/publisher/admin operations use the normal Keycloak
 bearer token. The publisher ad-tag serve endpoint is intentionally public and
 remains fail-closed until paid-serving gates are complete.
 """
 
+import httpx
 import os
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -62,7 +62,7 @@ async def ads_proxy(
     upstream_url = f"{configured_url}/v1/ads/{path}"
     try:
         client = get_outbound_http_client(request)
-            upstream = await client.request(
+        upstream = await client.request(
                 request.method,
                 upstream_url,
                 headers=headers,
