@@ -11,4 +11,12 @@ if [ "${KC_BOOTSTRAP_ADMIN_RECOVERY:-false}" = "true" ]; then
     --no-prompt
 fi
 
+# Render's current Free instance has a 512 MiB memory ceiling. Supply a
+# conservative fallback only when the operator has not configured JVM flags.
+# Never overwrite a non-empty JAVA_OPTS_APPEND supplied by the deployment.
+if [ -z "${JAVA_OPTS_APPEND:-}" ]; then
+  export JAVA_OPTS_APPEND="-Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=32m -Xss512k"
+  echo "Using bounded Keycloak JVM memory defaults (operator override absent)"
+fi
+
 exec /opt/keycloak/bin/kc.sh "$@"
