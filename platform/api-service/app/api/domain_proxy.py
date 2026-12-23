@@ -1,5 +1,6 @@
 """Unified browser facade for paid domain operations."""
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
