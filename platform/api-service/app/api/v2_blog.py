@@ -40,31 +40,31 @@ async def call(request: Request, method: str, path: str, token: str | None = Non
 
 
 @router.get("/blog")
-async def public_blog(request: Request, ):
+async def public_blog(request: Request):
     return await call(request, "GET", "/api/v1/blog")
 
 
 @router.get("/blog/saved")
 async def saved_blog_posts(request: Request, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("GET", "/api/v1/blog/saved", creds.credentials)
+    return await call(request, "GET", "/api/v1/blog/saved", creds.credentials)
 
 
 @router.get("/blog/{slug}")
 async def get_blog_post(request: Request, slug: str):
-    return await call("GET", f"/api/v1/blog/{slug}")
+    return await call(request, "GET", f"/api/v1/blog/{slug}")
 
 
 @router.get("/blog/mine")
 async def my_blog(request: Request, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("GET", "/api/v1/blog/mine", creds.credentials)
+    return await call(request, "GET", "/api/v1/blog/mine", creds.credentials)
 
 
 @router.get("/blog/admin")
 async def admin_blog(request: Request, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("GET", "/api/v1/blog/admin", creds.credentials)
+    return await call(request, "GET", "/api/v1/blog/admin", creds.credentials)
 
 
 @router.post("/blog")
@@ -86,58 +86,58 @@ async def delete_blog_post(request: Request, post_id: str, auth=Depends(current_
 
 @router.get("/blog/{slug}/shares")
 async def blog_share_count(request: Request, slug: str):
-    return await call("GET", f"/api/v1/blog/{slug}/shares")
+    return await call(request, "GET", f"/api/v1/blog/{slug}/shares")
 
 
 @router.post("/blog/{slug}/share", status_code=201)
 async def share_blog_post(request: Request, slug: str, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("POST", f"/api/v1/blog/{slug}/share", creds.credentials)
+    return await call(request, "POST", f"/api/v1/blog/{slug}/share", creds.credentials)
 
 
 @router.get("/blog/{slug}/saved")
 async def blog_saved_state(request: Request, slug: str, creds: HTTPAuthorizationCredentials | None = Depends(bearer)):
-    return await call("GET", f"/api/v1/blog/{slug}/saved", creds.credentials if creds else None)
+    return await call(request, "GET", f"/api/v1/blog/{slug}/saved", creds.credentials if creds else None)
 
 
 @router.put("/blog/{slug}/saved")
 async def save_blog_post(request: Request, slug: str, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("PUT", f"/api/v1/blog/{slug}/saved", creds.credentials)
+    return await call(request, "PUT", f"/api/v1/blog/{slug}/saved", creds.credentials)
 
 
 @router.delete("/blog/{slug}/saved")
 async def unsave_blog_post(request: Request, slug: str, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("DELETE", f"/api/v1/blog/{slug}/saved", creds.credentials)
+    return await call(request, "DELETE", f"/api/v1/blog/{slug}/saved", creds.credentials)
 
 
 @router.get("/blog/{slug}/likes")
 async def blog_like_status(request: Request, slug: str):
     """Public like count and optional signed-in user's like state."""
-    return await call("GET", f"/api/v1/blog/{slug}/likes")
+    return await call(request, "GET", f"/api/v1/blog/{slug}/likes")
 
 
 @router.post("/blog/{slug}/like", status_code=201)
 async def like_blog_post(request: Request, slug: str, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("POST", f"/api/v1/blog/{slug}/like", creds.credentials)
+    return await call(request, "POST", f"/api/v1/blog/{slug}/like", creds.credentials)
 
 
 @router.delete("/blog/{slug}/like")
 async def unlike_blog_post(request: Request, slug: str, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("DELETE", f"/api/v1/blog/{slug}/like", creds.credentials)
+    return await call(request, "DELETE", f"/api/v1/blog/{slug}/like", creds.credentials)
 
 
 @router.get("/blog/{slug}/comments")
 async def list_blog_comments(request: Request, slug: str):
     """Public comments list for a published article."""
-    return await call("GET", f"/api/v1/blog/{slug}/comments")
+    return await call(request, "GET", f"/api/v1/blog/{slug}/comments")
 
 
 @router.post("/blog/{slug}/comments", status_code=201)
 async def add_blog_comment(request: Request, slug: str, body: dict, auth=Depends(current_user)):
     creds, _ = auth
-    return await call("POST", f"/api/v1/blog/{slug}/comments", creds.credentials, json=body)
+    return await call(request, "POST", f"/api/v1/blog/{slug}/comments", creds.credentials, json=body)
 
