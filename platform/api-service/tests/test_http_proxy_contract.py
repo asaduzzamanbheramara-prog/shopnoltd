@@ -2,7 +2,7 @@
 
 import asyncio
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
@@ -114,6 +114,36 @@ def test_ai_proxy_returns_upstream_status_and_body():
             response = await ai_proxy.proxy(request, "/api/v1/inference", "test-token")
             assert response.status_code == 429
             assert response.body == b'{"detail": "rate limited"}'
+        finally:
+            ai_proxy.AI = original_ai
+            await client.aclose()
+
+    asyncio.run(run())
+
+
+def test_ai_proxy_maps_pool_exhaustion_to_service_unavailable():
+    async def run():
+        async def handler(request):
+            raise httpx.PoolTimeout("outbound connection pool exhausted", request=request)
+
+        app = FastAPI()
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        app.state.outbound_http = client
+        original_ai = ai_proxy.AI
+        ai_proxy.AI = "https://ai.example.test"
+        try:
+            for upstream_path, request_path in (
+                ("/api/v1/inference", "/ai/inference"),
+                ("/api/v1/inference/stream", "/ai/inference/stream"),
+            ):
+                request = _request(app, path=request_path)
+                try:
+                    await ai_proxy.proxy(request, upstream_path, "test-token")
+                except HTTPException as exc:
+                    assert exc.status_code == 503
+                    assert exc.detail == "AI service unavailable"
+                else:
+                    raise AssertionError("pool exhaustion must return HTTP 503")
         finally:
             ai_proxy.AI = original_ai
             await client.aclose()
