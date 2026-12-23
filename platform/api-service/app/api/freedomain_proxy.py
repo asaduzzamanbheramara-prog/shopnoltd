@@ -31,7 +31,7 @@ async def proxy(request: Request, path: str, raw_token: str | None = None):
         headers["Content-Type"] = request.headers["content-type"]
     try:
         client = get_outbound_http_client(request)
-            upstream = await client.request(
+        upstream = await client.request(
                 request.method,
                 f"{FREE_DOMAIN}{path}",
                 headers=headers,
