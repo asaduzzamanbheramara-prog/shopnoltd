@@ -5,8 +5,6 @@ import { getRoles, isPlatformAdmin } from '../lib/jwt'
 import { authenticatedRequest, getTransactions, getWallet } from '../lib/financialApi'
 import { platformApi } from '../lib/platformApi'
 
-const API_ORIGIN = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd-unified-api-akda.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
-const API_BASE = `${API_ORIGIN}/api/v1`
 
 function QuickLink({ service }) {
   const isInternal = service.url.startsWith('/')
@@ -39,7 +37,14 @@ function withTimeout(promise, label, timeoutMs = 10000) {
 function asArrayOrNull(value) {
   if (Array.isArray(value)) return value
   if (value && Array.isArray(value.items)) return value.items
+  if (value && Array.isArray(value.data)) return value.data
   return null
+}
+
+function requestError(result) {
+  if (result.status === 'fulfilled') return null
+  const reason = result.reason
+  return reason?.message || String(reason || 'Request failed')
 }
 
 function Metric({ label, value, href, note }) {
@@ -65,6 +70,7 @@ export default function Dashboard() {
   const [notifications, setNotifications] = useState(null)
   const [works, setWorks] = useState(null)
   const [platformConnections, setPlatformConnections] = useState(null)
+  const [panelErrors, setPanelErrors] = useState({})
   const [refreshing, setRefreshing] = useState(false)
   const inFlight = useRef(false)
 
@@ -91,19 +97,17 @@ export default function Dashboard() {
         withTimeout(platformApi.notifications(), 'Notifications request'),
         withTimeout(platformApi.activeWorks(), 'Active works request'),
         withTimeout(platformApi.omnichannelConnections(), 'Connections request'),
-        withTimeout(fetch(`${API_BASE}/domains`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then(async (response) => {
-          const data = await response.json().catch(() => null)
-          if (!response.ok) throw new Error(data?.detail || data?.message || `HTTP ${response.status}`)
-          return data
-        }), 'Domains request'),
-        withTimeout(fetch(`${API_BASE}/free-domains/me`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then(async (response) => {
-          const data = await response.json().catch(() => null)
-          if (!response.ok) throw new Error(data?.detail || data?.message || `HTTP ${response.status}`)
-          return data
-        }), 'Free domains request'),
+        withTimeout(authenticatedRequest('/api/v1/domains'), 'Domains request'),
+        withTimeout(authenticatedRequest('/api/v1/free-domains/me'), 'Free domains request'),
       ])
 
       const [profile, walletResult, transactions, notificationResult, activeWorks, connectionResult, domainResult, freeDomainResult] = results
+      setPanelErrors({
+        profile: requestError(profile), wallet: requestError(walletResult),
+        transactions: requestError(transactions), notifications: requestError(notificationResult),
+        works: requestError(activeWorks), connections: requestError(connectionResult),
+        domains: requestError(domainResult), freeDomains: requestError(freeDomainResult),
+      })
       if (profile.status === 'fulfilled') {
         setMe(profile.value)
       } else {
@@ -112,16 +116,20 @@ export default function Dashboard() {
         setMe({ email: 'Account', roles: [] })
         setError(`Profile unavailable: ${profile.reason?.message || 'Unable to load account details.'}`)
       }
-      if (walletResult.status === 'fulfilled') setWallet(walletResult.value)
-      if (transactions.status === 'fulfilled') {
-        const rows = asArrayOrNull(transactions.value)
-        setTransactionCount(rows === null ? null : rows.length)
+      setWallet(walletResult.status === 'fulfilled' ? walletResult.value : null)
+      const collections = [
+        ['transactions', transactions, setTransactionCount], ['notifications', notificationResult, setNotifications],
+        ['works', activeWorks, setWorks], ['connections', connectionResult, setPlatformConnections],
+        ['domains', domainResult, setDomains], ['freeDomains', freeDomainResult, setFreeDomains],
+      ]
+      for (const [name, result, setter] of collections) {
+        const rows = result.status === 'fulfilled' ? asArrayOrNull(result.value) : null
+        setter(rows)
+        if (result.status === 'fulfilled' && rows === null) {
+          setPanelErrors((current) => ({ ...current, [name]: 'Unexpected response format (expected a list).' }))
+        }
+        if (name === 'transactions') setTransactionCount(rows === null ? null : rows.length)
       }
-      if (notificationResult.status === 'fulfilled') setNotifications(asArrayOrNull(notificationResult.value))
-      if (activeWorks.status === 'fulfilled') setWorks(asArrayOrNull(activeWorks.value))
-      if (connectionResult.status === 'fulfilled') setPlatformConnections(asArrayOrNull(connectionResult.value))
-      if (domainResult.status === 'fulfilled') setDomains(asArrayOrNull(domainResult.value))
-      if (freeDomainResult.status === 'fulfilled') setFreeDomains(asArrayOrNull(freeDomainResult.value))
     } catch (err) {
       console.error('Dashboard profile request failed:', err)
       const message = err.message || 'Unable to load dashboard.'
@@ -206,7 +214,7 @@ export default function Dashboard() {
             <div>
               <h2 style={{ margin: 0 }}>🔗 Platform Connections</h2>
               <p style={{ margin: '7px 0 0', color: '#64748b' }}>
-                {platformConnections === null ? 'Connection status is unavailable. Open the connections page to check.' : (platformConnectionList.length ? (platformConnectionList.length + ' connected profile' + (platformConnectionList.length === 1 ? '' : 's') + ' across ' + connectedPlatforms + ' platform' + (connectedPlatforms === 1 ? '' : 's') + '.') : 'Connect Google, Facebook, Instagram, YouTube, WhatsApp and other supported platforms.')}
+                {platformConnections === null ? `Connection status unavailable${panelErrors.connections ? `: ${panelErrors.connections}` : ''}. Open the connections page to check.` : (platformConnectionList.length ? (platformConnectionList.length + ' connected profile' + (platformConnectionList.length === 1 ? '' : 's') + ' across ' + connectedPlatforms + ' platform' + (connectedPlatforms === 1 ? '' : 's') + '.') : 'Connect Google, Facebook, Instagram, YouTube, WhatsApp and other supported platforms.')}
               </p>
             </div>
             <span style={{ padding: '10px 16px', borderRadius: 8, background: '#0f172a', color: 'white', fontWeight: 700 }}>{platformConnections === null ? 'View Connections →' : (platformConnectionList.length ? 'Manage Connections →' : 'Connect Platforms →')}</span>
@@ -236,11 +244,11 @@ export default function Dashboard() {
       <section style={{ marginTop: 28 }}>
         <h2>Account overview</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginTop: 14 }}>
-          <Metric label="BDT wallet" value={wallet?.balance ?? '—'} href="/wallet" note="Available balance" />
-          <Metric label="Transactions" value={transactionCount ?? '—'} href="/transactions" note={transactionCount === null ? 'Data unavailable' : undefined} />
-          <Metric label="Active works" value={activeWorkCount ?? '—'} href="/my-active-work" note={activeWorkCount === null ? 'Data unavailable' : undefined} />
-          <Metric label="Registered domains" value={activeDomains ?? '—'} href="/domain-management" note={activeDomains === null ? 'Data unavailable' : undefined} />
-          <Metric label="Notifications" value={notificationCount === null ? '—' : (unreadNotifications || notificationCount)} href="/notifications" note={notificationCount === null ? 'Data unavailable' : (unreadNotifications ? `${unreadNotifications} unread` : 'All caught up')} />
+          <Metric label="BDT wallet" value={wallet?.balance ?? '—'} href="/wallet" note={panelErrors.wallet ? `Unavailable: ${panelErrors.wallet}` : 'Available balance'} />
+          <Metric label="Transactions" value={transactionCount ?? '—'} href="/transactions" note={transactionCount === null ? `Data unavailable${panelErrors.transactions ? `: ${panelErrors.transactions}` : ''}` : undefined} />
+          <Metric label="Active works" value={activeWorkCount ?? '—'} href="/my-active-work" note={activeWorkCount === null ? `Data unavailable${panelErrors.works ? `: ${panelErrors.works}` : ''}` : undefined} />
+          <Metric label="Registered domains" value={activeDomains ?? '—'} href="/domain-management" note={activeDomains === null ? `Data unavailable${panelErrors.domains ? `: ${panelErrors.domains}` : ''}` : undefined} />
+          <Metric label="Notifications" value={notificationCount === null ? '—' : (unreadNotifications || notificationCount)} href="/notifications" note={notificationCount === null ? `Data unavailable${panelErrors.notifications ? `: ${panelErrors.notifications}` : ''}` : (unreadNotifications ? `${unreadNotifications} unread` : 'All caught up')} />
         </div>
       </section>
 
@@ -257,8 +265,8 @@ export default function Dashboard() {
       <section style={{ marginTop: 32 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}><h2 style={{ marginBottom: 0 }}>Domains</h2><Link to="/domain-management">Manage domains →</Link></div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginTop: 14 }}>
-          <Metric label="Paid domains" value={domains === null ? '—' : domains.length} href="/domain-management" note={domains === null ? 'Data unavailable' : undefined} />
-          <Metric label="Free Shopnoltd subdomains" value={freeDomains === null ? '—' : freeDomains.length} href="/domain-management" note={freeDomains === null ? 'Data unavailable' : undefined} />
+          <Metric label="Paid domains" value={domains === null ? '—' : domains.length} href="/domain-management" note={domains === null ? `Data unavailable${panelErrors.domains ? `: ${panelErrors.domains}` : ''}` : undefined} />
+          <Metric label="Free Shopnoltd subdomains" value={freeDomains === null ? '—' : freeDomains.length} href="/domain-management" note={freeDomains === null ? `Data unavailable${panelErrors.freeDomains ? `: ${panelErrors.freeDomains}` : ''}` : undefined} />
           <Link to="/domain-registration" style={{ padding: 18, borderRadius: 10, background: '#075985', color: 'white', textDecoration: 'none', fontWeight: 700 }}>Register a domain →</Link>
         </div>
       </section>
