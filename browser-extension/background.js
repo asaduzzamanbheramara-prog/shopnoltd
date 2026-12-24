@@ -5,6 +5,63 @@
 //  - Only http(s) URLs. Password fields are never typed into. Typed text is not logged.
 //  - Every action is logged to chrome.storage.local ("log", last 200).
 const AGENT_WS = "wss://agent.shopnoltd.dpdns.org/ws/ext";
+const DEVICE_API = "https://devices.shopnoltd.dpdns.org";
+const PRESENCE_ALARM = "shopnoltd-unified-presence-heartbeat";
+const PRESENCE_KEYS = ["presenceDeviceId", "presenceToken", "presenceExpiresAt", "presenceMode"];
+const MAX_PRESENCE_SECONDS = 12 * 60 * 60;
+
+async function clearPresenceIfCurrent(deviceId, sessionToken) {
+  const current = await chrome.storage.local.get(["presenceDeviceId", "presenceToken"]);
+  if (current.presenceDeviceId === deviceId && current.presenceToken === sessionToken) {
+    await chrome.storage.local.remove(PRESENCE_KEYS);
+  }
+}
+
+async function presenceHeartbeat() {
+  const current = await chrome.storage.local.get(PRESENCE_KEYS);
+  const { presenceDeviceId: deviceId, presenceToken: sessionToken, presenceExpiresAt: expiresAt } = current;
+  if (!deviceId || !sessionToken) return;
+  if (!Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt) {
+    await clearPresenceIfCurrent(deviceId, sessionToken);
+    return;
+  }
+  try {
+    const response = await fetch(DEVICE_API + "/api/browser-session/heartbeat", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + sessionToken, Accept: "application/json" }
+    });
+    if (response.status === 401 || response.status === 403) {
+      await clearPresenceIfCurrent(deviceId, sessionToken);
+      return;
+    }
+    if (!response.ok) return;
+    const result = await response.json().catch(() => null);
+    if (result?.ok !== true || result.device_id !== deviceId ||
+        result.status !== "connected" ||
+        !["fixed", "renewable"].includes(result.session_mode) ||
+        !Number.isSafeInteger(result.expires_in_seconds) ||
+        result.expires_in_seconds <= 0 ||
+        result.expires_in_seconds > MAX_PRESENCE_SECONDS) return;
+    const latest = await chrome.storage.local.get(["presenceDeviceId", "presenceToken"]);
+    if (latest.presenceDeviceId !== deviceId || latest.presenceToken !== sessionToken) return;
+    await chrome.storage.local.set({
+      presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
+      presenceMode: result.session_mode
+    });
+  } catch (_) {
+    // Retry on the next alarm; never log browser-session credentials.
+  }
+}
+
+async function ensurePresenceAlarm() {
+  await chrome.alarms.create(PRESENCE_ALARM, { periodInMinutes: 1 });
+}
+chrome.runtime.onInstalled.addListener(() => { ensurePresenceAlarm(); presenceHeartbeat(); });
+chrome.runtime.onStartup.addListener(() => { ensurePresenceAlarm(); presenceHeartbeat(); });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === PRESENCE_ALARM) presenceHeartbeat();
+});
+
 const MAX_LOG = 200;
 let ws = null;
 let authed = false;
@@ -311,7 +368,48 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (socket) socket.close();
     reply({ status: "disconnected" });
   } else if (m.type === "status") {
-    reply({ status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected") });
+    Promise.all([chrome.storage.local.get(PRESENCE_KEYS)]).then(([presence]) => {
+      reply({
+        status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected"),
+        presence: presence.presenceDeviceId && presence.presenceToken &&
+          Number.isSafeInteger(presence.presenceExpiresAt) && Date.now() < presence.presenceExpiresAt
+          ? { status: "connected", deviceId: presence.presenceDeviceId, mode: presence.presenceMode, expiresAt: presence.presenceExpiresAt }
+          : { status: "disconnected" }
+      });
+    });
+    return true;
+  } else if (m.type === "pair_presence") {
+    (async () => {
+      const deviceId = String(m.deviceId || "").trim();
+      const pairingSecret = String(m.pairingSecret || "").trim();
+      if (!deviceId || !pairingSecret) throw new Error("Device ID and one-time pairing code are required.");
+      const response = await fetch(DEVICE_API + "/api/browser-session/consume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ device_id: deviceId, pairing_secret: pairingSecret })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Browser pairing failed.");
+      if (result.ok !== true || result.device_id !== deviceId ||
+          typeof result.session_token !== "string" || result.session_token.length < 40 ||
+          !["fixed", "renewable"].includes(result.session_mode) ||
+          !Number.isSafeInteger(result.expires_in_seconds) || result.expires_in_seconds <= 0 ||
+          result.expires_in_seconds > MAX_PRESENCE_SECONDS) {
+        throw new Error("The server returned an invalid pairing response.");
+      }
+      await chrome.storage.local.set({
+        presenceDeviceId: deviceId,
+        presenceToken: result.session_token,
+        presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
+        presenceMode: result.session_mode
+      });
+      await presenceHeartbeat();
+      return { ok: true };
+    })().then(reply).catch(error => reply({ ok: false, error: error.message || "Pairing failed." }));
+    return true;
+  } else if (m.type === "disconnect_presence") {
+    chrome.storage.local.remove(PRESENCE_KEYS).then(() => reply({ ok: true }));
+    return true;
   } else if (m.type === "attach") {
     chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
       if (tab) await addAgentTab(tab.id);
