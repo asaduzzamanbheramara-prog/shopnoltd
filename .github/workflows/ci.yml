@@ -25,7 +25,7 @@ jobs:
       - name: Assert Agent endpoint, reconnect and extension allowlist contract
         run: |
           grep -Fq 'wss://agent.shopnoltd.dpdns.org/ws/ext' browser-extension/background.js
-          grep -Fq 'A redeemed grant cannot be replayed' browser-extension/background.js
+          grep -Fq 'Grants are single-use and memory-only' browser-extension/background.js
           ! grep -Fq 'connect(authGrant)' browser-extension/background.js
           grep -Fq 'chrome.storage.session' browser-extension/background.js
           grep -Fq 'function waitVisible' browser-extension/background.js
