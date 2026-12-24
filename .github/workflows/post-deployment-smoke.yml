@@ -57,6 +57,11 @@ jobs:
             echo 'Manual smoke request: validate public endpoints for the currently deployed cluster; no GitOps operation is required.'
             exit 0
           fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ] && [ "$(jq -r '.workflow_run.name' "$GITHUB_EVENT_PATH")" = "Build and promote platform images" ]; then
+            echo 'Image promotion commits GitOps manifests and relies on the root Argo CD Application automated sync/self-heal policy.'
+            echo 'Proceeding to the bounded public endpoint verification; do not wait for the manual-only full-reconciliation workflow.'
+            exit 0
+          fi
           workflow='self-hosted-k3s-gitops.yml'
           if [ "$GITHUB_EVENT_NAME" = "workflow_run" ] && [ "$(jq -r '.workflow_run.name' "$GITHUB_EVENT_PATH")" = "Shopnoltd Self-Hosted K3s GitOps" ]; then
             expected_sha="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
