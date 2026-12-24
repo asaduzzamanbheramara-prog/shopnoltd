@@ -46,6 +46,14 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertNotIn("presenceToken", agent_socket_section)
         self.assertNotIn("sessionToken", agent_socket_section)
 
+    def test_attach_binds_the_popup_verified_tab_id_and_rechecks_permission(self):
+        attach_section = BACKGROUND[BACKGROUND.index('} else if (m.type === "attach")'):BACKGROUND.index('} else if (m.type === "log")')]
+        self.assertIn("chrome.tabs.get(m.tabId)", attach_section)
+        self.assertIn("siteAllowed(tab.url)", attach_section)
+        self.assertIn("isHttp(tab.url)", attach_section)
+        self.assertNotIn("chrome.tabs.query({ active: true, currentWindow: true })", attach_section)
+        self.assertIn('send({ type: "attach", tabId: tab.id })', POPUP)
+
     def test_popup_has_both_workflows_in_one_extension(self):
         for element_id in ("workspace", "grant", "attach", "pair", "unpair", "device", "code"):
             self.assertIn('id="' + element_id + '"', HTML)
