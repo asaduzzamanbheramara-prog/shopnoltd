@@ -41,6 +41,9 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("180000", BACKGROUND)
         self.assertIn('? "connected" : "pending"', BACKGROUND)
         self.assertIn("heartbeat is not recently confirmed", POPUP)
+        pairing_section = BACKGROUND[BACKGROUND.index('} else if (m.type === "pair_presence")'):BACKGROUND.index('} else if (m.type === "disconnect_presence")')]
+        self.assertIn("presenceLastHeartbeatAt: null", pairing_section)
+        self.assertIn("presenceLastHeartbeatAt: Date.now()", BACKGROUND[BACKGROUND.index("async function presenceHeartbeat"):BACKGROUND.index("async function ensurePresenceAlarm")])
         self.assertIn("return { ok: true, heartbeatOk }", BACKGROUND)
         self.assertIn("first heartbeat is pending", POPUP)
 
