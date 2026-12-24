@@ -4,10 +4,9 @@ import { decodeToken } from './jwt'
 // Keep browser financial traffic on the unified API origin. The API service
 // proxies to payment-service internally, so payment/exchange hosts are never
 // exposed as browser dependencies.
-export const FINANCIAL_API_URL =
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_API_BASE_URL ||
-  'https://shopnoltd-unified-api-akda.onrender.com'
+import { API_BASE } from './apiBase'
+
+export const FINANCIAL_API_URL = API_BASE
 
 const TOKEN_EXPIRY_BUFFER_SECONDS = 60
 const API_ORIGINS = [FINANCIAL_API_URL.replace(/\/+$/, '')]
