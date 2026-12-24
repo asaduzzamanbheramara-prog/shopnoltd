@@ -4,6 +4,16 @@ on:
     branches: [main]
   pull_request:
 jobs:
+  test-container-healthcheck-contract:
+    name: Test API container health-check budgets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify all core API image health-check budgets
+        run: python -m unittest discover -s platform/remote-device -p 'test_container_healthcheck_contract.py' -v
   test-agent-browser-extension:
     name: Validate Shopno Agent browser extension
     runs-on: ubuntu-latest
