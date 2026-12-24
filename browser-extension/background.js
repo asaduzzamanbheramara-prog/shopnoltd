@@ -283,9 +283,17 @@ async function run(cmd) {
       const clicked = await inPage(tabId, (sel) => {
         const el = document.querySelector(sel); if (!el) return false; el.click(); return true;
       }, [String(cmd.selector).slice(0, 500)]);
+      // Allow a click-triggered navigation to enter the loading state before
+      // waiting for completion; then read the current tab rather than returning
+      // the pre-navigation URL/title captured above.
+      if (clicked) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        await waitLoad(tabId);
+      }
+      const currentTab = await chrome.tabs.get(tabId);
       const image = await capturePreview(tabId);
       await log({ action: "click", host, selector: String(cmd.selector).slice(0, 100), ok: clicked });
-      return { clicked, url: tab.url, title: tab.title || "", image };
+      return { clicked, url: currentTab.url, title: currentTab.title || "", image };
     }
     case "select": {
       const r = await inPage(tabId, (sel, value) => {
