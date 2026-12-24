@@ -105,6 +105,9 @@ jobs:
           ]
           if len(matches) != 1 or matches[0].get("service") != desired["service"]:
               sys.exit("Devices route read-back mismatch; refusing to report success.")
+          origin = matches[0].get("originRequest") or {}
+          if origin.get("httpHostHeader") != hostname or origin.get("originServerName") != hostname or origin.get("noTLSVerify") is not True:
+              sys.exit("Devices origin TLS/Host settings did not match the intended K3s ingress route.")
           wildcard_positions = [
               i for i, rule in enumerate(rules)
               if isinstance(rule, dict) and "*" in str(rule.get("hostname", ""))
@@ -115,5 +118,5 @@ jobs:
           ]
           if wildcard_positions and min(wildcard_positions) < min(device_positions):
               sys.exit("Devices route is shadowed by a wildcard rule.")
-          print("VERIFIED: devices.shopnoltd.dpdns.org -> http://gateway:8080")
+          print("VERIFIED: devices.shopnoltd.dpdns.org -> https://172.23.143.248:31098")
           print(f"Preserved {len(rules) - 1} unrelated ingress rules.")
