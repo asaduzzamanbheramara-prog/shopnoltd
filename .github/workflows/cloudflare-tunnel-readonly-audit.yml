@@ -74,3 +74,5 @@ jobs:
           else
             echo "PAGES_PROJECT_READ_UNAVAILABLE (token may not have Pages:Read permission)"
           fi
+
+# 2026-12-24: deliberate no-op edit to run a fresh read-only audit of the remote-managed tunnel.
