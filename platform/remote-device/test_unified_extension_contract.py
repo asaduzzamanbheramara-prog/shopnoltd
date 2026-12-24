@@ -23,6 +23,11 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("https://devices.shopnoltd.dpdns.org/*", MANIFEST["host_permissions"])
         self.assertIn("https://shopnoltd.dpdns.org/*", MANIFEST["externally_connectable"]["matches"])
 
+    def test_websocket_auth_uses_connection_scoped_one_time_grant(self):
+        connect_section = BACKGROUND[BACKGROUND.index("function connect(grant)"):BACKGROUND.index("// ---------- helpers ----------")]
+        self.assertIn('socket.send(JSON.stringify({ type: "auth", grant }))', connect_section)
+        self.assertNotIn('grant: authGrant', connect_section)
+
     def test_presence_pairing_uses_one_time_code_and_narrow_endpoints(self):
         self.assertIn("/api/browser-session/consume", BACKGROUND)
         self.assertIn("/api/browser-session/heartbeat", BACKGROUND)
