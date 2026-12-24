@@ -116,7 +116,7 @@ function connect(grant) {
   const socket = new WebSocket(AGENT_WS);
   ws = socket;
   socket.onopen = () => {
-    if (ws === socket) socket.send(JSON.stringify({ type: "auth", grant: authGrant }));
+    if (ws === socket) socket.send(JSON.stringify({ type: "auth", grant }));
   };
   socket.onmessage = async (e) => {
     if (ws !== socket) return;
