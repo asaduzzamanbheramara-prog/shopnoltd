@@ -55,6 +55,13 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertNotIn("chrome.tabs.query({ active: true, currentWindow: true })", attach_section)
         self.assertIn('send({ type: "attach", tabId: tab.id })', POPUP)
 
+    def test_click_waits_for_navigation_and_returns_fresh_tab_metadata(self):
+        click_section = BACKGROUND[BACKGROUND.index('case "click":'):BACKGROUND.index('case "select":')]
+        self.assertIn("await waitLoad(tabId)", click_section)
+        self.assertIn("const currentTab = await chrome.tabs.get(tabId)", click_section)
+        self.assertIn("url: currentTab.url", click_section)
+        self.assertIn("title: currentTab.title", click_section)
+
     def test_agent_tab_registry_serializes_concurrent_mutations(self):
         registry = BACKGROUND[BACKGROUND.index("// ---------- agent tab registry"):BACKGROUND.index("// ---------- log ----------")]
         self.assertIn("let agentTabsMutation = Promise.resolve()", registry)
