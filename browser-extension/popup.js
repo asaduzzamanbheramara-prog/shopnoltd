@@ -101,9 +101,11 @@ async function refreshConnectionStatus() {
     } else {
       sayPresence("No browser profile paired in this extension.");
     }
-  } catch (_) {
-    say("Extension is installed. Open the signed-in Shopnoltd Agent Workspace to connect.");
-    sayPresence("Could not read browser profile status.");
+  } catch (error) {
+    // A failed runtime message means the service worker did not answer; do not
+    // report the extension as installed or ready when its state is unknown.
+    say("Could not reach the Shopnoltd extension service worker. Reload the extension in your browser and try again.");
+    sayPresence("Browser profile status is unavailable until the extension service worker responds.");
   }
 }
 
