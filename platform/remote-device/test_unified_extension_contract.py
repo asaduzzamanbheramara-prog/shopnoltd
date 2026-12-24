@@ -39,9 +39,10 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("return { ok: true, heartbeatOk }", BACKGROUND)
         self.assertIn("first heartbeat is pending", POPUP)
 
-    def test_presence_token_is_not_used_as_agent_grant(self):
+    def test_grants_are_connection_scoped_and_not_retained_globally(self):
         agent_socket_section = BACKGROUND[BACKGROUND.index("function connect(grant)"):BACKGROUND.index("// ---------- helpers ----------")]
-        self.assertIn("authGrant", agent_socket_section)
+        self.assertIn('socket.send(JSON.stringify({ type: "auth", grant }))', agent_socket_section)
+        self.assertNotIn("authGrant", BACKGROUND)
         self.assertNotIn("presenceToken", agent_socket_section)
         self.assertNotIn("sessionToken", agent_socket_section)
 
