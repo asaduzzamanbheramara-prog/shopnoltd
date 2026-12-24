@@ -21,6 +21,7 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("scripting", MANIFEST["permissions"])
         self.assertIn("alarms", MANIFEST["permissions"])
         self.assertIn("https://devices.shopnoltd.dpdns.org/*", MANIFEST["host_permissions"])
+        self.assertIn("https://agent.shopnoltd.dpdns.org/*", MANIFEST["host_permissions"])
         self.assertIn("https://shopnoltd.dpdns.org/*", MANIFEST["externally_connectable"]["matches"])
 
     def test_websocket_auth_uses_connection_scoped_one_time_grant(self):
