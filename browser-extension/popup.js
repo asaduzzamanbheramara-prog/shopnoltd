@@ -23,14 +23,27 @@ document.getElementById("workspace").onclick = () => {
   chrome.tabs.create({ url: "https://shopnoltd.dpdns.org/automation/browser" });
 };
 
-document.getElementById("grant").onclick = async () => {
+let popupActiveTab = null;
+const grantButton = document.getElementById("grant");
+grantButton.disabled = true;
+chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+  popupActiveTab = tab || null;
+  grantButton.disabled = false;
+}).catch(() => {
+  say("Could not identify the active tab. Reopen the extension popup and try again.");
+});
+
+grantButton.onclick = () => {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.url) throw new Error("No active website tab.");
-    const url = new URL(tab.url);
+    // Invoke permissions.request directly in the click handler so Chrome sees
+    // the user gesture; do not await tabs.query before requesting permission.
+    if (!popupActiveTab?.url) throw new Error("No active website tab. Reopen this popup.");
+    const url = new URL(popupActiveTab.url);
     if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only normal http(s) websites are supported.");
-    const granted = await chrome.permissions.request({ origins: [url.origin + "/*"] });
-    say(granted ? "Site access granted locally: " + url.origin : "Site access was not granted.");
+    const origin = url.origin;
+    chrome.permissions.request({ origins: [origin + "/*"] }).then(granted => {
+      say(granted ? "Site access granted locally: " + origin : "Site access was not granted.");
+    }).catch(error => say(error.message || "Could not request site access."));
   } catch (error) { say(error.message || "Could not request site access."); }
 };
 
