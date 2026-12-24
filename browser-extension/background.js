@@ -192,11 +192,20 @@ function watchTabNavigation(tabId, startTimeoutMs = 500, completeTimeoutMs = 150
   let started = false;
   let timer;
   let resolvePromise;
-  const promise = new Promise(resolve => { resolvePromise = resolve; });
+  let rejectPromise;
+  const promise = new Promise((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
   const finish = (navigated) => {
     clearTimeout(timer);
     chrome.tabs.onUpdated.removeListener(onUpdated);
     resolvePromise(navigated);
+  };
+  const fail = (message) => {
+    clearTimeout(timer);
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+    rejectPromise(new Error(message));
   };
   const onUpdated = (updatedTabId, changeInfo) => {
     if (updatedTabId !== tabId) return;
@@ -204,7 +213,10 @@ function watchTabNavigation(tabId, startTimeoutMs = 500, completeTimeoutMs = 150
       if (!started) {
         started = true;
         clearTimeout(timer);
-        timer = setTimeout(() => finish(false), completeTimeoutMs);
+        timer = setTimeout(
+          () => fail("navigation started but did not complete; inspect the tab before retrying"),
+          completeTimeoutMs
+        );
       }
     }
     if (started && changeInfo.status === "complete") finish(true);
