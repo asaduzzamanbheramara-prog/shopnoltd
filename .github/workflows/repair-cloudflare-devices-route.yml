@@ -70,7 +70,12 @@ jobs:
           hostname = "devices.shopnoltd.dpdns.org"
           desired = {
               "hostname": hostname,
-              "service": "http://gateway:8080",
+              "service": "https://172.23.143.248:31098",
+              "originRequest": {
+                  "httpHostHeader": hostname,
+                  "originServerName": hostname,
+                  "noTLSVerify": True,
+              },
           }
 
           # Preserve every unrelated hostname, path rule, and catch-all verbatim.
