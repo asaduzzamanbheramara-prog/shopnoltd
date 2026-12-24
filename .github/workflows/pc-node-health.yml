@@ -44,7 +44,7 @@ jobs:
           ip -4 -brief address || true
           ip route || true
           echo "---- K3s API and ingress NodePort listeners ----"
-          ss -lntp 2>/dev/null | grep -E ':(6443|30849|31098)\\b' || true
+          ss -lntp 2>/dev/null | grep -E ':(6443|30849|31098)( |$)' || true
           echo "---- K3s runtime containers and resource usage (read-only) ----"
           if command -v crictl >/dev/null 2>&1; then
             timeout 15s crictl ps -a || true
@@ -56,7 +56,7 @@ jobs:
           echo "---- Recent K3s warning/error logs (secrets redacted) ----"
           if command -v journalctl >/dev/null 2>&1; then
             timeout 10s journalctl -u k3s --since "15 minutes ago" -p warning --no-pager -n 80 2>/dev/null \
-              | sed -E 's/((token|password|secret|authorization)[=: ]+)[^ ]+/\\1[REDACTED]/Ig' || true
+              | sed -E 's/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' || true
           fi
           echo "---- K3s service states ----"
           for service in k3s k3s-agent; do
