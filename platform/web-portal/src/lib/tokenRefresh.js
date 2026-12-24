@@ -17,11 +17,26 @@ export async function tryRefresh() {
   refreshPromiseToken = requestRefreshToken
   const requestPromise = (async () => {
     try {
+      // Web Locks coordinate refresh-token rotation across separate tabs.
+      // A per-tab promise alone cannot prevent two tabs from redeeming the
+      // same Keycloak refresh token at once.
+      const refreshUnderLock = async () => {
+        const currentRefreshToken = localStorage.getItem('shopno_refresh_token')
+        if (!currentRefreshToken) return null
+        // Another tab may have completed the rotation while this tab waited.
+        // Reuse its newly stored access token instead of redeeming the old one.
+        if (currentRefreshToken !== requestRefreshToken) {
+          return localStorage.getItem('shopno_token')
+        }
+        return performRefresh(currentRefreshToken)
+      }
+
+      const performRefresh = async (activeRefreshToken) => {
 
       // A refresh can finish after logout or after another user signs in on the
       // same browser. Never let an older session overwrite the newer session.
       const isStillCurrentSession = () =>
-        isRefreshSessionCurrent(refreshToken, localStorage.getItem('shopno_refresh_token'))
+        isRefreshSessionCurrent(activeRefreshToken, localStorage.getItem('shopno_refresh_token'))
 
       const res = await fetch(TOKEN_URL, {
         method: 'POST',
@@ -29,7 +44,7 @@ export async function tryRefresh() {
         body: new URLSearchParams({
           grant_type: 'refresh_token',
           client_id: KEYCLOAK_CLIENT_ID,
-          refresh_token: refreshToken,
+          refresh_token: activeRefreshToken,
         }),
       })
 
@@ -60,6 +75,12 @@ export async function tryRefresh() {
       }
 
       return data.access_token
+      }
+
+      const locks = globalThis.navigator?.locks
+      return locks?.request
+        ? await locks.request('shopnoltd-keycloak-refresh', refreshUnderLock)
+        : await refreshUnderLock()
     } catch {
       return null
     } finally {
