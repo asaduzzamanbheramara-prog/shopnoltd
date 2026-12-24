@@ -40,10 +40,9 @@ document.getElementById("attach").onclick = async () => {
     if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error("Open a normal website tab first.");
     const origin = new URL(tab.url).origin;
     if (!(await chrome.permissions.contains({ origins: [origin + "/*"] }))) throw new Error("Grant access to this site's origin first.");
-    const result = await send({ type: "attach" });
-    say(result?.attached != null
-      ? "Current tab attached: " + origin + ". Browser actions still require workspace approval."
-      : "No active tab could be attached.");
+    const result = await send({ type: "attach", tabId: tab.id });
+    if (result?.attached == null) throw new Error(result?.error || "No tab could be attached.");
+    say("Selected tab attached: " + origin + ". Browser actions still require workspace approval.");
   } catch (error) { say(error.message || "Could not attach this tab."); }
 };
 
