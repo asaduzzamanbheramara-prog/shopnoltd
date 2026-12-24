@@ -63,6 +63,8 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         click_section = BACKGROUND[BACKGROUND.index('case "click":'):BACKGROUND.index('case "select":')]
         self.assertIn("const navigation = watchTabNavigation(tabId)", click_section)
         self.assertIn("await navigation.promise", click_section)
+        self.assertIn("navigation started but did not complete", watcher)
+        self.assertIn("rejectPromise(new Error(message))", watcher)
         self.assertIn("const currentTab = await chrome.tabs.get(tabId)", click_section)
         self.assertIn("url: currentTab.url", click_section)
         self.assertIn("title: currentTab.title", click_section)
