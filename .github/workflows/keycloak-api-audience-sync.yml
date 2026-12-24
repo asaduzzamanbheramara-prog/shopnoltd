@@ -35,7 +35,7 @@ jobs:
             test -x /usr/local/bin/k3s
             wrapper_dir="$RUNNER_TEMP/shopnoltd-kubectl"
             mkdir -p "$wrapper_dir"
-            printf '%s\\n' '#!/usr/bin/env bash' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
+            printf '%s\n' '#!/usr/bin/env bash' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
             chmod 0755 "$wrapper_dir/kubectl"
             echo "$wrapper_dir" >> "$GITHUB_PATH"
           fi
@@ -62,8 +62,8 @@ jobs:
           password_file="$(mktemp)"
           trap 'rm -f "$password_file"' EXIT
           printf '%s' "$KEYCLOAK_ADMIN_PASSWORD" > "$password_file"
-          kubectl -n shopno-identity create secret generic keycloak-admin-sync-credentials \\
-            --from-file=KEYCLOAK_ADMIN_PASSWORD="$password_file" \\
+          kubectl -n shopno-identity create secret generic keycloak-admin-sync-credentials \
+            --from-file=KEYCLOAK_ADMIN_PASSWORD="$password_file" \
             --dry-run=client -o yaml | kubectl -n shopno-identity apply -f -
           echo "Keycloak admin credential provisioned without printing its value."
 
@@ -146,9 +146,9 @@ jobs:
           print("[OK] API-audience-only Keycloak reconciliation completed")
           PY
 
-          kubectl -n shopno-identity create configmap "$script_configmap" \\
-            --from-file=client-sync.py=k8s/services/keycloak/client-sync.py \\
-            --from-file=sync_api_audience_only.py="$RUNNER_TEMP/sync_api_audience_only.py" \\
+          kubectl -n shopno-identity create configmap "$script_configmap" \
+            --from-file=client-sync.py=k8s/services/keycloak/client-sync.py \
+            --from-file=sync_api_audience_only.py="$RUNNER_TEMP/sync_api_audience_only.py" \
             --dry-run=client -o yaml | kubectl -n shopno-identity apply -f -
 
           cat <<EOF | kubectl apply -f -
