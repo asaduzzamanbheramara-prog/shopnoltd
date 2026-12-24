@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Static contract tests for the single Shopnoltd browser extension package."""
+import json
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+EXT = ROOT / "browser-extension"
+MANIFEST = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))
+BACKGROUND = (EXT / "background.js").read_text(encoding="utf-8")
+POPUP = (EXT / "popup.js").read_text(encoding="utf-8")
+HTML = (EXT / "popup.html").read_text(encoding="utf-8")
+README = (EXT / "README.md").read_text(encoding="utf-8")
+
+
+class UnifiedExtensionContractTests(unittest.TestCase):
+    def test_one_manifest_contains_agent_and_presence_capabilities(self):
+        self.assertEqual(MANIFEST["manifest_version"], 3)
+        self.assertEqual(MANIFEST["name"], "Shopnoltd Universal Agent")
+        self.assertIn("tabs", MANIFEST["permissions"])
+        self.assertIn("scripting", MANIFEST["permissions"])
+        self.assertIn("alarms", MANIFEST["permissions"])
+        self.assertIn("https://devices.shopnoltd.dpdns.org/*", MANIFEST["host_permissions"])
+        self.assertIn("https://shopnoltd.dpdns.org/*", MANIFEST["externally_connectable"]["matches"])
+
+    def test_presence_pairing_uses_one_time_code_and_narrow_endpoints(self):
+        self.assertIn("/api/browser-session/consume", BACKGROUND)
+        self.assertIn("/api/browser-session/heartbeat", BACKGROUND)
+        self.assertIn("pairing_secret: pairingSecret", BACKGROUND)
+        self.assertIn("PRESENCE_ALARM", BACKGROUND)
+        self.assertIn("periodInMinutes: 1", BACKGROUND)
+        self.assertIn("presenceToken", BACKGROUND)
+
+    def test_presence_token_is_not_used_as_agent_grant(self):
+        agent_socket_section = BACKGROUND[BACKGROUND.index("function connect(grant)"):BACKGROUND.index("// ---------- helpers ----------")]
+        self.assertIn("authGrant", agent_socket_section)
+        self.assertNotIn("presenceToken", agent_socket_section)
+        self.assertNotIn("sessionToken", agent_socket_section)
+
+    def test_popup_has_both_workflows_in_one_extension(self):
+        for element_id in ("workspace", "grant", "attach", "pair", "unpair", "device", "code"):
+            self.assertIn('id="' + element_id + '"', HTML)
+        self.assertIn("pair_presence", POPUP)
+        self.assertIn("disconnect_presence", POPUP)
+        self.assertIn("connect Chrome / Edge", POPUP)
+
+    def test_docs_do_not_overclaim_mobile_or_non_chromium_support(self):
+        self.assertIn("Firefox, Safari, Android browsers", README)
+        self.assertIn("not yet verified", README.lower())
+        self.assertIn("presence only", README.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
