@@ -88,6 +88,18 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("not yet verified", README.lower())
         self.assertIn("presence only", README.lower())
 
+    def test_permission_request_is_invoked_from_the_popup_user_gesture(self):
+        grant_section = POPUP[POPUP.index('grantButton.onclick ='):POPUP.index('document.getElementById("attach").onclick')]
+        self.assertIn("chrome.permissions.request({ origins: [origin + \"/*\"] })", grant_section)
+        self.assertNotIn("await chrome.tabs.query", grant_section)
+        self.assertIn("popupActiveTab", grant_section)
+
+    def test_open_reports_load_timeout_instead_of_returning_stale_tab_as_success(self):
+        wait_load = BACKGROUND[BACKGROUND.index("async function waitLoad"):BACKGROUND.index("// Watch navigation")]
+        self.assertIn("throw new Error(\"page load timed out", wait_load)
+        open_section = BACKGROUND[BACKGROUND.index('if (cmd.action === "open")'):BACKGROUND.index('const { last } = await chrome.storage.session.get("last")')]
+        self.assertIn("await waitLoad(t.id)", open_section)
+
 
 if __name__ == "__main__":
     unittest.main()
