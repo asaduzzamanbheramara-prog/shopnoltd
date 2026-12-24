@@ -413,10 +413,14 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     chrome.storage.local.remove(PRESENCE_KEYS).then(() => reply({ ok: true }));
     return true;
   } else if (m.type === "attach") {
-    chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
-      if (tab) await addAgentTab(tab.id);
-      reply({ attached: tab ? tab.id : null });
-    });
+    (async () => {
+      if (!Number.isInteger(m.tabId) || m.tabId < 0) throw new Error("A valid tab ID is required.");
+      const tab = await chrome.tabs.get(m.tabId);
+      if (!tab || !isHttp(tab.url)) throw new Error("Only normal http(s) website tabs can be attached.");
+      if (!(await siteAllowed(tab.url))) throw new Error("Grant this site's origin before attaching the tab.");
+      await addAgentTab(tab.id);
+      return { attached: tab.id };
+    })().then(reply).catch(error => reply({ attached: null, error: error.message || "Could not attach tab." }));
     return true;
   } else if (m.type === "log") {
     chrome.storage.local.get("log").then((result) => reply({ log: result.log || [] }));
