@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Shopno Agent",
-  "version": "0.1.0",
-  "description": "Lets your Shopnoltd AI agent work in this browser, with your approval.",
+  "name": "Shopnoltd Universal Agent",
+  "version": "0.2.0",
+  "description": "One Shopnoltd extension for approved browser automation and browser-profile presence.",
   "permissions": [
     "activeTab",
     "scripting",
     "tabs",
-    "storage"
+    "storage",
+    "alarms"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -24,5 +25,8 @@
     "matches": [
       "https://shopnoltd.dpdns.org/*"
     ]
-  }
+  },
+  "host_permissions": [
+    "https://devices.shopnoltd.dpdns.org/*"
+  ]
 }
