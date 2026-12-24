@@ -7,7 +7,7 @@
 const AGENT_WS = "wss://agent.shopnoltd.dpdns.org/ws/ext";
 const DEVICE_API = "https://devices.shopnoltd.dpdns.org";
 const PRESENCE_ALARM = "shopnoltd-unified-presence-heartbeat";
-const PRESENCE_KEYS = ["presenceDeviceId", "presenceToken", "presenceExpiresAt", "presenceMode"];
+const PRESENCE_KEYS = ["presenceDeviceId", "presenceToken", "presenceExpiresAt", "presenceMode", "presenceLastHeartbeatAt"];
 const MAX_PRESENCE_SECONDS = 12 * 60 * 60;
 let presenceHeartbeatInFlight = false;
 
@@ -49,7 +49,8 @@ async function presenceHeartbeat() {
     if (latest.presenceDeviceId !== deviceId || latest.presenceToken !== sessionToken) return false;
     await chrome.storage.local.set({
       presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
-      presenceMode: result.session_mode
+      presenceMode: result.session_mode,
+      presenceLastHeartbeatAt: Date.now()
     });
     return true;
   } catch (_) {
@@ -447,7 +448,14 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected"),
         presence: presence.presenceDeviceId && presence.presenceToken &&
           Number.isSafeInteger(presence.presenceExpiresAt) && Date.now() < presence.presenceExpiresAt
-          ? { status: "connected", deviceId: presence.presenceDeviceId, mode: presence.presenceMode, expiresAt: presence.presenceExpiresAt }
+          ? {
+              status: Number.isSafeInteger(presence.presenceLastHeartbeatAt) &&
+                Date.now() - presence.presenceLastHeartbeatAt < 180000 ? "connected" : "pending",
+              deviceId: presence.presenceDeviceId,
+              mode: presence.presenceMode,
+              expiresAt: presence.presenceExpiresAt,
+              lastHeartbeatAt: presence.presenceLastHeartbeatAt || null
+            }
           : { status: "disconnected" }
       });
     });
@@ -475,7 +483,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         presenceDeviceId: deviceId,
         presenceToken: result.session_token,
         presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
-        presenceMode: result.session_mode
+        presenceMode: result.session_mode,
+        presenceLastHeartbeatAt: Date.now()
       });
       const heartbeatOk = await presenceHeartbeat();
       return { ok: true, heartbeatOk };
