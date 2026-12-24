@@ -43,12 +43,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Avoid re-applying Ingress and NetworkPolicy objects here. Their
-          # NGINX admission webhook is intermittently timing out; the existing
-          # routing and policy objects are left untouched.
+          # Apply only the two narrowly scoped DNS policies and the AI Deployment.
+          # The kube-system selector now uses Kubernetes' immutable namespace-name label.
+          # No Ingress, NetworkPolicy-wide, database, or identity resources are changed.
+          kubectl apply -f k8s/services/ai-platform/networkpolicy.yaml
+          kubectl apply -f k8s/services/redis/networkpolicy.yaml
           kubectl apply -f k8s/services/ai-platform/deployment.yaml
-          # Must exceed the 12m30s startupProbe window and the dependency
-          # backoff window; the former 600s rollout deadline was too short.
+          # Allow dependency startup and readiness to recover after DNS policy correction.
           kubectl -n shopno-platform rollout status deployment/ai-platform --timeout=900s
           kubectl --request-timeout=20s -n shopno-platform get deployment/ai-platform -o wide
           kubectl --request-timeout=20s -n shopno-platform get pods -l app.kubernetes.io/name=ai-platform -o wide
@@ -75,18 +76,21 @@ jobs:
         shell: bash
         run: |
           set +e
-          # Retry read-only diagnostics because the cluster API has previously
-          # returned intermittent TLS handshake timeouts.
-          for attempt in 1 2 3 4 5 6; do
-            echo "Diagnostic attempt $attempt/6"
-            kubectl --request-timeout=20s -n shopno-platform get deployment,replicaset,pod,service,endpoints -l app.kubernetes.io/name=ai-platform -o wide && break
-            sleep 10
-          done
-          for attempt in 1 2 3 4 5 6; do
-            kubectl --request-timeout=20s -n shopno-platform describe deployment ai-platform && break
-            sleep 10
-          done
-          for attempt in 1 2 3 4 5 6; do
-            kubectl --request-timeout=20s -n shopno-platform get events --sort-by=.lastTimestamp | tail -n 40 && break
-            sleep 10
-          done
+          diagnostic() {
+            local label="$1"; shift
+            echo "===== $label ====="
+            timeout 25s kubectl --request-timeout=20s "$@" || echo "Diagnostic unavailable: $label"
+          }
+          diagnostic 'NODES' get nodes -o wide
+          diagnostic 'DNS NAMESPACE LABEL' get namespace kube-system shopno-platform shopno-data --show-labels
+          diagnostic 'COREDNS PODS' -n kube-system get pods -o wide
+          diagnostic 'COREDNS SERVICES' -n kube-system get services -o wide
+          diagnostic 'AI PLATFORM RESOURCES' -n shopno-platform get deployment,replicaset,pod,service,endpointslice -l app.kubernetes.io/name=ai-platform -o wide
+          diagnostic 'AI PLATFORM DEPLOYMENT' -n shopno-platform describe deployment ai-platform
+          diagnostic 'AI PLATFORM NETWORK POLICY' -n shopno-platform get networkpolicy ai-platform -o yaml
+          diagnostic 'REDIS SERVICE' -n shopno-data get service redis -o wide
+          diagnostic 'REDIS ENDPOINTS' -n shopno-data get endpointslice -l kubernetes.io/service-name=redis -o wide
+          diagnostic 'REDIS PODS' -n shopno-data get pods -l app.kubernetes.io/name=redis -o wide
+          diagnostic 'REDIS NETWORK POLICY' -n shopno-data get networkpolicy redis -o yaml
+          diagnostic 'AI PLATFORM EVENTS' -n shopno-platform get events --sort-by=.lastTimestamp
+          diagnostic 'DNS EVENTS' -n kube-system get events --sort-by=.lastTimestamp
