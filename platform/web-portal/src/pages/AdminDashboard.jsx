@@ -20,12 +20,7 @@ import {
 // Browser-facing admin data always goes through the platform API facade.
 // Service-owned financial/identity/audit mutations stay behind their
 // validated service APIs and are intentionally not exposed as generic SQL writes.
-const API_BASE =
-  import.meta.env.VITE_API_BASE ||
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_PLATFORM_API_URL ||
-  'https://shopnoltd-unified-api-akda.onrender.com'
+import { API_BASE } from '../lib/apiBase'
 
 const INFRA_API =
   import.meta.env.VITE_ADMIN_INFRASTRUCTURE_URL ||
