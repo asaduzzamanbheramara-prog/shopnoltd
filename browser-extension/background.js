@@ -73,7 +73,6 @@ const MAX_LOG = 200;
 let ws = null;
 let authed = false;
 let keepAlive = null;
-let authGrant = null;
 let manualDisconnect = true;
 let connectionGeneration = 0;
 
@@ -103,7 +102,6 @@ async function log(entry) {
 // ---------- connection ----------
 function connect(grant) {
   if (typeof grant !== "string" || grant.length < 40 || grant.length > 64) return;
-  authGrant = grant;
   // Grants are single-use and memory-only. Reconnect requires a fresh owner-authorized grant.
   manualDisconnect = false;
   const generation = ++connectionGeneration;
@@ -139,10 +137,8 @@ function connect(grant) {
     if (keepAlive) clearInterval(keepAlive);
     keepAlive = null;
     if (event.code === 4401 || event.code === 4403) {
-      authGrant = null;
       return;
     }
-    authGrant = null; // A redeemed grant cannot be replayed; reconnect from the signed-in workspace.
   };
   socket.onerror = () => {};
   keepAlive = setInterval(() => {
@@ -366,7 +362,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   if (m.type === "disconnect") {
     manualDisconnect = true;
-    authGrant = null;
     const socket = ws;
     ws = null;
     authed = false;
