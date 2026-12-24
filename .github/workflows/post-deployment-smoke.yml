@@ -20,7 +20,7 @@ permissions:
 
 concurrency:
   group: post-deployment-smoke-main
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   ATTEMPTS: "20"
