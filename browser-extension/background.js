@@ -181,9 +181,10 @@ async function waitLoad(tabId, ms = 15000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const t = await chrome.tabs.get(tabId);
-    if (t.status === "complete") return;
+    if (t.status === "complete") return true;
     await new Promise((r) => setTimeout(r, 300));
   }
+  throw new Error("page load timed out; tab remains open and can be inspected with snapshot");
 }
 // Watch navigation before dispatching a click so fast redirects are not missed.
 // SPA clicks fall back quickly; real navigations wait for the tab's complete event.
