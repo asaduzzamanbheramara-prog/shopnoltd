@@ -185,6 +185,34 @@ async function waitLoad(tabId, ms = 15000) {
     await new Promise((r) => setTimeout(r, 300));
   }
 }
+// Watch navigation before dispatching a click so fast redirects are not missed.
+// SPA clicks fall back quickly; real navigations wait for the tab's complete event.
+function watchTabNavigation(tabId, startTimeoutMs = 500, completeTimeoutMs = 15000) {
+  let started = false;
+  let timer;
+  let resolvePromise;
+  const promise = new Promise(resolve => { resolvePromise = resolve; });
+  const finish = (navigated) => {
+    clearTimeout(timer);
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+    resolvePromise(navigated);
+  };
+  const onUpdated = (updatedTabId, changeInfo) => {
+    if (updatedTabId !== tabId) return;
+    if (changeInfo.status === "loading" || changeInfo.url) {
+      if (!started) {
+        started = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(false), completeTimeoutMs);
+      }
+    }
+    if (started && changeInfo.status === "complete") finish(true);
+  };
+  chrome.tabs.onUpdated.addListener(onUpdated);
+  timer = setTimeout(() => finish(false), startTimeoutMs);
+  return { promise, cancel: () => finish(false) };
+}
+
 async function inPage(tabId, fn, args) {
   const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: fn, args });
   return r.result;
@@ -280,16 +308,19 @@ async function run(cmd) {
       return { url: tab.url, title: tab.title || "", text, image };
     }
     case "click": {
-      const clicked = await inPage(tabId, (sel) => {
-        const el = document.querySelector(sel); if (!el) return false; el.click(); return true;
-      }, [String(cmd.selector).slice(0, 500)]);
-      // Allow a click-triggered navigation to enter the loading state before
-      // waiting for completion; then read the current tab rather than returning
-      // the pre-navigation URL/title captured above.
-      if (clicked) {
-        await new Promise(resolve => setTimeout(resolve, 300));
-        await waitLoad(tabId);
+      const navigation = watchTabNavigation(tabId);
+      let clicked;
+      try {
+        clicked = await inPage(tabId, (sel) => {
+          const el = document.querySelector(sel); if (!el) return false; el.click(); return true;
+        }, [String(cmd.selector).slice(0, 500)]);
+      } catch (error) {
+        navigation.cancel();
+        throw error;
       }
+      if (clicked) await navigation.promise;
+      else navigation.cancel();
+      // Read the tab after any navigation event rather than returning stale metadata.
       const currentTab = await chrome.tabs.get(tabId);
       const image = await capturePreview(tabId);
       await log({ action: "click", host, selector: String(cmd.selector).slice(0, 100), ok: clicked });
