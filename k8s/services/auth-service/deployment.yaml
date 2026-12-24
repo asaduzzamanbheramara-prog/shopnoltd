@@ -32,7 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: auth-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/auth-service:cda1ae5baf244bdb1b7c2ddb664729fe8bdd2034
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/auth-service:12094c6baa064c8f2e5cc0f4ba91a49cace0b622
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

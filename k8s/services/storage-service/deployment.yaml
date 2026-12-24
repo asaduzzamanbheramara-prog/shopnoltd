@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: storage-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/storage-service:0c5fd93eb5f90125f682c7ed6e80b6dc4a12b94d
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/storage-service:12094c6baa064c8f2e5cc0f4ba91a49cace0b622
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

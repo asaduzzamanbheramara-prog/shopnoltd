@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: gateway
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/gateway:3d1b5e55083578746fed1ab34bcde31b57fdbabe
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/gateway:12094c6baa064c8f2e5cc0f4ba91a49cace0b622
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
