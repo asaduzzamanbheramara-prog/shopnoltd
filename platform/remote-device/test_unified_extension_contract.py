@@ -37,6 +37,10 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("periodInMinutes: 1", BACKGROUND)
         self.assertIn("presenceToken", BACKGROUND)
         self.assertIn("presenceHeartbeatInFlight", BACKGROUND)
+        self.assertIn("presenceLastHeartbeatAt", BACKGROUND)
+        self.assertIn("180000", BACKGROUND)
+        self.assertIn('status: "pending"', BACKGROUND)
+        self.assertIn("heartbeat is not recently confirmed", POPUP)
         self.assertIn("return { ok: true, heartbeatOk }", BACKGROUND)
         self.assertIn("first heartbeat is pending", POPUP)
 
