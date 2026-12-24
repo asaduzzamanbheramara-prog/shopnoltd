@@ -77,19 +77,39 @@ let manualDisconnect = true;
 let connectionGeneration = 0;
 
 // ---------- agent tab registry (survives service-worker restarts) ----------
-async function agentTabs() {
+// Serialize read-modify-write operations so concurrent opens, attaches, and
+// tab-close events cannot overwrite each other's session registry updates.
+let agentTabsMutation = Promise.resolve();
+async function readAgentTabs() {
   const { tabs = [] } = await chrome.storage.session.get("tabs");
   return tabs;
 }
-async function addAgentTab(id) {
-  const tabs = await agentTabs();
-  if (!tabs.includes(id)) tabs.push(id);
-  await chrome.storage.session.set({ tabs, last: id });
+async function agentTabs() {
+  await agentTabsMutation;
+  return readAgentTabs();
 }
-chrome.tabs.onRemoved.addListener(async (id) => {
-  const tabs = (await agentTabs()).filter((t) => t !== id);
-  const { last } = await chrome.storage.session.get("last");
-  await chrome.storage.session.set({ tabs, last: last === id ? tabs[tabs.length - 1] : last });
+function mutateAgentTabs(mutator) {
+  const operation = agentTabsMutation.then(async () => {
+    const tabs = await readAgentTabs();
+    const { last } = await chrome.storage.session.get("last");
+    const next = mutator(tabs, last);
+    await chrome.storage.session.set({ tabs: next.tabs, last: next.last });
+    return next;
+  });
+  agentTabsMutation = operation.catch(() => {});
+  return operation;
+}
+async function addAgentTab(id) {
+  return mutateAgentTabs((tabs) => {
+    if (!tabs.includes(id)) tabs.push(id);
+    return { tabs, last: id };
+  });
+}
+chrome.tabs.onRemoved.addListener((id) => {
+  mutateAgentTabs((tabs, last) => {
+    const remaining = tabs.filter((tabId) => tabId !== id);
+    return { tabs: remaining, last: last === id ? remaining[remaining.length - 1] : last };
+  }).catch(() => {});
 });
 
 // ---------- log ----------
