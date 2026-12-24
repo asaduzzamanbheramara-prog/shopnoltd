@@ -16,7 +16,10 @@ jobs:
   deploy:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_ai_platform == true }}
     runs-on: [self-hosted, linux]
-    timeout-minutes: 15
+    # AI Platform waits for PostgreSQL and Redis with bounded exponential
+    # backoff (up to about 9m35s); startupProbe allows 12m30s. Keep enough
+    # job time for rollout plus post-rollout verification and diagnostics.
+    timeout-minutes: 20
     steps:
       - name: Checkout trusted main revision
         uses: actions/checkout@v4
@@ -44,9 +47,11 @@ jobs:
           # NGINX admission webhook is intermittently timing out; the existing
           # routing and policy objects are left untouched.
           kubectl apply -f k8s/services/ai-platform/deployment.yaml
-          kubectl -n shopno-platform rollout status deployment/ai-platform --timeout=600s
-          kubectl -n shopno-platform get deployment/ai-platform -o wide
-          kubectl -n shopno-platform get pods -l app.kubernetes.io/name=ai-platform -o wide
+          # Must exceed the 12m30s startupProbe window and the dependency
+          # backoff window; the former 600s rollout deadline was too short.
+          kubectl -n shopno-platform rollout status deployment/ai-platform --timeout=900s
+          kubectl --request-timeout=20s -n shopno-platform get deployment/ai-platform -o wide
+          kubectl --request-timeout=20s -n shopno-platform get pods -l app.kubernetes.io/name=ai-platform -o wide
 
       - name: Verify health, readiness, and model route
         shell: bash
@@ -70,6 +75,18 @@ jobs:
         shell: bash
         run: |
           set +e
-          kubectl -n shopno-platform get deployment,replicaset,pod,service,endpoints -l app.kubernetes.io/name=ai-platform -o wide
-          kubectl -n shopno-platform describe deployment ai-platform
-          kubectl -n shopno-platform get events --sort-by=.lastTimestamp | tail -n 40
+          # Retry read-only diagnostics because the cluster API has previously
+          # returned intermittent TLS handshake timeouts.
+          for attempt in 1 2 3 4 5 6; do
+            echo "Diagnostic attempt $attempt/6"
+            kubectl --request-timeout=20s -n shopno-platform get deployment,replicaset,pod,service,endpoints -l app.kubernetes.io/name=ai-platform -o wide && break
+            sleep 10
+          done
+          for attempt in 1 2 3 4 5 6; do
+            kubectl --request-timeout=20s -n shopno-platform describe deployment ai-platform && break
+            sleep 10
+          done
+          for attempt in 1 2 3 4 5 6; do
+            kubectl --request-timeout=20s -n shopno-platform get events --sort-by=.lastTimestamp | tail -n 40 && break
+            sleep 10
+          done
