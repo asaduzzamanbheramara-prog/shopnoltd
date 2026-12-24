@@ -484,7 +484,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         presenceToken: result.session_token,
         presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
         presenceMode: result.session_mode,
-        presenceLastHeartbeatAt: Date.now()
+        presenceLastHeartbeatAt: null
       });
       const heartbeatOk = await presenceHeartbeat();
       return { ok: true, heartbeatOk };
