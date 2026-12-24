@@ -27,6 +27,10 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("https://agent.shopnoltd.dpdns.org/*", MANIFEST["host_permissions"])
         self.assertIn("https://shopnoltd.dpdns.org/*", MANIFEST["externally_connectable"]["matches"])
 
+    def test_extension_grant_requires_explicit_workspace_user_action(self):
+        self.assertIn("onClick={connectAgentBrowser}", WORKSPACE)
+        self.assertNotIn("extensionAutoConnectRef", WORKSPACE)
+
     def test_manifest_key_matches_workspace_external_extension_id(self):
         public_key = base64.b64decode(MANIFEST["key"], validate=True)
         digest = hashlib.sha256(public_key).digest()[:16]
