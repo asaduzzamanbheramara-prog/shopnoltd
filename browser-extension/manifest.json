@@ -27,6 +27,7 @@
     ]
   },
   "host_permissions": [
-    "https://devices.shopnoltd.dpdns.org/*"
+    "https://devices.shopnoltd.dpdns.org/*",
+    "https://agent.shopnoltd.dpdns.org/*"
   ]
 }
