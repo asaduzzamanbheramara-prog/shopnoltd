@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Static contract tests for the single Shopnoltd browser extension package."""
+import base64
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -11,6 +13,7 @@ BACKGROUND = (EXT / "background.js").read_text(encoding="utf-8")
 POPUP = (EXT / "popup.js").read_text(encoding="utf-8")
 HTML = (EXT / "popup.html").read_text(encoding="utf-8")
 README = (EXT / "README.md").read_text(encoding="utf-8")
+WORKSPACE = (ROOT / "platform/web-portal/src/pages/AgentWorkspace.jsx").read_text(encoding="utf-8")
 
 
 class UnifiedExtensionContractTests(unittest.TestCase):
@@ -23,6 +26,20 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("https://devices.shopnoltd.dpdns.org/*", MANIFEST["host_permissions"])
         self.assertIn("https://agent.shopnoltd.dpdns.org/*", MANIFEST["host_permissions"])
         self.assertIn("https://shopnoltd.dpdns.org/*", MANIFEST["externally_connectable"]["matches"])
+
+    def test_manifest_key_matches_workspace_external_extension_id(self):
+        public_key = base64.b64decode(MANIFEST["key"], validate=True)
+        digest = hashlib.sha256(public_key).digest()[:16]
+        extension_id = "".join(
+            chr(ord("a") + nibble)
+            for byte in digest
+            for nibble in (byte >> 4, byte & 0x0F)
+        )
+        self.assertEqual(extension_id, "ljgfebpfnjjogghaglblhdkihblpcgja")
+        self.assertIn(
+            "const SHOPNO_AGENT_EXTENSION_ID = '" + extension_id + "'",
+            WORKSPACE,
+        )
 
     def test_websocket_auth_uses_connection_scoped_one_time_grant(self):
         connect_section = BACKGROUND[BACKGROUND.index("function connect(grant)"):BACKGROUND.index("// ---------- helpers ----------")]
