@@ -30,6 +30,9 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertIn("PRESENCE_ALARM", BACKGROUND)
         self.assertIn("periodInMinutes: 1", BACKGROUND)
         self.assertIn("presenceToken", BACKGROUND)
+        self.assertIn("presenceHeartbeatInFlight", BACKGROUND)
+        self.assertIn("return { ok: true, heartbeatOk }", BACKGROUND)
+        self.assertIn("first heartbeat is pending", POPUP)
 
     def test_presence_token_is_not_used_as_agent_grant(self):
         agent_socket_section = BACKGROUND[BACKGROUND.index("function connect(grant)"):BACKGROUND.index("// ---------- helpers ----------")]
