@@ -7,7 +7,7 @@
 const AGENT_WS = "wss://agent.shopnoltd.dpdns.org/ws/ext";
 const DEVICE_API = "https://devices.shopnoltd.dpdns.org";
 const PRESENCE_ALARM = "shopnoltd-unified-presence-heartbeat";
-const PRESENCE_KEYS = ["presenceDeviceId", "presenceToken", "presenceExpiresAt", "presenceMode", "presenceLastHeartbeatAt"];
+const PRESENCE_KEYS = ["presenceDeviceId", "presenceToken", "presenceExpiresAt", "presenceMode", "presenceLastHeartbeatAt", "presenceHeartbeatToken"];
 const MAX_PRESENCE_SECONDS = 12 * 60 * 60;
 let presenceHeartbeatInFlight = false;
 
@@ -50,7 +50,8 @@ async function presenceHeartbeat() {
     await chrome.storage.local.set({
       presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
       presenceMode: result.session_mode,
-      presenceLastHeartbeatAt: Date.now()
+      presenceLastHeartbeatAt: Date.now(),
+      presenceHeartbeatToken: sessionToken
     });
     return true;
   } catch (_) {
@@ -449,7 +450,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         presence: presence.presenceDeviceId && presence.presenceToken &&
           Number.isSafeInteger(presence.presenceExpiresAt) && Date.now() < presence.presenceExpiresAt
           ? {
-              status: Number.isSafeInteger(presence.presenceLastHeartbeatAt) &&
+              status: presence.presenceHeartbeatToken === presence.presenceToken &&
+                Number.isSafeInteger(presence.presenceLastHeartbeatAt) &&
                 Date.now() - presence.presenceLastHeartbeatAt < 180000 ? "connected" : "pending",
               deviceId: presence.presenceDeviceId,
               mode: presence.presenceMode,
@@ -484,7 +486,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         presenceToken: result.session_token,
         presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
         presenceMode: result.session_mode,
-        presenceLastHeartbeatAt: null
+        presenceLastHeartbeatAt: null,
+        presenceHeartbeatToken: null
       });
       const heartbeatOk = await presenceHeartbeat();
       return { ok: true, heartbeatOk };
