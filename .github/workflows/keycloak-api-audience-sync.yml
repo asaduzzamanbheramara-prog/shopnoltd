@@ -1,0 +1,230 @@
+name: Sync Keycloak API audience only
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/keycloak-api-audience-sync.yml"
+      - "k8s/services/keycloak/client-sync.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keycloak-api-audience-only
+  cancel-in-progress: false
+
+jobs:
+  sync-api-audience:
+    name: Reconcile only api-service access-token audience
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Prepare kubectl and verify cluster access
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v kubectl >/dev/null 2>&1; then
+            test -x /usr/local/bin/k3s
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-kubectl"
+            mkdir -p "$wrapper_dir"
+            printf '%s\\n' '#!/usr/bin/env bash' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+          fi
+          if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+            echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+          fi
+          command -v kubectl
+          test -s "${KUBECONFIG:-$HOME/.kube/config}"
+          kubectl --request-timeout=20s cluster-info >/dev/null
+          kubectl --request-timeout=20s -n shopno-identity get service keycloak >/dev/null
+          echo "K3s and the Keycloak service are reachable."
+
+      - name: Provision the existing Keycloak admin sync credential
+        shell: bash
+        env:
+          KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${KEYCLOAK_ADMIN_PASSWORD:-}" || {
+            echo "::error::Repository secret KEYCLOAK_ADMIN_PASSWORD is missing; no Keycloak change was attempted."
+            exit 1
+          }
+          umask 077
+          password_file="$(mktemp)"
+          trap 'rm -f "$password_file"' EXIT
+          printf '%s' "$KEYCLOAK_ADMIN_PASSWORD" > "$password_file"
+          kubectl -n shopno-identity create secret generic keycloak-admin-sync-credentials \\
+            --from-file=KEYCLOAK_ADMIN_PASSWORD="$password_file" \\
+            --dry-run=client -o yaml | kubectl -n shopno-identity apply -f -
+          echo "Keycloak admin credential provisioned without printing its value."
+
+      - name: Create an isolated API-audience-only sync job
+        shell: bash
+        run: |
+          set -euo pipefail
+          script_configmap="keycloak-api-audience-script-$GITHUB_RUN_ID"
+          job_name="keycloak-api-audience-sync-$GITHUB_RUN_ID"
+          echo "SCRIPT_CONFIGMAP=$script_configmap" >> "$GITHUB_ENV"
+          echo "JOB_NAME=$job_name" >> "$GITHUB_ENV"
+
+          cat > "$RUNNER_TEMP/sync_api_audience_only.py" <<'PY'
+          import importlib.util
+          import urllib.parse
+
+          spec = importlib.util.spec_from_file_location(
+              "shopnoltd_client_sync", "/opt/sync/client-sync.py"
+          )
+          sync = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(sync)
+
+          sync.wait_for_keycloak_ready()
+          token = sync.get_admin_token()
+          updated = 0
+
+          for client_id in sync.CLIENT_IDS:
+              query = urllib.parse.urlencode({"clientId": client_id})
+              code, clients = sync.request(
+                  "GET",
+                  f"/admin/realms/{sync.REALM}/clients?{query}",
+                  token=token,
+              )
+              if code != 200 or not isinstance(clients, list):
+                  raise RuntimeError(
+                      f"Unable to query Keycloak client {client_id} (HTTP {code})"
+                  )
+              if not clients:
+                  print(f"[INFO] client {client_id} is absent; no client was created")
+                  continue
+
+              client_uuid = clients[0]["id"]
+              sync.sync_api_audience_mapper(token, client_uuid)
+
+              verify_code, mappers = sync.request(
+                  "GET",
+                  f"/admin/realms/{sync.REALM}/clients/{client_uuid}/protocol-mappers/models",
+                  token=token,
+              )
+              if verify_code != 200 or not isinstance(mappers, list):
+                  raise RuntimeError(
+                      f"Unable to verify api-service mapper for {client_id} (HTTP {verify_code})"
+                  )
+              mapper = next(
+                  (
+                      item for item in mappers
+                      if item.get("name") in {
+                          sync.API_AUDIENCE_MAPPER_NAME,
+                          sync.API_AUDIENCE_REPAIR_MAPPER_NAME,
+                      }
+                      and item.get("protocol") == "openid-connect"
+                      and item.get("protocolMapper") == "oidc-audience-mapper"
+                  ),
+                  None,
+              )
+              config = (mapper or {}).get("config") or {}
+              if (
+                  not mapper
+                  or config.get("included.custom.audience") != "api-service"
+                  or config.get("access.token.claim") != "true"
+              ):
+                  raise RuntimeError(
+                      f"api-service access-token audience mapper verification failed for {client_id}"
+                  )
+              updated += 1
+              print(f"[OK] verified api-service audience in access tokens for {client_id}")
+
+          if updated == 0:
+              raise RuntimeError("No existing Keycloak OIDC client was found to receive the API audience")
+          print("[OK] API-audience-only Keycloak reconciliation completed")
+          PY
+
+          kubectl -n shopno-identity create configmap "$script_configmap" \\
+            --from-file=client-sync.py=k8s/services/keycloak/client-sync.py \\
+            --from-file=sync_api_audience_only.py="$RUNNER_TEMP/sync_api_audience_only.py" \\
+            --dry-run=client -o yaml | kubectl -n shopno-identity apply -f -
+
+          cat <<EOF | kubectl apply -f -
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: $job_name
+            namespace: shopno-identity
+            labels:
+              app.kubernetes.io/component: keycloak-api-audience-sync
+          spec:
+            backoffLimit: 1
+            activeDeadlineSeconds: 600
+            ttlSecondsAfterFinished: 86400
+            template:
+              metadata:
+                labels:
+                  app.kubernetes.io/component: keycloak-api-audience-sync
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                containers:
+                  - name: sync
+                    image: python:3.12-slim
+                    imagePullPolicy: IfNotPresent
+                    command: ["python", "/opt/sync/sync_api_audience_only.py"]
+                    env:
+                      - name: KEYCLOAK_URL
+                        value: "http://keycloak.shopno-identity.svc.cluster.local"
+                      - name: KEYCLOAK_HEALTH_URL
+                        value: "http://keycloak.shopno-identity.svc.cluster.local:9000/health/ready"
+                      - name: KEYCLOAK_REALM
+                        value: "shopnoltd"
+                      - name: KEYCLOAK_ADMIN_USER
+                        value: "shopnoltd-admin"
+                      - name: KEYCLOAK_ADMIN_PASSWORD
+                        valueFrom:
+                          secretKeyRef:
+                            name: keycloak-admin-sync-credentials
+                            key: KEYCLOAK_ADMIN_PASSWORD
+                    volumeMounts:
+                      - name: script
+                        mountPath: /opt/sync
+                        readOnly: true
+                    resources:
+                      requests:
+                        cpu: 25m
+                        memory: 32Mi
+                        ephemeral-storage: 32Mi
+                      limits:
+                        cpu: 250m
+                        memory: 128Mi
+                        ephemeral-storage: 128Mi
+                volumes:
+                  - name: script
+                    configMap:
+                      name: $script_configmap
+          EOF
+
+      - name: Wait for and verify the API audience sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! kubectl --request-timeout=20s -n shopno-identity wait --for=condition=complete "job/$JOB_NAME" --timeout=10m; then
+            echo "::error::API-audience-only Keycloak sync did not complete."
+            kubectl --request-timeout=20s -n shopno-identity describe "job/$JOB_NAME" || true
+            kubectl --request-timeout=20s -n shopno-identity logs "job/$JOB_NAME" --all-containers=true --tail=200 || true
+            exit 1
+          fi
+          kubectl --request-timeout=20s -n shopno-identity logs "job/$JOB_NAME" --all-containers=true
+
+      - name: Remove temporary sync script ConfigMap
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${SCRIPT_CONFIGMAP:-}" ]; then
+            kubectl --request-timeout=20s -n shopno-identity delete configmap "$SCRIPT_CONFIGMAP" --ignore-not-found=true || true
+          fi
