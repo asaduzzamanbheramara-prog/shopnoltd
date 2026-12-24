@@ -38,8 +38,10 @@ def require_work_escrow_key(x_work_escrow_api_key: str = Header(..., alias="X-Wo
     return True
 
 
-async def _jwks():
+async def _jwks(force_refresh: bool = False):
     global _jwks_cache
+    if force_refresh:
+        _jwks_cache = None
     if _jwks_cache:
         return _jwks_cache
     jwks_url = settings.keycloak_jwks_url or f"{settings.keycloak_issuer}/protocol/openid-connect/certs"
@@ -62,7 +64,12 @@ async def verify_token(token: str) -> dict:
     try:
         unverified = jwt.get_unverified_header(token)
         keys = await _jwks()
-        key = next(k for k in keys["keys"] if k["kid"] == unverified["kid"])
+        key = next((k for k in keys.get("keys", []) if k.get("kid") == unverified.get("kid")), None)
+        if key is None:
+            keys = await _jwks(force_refresh=True)
+            key = next((k for k in keys.get("keys", []) if k.get("kid") == unverified.get("kid")), None)
+        if key is None:
+            raise ValueError("Signing key not found in refreshed JWKS")
         last_error = None
         for audience in (settings.keycloak_audience, settings.keycloak_web_audience):
             try:
