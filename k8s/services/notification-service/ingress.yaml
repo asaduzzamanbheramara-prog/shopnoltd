@@ -10,17 +10,28 @@ metadata:
 spec:
   ingressClassName: nginx
   tls:
-    - hosts:
-        - notification-service.shopnoltd.dpdns.org
-      secretName: notification-service-tls
+  - hosts:
+    - notification-service.shopnoltd.dpdns.org
+    - notification.shopnoltd.dpdns.org
+    secretName: notification-service-tls
   rules:
-    - host: notification-service.shopnoltd.dpdns.org
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: notification-service
-                port:
-                  number: 80
+  - host: notification-service.shopnoltd.dpdns.org
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: notification-service
+            port:
+              number: 80
+  - host: notification.shopnoltd.dpdns.org
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: notification-service
+            port:
+              number: 80
