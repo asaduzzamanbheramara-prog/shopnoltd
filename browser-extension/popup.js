@@ -58,7 +58,7 @@ document.getElementById("pair").onclick = async () => {
     const result = await send({ type: "pair_presence", deviceId, pairingSecret });
     document.getElementById("code").value = "";
     if (!result?.ok) throw new Error(result?.error || "Pairing failed.");
-    sayPresence("Browser profile paired. Presence heartbeat is active; tab control remains a separate permission.");
+    sayPresence(result.heartbeatOk ? "Browser profile paired; presence heartbeat confirmed. Tab control remains a separate permission." : "Pairing accepted; first heartbeat is pending. Check Devices status before relying on presence.");
     await refreshConnectionStatus();
   } catch (error) {
     document.getElementById("code").value = "";
