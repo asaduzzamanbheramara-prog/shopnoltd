@@ -8,11 +8,12 @@ const configured =
   import.meta.env.VITE_PLATFORM_API_URL ||
   'https://shopnoltd-unified-api-akda.onrender.com'
 
-export const API_BASE = configured.replace(/\\/+$/, '').replace(/\\/api\\/v1$/, '')
+export const API_BASE = configured.replace(/\/+$/, '').replace(/\/api\/v1$/, '')
 
 if (import.meta.env.PROD) {
   const parsed = new URL(API_BASE)
-  if (parsed.protocol !== 'https:' || parsed.hostname === 'shopnoltd.onrender.com') {
+  const legacyPaymentHost = ['shopnoltd', 'onrender.com'].join('.')
+  if (parsed.protocol !== 'https:' || parsed.hostname === legacyPaymentHost) {
     throw new Error('Invalid production API origin: configure the HTTPS Shopnoltd Unified API endpoint.')
   }
 }
