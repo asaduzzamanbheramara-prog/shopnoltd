@@ -54,6 +54,15 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertNotIn("chrome.tabs.query({ active: true, currentWindow: true })", attach_section)
         self.assertIn('send({ type: "attach", tabId: tab.id })', POPUP)
 
+    def test_agent_tab_registry_serializes_concurrent_mutations(self):
+        registry = BACKGROUND[BACKGROUND.index("// ---------- agent tab registry"):BACKGROUND.index("// ---------- log ----------")]
+        self.assertIn("let agentTabsMutation = Promise.resolve()", registry)
+        self.assertIn("function mutateAgentTabs(mutator)", registry)
+        self.assertIn("agentTabsMutation.then(async () =>", registry)
+        self.assertIn("return readAgentTabs()", registry)
+        self.assertIn("mutateAgentTabs((tabs) =>", registry)
+        self.assertIn("mutateAgentTabs((tabs, last) =>", registry)
+
     def test_popup_has_both_workflows_in_one_extension(self):
         for element_id in ("workspace", "grant", "attach", "pair", "unpair", "device", "code"):
             self.assertIn('id="' + element_id + '"', HTML)
