@@ -55,9 +55,14 @@ class UnifiedExtensionContractTests(unittest.TestCase):
         self.assertNotIn("chrome.tabs.query({ active: true, currentWindow: true })", attach_section)
         self.assertIn('send({ type: "attach", tabId: tab.id })', POPUP)
 
-    def test_click_waits_for_navigation_and_returns_fresh_tab_metadata(self):
+    def test_click_observes_navigation_before_dispatch_and_returns_fresh_metadata(self):
+        watcher = BACKGROUND[BACKGROUND.index("function watchTabNavigation"):BACKGROUND.index("async function inPage")]
+        self.assertIn("chrome.tabs.onUpdated.addListener(onUpdated)", watcher)
+        self.assertIn('changeInfo.status === "loading"', watcher)
+        self.assertIn('changeInfo.status === "complete"', watcher)
         click_section = BACKGROUND[BACKGROUND.index('case "click":'):BACKGROUND.index('case "select":')]
-        self.assertIn("await waitLoad(tabId)", click_section)
+        self.assertIn("const navigation = watchTabNavigation(tabId)", click_section)
+        self.assertIn("await navigation.promise", click_section)
         self.assertIn("const currentTab = await chrome.tabs.get(tabId)", click_section)
         self.assertIn("url: currentTab.url", click_section)
         self.assertIn("title: currentTab.title", click_section)
