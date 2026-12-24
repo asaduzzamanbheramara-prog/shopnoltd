@@ -1,4 +1,4 @@
-name: Repair Shopnoltd Cloudflare Devices route
+name: Repair Shopnoltd Cloudflare Tunnel routes
 
 on:
   workflow_dispatch:
@@ -7,12 +7,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: shopnoltd-cloudflare-devices-route-repair
+  group: shopnoltd-cloudflare-tunnel-route-repair
   cancel-in-progress: false
 
 jobs:
   repair:
-    name: Repair and verify only the Devices hostname
+    name: Patch only broken Shopnoltd tunnel origins
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -20,7 +20,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
       TUNNEL_ID: '5d6e037a-7c09-4788-8532-11dba5fc1a72'
     steps:
-      - name: Patch only Devices route and verify remote configuration
+      - name: Read, patch and verify remote tunnel configuration
         shell: python
         run: |
           import json
@@ -31,7 +31,7 @@ jobs:
 
           token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
           if not token:
-              sys.exit("Missing Cloudflare API token Actions secret.")
+              sys.exit("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_PAGES_API_TOKEN Actions secret.")
           base = (
               "https://api.cloudflare.com/client/v4/accounts/"
               + os.environ["CLOUDFLARE_ACCOUNT_ID"]
@@ -51,64 +51,128 @@ jobs:
                   with urlopen(req, timeout=25) as response:
                       return json.load(response)
               except HTTPError as exc:
-                  detail = exc.read().decode("utf-8", "replace")[:1000]
+                  detail = exc.read().decode("utf-8", "replace")[:1200]
+                  if exc.code in (401, 403):
+                      sys.exit(
+                          f"Cloudflare rejected {method} ({exc.code}). "
+                          "Grant Account > Cloudflare Tunnel > Edit (or "
+                          "Cloudflare One Connector: cloudflared > Write) "
+                          "to the token, then rerun this workflow. "
+                          "Response: " + detail
+                      )
                   sys.exit(f"Cloudflare {method} failed ({exc.code}): {detail}")
               except (URLError, TimeoutError) as exc:
                   sys.exit(f"Cloudflare API network error: {exc}")
 
           current = call("GET")
           if not current.get("success"):
-              sys.exit("Could not read the active tunnel configuration.")
+              sys.exit("Cloudflare did not return a successful tunnel configuration read.")
           result = current.get("result") or {}
           config = result.get("config") or {}
           ingress = config.get("ingress")
           if not isinstance(ingress, list) or not ingress:
-              sys.exit("Tunnel ingress is missing; refusing to replace unknown configuration.")
+              sys.exit("Tunnel has no readable ingress rules; refusing to replace unknown configuration.")
           if not isinstance(ingress[-1], dict) or "service" not in ingress[-1]:
-              sys.exit("Tunnel catch-all is not recognizable; refusing to update.")
+              sys.exit("Tunnel ingress catch-all is not recognizable; refusing to change it.")
 
-          hostname = "devices.shopnoltd.dpdns.org"
-          desired = {
-              "hostname": hostname,
-              "service": "http://gateway:8080",
-          }
-
-          # Preserve every unrelated hostname, path rule, and catch-all verbatim.
-          preserved = [
-              rule for rule in ingress
-              if not (isinstance(rule, dict) and rule.get("hostname") == hostname)
+          desired = [
+              {"hostname": "api.shopnoltd.dpdns.org",
+               "service": "https://shopnoltd-unified-api-akda.onrender.com",
+               "originRequest": {"httpHostHeader": "shopnoltd-unified-api-akda.onrender.com",
+                                 "originServerName": "shopnoltd-unified-api-akda.onrender.com",
+                                 "noTLSVerify": False}},
+              {"hostname": "admin.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "admin-portal.shopnoltd.dpdns.org", "path": "/api",
+               "service": "https://shopnoltd-unified-api-akda.onrender.com",
+               "originRequest": {"httpHostHeader": "shopnoltd-unified-api-akda.onrender.com",
+                                 "originServerName": "shopnoltd-unified-api-akda.onrender.com",
+                                 "noTLSVerify": False}},
+              {"hostname": "admin-portal.shopnoltd.dpdns.org", "service": "http://admin-portal:3000"},
+              {"hostname": "domain.shopnoltd.dpdns.org", "service": "http://domain-service:8080"},
+              {"hostname": "ai-platform.shopnoltd.dpdns.org",
+               "service": "https://172.23.143.248:31098",
+               "originRequest": {"httpHostHeader": "ai-platform.shopnoltd.dpdns.org",
+                                 "originServerName": "ai-platform.shopnoltd.dpdns.org",
+                                 "noTLSVerify": True}},
+              {"hostname": "devices.shopnoltd.dpdns.org",
+               "service": "https://172.23.143.248:31098",
+               "originRequest": {"httpHostHeader": "devices.shopnoltd.dpdns.org",
+                                 "originServerName": "devices.shopnoltd.dpdns.org",
+                                 "noTLSVerify": True}},
+              {"hostname": "remote.shopnoltd.dpdns.org",
+               "service": "https://172.23.143.248:31098",
+               "originRequest": {"httpHostHeader": "remote.shopnoltd.dpdns.org",
+                                 "originServerName": "remote.shopnoltd.dpdns.org",
+                                 "noTLSVerify": True}},
+              {"hostname": "billing.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "payment.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "exchange.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "support.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "payment-service.shopnoltd.dpdns.org", "service": "http://payment-service.shopno-payments.svc.cluster.local:80"},
+              {"hostname": "mail-api.shopnoltd.dpdns.org",
+               "service": "https://172.23.143.248:31098",
+               "originRequest": {"httpHostHeader": "mail-api.shopnoltd.dpdns.org",
+                                 "originServerName": "mail-api.shopnoltd.dpdns.org",
+                                 "noTLSVerify": True}},
+              {"hostname": "web-portal.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "*.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
           ]
+          managed_hosts = {rule["hostname"] for rule in desired}
+          old_services = {}
+          preserved = []
+          for rule in ingress:
+              hostname = rule.get("hostname") if isinstance(rule, dict) else None
+              if hostname in managed_hosts:
+                  old_services.setdefault(hostname, rule.get("service", "(missing route)"))
+              else:
+                  preserved.append(rule)
+
+          # Replace duplicate/obsolete host rules and place exact hosts before wildcard.
           wildcard_index = next(
               (i for i, rule in enumerate(preserved)
                if isinstance(rule, dict) and "*" in str(rule.get("hostname", ""))),
-              len(preserved) - 1,
+              None,
           )
-          patched = preserved[:wildcard_index] + [desired] + preserved[wildcard_index:]
-          config["ingress"] = patched
+          if wildcard_index is None:
+              wildcard_index = len(preserved) - 1
+          ingress = preserved[:wildcard_index] + desired + preserved[wildcard_index:]
+          config["ingress"] = ingress
 
-          saved = call("PUT", {"config": config})
+          payload = {"config": config}
+          saved = call("PUT", payload)
           if not saved.get("success"):
-              sys.exit("Cloudflare rejected the Devices-only configuration update.")
-
+              sys.exit("Cloudflare rejected the tunnel configuration update.")
           verified = call("GET")
           if not verified.get("success"):
-              sys.exit("Update accepted but remote read-back failed.")
-          rules = (verified.get("result") or {}).get("config", {}).get("ingress", [])
-          matches = [
-              rule for rule in rules
-              if isinstance(rule, dict) and rule.get("hostname") == hostname
-          ]
-          if len(matches) != 1 or matches[0].get("service") != desired["service"]:
-              sys.exit("Devices route read-back mismatch; refusing to report success.")
+              sys.exit("Update was accepted but read-back verification failed.")
+          verified_ingress = (verified.get("result") or {}).get("config", {}).get("ingress", [])
+          actual = {
+              (rule.get("hostname"), rule.get("path")): rule.get("service")
+              for rule in verified_ingress if rule.get("hostname")
+          }
+          failures = []
+          for rule in desired:
+              key = (rule["hostname"], rule.get("path"))
+              if actual.get(key) != rule["service"]:
+                  failures.append(f"{key}: expected {rule['service']}, got {actual.get(key)}")
+          if failures:
+              sys.exit("Tunnel update read-back mismatch: " + "; ".join(failures))
           wildcard_positions = [
-              i for i, rule in enumerate(rules)
-              if isinstance(rule, dict) and "*" in str(rule.get("hostname", ""))
+              i for i, rule in enumerate(verified_ingress)
+              if "*" in str(rule.get("hostname", ""))
           ]
-          device_positions = [
-              i for i, rule in enumerate(rules)
-              if isinstance(rule, dict) and rule.get("hostname") == hostname
+          exact_positions = [
+              i for i, rule in enumerate(verified_ingress)
+              if rule.get("hostname") in managed_hosts and "*" not in str(rule.get("hostname", ""))
           ]
-          if wildcard_positions and min(wildcard_positions) < min(device_positions):
-              sys.exit("Devices route is shadowed by a wildcard rule.")
-          print("VERIFIED: devices.shopnoltd.dpdns.org -> http://gateway:8080")
-          print(f"Preserved {len(rules) - 1} unrelated ingress rules.")
+          if wildcard_positions and exact_positions and min(wildcard_positions) < max(exact_positions):
+              sys.exit("Exact hostname rules are still shadowed by a wildcard rule.")
+          print("Cloudflare tunnel configuration updated and read-back verified.")
+          for hostname, old in old_services.items():
+              new = next((r["service"] for r in desired if r["hostname"] == hostname), None)
+              if old != new:
+                  print(f"UPDATED {hostname}: {old} -> {new}")
+          print("VERIFIED INGRESS ORDER:")
+          for index, rule in enumerate(verified_ingress):
+              print(f"  {index}: {rule.get('hostname', '<catch-all>')} {rule.get('path', '')} -> {rule.get('service')}")
+          print(f"Preserved {len(ingress) - len(desired)} unrelated ingress rules.")

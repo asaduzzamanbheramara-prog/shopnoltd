@@ -1,0 +1,114 @@
+name: Repair Shopnoltd Cloudflare Devices route
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-cloudflare-devices-route-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    name: Repair and verify only the Devices hostname
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
+      TUNNEL_ID: '5d6e037a-7c09-4788-8532-11dba5fc1a72'
+    steps:
+      - name: Patch only Devices route and verify remote configuration
+        shell: python
+        run: |
+          import json
+          import os
+          import sys
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+          if not token:
+              sys.exit("Missing Cloudflare API token Actions secret.")
+          base = (
+              "https://api.cloudflare.com/client/v4/accounts/"
+              + os.environ["CLOUDFLARE_ACCOUNT_ID"]
+              + "/cfd_tunnel/" + os.environ["TUNNEL_ID"]
+              + "/configurations"
+          )
+          headers = {
+              "Authorization": "Bearer " + token,
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+
+          def call(method, payload=None):
+              body = None if payload is None else json.dumps(payload).encode()
+              req = Request(base, data=body, headers=headers, method=method)
+              try:
+                  with urlopen(req, timeout=25) as response:
+                      return json.load(response)
+              except HTTPError as exc:
+                  detail = exc.read().decode("utf-8", "replace")[:1000]
+                  sys.exit(f"Cloudflare {method} failed ({exc.code}): {detail}")
+              except (URLError, TimeoutError) as exc:
+                  sys.exit(f"Cloudflare API network error: {exc}")
+
+          current = call("GET")
+          if not current.get("success"):
+              sys.exit("Could not read the active tunnel configuration.")
+          result = current.get("result") or {}
+          config = result.get("config") or {}
+          ingress = config.get("ingress")
+          if not isinstance(ingress, list) or not ingress:
+              sys.exit("Tunnel ingress is missing; refusing to replace unknown configuration.")
+          if not isinstance(ingress[-1], dict) or "service" not in ingress[-1]:
+              sys.exit("Tunnel catch-all is not recognizable; refusing to update.")
+
+          hostname = "devices.shopnoltd.dpdns.org"
+          desired = {
+              "hostname": hostname,
+              "service": "http://gateway:8080",
+          }
+
+          # Preserve every unrelated hostname, path rule, and catch-all verbatim.
+          preserved = [
+              rule for rule in ingress
+              if not (isinstance(rule, dict) and rule.get("hostname") == hostname)
+          ]
+          wildcard_index = next(
+              (i for i, rule in enumerate(preserved)
+               if isinstance(rule, dict) and "*" in str(rule.get("hostname", ""))),
+              len(preserved) - 1,
+          )
+          patched = preserved[:wildcard_index] + [desired] + preserved[wildcard_index:]
+          config["ingress"] = patched
+
+          saved = call("PUT", {"config": config})
+          if not saved.get("success"):
+              sys.exit("Cloudflare rejected the Devices-only configuration update.")
+
+          verified = call("GET")
+          if not verified.get("success"):
+              sys.exit("Update accepted but remote read-back failed.")
+          rules = (verified.get("result") or {}).get("config", {}).get("ingress", [])
+          matches = [
+              rule for rule in rules
+              if isinstance(rule, dict) and rule.get("hostname") == hostname
+          ]
+          if len(matches) != 1 or matches[0].get("service") != desired["service"]:
+              sys.exit("Devices route read-back mismatch; refusing to report success.")
+          wildcard_positions = [
+              i for i, rule in enumerate(rules)
+              if isinstance(rule, dict) and "*" in str(rule.get("hostname", ""))
+          ]
+          device_positions = [
+              i for i, rule in enumerate(rules)
+              if isinstance(rule, dict) and rule.get("hostname") == hostname
+          ]
+          if wildcard_positions and min(wildcard_positions) < min(device_positions):
+              sys.exit("Devices route is shadowed by a wildcard rule.")
+          print("VERIFIED: devices.shopnoltd.dpdns.org -> http://gateway:8080")
+          print(f"Preserved {len(rules) - 1} unrelated ingress rules.")
