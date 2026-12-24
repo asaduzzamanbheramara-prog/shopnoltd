@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.reserved import RESERVED
 from app.core.db import SessionLocal
 from app.core.security import verify_token
+from shopno_core.security.jwt import JWTError
 from app.models.models import FreeDomain
 from app.schemas.schemas import RegisterIn
 
@@ -32,7 +33,14 @@ async def db():
 
 
 async def current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
-    return await verify_token(creds.credentials)
+    try:
+        return await verify_token(creds.credentials)
+    except (ValueError, JWTError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
 
 
 def preferred_subdomain(user: dict) -> str:
