@@ -115,7 +115,7 @@ class UnifiedExtensionContractTests(unittest.TestCase):
             self.assertIn('id="' + element_id + '"', HTML)
         self.assertIn("pair_presence", POPUP)
         self.assertIn("disconnect_presence", POPUP)
-        self.assertIn("connect Chrome / Edge", POPUP)
+        self.assertIn("Connect Chrome / Edge", POPUP)
 
     def test_docs_do_not_overclaim_mobile_or_non_chromium_support(self):
         self.assertIn("Firefox, Safari, Android browsers", README)
@@ -131,7 +131,9 @@ class UnifiedExtensionContractTests(unittest.TestCase):
     def test_open_reports_load_timeout_instead_of_returning_stale_tab_as_success(self):
         wait_load = BACKGROUND[BACKGROUND.index("async function waitLoad"):BACKGROUND.index("// Watch navigation")]
         self.assertIn("throw new Error(\"page load timed out", wait_load)
-        open_section = BACKGROUND[BACKGROUND.index('if (cmd.action === "open")'):BACKGROUND.index('const { last } = await chrome.storage.session.get("last")')]
+        open_start = BACKGROUND.index('if (cmd.action === "open")')
+        open_end = BACKGROUND.index('const { last } = await chrome.storage.session.get("last")', open_start)
+        open_section = BACKGROUND[open_start:open_end]
         self.assertIn("await waitLoad(t.id)", open_section)
 
 
