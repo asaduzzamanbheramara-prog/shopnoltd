@@ -9,6 +9,7 @@ const DEVICE_API = "https://devices.shopnoltd.dpdns.org";
 const PRESENCE_ALARM = "shopnoltd-unified-presence-heartbeat";
 const PRESENCE_KEYS = ["presenceDeviceId", "presenceToken", "presenceExpiresAt", "presenceMode"];
 const MAX_PRESENCE_SECONDS = 12 * 60 * 60;
+let presenceHeartbeatInFlight = false;
 
 async function clearPresenceIfCurrent(deviceId, sessionToken) {
   const current = await chrome.storage.local.get(["presenceDeviceId", "presenceToken"]);
@@ -18,38 +19,44 @@ async function clearPresenceIfCurrent(deviceId, sessionToken) {
 }
 
 async function presenceHeartbeat() {
+  if (presenceHeartbeatInFlight) return false;
+  presenceHeartbeatInFlight = true;
+  try {
   const current = await chrome.storage.local.get(PRESENCE_KEYS);
   const { presenceDeviceId: deviceId, presenceToken: sessionToken, presenceExpiresAt: expiresAt } = current;
-  if (!deviceId || !sessionToken) return;
+  if (!deviceId || !sessionToken) return false;
   if (!Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt) {
     await clearPresenceIfCurrent(deviceId, sessionToken);
-    return;
+    return false;
   }
-  try {
     const response = await fetch(DEVICE_API + "/api/browser-session/heartbeat", {
       method: "POST",
       headers: { Authorization: "Bearer " + sessionToken, Accept: "application/json" }
     });
     if (response.status === 401 || response.status === 403) {
       await clearPresenceIfCurrent(deviceId, sessionToken);
-      return;
+      return false;
     }
-    if (!response.ok) return;
+    if (!response.ok) return false;
     const result = await response.json().catch(() => null);
     if (result?.ok !== true || result.device_id !== deviceId ||
         result.status !== "connected" ||
         !["fixed", "renewable"].includes(result.session_mode) ||
         !Number.isSafeInteger(result.expires_in_seconds) ||
         result.expires_in_seconds <= 0 ||
-        result.expires_in_seconds > MAX_PRESENCE_SECONDS) return;
+        result.expires_in_seconds > MAX_PRESENCE_SECONDS) return false;
     const latest = await chrome.storage.local.get(["presenceDeviceId", "presenceToken"]);
-    if (latest.presenceDeviceId !== deviceId || latest.presenceToken !== sessionToken) return;
+    if (latest.presenceDeviceId !== deviceId || latest.presenceToken !== sessionToken) return false;
     await chrome.storage.local.set({
       presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
       presenceMode: result.session_mode
     });
+    return true;
   } catch (_) {
     // Retry on the next alarm; never log browser-session credentials.
+    return false;
+  } finally {
+    presenceHeartbeatInFlight = false;
   }
 }
 
@@ -403,8 +410,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
         presenceMode: result.session_mode
       });
-      await presenceHeartbeat();
-      return { ok: true };
+      const heartbeatOk = await presenceHeartbeat();
+      return { ok: true, heartbeatOk };
     })().then(reply).catch(error => reply({ ok: false, error: error.message || "Pairing failed." }));
     return true;
   } else if (m.type === "disconnect_presence") {
