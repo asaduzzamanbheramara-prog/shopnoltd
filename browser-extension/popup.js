@@ -93,7 +93,10 @@ async function refreshConnectionStatus() {
     else say("Agent ready · open the signed-in workspace and choose Connect Chrome / Edge.");
     if (result?.presence?.status === "connected") {
       const mode = result.presence.mode === "renewable" ? "auto-renewing while active" : "fixed session";
-      sayPresence("Profile connected: " + result.presence.deviceId + " · " + mode + ".");
+      sayPresence("Profile connected · heartbeat recently confirmed: " + result.presence.deviceId + " · " + mode + ".");
+      document.getElementById("device").value = result.presence.deviceId;
+    } else if (result?.presence?.status === "pending") {
+      sayPresence("Profile is paired, but its heartbeat is not recently confirmed. Check network and Devices status.");
       document.getElementById("device").value = result.presence.deviceId;
     } else {
       sayPresence("No browser profile paired in this extension.");
