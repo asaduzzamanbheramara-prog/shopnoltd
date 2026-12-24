@@ -14,6 +14,7 @@ POPUP = (EXT / "popup.js").read_text(encoding="utf-8")
 HTML = (EXT / "popup.html").read_text(encoding="utf-8")
 README = (EXT / "README.md").read_text(encoding="utf-8")
 WORKSPACE = (ROOT / "platform/web-portal/src/pages/AgentWorkspace.jsx").read_text(encoding="utf-8")
+AGENT_DEPLOYMENT = (ROOT / "k8s/services/agent-service/deployment.yaml").read_text(encoding="utf-8")
 
 
 class UnifiedExtensionContractTests(unittest.TestCase):
@@ -44,6 +45,7 @@ class UnifiedExtensionContractTests(unittest.TestCase):
             "const SHOPNO_AGENT_EXTENSION_ID = '" + extension_id + "'",
             WORKSPACE,
         )
+        self.assertIn("value: " + extension_id, AGENT_DEPLOYMENT)
 
     def test_websocket_auth_uses_connection_scoped_one_time_grant(self):
         connect_section = BACKGROUND[BACKGROUND.index("function connect(grant)"):BACKGROUND.index("// ---------- helpers ----------")]
