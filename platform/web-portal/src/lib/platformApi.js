@@ -35,8 +35,14 @@ async function request(path, options = {}) {
   const text = await response.text(); let data = null
   try { data = text ? JSON.parse(text) : null } catch { data = text }
   if (response.status === 401) {
-    clearAuthTokens(localStorage)
-    throw new Error('Your session has expired. Please sign in again.')
+    // Only the identity endpoint can invalidate the browser session. A
+    // downstream service may reject a valid web-client token while its
+    // verifier/configuration is being reconciled; keep the signed-in shell
+    // available and surface that service's authorization error locally.
+    if (path === '/api/v1/users/me') clearAuthTokens(localStorage)
+    throw new Error(path === '/api/v1/users/me'
+      ? 'Your session has expired. Please sign in again.'
+      : 'This Shopnoltd service rejected the request (401). Your sign-in session has been preserved.')
   }
   if (!response.ok) {
     const detail = data?.detail || data?.message || text || `Request failed (${response.status})`
@@ -65,8 +71,8 @@ async function storageRequest(path, options = {}) {
   const text = await response.text(); let data = null
   try { data = text ? JSON.parse(text) : null } catch { data = text }
   if (response.status === 401) {
-    clearAuthTokens(localStorage)
-    throw new Error('Your session has expired. Please sign in again.')
+    // A storage authorization failure is not proof that the OIDC session ended.
+    throw new Error('Storage service rejected the request (401). Your sign-in session has been preserved.')
   }
   if (!response.ok) {
     const detail = data?.detail || data?.message || text || `Storage request failed (${response.status})`
