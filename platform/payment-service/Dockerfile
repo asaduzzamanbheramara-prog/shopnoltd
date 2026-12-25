@@ -15,6 +15,10 @@ COPY platform/payment-service/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY platform/payment-service/app/ /app/app/
+# Include the canonical Alembic chain in the same immutable image so a
+# separately authorized migration job can run `alembic upgrade head`.
+COPY platform/payment-service/alembic.ini /app/alembic.ini
+COPY platform/payment-service/migrations/ /app/migrations/
 COPY shared/libraries/python/shopno_core /app/shopno_core
 
 USER shopno
