@@ -44,27 +44,28 @@ async def verify_token(token: str) -> dict:
             key = next((k for k in keys["keys"] if k["kid"] == h["kid"]), None)
         if key is None:
             raise JWTError("Signing key not found")
+        # Verify the signature, issuer and expiry before enforcing the exact
+        # API audience allow-list. Keycloak may encode aud as a string or array.
         claims = jwt.decode(
             token,
             key,
             algorithms=[key["alg"]],
-            # Validate the signature and issuer here; enforce accepted audiences below.
             audience=None,
             issuer=settings.keycloak_issuer,
             options={"verify_aud": False, "verify_iss": True},
         )
-        # Browser-issued Shopnoltd access tokens currently carry Keycloak's
-        # built-in "account" audience. Accept that audience only when the
-        # authorized party is one of our explicitly approved first-party OIDC
-        # clients; all other callers must carry the dedicated API audience.
         raw_aud = claims.get("aud", [])
-        token_audiences = {raw_aud} if isinstance(raw_aud, str) else set(raw_aud or [])
+        if isinstance(raw_aud, str):
+            token_audiences = {raw_aud}
+        elif isinstance(raw_aud, list) and all(isinstance(item, str) for item in raw_aud):
+            token_audiences = set(raw_aud)
+        else:
+            raise JWTError("malformed token audience")
         if settings.keycloak_audience not in token_audiences and not (
             "account" in token_audiences
             and claims.get("azp") in {"shopnoltd-web", "web-portal"}
         ):
-            raise JWTError("Token is not intended for the Shopnoltd API")
-
+            raise JWTError("token is not intended for this API")
         # Keep authoritative Keycloak realm roles separate from client roles.
         # Some API consumers need the combined list for ordinary permissions,
         # but tenant/platform administration must never be granted by a client role.
