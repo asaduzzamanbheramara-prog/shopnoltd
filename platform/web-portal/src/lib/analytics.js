@@ -2,7 +2,8 @@ const VISITOR_KEY = 'shopno_visitor_id_v1'
 
 // Analytics collection belongs to the unified API, not the static-site origin.
 // A relative URL is rewritten to index.html by the static host and returns 405.
-const API_ORIGIN = String(import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+const API_ENV = import.meta.env || {}
+const API_ORIGIN = String(API_ENV.VITE_API_URL || API_ENV.VITE_API_BASE_URL || '').replace(/\/+$/, '')
 const ANALYTICS_COLLECT_URL = `${API_ORIGIN}/api/v1/analytics/collect`
 
 function visitorId() {
