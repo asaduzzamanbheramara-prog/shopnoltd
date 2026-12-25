@@ -1,13 +1,6 @@
 name: PC-1 Read-only Resource Audit
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/pc1-readonly-resource-audit.yml"
-      - "k8s/services/web-portal/ingress.yaml"
-      - "k8s/services/web-portal/root-host-ingress.yaml"
-      - "k8s/services/web-portal/kustomization.yaml"
   workflow_dispatch:
 
 permissions:
