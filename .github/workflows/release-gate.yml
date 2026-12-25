@@ -394,7 +394,9 @@ jobs:
           - { name: admin, url: 'https://admin.shopnoltd.dpdns.org/healthz' }
           - { name: devices, url: 'https://devices.shopnoltd.dpdns.org' }
           - { name: argocd, url: 'https://argocd.shopnoltd.dpdns.org' }
-          - { name: billing, url: 'https://billing.shopnoltd.dpdns.org/healthz' }
+          # Billing is a web-portal frontend alias, not the retired billing-engine health API.
+          # Check the UI root here; payment backend health is verified separately below.
+          - { name: billing-ui, url: 'https://billing.shopnoltd.dpdns.org' }
           - { name: payment, url: 'https://payment.shopnoltd.dpdns.org/healthz' }
           - { name: exchange, url: 'https://exchange.shopnoltd.dpdns.org/healthz' }
           - { name: domain, url: 'https://domain.shopnoltd.dpdns.org/healthz' }
