@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: social-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/social-service:6393a37a2a6f1d762e211a126399590109e789f9
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/social-service:02b2dfb03d432dedf17ce466041dd64380281e8f
           imagePullPolicy: Always
           ports:
             - name: http
