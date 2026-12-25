@@ -152,7 +152,7 @@ jobs:
           test "$fk_count" = "1"
 
           check_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.website_traffic_campaigns'::regclass AND contype='c'")"
-          test "$check_count" = "4"
+          test "$check_count" = "5"
 
       - name: Re-run traffic campaign migration to prove idempotency
         env:
