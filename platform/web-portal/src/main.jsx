@@ -121,11 +121,11 @@ function Nav() {
   const loggedIn = !!token
   const isAdmin = loggedIn && isPlatformAdmin()
   const isTenantOwnerUser = loggedIn && isTenantOwner()
-  const [isMobile, setIsMobile] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
+  const [isMobile, setIsMobile] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1360px)').matches)
   const [menuOpen, setMenuOpen] = React.useState(false)
 
   React.useEffect(() => {
-    const media = window.matchMedia('(max-width: 760px)')
+    const media = window.matchMedia('(max-width: 1360px)')
     const update = () => {
       setIsMobile(media.matches)
       if (!media.matches) setMenuOpen(false)
