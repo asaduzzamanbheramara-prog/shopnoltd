@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: domain-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/domain-service:12094c6baa064c8f2e5cc0f4ba91a49cace0b622
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/domain-service:27506e4f65f9b9df3107aec7e3a4e09dae103d42
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

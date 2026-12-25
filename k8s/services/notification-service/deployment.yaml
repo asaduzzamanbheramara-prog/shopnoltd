@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: notification-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/notification-service:708bacd22951e41f775fde97f9a353ac69d0f9a4
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/notification-service:27506e4f65f9b9df3107aec7e3a4e09dae103d42
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
