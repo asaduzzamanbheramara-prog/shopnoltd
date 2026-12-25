@@ -29,7 +29,7 @@ def safe_destination(value: HttpUrl) -> str:
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        if not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", host):
+        if not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host):
             raise ValueError("Enter a valid public hostname")
     else:
         if not address.is_global:
