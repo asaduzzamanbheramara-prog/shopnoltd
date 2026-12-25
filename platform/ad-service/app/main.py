@@ -1,4 +1,5 @@
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,7 +7,15 @@ from .api import router as ads_router
 from .traffic import router as traffic_router
 from .db import get_db
 
-app = FastAPI(title="Shopnoltd Ad Service", version="0.4.0")
+app = FastAPI(title="Shopnoltd Ad Service", version="0.4.1")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://shopnoltd.dpdns.org"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Accept", "Authorization", "Content-Type"],
+    max_age=600,
+)
 app.include_router(ads_router)
 app.include_router(traffic_router)
 
