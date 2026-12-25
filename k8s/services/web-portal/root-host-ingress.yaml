@@ -56,7 +56,7 @@ spec:
                 port:
                   number: 8080
           - path: /download
-            pathType: Prefix
+            pathType: Exact
             backend:
               service:
                 name: android-portal
