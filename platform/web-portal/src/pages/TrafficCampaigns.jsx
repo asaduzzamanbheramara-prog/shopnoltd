@@ -100,6 +100,7 @@ export default function TrafficCampaigns() {
       const amount = Number(form.budget)
       if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is 10 currency units.')
       if (!form.requested_channels.length) throw new Error('Choose at least one promotion channel.')
+      if (!form.utm_source.trim() || !form.utm_medium.trim()) throw new Error('UTM source and medium are required.')
       const destination = new URL(form.destination_url.trim())
       const campaignTag = form.utm_campaign.trim() || form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
       destination.searchParams.set('utm_source', form.utm_source.trim())
