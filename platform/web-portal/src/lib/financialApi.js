@@ -119,16 +119,19 @@ export async function authenticatedRequest(path, options = {}) {
         try { data = JSON.parse(text) } catch { data = text }
       }
     } else {
-      localStorage.removeItem('shopno_token')
-      localStorage.removeItem('shopno_refresh_token')
-      throw new Error('Your session has expired. Please log in again.')
+      throw new Error('AI service rejected the authenticated request (401). Your Shopnoltd session has been preserved.')
     }
   }
 
   if (response.status === 401) {
-    localStorage.removeItem('shopno_token')
-    localStorage.removeItem('shopno_refresh_token')
-    throw new Error('Your session has expired. Please log in again.')
+    // Treat only the canonical identity check as proof that the OIDC session
+    // is invalid. A single downstream service must not log the whole account out.
+    if (path === '/api/v1/users/me') {
+      localStorage.removeItem('shopno_token')
+      localStorage.removeItem('shopno_refresh_token')
+      throw new Error('Your session has expired. Please log in again.')
+    }
+    throw new Error(`Financial service rejected this request (401): ${path}`)
   }
 
   if (!response.ok) {
@@ -184,9 +187,7 @@ export async function authenticatedStreamRequest(path, options = {}) {
   }
 
   if (response.status === 401) {
-    localStorage.removeItem('shopno_token')
-    localStorage.removeItem('shopno_refresh_token')
-    throw new Error('Your session has expired. Please log in again.')
+    throw new Error('AI service rejected the authenticated request (401). Your Shopnoltd session has been preserved.')
   }
 
   if (!response.ok) {
