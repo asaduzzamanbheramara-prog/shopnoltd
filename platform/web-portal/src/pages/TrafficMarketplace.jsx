@@ -29,8 +29,8 @@ export default function TrafficMarketplace() {
         <a href="#how-it-works" style={secondary}>How it works</a>
       </div>
       <div role="status" style={{ ...section, marginTop: 30, borderColor: '#f59e0b', background: '#fffbeb' }}>
-        <strong>Campaign intake is available; paid traffic delivery is not yet activated.</strong>
-        <p style={{ margin: '7px 0 0', color: '#78350f', lineHeight: 1.6 }}>Campaigns are reviewed before supplier matching. No visits are sold or promised until publisher supply, consent, fraud controls, event accounting and billing have passed verification.</p>
+        <strong>Shopnoltd Growth Marketplace is OPEN.</strong>
+        <p style={{ margin: '7px 0 0', color: '#78350f', lineHeight: 1.6 }}>Advertiser campaign planning, publisher applications, website verification and inventory review are available. Live paid delivery will open after publisher supply, consent, fraud controls, event accounting and billing pass verification.</p>
       </div>
     </section>
     <section style={{ maxWidth: 1160, margin: '0 auto', padding: '12px 20px 54px' }}>
