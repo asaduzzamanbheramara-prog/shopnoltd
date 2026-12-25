@@ -1,24 +1,49 @@
 const status = document.getElementById("s");
+const presenceStatus = document.getElementById("presence");
 const say = (message) => { status.textContent = message; };
+const sayPresence = (message) => { presenceStatus.textContent = message; };
 
-document.getElementById("disconnect").onclick = () => {
-  chrome.runtime.sendMessage({ type: "disconnect" }, result => say(result?.status === "disconnected" ? "Agent disconnected. Reconnect from the signed-in Agent Workspace when needed." : "Could not disconnect Agent."));
+function send(message) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(message, result => {
+      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+      else resolve(result);
+    });
+  });
+}
+
+document.getElementById("disconnect").onclick = async () => {
+  try {
+    const result = await send({ type: "disconnect" });
+    say(result?.status === "disconnected" ? "Agent disconnected. Reconnect from the signed-in workspace." : "Could not disconnect Agent.");
+  } catch (error) { say(error.message); }
 };
 
 document.getElementById("workspace").onclick = () => {
   chrome.tabs.create({ url: "https://shopnoltd.dpdns.org/automation/browser" });
 };
 
-document.getElementById("grant").onclick = async () => {
+let popupActiveTab = null;
+const grantButton = document.getElementById("grant");
+grantButton.disabled = true;
+chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+  popupActiveTab = tab || null;
+  grantButton.disabled = false;
+}).catch(() => {
+  say("Could not identify the active tab. Reopen the extension popup and try again.");
+});
+
+grantButton.onclick = () => {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.url) throw new Error("No active website tab.");
-    const url = new URL(tab.url);
+    // Invoke permissions.request directly in the click handler so Chrome sees
+    // the user gesture; do not await tabs.query before requesting permission.
+    if (!popupActiveTab?.url) throw new Error("No active website tab. Reopen this popup.");
+    const url = new URL(popupActiveTab.url);
     if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only normal http(s) websites are supported.");
-    const granted = await chrome.permissions.request({ origins: [url.origin + "/*"] });
-    say(granted
-      ? "Site access granted locally: " + url.origin + ". Return to Shopno Agent and attach this tab to let the agent use it."
-      : "Site access was not granted.");
+    const origin = url.origin;
+    chrome.permissions.request({ origins: [origin + "/*"] }).then(granted => {
+      say(granted ? "Site access granted locally: " + origin : "Site access was not granted.");
+    }).catch(error => say(error.message || "Could not request site access."));
   } catch (error) { say(error.message || "Could not request site access."); }
 };
 
@@ -27,25 +52,63 @@ document.getElementById("attach").onclick = async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) throw new Error("Open a normal website tab first.");
     const origin = new URL(tab.url).origin;
-    const allowed = await chrome.permissions.contains({ origins: [origin + "/*"] });
-    if (!allowed) throw new Error("Grant access to this site's origin first.");
-    chrome.runtime.sendMessage({ type: "attach" }, result => {
-      if (chrome.runtime.lastError) say("Could not attach this tab. Reload the extension and try again.");
-      else if (result?.attached != null) say("Current tab attached to Shopno Agent: " + origin + ". Each browser action still requires approval in the workspace.");
-      else say("No active tab could be attached.");
-    });
+    if (!(await chrome.permissions.contains({ origins: [origin + "/*"] }))) throw new Error("Grant access to this site's origin first.");
+    const result = await send({ type: "attach", tabId: tab.id });
+    if (result?.attached == null) throw new Error(result?.error || "No tab could be attached.");
+    say("Selected tab attached: " + origin + ". Browser actions still require workspace approval.");
   } catch (error) { say(error.message || "Could not attach this tab."); }
 };
 
-function refreshConnectionStatus() {
-  chrome.runtime.sendMessage({ type: "status" }, result => {
-    if (chrome.runtime.lastError) return say("Extension is installed. Open the signed-in Shopnoltd Agent Workspace to connect it.");
-    if (result?.status === "connected") say("Connected to Shopno Agent · approved tabs only.");
+document.getElementById("pair").onclick = async () => {
+  const deviceId = document.getElementById("device").value.trim();
+  const pairingSecret = document.getElementById("code").value.trim();
+  const button = document.getElementById("pair");
+  if (!deviceId || !pairingSecret) return sayPresence("Enter the Browser Profile device ID and one-time pairing code.");
+  button.disabled = true;
+  sayPresence("Pairing browser profile securely…");
+  try {
+    const result = await send({ type: "pair_presence", deviceId, pairingSecret });
+    document.getElementById("code").value = "";
+    if (!result?.ok) throw new Error(result?.error || "Pairing failed.");
+    sayPresence(result.heartbeatOk ? "Browser profile paired; presence heartbeat confirmed. Tab control remains a separate permission." : "Pairing accepted; first heartbeat is pending. Check Devices status before relying on presence.");
+    await refreshConnectionStatus();
+  } catch (error) {
+    document.getElementById("code").value = "";
+    sayPresence(error.message || "Pairing failed.");
+  } finally { button.disabled = false; }
+};
+
+document.getElementById("unpair").onclick = async () => {
+  try {
+    await send({ type: "disconnect_presence" });
+    sayPresence("Browser profile disconnected locally. Revoke server-side access in Shopnoltd Devices.");
+  } catch (error) { sayPresence(error.message || "Could not disconnect profile."); }
+};
+
+async function refreshConnectionStatus() {
+  try {
+    const result = await send({ type: "status" });
+    if (result?.status === "connected") say("Shopno Agent connected · approved tabs only.");
     else if (result?.status === "connecting") say("Connecting securely to Shopno Agent…");
-    else say("Extension ready · open the signed-in Agent Workspace and choose Connect Chrome / Edge.");
-  });
+    else say("Agent ready · open the signed-in workspace and choose Connect Chrome / Edge.");
+    if (result?.presence?.status === "connected") {
+      const mode = result.presence.mode === "renewable" ? "auto-renewing while active" : "fixed session";
+      sayPresence("Profile connected · heartbeat recently confirmed: " + result.presence.deviceId + " · " + mode + ".");
+      document.getElementById("device").value = result.presence.deviceId;
+    } else if (result?.presence?.status === "pending") {
+      sayPresence("Profile is paired, but its heartbeat is not recently confirmed. Check network and Devices status.");
+      document.getElementById("device").value = result.presence.deviceId;
+    } else {
+      sayPresence("No browser profile paired in this extension.");
+    }
+  } catch (error) {
+    // A failed runtime message means the service worker did not answer; do not
+    // report the extension as installed or ready when its state is unknown.
+    say("Could not reach the Shopnoltd extension service worker. Reload the extension in your browser and try again.");
+    sayPresence("Browser profile status is unavailable until the extension service worker responds.");
+  }
 }
 
 refreshConnectionStatus();
-const statusTimer = setInterval(refreshConnectionStatus, 1500);
+const statusTimer = setInterval(refreshConnectionStatus, 5000);
 window.addEventListener("unload", () => clearInterval(statusTimer));

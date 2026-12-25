@@ -485,7 +485,6 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
   const [composerNotice, setComposerNotice] = useState('')
   const [voiceActive, setVoiceActive] = useState(false)
   const recognitionRef = useRef(null)
-  const extensionAutoConnectRef = useRef(false)
   useEffect(() => () => { try { recognitionRef.current?.stop() } catch {} }, [])
   const [workspaceMode, setWorkspaceMode] = useState('agent')
   const [running, setRunning] = useState(false)
@@ -655,17 +654,6 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
       setExtensionBridgeStatus(error.message || 'Could not securely connect the Shopno Agent extension.')
     }
   }, [])
-
-  // If the Shopno Agent extension is already installed and enabled, create a
-  // short-lived authenticated grant automatically after the signed-in workspace connects.
-  // This never enrolls a new device or bypasses the extension's own pairing controls.
-  useEffect(() => {
-    if (extensionConnected) { extensionAutoConnectRef.current = false; return }
-    if (status !== 'connected' || extensionAutoConnectRef.current) return
-    if (!globalThis.chrome?.runtime?.sendMessage) return
-    extensionAutoConnectRef.current = true
-    connectAgentBrowser()
-  }, [status, extensionConnected, connectAgentBrowser])
 
   useEffect(() => {
     aliveRef.current = true
