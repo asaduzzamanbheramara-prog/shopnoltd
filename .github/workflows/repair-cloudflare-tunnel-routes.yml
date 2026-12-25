@@ -2,6 +2,10 @@ name: Repair Shopnoltd Cloudflare Tunnel routes
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/repair-cloudflare-tunnel-routes.yml"
 
 permissions:
   contents: read
@@ -81,14 +85,14 @@ jobs:
                "originRequest": {"httpHostHeader": "shopnoltd-unified-api-akda.onrender.com",
                                  "originServerName": "shopnoltd-unified-api-akda.onrender.com",
                                  "noTLSVerify": False}},
-              {"hostname": "admin.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "admin.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
               {"hostname": "admin-portal.shopnoltd.dpdns.org", "path": "/api",
                "service": "https://shopnoltd-unified-api-akda.onrender.com",
                "originRequest": {"httpHostHeader": "shopnoltd-unified-api-akda.onrender.com",
                                  "originServerName": "shopnoltd-unified-api-akda.onrender.com",
                                  "noTLSVerify": False}},
-              {"hostname": "admin-portal.shopnoltd.dpdns.org", "service": "http://admin-portal:3000"},
-              {"hostname": "domain.shopnoltd.dpdns.org", "service": "http://domain-service:8080"},
+              {"hostname": "admin-portal.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
+              {"hostname": "domain.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
               {"hostname": "ai-platform.shopnoltd.dpdns.org",
                "service": "https://172.23.143.248:31098",
                "originRequest": {"httpHostHeader": "ai-platform.shopnoltd.dpdns.org",
@@ -104,18 +108,18 @@ jobs:
                "originRequest": {"httpHostHeader": "remote.shopnoltd.dpdns.org",
                                  "originServerName": "remote.shopnoltd.dpdns.org",
                                  "noTLSVerify": True}},
-              {"hostname": "billing.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
-              {"hostname": "payment.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
-              {"hostname": "exchange.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
-              {"hostname": "support.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "billing.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
+              {"hostname": "payment.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
+              {"hostname": "exchange.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
+              {"hostname": "support.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
               {"hostname": "payment-service.shopnoltd.dpdns.org", "service": "http://payment-service.shopno-payments.svc.cluster.local:80"},
               {"hostname": "mail-api.shopnoltd.dpdns.org",
                "service": "https://172.23.143.248:31098",
                "originRequest": {"httpHostHeader": "mail-api.shopnoltd.dpdns.org",
                                  "originServerName": "mail-api.shopnoltd.dpdns.org",
                                  "noTLSVerify": True}},
-              {"hostname": "web-portal.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
-              {"hostname": "*.shopnoltd.dpdns.org", "service": "http://web-portal:3000"},
+              {"hostname": "web-portal.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
+              {"hostname": "*.shopnoltd.dpdns.org", "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
           ]
           managed_hosts = {rule["hostname"] for rule in desired}
           old_services = {}
