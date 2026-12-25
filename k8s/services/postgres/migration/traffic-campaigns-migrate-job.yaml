@@ -1,0 +1,93 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: website-traffic-campaign-migration
+  namespace: shopno-data
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "-10"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: website-traffic-campaign-migration
+        app.kubernetes.io/part-of: shopnoltd
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: migrate-traffic-campaigns
+        image: postgres:16
+        imagePullPolicy: IfNotPresent
+        envFrom:
+        - secretRef:
+            name: postgres-secret
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -euo pipefail
+          export PGPASSWORD="$POSTGRES_PASSWORD"
+          export POSTGRES_APP_PORT="5432"
+
+          until pg_isready \
+            -h "${POSTGRES_HOST:-postgres}" \
+            -p "$POSTGRES_APP_PORT" \
+            -U "$POSTGRES_USER"; do
+            sleep 3
+          done
+
+          # Establish the idempotent ad-network base schema before adding the
+          # campaign-intake table. This job never enables paid delivery.
+          for migration in 018-ad-network.sql 019-ad-network-funding.sql 032-website-traffic-campaigns.sql; do
+            echo "Applying $migration"
+            psql \
+              -h "${POSTGRES_HOST:-postgres}" \
+              -p "$POSTGRES_APP_PORT" \
+              -U "$POSTGRES_USER" \
+              -d "${POSTGRES_DB:-postgres}" \
+              -v ON_ERROR_STOP=1 \
+              -f "/sql/$migration"
+          done
+
+          echo "Website traffic campaign schema is ready; paid serving remains disabled."
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: sql
+          mountPath: /sql
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: sql
+        configMap:
+          name: postgres-platform-migrations
+          items:
+          - key: 018-ad-network.sql
+            path: 018-ad-network.sql
+          - key: 019-ad-network-funding.sql
+            path: 019-ad-network-funding.sql
+          - key: 032-website-traffic-campaigns.sql
+            path: 032-website-traffic-campaigns.sql
+      - name: tmp
+        emptyDir: {}
