@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
+import { isPlatformAdmin } from '../lib/jwt'
 
 const API = 'https://shopnoltd.onrender.com/api/v1/ads'
 const CHANNELS = [
@@ -38,6 +39,8 @@ function money(minor, currency) {
 export default function TrafficCampaigns() {
   const [advertiser, setAdvertiser] = useState(null)
   const [campaigns, setCampaigns] = useState([])
+  const [adminCampaigns, setAdminCampaigns] = useState([])
+  const admin = isPlatformAdmin()
   const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD' })
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -50,6 +53,7 @@ export default function TrafficCampaigns() {
       const a = await request('/advertisers/me')
       setAdvertiser(a)
       setCampaigns(await request('/traffic-campaigns'))
+      if (admin) setAdminCampaigns(await request('/traffic-campaigns/admin'))
     } catch (e) {
       if ((e.message || '').includes('Advertiser account not found')) setAdvertiser(null)
       else setError(e.message || 'Could not load campaign workspace')
@@ -66,6 +70,16 @@ export default function TrafficCampaigns() {
       setAdvertiser(a)
       setMessage('Advertiser application submitted. A platform administrator must approve it before campaign requests can be submitted.')
     } catch (e) { setError(e.message || 'Could not submit advertiser application') }
+    finally { setBusy(false) }
+  }
+
+  async function reviewCampaign(id, status) {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      await request('/traffic-campaigns/admin/' + id, { method: 'PATCH', body: JSON.stringify({ status, admin_note: status === 'approved_for_planning' ? 'Approved for planning; supplier and delivery gates remain closed.' : '' }) })
+      setMessage('Campaign review status updated. No traffic was activated or billed.')
+      await refresh()
+    } catch (e) { setError(e.message || 'Could not update campaign review') }
     finally { setBusy(false) }
   }
 
@@ -133,5 +147,10 @@ export default function TrafficCampaigns() {
         {campaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Destination</th></tr></thead><tbody>{campaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}</td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}>{c.status.replaceAll('_',' ')}</td><td style={{ padding: 9 }}><a href={c.destination_url} target="_blank" rel="noreferrer">Open site</a></td></tr>)}</tbody></table></div> : <p>No promotion requests yet.</p>}
       </section>
     </>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Platform review queue</h2>
+      {adminCampaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign / owner</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Review</th></tr></thead><tbody>{adminCampaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}<div style={{ fontSize: 12, color: '#64748b' }}>{c.owner_user_id}</div></td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}>{c.status.replaceAll('_',' ')}</td><td style={{ padding: 9, display: 'flex', gap: 6, flexWrap: 'wrap' }}>{c.status === 'pending_review' && <><button style={button} disabled={busy} onClick={() => reviewCampaign(c.id,'approved_for_planning')}>Approve for planning</button><button style={{ ...button, background: '#991b1b' }} disabled={busy} onClick={() => reviewCampaign(c.id,'rejected')}>Reject</button></>}</td></tr>)}</tbody></table></div> : <p>No campaign requests awaiting review.</p>}
+      <p style={{ color: '#64748b', fontSize: 13 }}>Approval is a policy review only. It does not authorize billing, paid serving or guaranteed traffic.</p>
+    </section>}
   </main>
 }
