@@ -1,14 +1,8 @@
 name: Shopnoltd Self-Hosted K3s GitOps
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'k8s/**'
-      - 'platform/**'
-      - 'services/**'
-      - '.github/workflows/self-hosted-k3s-gitops.yml'
+  # PC-1/K3s reconciliation is intentionally opt-in during cloud migration.
+  # Routine pushes must not wake the self-hosted PC-1 runner.
   workflow_dispatch:
     inputs:
       perform_gitops_sync:
