@@ -17,10 +17,18 @@ spec:
     - host: api.shopnoltd.dpdns.org
       http:
         paths:
-          # Route ad-network APIs directly to the dedicated ad-service.
-          # This longer prefix takes precedence over the general API path.
+          # Route ad-network campaign APIs directly to the dedicated ad-service.
           - path: /v1/ads
             pathType: Prefix
+            backend:
+              service:
+                name: ad-service
+                port:
+                  number: 8080
+          # The network capability endpoint is also served by ad-service.
+          # Keep it separate from the general API catch-all.
+          - path: /v1/network
+            pathType: Exact
             backend:
               service:
                 name: ad-service
