@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { API_BASE } from '../lib/apiBase'
 
-const API_ORIGIN = (import.meta.env.VITE_API_URL || "https://shopnoltd.onrender.com").replace(/\/+$/, "").replace(/\/api\/v1$/, "");
-const API_BASE = `${API_ORIGIN}/api/v1`;
+const API = `${API_BASE}/api/v1`
 
 function token() { return localStorage.getItem('shopno_token') }
 async function request(path, options = {}) {
   const accessToken = token()
   if (!accessToken) throw new Error('Your session has expired. Please log in again.')
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${API}${path}`, {
     ...options,
     headers: {
       Accept: 'application/json',

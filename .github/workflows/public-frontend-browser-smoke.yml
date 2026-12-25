@@ -1,6 +1,15 @@
 name: Public frontend browser smoke
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'platform/web-portal/**'
+      - 'tests/browser-role/public-frontend.spec.js'
+      - 'tests/browser-role/registration-smoke.spec.js'
+      - 'tests/browser-role/playwright.config.js'
+      - 'tests/browser-role/package.json'
+      - '.github/workflows/public-frontend-browser-smoke.yml'
   push:
     branches: [main]
     paths:

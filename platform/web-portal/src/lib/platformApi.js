@@ -4,12 +4,7 @@ import { clearAuthTokens } from './authSession'
 // Keep browser business traffic on the unified API origin. Older builds
 // only set VITE_API_URL or VITE_API_BASE_URL, so retain those aliases while
 // allowing an explicit VITE_API_BASE override for local/test environments.
-const API_BASE = (
-  import.meta.env.VITE_API_BASE
-  || import.meta.env.VITE_API_BASE_URL
-  || import.meta.env.VITE_API_URL
-  || 'https://shopnoltd-unified-api-akda.onrender.com'
-).replace(/\/+$/, '')
+import { API_BASE } from './apiBase'
 const STORAGE_PUBLIC_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
 
 async function request(path, options = {}) {

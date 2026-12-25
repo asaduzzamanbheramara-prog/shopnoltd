@@ -3,11 +3,12 @@ import { useLocation } from 'react-router-dom'
 
 const POLICY_CACHE = new Map()
 import { adPlacementForPath } from './adPlacement.js'
+import { API_BASE } from './apiBase'
 
 
 async function readPolicy(hostname) {
   if (!POLICY_CACHE.has(hostname)) {
-    const request = fetch('https://shopnoltd.onrender.com/api/v1/ads/config?domain=' + encodeURIComponent(hostname), {
+    const request = fetch(`${API_BASE}/api/v1/ads/config?domain=` + encodeURIComponent(hostname), {
       headers: { Accept: 'application/json' },
       credentials: 'same-origin',
       // A stalled ad-policy API must never leave optional ad components pending indefinitely.

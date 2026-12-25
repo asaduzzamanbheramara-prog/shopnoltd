@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
+import { API_BASE } from '../lib/apiBase'
 
-const API = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd-unified-api-akda.onrender.com').replace(/\/+$/, '')
+const API = API_BASE
 const MAX_BYTES = 25 * 1024 * 1024
 
 async function storage(path, options = {}) {
