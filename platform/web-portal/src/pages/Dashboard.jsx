@@ -4,6 +4,7 @@ import { SERVICES, ADMIN_SERVICES } from '../data/serviceCatalog'
 import { getRoles, isPlatformAdmin } from '../lib/jwt'
 import { authenticatedRequest, getTransactions, getWallet } from '../lib/financialApi'
 import { platformApi } from '../lib/platformApi'
+import { clearAuthTokens } from '../lib/authSession'
 
 
 function QuickLink({ service }) {
@@ -102,6 +103,15 @@ export default function Dashboard() {
       ])
 
       const [profile, walletResult, transactions, notificationResult, activeWorks, connectionResult, domainResult, freeDomainResult] = results
+      const authExpired = results.some((result) => result.status === 'rejected' &&
+        /session has expired|invalid authentication token|invalid token/i.test(result.reason?.message || String(result.reason || '')))
+      if (authExpired) {
+        clearAuthTokens(localStorage)
+        setMe(null)
+        setError('Your sign-in session has expired. Please sign in again.')
+        navigate('/login', { replace: true })
+        return
+      }
       setPanelErrors({
         profile: requestError(profile), wallet: requestError(walletResult),
         transactions: requestError(transactions), notifications: requestError(notificationResult),

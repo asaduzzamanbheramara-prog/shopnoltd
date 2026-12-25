@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.security import verify_token
+from shopno_core.security.jwt import JWTError
 from app.models.models import NChannel, Notification, NStatus, Template
 from app.schemas.schemas import Out, SendIn
 
@@ -24,7 +25,14 @@ async def db():
 
 
 async def current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
-    return await verify_token(creds.credentials)
+    try:
+        return await verify_token(creds.credentials)
+    except (ValueError, JWTError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
 
 
 async def send_email(to, subject, html):

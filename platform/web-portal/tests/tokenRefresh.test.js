@@ -118,3 +118,45 @@ test('registration clears stale account and OIDC state but preserves unrelated p
   assert.deepEqual([...local.keys()], ['theme'])
   assert.deepEqual([...session.keys()], ['unrelated-flow'])
 })
+
+
+test('a tab waiting for the Web Lock reuses the token rotated by another tab', async () => {
+  const previousStorage = globalThis.localStorage
+  const previousFetch = globalThis.fetch
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const values = new Map([
+    ['shopno_refresh_token', 'refresh-A'],
+    ['shopno_token', 'access-A'],
+  ])
+  let fetchCalls = 0
+  globalThis.localStorage = {
+    getItem: key => values.has(key) ? values.get(key) : null,
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: key => values.delete(key),
+  }
+  globalThis.fetch = async () => { fetchCalls += 1; throw new Error('must not redeem a rotated token') }
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      locks: {
+        request: async (name, callback) => {
+          assert.equal(name, 'shopnoltd-keycloak-refresh')
+          // Simulate a different tab finishing its refresh before this lock is granted.
+          values.set('shopno_refresh_token', 'refresh-B')
+          values.set('shopno_token', 'access-B')
+          return callback()
+        },
+      },
+    },
+  })
+
+  try {
+    assert.equal(await tryRefresh(), 'access-B')
+    assert.equal(fetchCalls, 0)
+  } finally {
+    globalThis.localStorage = previousStorage
+    globalThis.fetch = previousFetch
+    if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator)
+    else delete globalThis.navigator
+  }
+})

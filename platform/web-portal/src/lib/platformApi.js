@@ -1,4 +1,5 @@
 import { tryRefresh } from './tokenRefresh'
+import { clearAuthTokens } from './authSession'
 
 // Keep browser business traffic on the unified API origin. Older builds
 // only set VITE_API_URL or VITE_API_BASE_URL, so retain those aliases while
@@ -33,6 +34,10 @@ async function request(path, options = {}) {
 
   const text = await response.text(); let data = null
   try { data = text ? JSON.parse(text) : null } catch { data = text }
+  if (response.status === 401) {
+    clearAuthTokens(localStorage)
+    throw new Error('Your session has expired. Please sign in again.')
+  }
   if (!response.ok) {
     const detail = data?.detail || data?.message || text || `Request failed (${response.status})`
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
@@ -59,6 +64,10 @@ async function storageRequest(path, options = {}) {
 
   const text = await response.text(); let data = null
   try { data = text ? JSON.parse(text) : null } catch { data = text }
+  if (response.status === 401) {
+    clearAuthTokens(localStorage)
+    throw new Error('Your session has expired. Please sign in again.')
+  }
   if (!response.ok) {
     const detail = data?.detail || data?.message || text || `Storage request failed (${response.status})`
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))

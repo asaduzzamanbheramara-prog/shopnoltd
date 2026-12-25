@@ -13,6 +13,7 @@ from decimal import Decimal
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.security import verify_token
+from shopno_core.security.jwt import JWTError
 from app.models.models import Domain, Registrar
 from app.schemas.schemas import DomainOut, RegisterDomainIn
 from app.services.billing_service import BillingService, IdempotencyConflictError, InsufficientFundsError
@@ -35,7 +36,14 @@ async def current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     """Returns (decoded_claims, raw_token) — the raw token is needed to
     forward to payment-service for the billing charge, since that service
     authenticates by the caller's own JWT rather than a service credential."""
-    claims = await verify_token(creds.credentials)
+    try:
+        claims = await verify_token(creds.credentials)
+    except (ValueError, JWTError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
     return claims, creds.credentials
 
 
