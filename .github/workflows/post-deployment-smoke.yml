@@ -253,10 +253,9 @@ jobs:
           - name: android-cloud
             url: https://android.shopnoltd.dpdns.org
             mode: web
-          # The legacy social/chat alias is retired and scaled to zero; it is intentionally excluded from active production smoke checks.
-          - name: vpn
-            url: https://vpn.shopnoltd.dpdns.org/healthz
-            mode: health
+          # VPN is intentionally disabled in the current PC-1 deployment (k8s/services/vpn-service.yaml sets replicas: 0).
+          # Keep it out of mandatory production smoke checks until its admin secret, persistent volume,
+          # and direct UDP endpoint are explicitly provisioned and the service is intentionally enabled.
     steps:
       - name: Wait for Argo CD reconciliation window
         shell: bash
