@@ -38,6 +38,7 @@ function money(minor, currency) {
 
 export default function TrafficCampaigns() {
   const [advertiser, setAdvertiser] = useState(null)
+  const [advertiserName, setAdvertiserName] = useState('')
   const [campaigns, setCampaigns] = useState([])
   const [adminCampaigns, setAdminCampaigns] = useState([])
   const admin = isPlatformAdmin()
@@ -67,12 +68,11 @@ export default function TrafficCampaigns() {
   }
   useEffect(() => { refresh() }, [])
 
-  async function register() {
+  async function register(e) {
+    e.preventDefault()
     setBusy(true); setError(''); setMessage('')
     try {
-      const name = window.prompt('Business or advertiser name')
-      if (!name?.trim()) return
-      const a = await request('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: name.trim() }) })
+      const a = await request('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: advertiserName.trim() }) })
       setAdvertiser(a)
       setMessage('Advertiser application submitted. A platform administrator must approve it before campaign requests can be submitted.')
     } catch (e) { setError(e.message || 'Could not submit advertiser application') }
@@ -133,7 +133,10 @@ export default function TrafficCampaigns() {
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
     {loading ? <p>Loading your campaign workspace…</p> : !advertiser ? <section style={card}>
       <h2>Advertiser account</h2><p>Create an advertiser profile to request website promotion. Approval is required before campaign submission.</p>
-      <button style={button} disabled={busy} onClick={register}>Apply as advertiser</button>
+      <form onSubmit={register} style={{ display: 'grid', gridTemplateColumns: 'minmax(220px,1fr) auto', gap: 12, alignItems: 'end' }}>
+        <label>Business or advertiser name<input style={field} required minLength={2} maxLength={200} value={advertiserName} onChange={e => setAdvertiserName(e.target.value)} placeholder="Your business or organization" /></label>
+        <button style={button} disabled={busy}>{busy ? 'Submitting…' : 'Apply as advertiser'}</button>
+      </form>
     </section> : <>
       <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Advertiser status: <span style={{ textTransform: 'capitalize' }}>{advertiser.status}</span></h2>
