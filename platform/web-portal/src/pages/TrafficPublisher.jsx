@@ -25,6 +25,7 @@ async function request(path, options = {}) {
 
 export default function TrafficPublisher() {
   const [publisher, setPublisher] = useState(null)
+  const [sites, setSites] = useState([])
   const [displayName, setDisplayName] = useState('')
   const [domain, setDomain] = useState('')
   const [site, setSite] = useState(null)
@@ -36,7 +37,13 @@ export default function TrafficPublisher() {
   const [message, setMessage] = useState('')
 
   useEffect(() => {
-    request('/publishers/me').then(setPublisher).catch(e => {
+    request('/publishers/me').then(async profile => {
+      setPublisher(profile)
+      if (profile.status === 'approved') {
+        try { setSites(await request('/publishers/sites')) }
+        catch (e) { setError(e.message || 'Could not load registered websites') }
+      }
+    }).catch(e => {
       if (!(e.message || '').includes('Publisher account not found')) setError(e.message || 'Could not load publisher profile')
     }).finally(() => setLoading(false))
   }, [])
@@ -61,6 +68,7 @@ export default function TrafficPublisher() {
     return run(async () => {
       const result = await request('/publishers/sites', { method: 'POST', body: JSON.stringify({ domain: domain.trim() }) })
       setSite(result)
+      setSites(current => [result, ...current.filter(x => x.id !== result.id)])
       setCreatedZone(null)
       setMessage('Add the DNS TXT record below, then verify domain ownership.')
     })
@@ -70,6 +78,7 @@ export default function TrafficPublisher() {
     return run(async () => {
       const result = await request('/publishers/sites/' + site.id + '/verify', { method: 'POST' })
       setSite(current => ({ ...current, ...result }))
+      setSites(current => current.map(x => x.id === result.id ? { ...x, ...result } : x))
       setMessage('Domain ownership verified. You can now create an ad placement zone.')
     })
   }
@@ -79,6 +88,7 @@ export default function TrafficPublisher() {
     return run(async () => {
       const result = await request('/publishers/sites/' + site.id + '/zones', { method: 'POST', body: JSON.stringify({ name: zone.name.trim(), width: Number(zone.width), height: Number(zone.height) }) })
       setCreatedZone(result)
+      setSites(current => current.map(x => x.id === site.id ? { ...x, zones: [...(x.zones || []), result] } : x))
       setMessage('Placement zone created. Paid ad serving remains disabled.')
     })
   }
@@ -113,6 +123,10 @@ export default function TrafficPublisher() {
           </form>
         </>}
       </section>
+      {sites.length > 0 && <section style={{ ...card, marginBottom: 18 }}>
+        <h2 style={{ marginTop: 0 }}>Your registered inventory</h2>
+        <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Website</th><th style={{ padding: 9 }}>Ownership</th><th style={{ padding: 9 }}>Placements</th></tr></thead><tbody>{sites.map(item => <tr key={item.id}><td style={{ padding: 9 }}>{item.domain}</td><td style={{ padding: 9 }}>{item.verification_status}</td><td style={{ padding: 9 }}>{(item.zones || []).length ? item.zones.map(z => z.name + ' (' + z.width + '×' + z.height + ', ' + z.status + ')').join(', ') : 'No placements yet'}</td></tr>)}</tbody></table></div>
+      </section>}
       {site && <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Domain verification: {site.domain}</h2>
         <p>Status: <strong>{site.verification_status}</strong></p>
