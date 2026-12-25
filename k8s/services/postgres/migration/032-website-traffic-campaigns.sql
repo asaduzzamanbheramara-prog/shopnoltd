@@ -1,3 +1,6 @@
+-- Website traffic promotion requests. This file runs in its own psql process.
+\\connect ads
+
 -- Website traffic promotion requests. This is campaign intake only; no paid traffic
 -- is delivered until publisher supply, consent, fraud, event-ledger and billing gates pass.
 CREATE TABLE IF NOT EXISTS website_traffic_campaigns (
