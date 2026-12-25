@@ -41,7 +41,7 @@ export default function TrafficCampaigns() {
   const [campaigns, setCampaigns] = useState([])
   const [adminCampaigns, setAdminCampaigns] = useState([])
   const admin = isPlatformAdmin()
-  const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD' })
+  const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' })
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -100,8 +100,13 @@ export default function TrafficCampaigns() {
       const amount = Number(form.budget)
       if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is 10 currency units.')
       if (!form.requested_channels.length) throw new Error('Choose at least one promotion channel.')
+      const destination = new URL(form.destination_url.trim())
+      const campaignTag = form.utm_campaign.trim() || form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      destination.searchParams.set('utm_source', form.utm_source.trim())
+      destination.searchParams.set('utm_medium', form.utm_medium.trim())
+      destination.searchParams.set('utm_campaign', campaignTag)
       const result = await request('/traffic-campaigns', { method: 'POST', body: JSON.stringify({
-        name: form.name.trim(), destination_url: form.destination_url.trim(), description: form.description.trim(),
+        name: form.name.trim(), destination_url: destination.toString(), description: form.description.trim(),
         objective: form.objective, requested_channels: form.requested_channels,
         target_countries: form.target_countries.split(',').map(x => x.trim().toUpperCase()).filter(Boolean),
         budget_minor: Math.round(amount * 100), currency: form.currency,
@@ -138,6 +143,9 @@ export default function TrafficCampaigns() {
           <label>Requested budget<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
           <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>{['USD','BDT','EUR','GBP','CAD','AUD','INR','AED','SAR'].map(x => <option key={x}>{x}</option>)}</select></label>
           <label>Target countries (ISO codes, comma-separated)<input style={field} value={form.target_countries} onChange={e => setForm({ ...form, target_countries: e.target.value })} placeholder="US, GB, BD" /></label>
+          <label>UTM source<input style={field} required maxLength={100} value={form.utm_source} onChange={e => setForm({ ...form, utm_source: e.target.value })} placeholder="shopnoltd" /></label>
+          <label>UTM medium<input style={field} required maxLength={100} value={form.utm_medium} onChange={e => setForm({ ...form, utm_medium: e.target.value })} placeholder="referral" /></label>
+          <label>UTM campaign<input style={field} maxLength={100} value={form.utm_campaign} onChange={e => setForm({ ...form, utm_campaign: e.target.value })} placeholder="Auto-generated from campaign name" /></label>
           <fieldset style={{ gridColumn: '1 / -1', border: '1px solid #cbd5e1', borderRadius: 10, padding: 14 }}>
             <legend>Preferred promotion channels</legend>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
