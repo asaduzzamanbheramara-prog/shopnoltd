@@ -25,6 +25,7 @@ export default function TrafficMarketplace() {
       <p style={{ maxWidth: 760, color: '#475569', fontSize: 18, lineHeight: 1.7 }}>Plan website promotion across approved publisher, search, social, creator and newsletter channels. Submit your campaign brief, choose target markets and follow its review status from your Shopnoltd workspace.</p>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 26 }}>
         <Link to="/login" style={primary}>Start a campaign</Link>
+        <Link to="/traffic/publish" style={secondary}>Become a publisher</Link>
         <a href="#how-it-works" style={secondary}>How it works</a>
       </div>
       <div role="status" style={{ ...section, marginTop: 30, borderColor: '#f59e0b', background: '#fffbeb' }}>
