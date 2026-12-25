@@ -43,6 +43,7 @@ export default function TrafficCampaigns() {
   const [adminCampaigns, setAdminCampaigns] = useState([])
   const [adminAdvertisers, setAdminAdvertisers] = useState([])
   const [adminPublishers, setAdminPublishers] = useState([])
+  const [adminInventory, setAdminInventory] = useState([])
   const admin = isPlatformAdmin()
   const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' })
   const [loading, setLoading] = useState(true)
@@ -56,10 +57,12 @@ export default function TrafficCampaigns() {
       request('/admin/advertisers'),
       request('/admin/publishers'),
       request('/traffic-campaigns/admin'),
+      request('/admin/inventory'),
     ])
     if (results[0].status === 'fulfilled') setAdminAdvertisers(results[0].value)
     if (results[1].status === 'fulfilled') setAdminPublishers(results[1].value)
     if (results[2].status === 'fulfilled') setAdminCampaigns(results[2].value)
+    if (results[3].status === 'fulfilled') setAdminInventory(results[3].value)
     const failed = results.find(x => x.status === 'rejected')
     if (failed) setError(failed.reason?.message || 'One or more review queues could not be loaded')
   }
@@ -196,6 +199,11 @@ export default function TrafficCampaigns() {
     {admin && <section style={{ ...card, marginTop: 18 }}>
       <h2 style={{ marginTop: 0 }}>Advertiser applications</h2>
       {adminAdvertisers.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Business</th><th style={{ padding: 9 }}>Owner</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Action</th></tr></thead><tbody>{adminAdvertisers.map(x => <tr key={x.id}><td style={{ padding: 9 }}>{x.legal_name || 'Advertiser'}</td><td style={{ padding: 9 }}>{x.owner_user_id}</td><td style={{ padding: 9 }}>{x.status}</td><td style={{ padding: 9 }}>{x.status !== 'approved' && <button style={button} disabled={busy} onClick={() => approveAccount('advertisers', x.id)}>Approve</button>}</td></tr>)}</tbody></table></div> : <p>No advertiser applications.</p>}
+    </section>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Verified publisher inventory</h2>
+      {adminInventory.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Publisher</th><th style={{ padding: 9 }}>Website</th><th style={{ padding: 9 }}>Placement</th><th style={{ padding: 9 }}>Size</th><th style={{ padding: 9 }}>Status</th></tr></thead><tbody>{adminInventory.map((x, i) => <tr key={x.zone_id || x.site_id + '-' + i}><td style={{ padding: 9 }}>{x.display_name}</td><td style={{ padding: 9 }}>{x.domain}</td><td style={{ padding: 9 }}>{x.zone_name || 'No placement'}</td><td style={{ padding: 9 }}>{x.width && x.height ? x.width + ' × ' + x.height : '—'}</td><td style={{ padding: 9 }}>{x.zone_status || 'Needs placement'}</td></tr>)}</tbody></table></div> : <p>No verified publisher inventory available yet.</p>}
+      <p style={{ color: '#64748b', fontSize: 13 }}>This is a verified-supply inventory view, not an automatic campaign match or serving authorization.</p>
     </section>}
     {admin && <section style={{ ...card, marginTop: 18 }}>
       <h2 style={{ marginTop: 0 }}>Publisher applications</h2>
