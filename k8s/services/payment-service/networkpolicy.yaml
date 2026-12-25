@@ -16,16 +16,16 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              name: ingress-nginx
+              kubernetes.io/metadata.name: ingress-nginx
         - namespaceSelector:
             matchLabels:
-              name: shopno-ingress
+              kubernetes.io/metadata.name: shopno-ingress
         - namespaceSelector:
             matchLabels:
-              name: shopno-platform
+              kubernetes.io/metadata.name: shopno-platform
         - namespaceSelector:
             matchLabels:
-              name: shopno-monitoring
+              kubernetes.io/metadata.name: shopno-monitoring
       ports:
         - port: 8080
           protocol: TCP
@@ -43,13 +43,13 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              name: shopno-data
+              kubernetes.io/metadata.name: shopno-data
         - namespaceSelector:
             matchLabels:
-              name: shopno-identity
+              kubernetes.io/metadata.name: shopno-identity
         - namespaceSelector:
             matchLabels:
-              name: shopno-monitoring
+              kubernetes.io/metadata.name: shopno-monitoring
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
@@ -73,7 +73,7 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              name: shopno-payments
+              kubernetes.io/metadata.name: shopno-payments
           podSelector:
             matchLabels:
               app.kubernetes.io/name: exchange-service
@@ -85,7 +85,7 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              name: shopno-payments
+              kubernetes.io/metadata.name: shopno-payments
           podSelector:
             matchLabels:
               app.kubernetes.io/name: billing-engine
