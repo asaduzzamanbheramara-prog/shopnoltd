@@ -35,7 +35,7 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              name: kube-system
+              kubernetes.io/metadata.name: kube-system
       ports:
         - port: 53
           protocol: UDP
@@ -53,9 +53,6 @@ spec:
         - namespaceSelector:
             matchLabels:
               name: shopno-monitoring
-        - namespaceSelector:
-            matchLabels:
-              name: kube-system
       ports:
         - port: 5432
           protocol: TCP
