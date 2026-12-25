@@ -1,5 +1,5 @@
 -- Website traffic promotion requests. This file runs in its own psql process.
-\\connect ads
+\connect ads
 
 -- Website traffic promotion requests. This is campaign intake only; no paid traffic
 -- is delivered until publisher supply, consent, fraud, event-ledger and billing gates pass.
