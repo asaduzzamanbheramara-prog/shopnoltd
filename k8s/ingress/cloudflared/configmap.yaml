@@ -54,6 +54,13 @@ data:
           httpHostHeader: shopnoltd-web-portal.onrender.com
           originServerName: shopnoltd-web-portal.onrender.com
           noTLSVerify: false
+      # Serve the exchange SPA from the verified Render portal origin while the local web-portal pod has no ready endpoints.
+      - hostname: exchange.shopnoltd.dpdns.org
+        service: https://shopnoltd-web-portal.onrender.com
+        originRequest:
+          httpHostHeader: shopnoltd-web-portal.onrender.com
+          originServerName: shopnoltd-web-portal.onrender.com
+          noTLSVerify: false
       - hostname: billing.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: chat.shopnoltd.dpdns.org
