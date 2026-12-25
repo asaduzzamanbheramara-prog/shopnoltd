@@ -134,6 +134,56 @@ async def admin_list_traffic_campaigns(user=Depends(require_admin), db: AsyncSes
              "delivery_enabled": False} for row in rows]
 
 
+@router.get("/admin/{campaign_id}/publisher-candidates")
+async def publisher_candidates(campaign_id: UUID, user=Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    campaign = (await db.execute(text("""
+        SELECT id, status, requested_channels, target_countries
+        FROM website_traffic_campaigns WHERE id=:id
+    """), {"id": campaign_id})).mappings().first()
+    if not campaign:
+        raise HTTPException(404, "Traffic campaign not found")
+    if campaign["status"] not in {"approved_for_planning", "awaiting_supply"}:
+        raise HTTPException(409, "Campaign must be approved for planning before supplier matching")
+    if "publisher_network" not in (campaign["requested_channels"] or []):
+        return {"campaign_id": str(campaign_id), "candidates": [],
+                "matching_status": "no_publisher_channel_requested",
+                "delivery_enabled": False}
+    rows = (await db.execute(text("""
+        SELECT p.id AS publisher_id, p.display_name, p.revenue_share_bps,
+               s.id AS site_id, s.domain,
+               z.id AS zone_id, z.name AS zone_name, z.width, z.height
+        FROM publishers p
+        JOIN publisher_sites s ON s.publisher_id=p.id
+        JOIN ad_zones z ON z.site_id=s.id
+        WHERE p.status='approved'
+          AND s.verification_status='verified'
+          AND z.status='active'
+        ORDER BY p.display_name, s.domain, z.name
+        LIMIT 500
+    """))).mappings().all()
+    candidates = [{
+        "publisher_id": str(row["publisher_id"]),
+        "publisher_name": row["display_name"],
+        "revenue_share_bps": row["revenue_share_bps"],
+        "site_id": str(row["site_id"]),
+        "domain": row["domain"],
+        "zone_id": str(row["zone_id"]),
+        "zone_name": row["zone_name"],
+        "width": row["width"],
+        "height": row["height"],
+        "country_match": "manual_review_required",
+        "eligible_for_planning": True,
+    } for row in rows]
+    return {
+        "campaign_id": str(campaign_id),
+        "target_countries": campaign["target_countries"] or [],
+        "candidates": candidates,
+        "matching_status": "candidate_supply_found" if candidates else "awaiting_verified_supply",
+        "delivery_enabled": False,
+        "notice": "Candidates meet account, DNS ownership and active-placement checks only. Publisher audience geography, consent, content suitability, source quality and campaign compatibility require independent review before assignment.",
+    }
+
+
 @router.patch("/admin/{campaign_id}")
 async def review_traffic_campaign(campaign_id: UUID, body: ReviewUpdate, user=Depends(require_admin), db: AsyncSession = Depends(get_db)):
     result = await db.execute(text("""

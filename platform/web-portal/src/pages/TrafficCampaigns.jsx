@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
 import { isPlatformAdmin } from '../lib/jwt'
 
-const API = 'https://shopnoltd.onrender.com/api/v1/ads'
+const API = 'https://api.shopnoltd.dpdns.org/v1/ads'
 const CHANNELS = [
   ['publisher_network', 'Verified publisher websites'],
   ['search_ads', 'Search advertising'],
@@ -38,14 +38,45 @@ function money(minor, currency) {
 
 export default function TrafficCampaigns() {
   const [advertiser, setAdvertiser] = useState(null)
+  const [advertiserName, setAdvertiserName] = useState('')
   const [campaigns, setCampaigns] = useState([])
   const [adminCampaigns, setAdminCampaigns] = useState([])
+  const [adminAdvertisers, setAdminAdvertisers] = useState([])
+  const [adminPublishers, setAdminPublishers] = useState([])
+  const [adminInventory, setAdminInventory] = useState([])
+  const [candidateResults, setCandidateResults] = useState({})
   const admin = isPlatformAdmin()
-  const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD' })
+  const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' })
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+
+  async function refreshAdminQueues() {
+    if (!admin) return
+    const results = await Promise.allSettled([
+      request('/admin/advertisers'),
+      request('/admin/publishers'),
+      request('/traffic-campaigns/admin'),
+      request('/admin/inventory'),
+    ])
+    if (results[0].status === 'fulfilled') setAdminAdvertisers(results[0].value)
+    if (results[1].status === 'fulfilled') setAdminPublishers(results[1].value)
+    if (results[2].status === 'fulfilled') setAdminCampaigns(results[2].value)
+    if (results[3].status === 'fulfilled') setAdminInventory(results[3].value)
+    const failed = results.find(x => x.status === 'rejected')
+    if (failed) setError(failed.reason?.message || 'One or more review queues could not be loaded')
+  }
+
+  async function approveAccount(kind, id) {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      await request('/admin/' + kind + '/' + id + '/approve', { method: 'POST' })
+      setMessage(kind === 'advertisers' ? 'Advertiser approved. Campaign intake is now available to this account.' : 'Publisher approved. Website inventory registration is now available.')
+      await refresh()
+    } catch (e) { setError(e.message || 'Could not approve account') }
+    finally { setBusy(false) }
+  }
 
   async function refresh() {
     setLoading(true); setError('')
@@ -53,29 +84,35 @@ export default function TrafficCampaigns() {
       const a = await request('/advertisers/me')
       setAdvertiser(a)
       setCampaigns(await request('/traffic-campaigns'))
-      if (admin) setAdminCampaigns(await request('/traffic-campaigns/admin'))
+      if (admin) await refreshAdminQueues()
     } catch (e) {
       if ((e.message || '').includes('Advertiser account not found')) {
         setAdvertiser(null)
         setCampaigns([])
-        if (admin) {
-          try { setAdminCampaigns(await request('/traffic-campaigns/admin')) }
-          catch (adminError) { setError(adminError.message || 'Could not load platform review queue') }
-        }
+        if (admin) await refreshAdminQueues()
       } else setError(e.message || 'Could not load campaign workspace')
     } finally { setLoading(false) }
   }
   useEffect(() => { refresh() }, [])
 
-  async function register() {
+  async function register(e) {
+    e.preventDefault()
     setBusy(true); setError(''); setMessage('')
     try {
-      const name = window.prompt('Business or advertiser name')
-      if (!name?.trim()) return
-      const a = await request('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: name.trim() }) })
+      const a = await request('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: advertiserName.trim() }) })
       setAdvertiser(a)
       setMessage('Advertiser application submitted. A platform administrator must approve it before campaign requests can be submitted.')
     } catch (e) { setError(e.message || 'Could not submit advertiser application') }
+    finally { setBusy(false) }
+  }
+
+  async function loadPublisherCandidates(id) {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const result = await request('/traffic-campaigns/admin/' + id + '/publisher-candidates')
+      setCandidateResults(current => ({ ...current, [id]: result }))
+      setMessage(result.notice || 'Publisher candidate review loaded.')
+    } catch (e) { setError(e.message || 'Could not load publisher candidates') }
     finally { setBusy(false) }
   }
 
@@ -100,8 +137,14 @@ export default function TrafficCampaigns() {
       const amount = Number(form.budget)
       if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is 10 currency units.')
       if (!form.requested_channels.length) throw new Error('Choose at least one promotion channel.')
+      if (!form.utm_source.trim() || !form.utm_medium.trim()) throw new Error('UTM source and medium are required.')
+      const destination = new URL(form.destination_url.trim())
+      const campaignTag = form.utm_campaign.trim() || form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      destination.searchParams.set('utm_source', form.utm_source.trim())
+      destination.searchParams.set('utm_medium', form.utm_medium.trim())
+      destination.searchParams.set('utm_campaign', campaignTag)
       const result = await request('/traffic-campaigns', { method: 'POST', body: JSON.stringify({
-        name: form.name.trim(), destination_url: form.destination_url.trim(), description: form.description.trim(),
+        name: form.name.trim(), destination_url: destination.toString(), description: form.description.trim(),
         objective: form.objective, requested_channels: form.requested_channels,
         target_countries: form.target_countries.split(',').map(x => x.trim().toUpperCase()).filter(Boolean),
         budget_minor: Math.round(amount * 100), currency: form.currency,
@@ -126,8 +169,11 @@ export default function TrafficCampaigns() {
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
     {loading ? <p>Loading your campaign workspace…</p> : !advertiser ? <section style={card}>
-      <h2>Advertiser account</h2><p>Create an advertiser profile to request website promotion. Approval is required before campaign submission.</p>
-      <button style={button} disabled={busy} onClick={register}>Apply as advertiser</button>
+      <h2>Advertiser profile (same Shopnoltd login)</h2><p>You do not need to create another Shopnoltd login. This creates an advertiser profile linked to your current signed-in account. Your existing account, email and password stay the same. Approval is required before campaign submission.</p>
+      <form onSubmit={register} style={{ display: 'grid', gridTemplateColumns: 'minmax(220px,1fr) auto', gap: 12, alignItems: 'end' }}>
+        <label>Business or advertiser name<input style={field} required minLength={2} maxLength={200} value={advertiserName} onChange={e => setAdvertiserName(e.target.value)} placeholder="Your business or organization" /></label>
+        <button style={button} disabled={busy}>{busy ? 'Submitting…' : 'Apply as advertiser'}</button>
+      </form>
     </section> : <>
       <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Advertiser status: <span style={{ textTransform: 'capitalize' }}>{advertiser.status}</span></h2>
@@ -138,6 +184,9 @@ export default function TrafficCampaigns() {
           <label>Requested budget<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
           <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>{['USD','BDT','EUR','GBP','CAD','AUD','INR','AED','SAR'].map(x => <option key={x}>{x}</option>)}</select></label>
           <label>Target countries (ISO codes, comma-separated)<input style={field} value={form.target_countries} onChange={e => setForm({ ...form, target_countries: e.target.value })} placeholder="US, GB, BD" /></label>
+          <label>UTM source<input style={field} required maxLength={100} value={form.utm_source} onChange={e => setForm({ ...form, utm_source: e.target.value })} placeholder="shopnoltd" /></label>
+          <label>UTM medium<input style={field} required maxLength={100} value={form.utm_medium} onChange={e => setForm({ ...form, utm_medium: e.target.value })} placeholder="referral" /></label>
+          <label>UTM campaign<input style={field} maxLength={100} value={form.utm_campaign} onChange={e => setForm({ ...form, utm_campaign: e.target.value })} placeholder="Auto-generated from campaign name" /></label>
           <fieldset style={{ gridColumn: '1 / -1', border: '1px solid #cbd5e1', borderRadius: 10, padding: 14 }}>
             <legend>Preferred promotion channels</legend>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
@@ -155,8 +204,27 @@ export default function TrafficCampaigns() {
     </>}
     {admin && <section style={{ ...card, marginTop: 18 }}>
       <h2 style={{ marginTop: 0 }}>Platform review queue</h2>
-      {adminCampaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign / owner</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Review</th></tr></thead><tbody>{adminCampaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}<div style={{ fontSize: 12, color: '#64748b' }}>{c.owner_user_id}</div></td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}>{c.status.replaceAll('_',' ')}</td><td style={{ padding: 9, display: 'flex', gap: 6, flexWrap: 'wrap' }}>{c.status === 'pending_review' && <><button style={button} disabled={busy} onClick={() => reviewCampaign(c.id,'approved_for_planning')}>Approve for planning</button><button style={{ ...button, background: '#991b1b' }} disabled={busy} onClick={() => reviewCampaign(c.id,'rejected')}>Reject</button></>}</td></tr>)}</tbody></table></div> : <p>No campaign requests awaiting review.</p>}
+      {adminCampaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign / owner</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Review</th></tr></thead><tbody>{adminCampaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}<div style={{ fontSize: 12, color: '#64748b' }}>{c.owner_user_id}</div></td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}>{c.status.replaceAll('_',' ')}</td><td style={{ padding: 9, display: 'flex', gap: 6, flexWrap: 'wrap' }}>{c.status === 'pending_review' && <><button style={button} disabled={busy} onClick={() => reviewCampaign(c.id,'approved_for_planning')}>Approve for planning</button><button style={{ ...button, background: '#991b1b' }} disabled={busy} onClick={() => reviewCampaign(c.id,'rejected')}>Reject</button></>}{['approved_for_planning','awaiting_supply'].includes(c.status) && <button style={button} disabled={busy} onClick={() => loadPublisherCandidates(c.id)}>Find publisher candidates</button>}</td></tr>)}</tbody></table></div> : <p>No campaign requests awaiting review.</p>}
+      {Object.entries(candidateResults).map(([campaignId, result]) => <div key={campaignId} style={{ marginTop: 14, padding: 14, border: '1px solid #cbd5e1', borderRadius: 10 }}>
+        <strong>Publisher candidates for campaign {campaignId.slice(0, 8)}</strong>
+        <p style={{ color: '#475569', fontSize: 13 }}>{result.notice || result.matching_status}</p>
+        {result.candidates?.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 8 }}>Publisher</th><th style={{ padding: 8 }}>Website</th><th style={{ padding: 8 }}>Placement</th><th style={{ padding: 8 }}>Country suitability</th></tr></thead><tbody>{result.candidates.map(x => <tr key={x.zone_id}><td style={{ padding: 8 }}>{x.publisher_name}</td><td style={{ padding: 8 }}>{x.domain}</td><td style={{ padding: 8 }}>{x.zone_name} ({x.width}×{x.height})</td><td style={{ padding: 8 }}>Manual review required</td></tr>)}</tbody></table></div> : <p>No eligible verified placements found yet.</p>}
+      </div>)}
       <p style={{ color: '#64748b', fontSize: 13 }}>Approval is a policy review only. It does not authorize billing, paid serving or guaranteed traffic.</p>
+    </section>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Advertiser applications</h2>
+      {adminAdvertisers.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Business</th><th style={{ padding: 9 }}>Owner</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Action</th></tr></thead><tbody>{adminAdvertisers.map(x => <tr key={x.id}><td style={{ padding: 9 }}>{x.legal_name || 'Advertiser'}</td><td style={{ padding: 9 }}>{x.owner_user_id}</td><td style={{ padding: 9 }}>{x.status}</td><td style={{ padding: 9 }}>{x.status !== 'approved' && <button style={button} disabled={busy} onClick={() => approveAccount('advertisers', x.id)}>Approve</button>}</td></tr>)}</tbody></table></div> : <p>No advertiser applications.</p>}
+    </section>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Verified publisher inventory</h2>
+      {adminInventory.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Publisher</th><th style={{ padding: 9 }}>Website</th><th style={{ padding: 9 }}>Placement</th><th style={{ padding: 9 }}>Size</th><th style={{ padding: 9 }}>Status</th></tr></thead><tbody>{adminInventory.map((x, i) => <tr key={x.zone_id || x.site_id + '-' + i}><td style={{ padding: 9 }}>{x.display_name}</td><td style={{ padding: 9 }}>{x.domain}</td><td style={{ padding: 9 }}>{x.zone_name || 'No placement'}</td><td style={{ padding: 9 }}>{x.width && x.height ? x.width + ' × ' + x.height : '—'}</td><td style={{ padding: 9 }}>{x.zone_status || 'Needs placement'}</td></tr>)}</tbody></table></div> : <p>No verified publisher inventory available yet.</p>}
+      <p style={{ color: '#64748b', fontSize: 13 }}>This is a verified-supply inventory view, not an automatic campaign match or serving authorization.</p>
+    </section>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Publisher applications</h2>
+      {adminPublishers.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Publisher</th><th style={{ padding: 9 }}>Owner</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Revenue share</th><th style={{ padding: 9 }}>Action</th></tr></thead><tbody>{adminPublishers.map(x => <tr key={x.id}><td style={{ padding: 9 }}>{x.display_name}</td><td style={{ padding: 9 }}>{x.owner_user_id}</td><td style={{ padding: 9 }}>{x.status}</td><td style={{ padding: 9 }}>{x.revenue_share_bps == null ? 'Pending' : (x.revenue_share_bps / 100) + '%'}</td><td style={{ padding: 9 }}>{x.status !== 'approved' && <button style={button} disabled={busy} onClick={() => approveAccount('publishers', x.id)}>Approve</button>}</td></tr>)}</tbody></table></div> : <p>No publisher applications.</p>}
+      <p style={{ color: '#64748b', fontSize: 13 }}>Account approval does not activate ad serving, traffic delivery, billing or payouts.</p>
     </section>}
   </main>
 }

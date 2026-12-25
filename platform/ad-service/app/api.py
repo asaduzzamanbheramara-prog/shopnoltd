@@ -82,6 +82,43 @@ async def get_publisher(user=Depends(current_user), db=Depends(get_db)):
     return {"id": str(row.id), "status": row.status, "display_name": row.display_name, "revenue_share_bps": row.revenue_share_bps}
 
 
+@router.get("/publishers/sites")
+async def list_publisher_sites(user=Depends(current_user), db=Depends(get_db)):
+    publisher = await owned_publisher(db, user)
+    rows = (await db.execute(text("""
+        SELECT s.id, s.domain, s.verification_status, s.created_at,
+               COALESCE(jsonb_agg(jsonb_build_object(
+                   'id', z.id, 'name', z.name, 'width', z.width,
+                   'height', z.height, 'status', z.status
+               )) FILTER (WHERE z.id IS NOT NULL), '[]'::jsonb) AS zones
+        FROM publisher_sites s
+        LEFT JOIN ad_zones z ON z.site_id=s.id
+        WHERE s.publisher_id=:publisher_id
+        GROUP BY s.id
+        ORDER BY s.created_at DESC
+    """), {"publisher_id": publisher.id})).mappings().all()
+    return [{**dict(row), "id": str(row["id"])} for row in rows]
+
+
+@router.get("/admin/inventory")
+async def admin_verified_inventory(user=Depends(require_admin), db=Depends(get_db)):
+    rows = (await db.execute(text("""
+        SELECT p.id AS publisher_id, p.display_name, p.status AS publisher_status,
+               s.id AS site_id, s.domain, s.verification_status,
+               z.id AS zone_id, z.name AS zone_name, z.width, z.height, z.status AS zone_status
+        FROM publishers p
+        JOIN publisher_sites s ON s.publisher_id=p.id
+        LEFT JOIN ad_zones z ON z.site_id=s.id
+        WHERE p.status='approved' AND s.verification_status='verified'
+        ORDER BY p.display_name, s.domain, z.name
+        LIMIT 1000
+    """))).mappings().all()
+    return [{**dict(row), "publisher_id": str(row["publisher_id"]),
+             "site_id": str(row["site_id"]),
+             "zone_id": str(row["zone_id"]) if row["zone_id"] else None}
+            for row in rows]
+
+
 @router.post("/publishers/sites", status_code=201)
 async def create_site(body: SiteCreate, user=Depends(current_user), db=Depends(get_db)):
     publisher = await owned_publisher(db, user)
@@ -140,6 +177,8 @@ async def create_zone(site_id: UUID, body: ZoneCreate, user=Depends(current_user
     site = await db.scalar(select(PublisherSite).where(PublisherSite.id == site_id, PublisherSite.publisher_id == publisher.id))
     if not site:
         raise HTTPException(404, "Site not found")
+    if publisher.status != "approved":
+        raise HTTPException(403, "Publisher account must remain approved before creating ad zones")
     if site.verification_status != "verified":
         raise HTTPException(403, "Site ownership must be verified before creating ad zones")
     row = AdZone(site_id=site.id, name=body.name.strip(), width=body.width, height=body.height)

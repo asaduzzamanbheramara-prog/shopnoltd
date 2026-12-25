@@ -5,6 +5,7 @@ namespace: shopno-data
 
 resources:
 - migrate-job.yaml
+- traffic-campaigns-migrate-job.yaml
 
 configMapGenerator:
 - name: postgres-platform-migrations
