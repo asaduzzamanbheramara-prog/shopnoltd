@@ -50,6 +50,8 @@ export default function AdNetwork() {
   const [publisher, setPublisher] = useState(null)
   const [campaigns, setCampaigns] = useState([])
   const [siteDomain, setSiteDomain] = useState('')
+  const [advertiserName, setAdvertiserName] = useState('')
+  const [publisherName, setPublisherName] = useState('')
   const [campaign, setCampaign] = useState({ name: '', budget_minor: 1000, currency: 'USD', starts_at: '', ends_at: '' })
   const [adminAdvertisers, setAdminAdvertisers] = useState([])
   const [adminPublishers, setAdminPublishers] = useState([])
@@ -85,15 +87,15 @@ export default function AdNetwork() {
   }
 
   const registerAdvertiser = () => run(async () => {
-    const display_name = window.prompt('Advertiser / business display name')
-    if (!display_name?.trim()) return
-    await api('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: display_name.trim() }) })
+    if (advertiserName.trim().length < 2) throw new Error('Enter a business or advertiser name (at least 2 characters).')
+    await api('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: advertiserName.trim() }) })
+    setAdvertiserName('')
   })
 
   const registerPublisher = () => run(async () => {
-    const display_name = window.prompt('Publisher / website owner display name')
-    if (!display_name?.trim()) return
-    await api('/publishers', { method: 'POST', body: JSON.stringify({ display_name: display_name.trim() }) })
+    if (publisherName.trim().length < 2) throw new Error('Enter a publisher or website owner name (at least 2 characters).')
+    await api('/publishers', { method: 'POST', body: JSON.stringify({ display_name: publisherName.trim() }) })
+    setPublisherName('')
   })
 
   const createCampaign = () => run(async () => {
@@ -126,11 +128,11 @@ export default function AdNetwork() {
     {error && <div role="alert" style={{ marginBottom: 16, padding: 12, borderRadius: 10, background: '#fef2f2', color: '#991b1b' }}>{error}</div>}
     {loading ? <p>Loading advertising accounts…</p> : <div style={{ display: 'grid', gap: 18 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 18 }}>
-        <Card title="Advertiser">
-          {advertiser ? <><p><strong>{advertiser.legal_name}</strong></p><p>Status: <Status value={advertiser.status} /></p></> : <><p>No advertiser account yet.</p><button onClick={registerAdvertiser}>Create advertiser account</button></>}
+        <Card title="Advertiser profile">
+          {advertiser ? <><p><strong>{advertiser.legal_name}</strong></p><p>Status: <Status value={advertiser.status} /></p></> : <><p>Create an advertiser profile linked to your current Shopnoltd login. No second login is needed.</p><form onSubmit={e => { e.preventDefault(); registerAdvertiser() }} style={{ display: 'grid', gap: 10 }}><label>Business or advertiser name<input value={advertiserName} onChange={e => setAdvertiserName(e.target.value)} minLength="2" maxLength="200" required /></label><button type="submit">Apply as advertiser</button></form></>}
         </Card>
-        <Card title="Publisher">
-          {publisher ? <><p><strong>{publisher.display_name}</strong></p><p>Status: <Status value={publisher.status} /></p><p>Revenue share: {publisher.revenue_share_bps / 100}%</p></> : <><p>No publisher account yet.</p><button onClick={registerPublisher}>Create publisher account</button></>}
+        <Card title="Publisher profile">
+          {publisher ? <><p><strong>{publisher.display_name}</strong></p><p>Status: <Status value={publisher.status} /></p><p>Revenue share: {publisher.revenue_share_bps / 100}%</p></> : <><p>Create a publisher profile linked to your current Shopnoltd login. No second login is needed.</p><form onSubmit={e => { e.preventDefault(); registerPublisher() }} style={{ display: 'grid', gap: 10 }}><label>Publisher or website owner name<input value={publisherName} onChange={e => setPublisherName(e.target.value)} minLength="2" maxLength="200" required /></label><button type="submit">Apply as publisher</button></form></>}
         </Card>
       </div>
 
