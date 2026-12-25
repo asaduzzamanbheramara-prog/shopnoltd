@@ -55,8 +55,14 @@ export default function TrafficCampaigns() {
       setCampaigns(await request('/traffic-campaigns'))
       if (admin) setAdminCampaigns(await request('/traffic-campaigns/admin'))
     } catch (e) {
-      if ((e.message || '').includes('Advertiser account not found')) setAdvertiser(null)
-      else setError(e.message || 'Could not load campaign workspace')
+      if ((e.message || '').includes('Advertiser account not found')) {
+        setAdvertiser(null)
+        setCampaigns([])
+        if (admin) {
+          try { setAdminCampaigns(await request('/traffic-campaigns/admin')) }
+          catch (adminError) { setError(adminError.message || 'Could not load platform review queue') }
+        }
+      } else setError(e.message || 'Could not load campaign workspace')
     } finally { setLoading(false) }
   }
   useEffect(() => { refresh() }, [])
