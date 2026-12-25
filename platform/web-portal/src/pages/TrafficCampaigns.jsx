@@ -169,7 +169,7 @@ export default function TrafficCampaigns() {
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
     {loading ? <p>Loading your campaign workspace…</p> : !advertiser ? <section style={card}>
-      <h2>Advertiser account</h2><p>Create an advertiser profile to request website promotion. Approval is required before campaign submission.</p>
+      <h2>Advertiser profile (same Shopnoltd login)</h2><p>You do not need to create another Shopnoltd login. This creates an advertiser profile linked to your current signed-in account. Your existing account, email and password stay the same. Approval is required before campaign submission.</p>
       <form onSubmit={register} style={{ display: 'grid', gridTemplateColumns: 'minmax(220px,1fr) auto', gap: 12, alignItems: 'end' }}>
         <label>Business or advertiser name<input style={field} required minLength={2} maxLength={200} value={advertiserName} onChange={e => setAdvertiserName(e.target.value)} placeholder="Your business or organization" /></label>
         <button style={button} disabled={busy}>{busy ? 'Submitting…' : 'Apply as advertiser'}</button>
