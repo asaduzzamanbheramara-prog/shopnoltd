@@ -31,6 +31,33 @@ jobs:
           df -h /
           echo "---- Largest process RSS (name only) ----"
           ps -eo comm,rss --sort=-rss | sed -n '1,16p'
+          echo "---- Top processes by CPU (no command arguments/secrets) ----"
+          ps -eo pid,ppid,comm,pcpu,pmem,rss --sort=-pcpu | sed -n '1,21p'
+          echo "---- Top processes by RSS (no command arguments/secrets) ----"
+          ps -eo pid,ppid,comm,pcpu,pmem,rss --sort=-rss | sed -n '1,21p'
+          echo "---- Linux memory pressure and swap ----"
+          for file in /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io; do
+            if [ -r "$file" ]; then echo "### $file"; cat "$file"; fi
+          done
+          swapon --show || true
+          echo "---- WSL guest IP addresses and routes ----"
+          ip -4 -brief address || true
+          ip route || true
+          echo "---- K3s API and ingress NodePort listeners ----"
+          ss -lntp 2>/dev/null | grep -E ':(6443|30849|31098)( |$)' || true
+          echo "---- K3s runtime containers and resource usage (read-only) ----"
+          if command -v crictl >/dev/null 2>&1; then
+            timeout 15s crictl ps -a || true
+            timeout 15s crictl stats --no-stream || true
+          elif [ -x /usr/local/bin/k3s ]; then
+            timeout 15s /usr/local/bin/k3s crictl ps -a || true
+            timeout 15s /usr/local/bin/k3s crictl stats --no-stream || true
+          fi
+          echo "---- Recent K3s warning/error logs (secrets redacted) ----"
+          if command -v journalctl >/dev/null 2>&1; then
+            timeout 10s journalctl -u k3s --since "15 minutes ago" -p warning --no-pager -n 80 2>/dev/null \
+              | sed -E 's/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' || true
+          fi
           echo "---- K3s service states ----"
           for service in k3s k3s-agent; do
             if command -v systemctl >/dev/null 2>&1; then
