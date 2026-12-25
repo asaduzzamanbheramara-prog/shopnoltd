@@ -27,6 +27,7 @@ CLOUD_DOWNSTREAM_URLS = (
 # targets from a cloud API process.
 APPROVED_CLOUD_BRIDGE_HOSTS = frozenset({
     "ads.shopnoltd.dpdns.org",
+    "analytics-service.shopnoltd.dpdns.org",
     "billing.shopnoltd.dpdns.org",
     "domain.shopnoltd.dpdns.org",
     "exchange.shopnoltd.dpdns.org",
