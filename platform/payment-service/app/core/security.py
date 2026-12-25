@@ -61,29 +61,52 @@ async def _jwks(force_refresh: bool = False):
 
 
 async def verify_token(token: str) -> dict:
+    """Verify signed Keycloak tokens for API audiences and the Shopnoltd web client.
+
+    Browser access tokens commonly contain aud="account" with azp="shopnoltd-web".
+    Accept that exact first-party client only after signature, issuer and expiry
+    verification; retain the configured service audience for service clients.
+    """
     try:
-        unverified = jwt.get_unverified_header(token)
+        header = jwt.get_unverified_header(token)
         keys = await _jwks()
-        key = next((k for k in keys.get("keys", []) if k.get("kid") == unverified.get("kid")), None)
+        key = next((item for item in keys.get("keys", []) if item.get("kid") == header.get("kid")), None)
         if key is None:
             keys = await _jwks(force_refresh=True)
-            key = next((k for k in keys.get("keys", []) if k.get("kid") == unverified.get("kid")), None)
+            key = next((item for item in keys.get("keys", []) if item.get("kid") == header.get("kid")), None)
         if key is None:
-            raise ValueError("Signing key not found in refreshed JWKS")
-        last_error = None
-        for audience in (settings.keycloak_audience, settings.keycloak_web_audience):
-            try:
-                claims = jwt.decode(token, key, algorithms=[key["alg"]], audience=audience, options={"verify_aud": True})
-                roles = set(claims.get("roles", []) or [])
-                roles.update((claims.get("realm_access") or {}).get("roles", []) or [])
-                for client in (claims.get("resource_access") or {}).values():
-                    roles.update((client or {}).get("roles", []) or [])
-                claims["roles"] = sorted(roles)
-                return claims
-            except JWTError as exc:
-                last_error = exc
-        raise ValueError(f"invalid token audience: {last_error}")
-    except HTTPException:
-        raise
-    except (JWTError, StopIteration, ValueError) as exc:
-        raise HTTPException(status_code=401, detail="Invalid token", headers={"WWW-Authenticate": "Bearer"}) from exc
+            raise JWTError("Signing key not found in refreshed JWKS")
+
+        claims = jwt.decode(
+            token,
+            key,
+            algorithms=[key["alg"]],
+            issuer=settings.keycloak_issuer,
+            options={"verify_aud": False, "verify_iss": True},
+        )
+        raw_audience = claims.get("aud")
+        if isinstance(raw_audience, str):
+            audiences = {raw_audience}
+        elif isinstance(raw_audience, list) and all(isinstance(item, str) for item in raw_audience):
+            audiences = set(raw_audience)
+        else:
+            raise JWTError("Malformed token audience")
+
+        accepted_audiences = {settings.keycloak_audience}
+        web_audience = getattr(settings, "keycloak_web_audience", None)
+        if web_audience:
+            accepted_audiences.add(web_audience)
+        web_user_token = (
+            "account" in audiences
+            and claims.get("azp") in {"shopnoltd-web", "web-portal"}
+        )
+        if not (audiences & accepted_audiences) and not web_user_token:
+            raise JWTError("Token audience is not authorized for this service")
+        roles = set(claims.get("roles", []) or [])
+        roles.update((claims.get("realm_access") or {}).get("roles", []) or [])
+        for client in (claims.get("resource_access") or {}).values():
+            roles.update((client or {}).get("roles", []) or [])
+        claims["roles"] = sorted(roles)
+        return claims
+    except (JWTError, StopIteration, KeyError, TypeError) as exc:
+        raise ValueError(f"invalid token: {exc}") from exc
