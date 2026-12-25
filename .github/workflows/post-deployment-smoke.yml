@@ -253,10 +253,6 @@ jobs:
           - name: android-cloud
             url: https://android.shopnoltd.dpdns.org
             mode: web
-          # The legacy social/chat alias is retired and scaled to zero; it is intentionally excluded from active production smoke checks.
-          - name: vpn
-            url: https://vpn.shopnoltd.dpdns.org/healthz
-            mode: health
     steps:
       - name: Wait for Argo CD reconciliation window
         shell: bash
