@@ -1,0 +1,137 @@
+import React, { useEffect, useState } from 'react'
+import { tryRefresh } from '../lib/tokenRefresh'
+
+const API = 'https://shopnoltd.onrender.com/api/v1/ads'
+const CHANNELS = [
+  ['publisher_network', 'Verified publisher websites'],
+  ['search_ads', 'Search advertising'],
+  ['social_ads', 'Social advertising'],
+  ['creator_partnerships', 'Creator partnerships'],
+  ['newsletter', 'Permission-based newsletters'],
+]
+const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20 }
+const field = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 8, font: 'inherit', marginTop: 5 }
+const button = { padding: '10px 15px', border: 0, borderRadius: 8, background: '#0369a1', color: '#fff', fontWeight: 700, cursor: 'pointer' }
+
+async function request(path, options = {}) {
+  const send = accessToken => fetch(API + path, {
+    ...options,
+    headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}) },
+  })
+  let response = await send(localStorage.getItem('shopno_token') || '')
+  if (response.status === 401) {
+    const refreshed = await tryRefresh()
+    if (refreshed) response = await send(refreshed)
+  }
+  const raw = await response.text()
+  let body = {}
+  try { body = raw ? JSON.parse(raw) : {} } catch { body = { detail: raw } }
+  if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Request failed (' + response.status + ')')
+  return body
+}
+
+function money(minor, currency) {
+  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(minor) / 100) }
+  catch { return (Number(minor) / 100).toFixed(2) + ' ' + currency }
+}
+
+export default function TrafficCampaigns() {
+  const [advertiser, setAdvertiser] = useState(null)
+  const [campaigns, setCampaigns] = useState([])
+  const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD' })
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  async function refresh() {
+    setLoading(true); setError('')
+    try {
+      const a = await request('/advertisers/me')
+      setAdvertiser(a)
+      setCampaigns(await request('/traffic-campaigns'))
+    } catch (e) {
+      if ((e.message || '').includes('Advertiser account not found')) setAdvertiser(null)
+      else setError(e.message || 'Could not load campaign workspace')
+    } finally { setLoading(false) }
+  }
+  useEffect(() => { refresh() }, [])
+
+  async function register() {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const name = window.prompt('Business or advertiser name')
+      if (!name?.trim()) return
+      const a = await request('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: name.trim() }) })
+      setAdvertiser(a)
+      setMessage('Advertiser application submitted. A platform administrator must approve it before campaign requests can be submitted.')
+    } catch (e) { setError(e.message || 'Could not submit advertiser application') }
+    finally { setBusy(false) }
+  }
+
+  function toggleChannel(value) {
+    setForm(current => ({ ...current, requested_channels: current.requested_channels.includes(value)
+      ? current.requested_channels.filter(x => x !== value) : [...current.requested_channels, value] }))
+  }
+
+  async function submit(e) {
+    e.preventDefault(); setBusy(true); setError(''); setMessage('')
+    try {
+      const amount = Number(form.budget)
+      if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is 10 currency units.')
+      if (!form.requested_channels.length) throw new Error('Choose at least one promotion channel.')
+      const result = await request('/traffic-campaigns', { method: 'POST', body: JSON.stringify({
+        name: form.name.trim(), destination_url: form.destination_url.trim(), description: form.description.trim(),
+        objective: form.objective, requested_channels: form.requested_channels,
+        target_countries: form.target_countries.split(',').map(x => x.trim().toUpperCase()).filter(Boolean),
+        budget_minor: Math.round(amount * 100), currency: form.currency,
+      }) })
+      setMessage(result.notice || 'Campaign request submitted for review.')
+      setForm(current => ({ ...current, name: '', destination_url: '', description: '' }))
+      await refresh()
+    } catch (e) { setError(e.message || 'Could not submit campaign') }
+    finally { setBusy(false) }
+  }
+
+  return <main style={{ maxWidth: 1120, margin: '0 auto', padding: '32px 18px 72px', background: '#f8fafc', minHeight: '80vh', color: '#0f172a' }}>
+    <header style={{ marginBottom: 22 }}>
+      <div style={{ color: '#0369a1', fontWeight: 800, fontSize: 13, letterSpacing: '.08em', textTransform: 'uppercase' }}>Shopnoltd Growth Marketplace</div>
+      <h1 style={{ margin: '8px 0', fontSize: 'clamp(28px,4vw,40px)' }}>Website traffic & promotion</h1>
+      <p style={{ color: '#475569', lineHeight: 1.7, maxWidth: 850 }}>Submit a website promotion brief, choose eligible marketing channels and target countries, and track its review status. Campaigns are manually reviewed before any supplier matching or delivery is considered.</p>
+    </header>
+    <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
+      <strong>Transparent delivery policy</strong>
+      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Paid traffic delivery, wallet charging and visit reporting remain disabled until verified publishers, channel contracts, consent, fraud controls and event accounting are operational. No bots, forced clicks, hidden frames or fabricated engagement.</p>
+    </section>
+    {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
+    {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
+    {loading ? <p>Loading your campaign workspace…</p> : !advertiser ? <section style={card}>
+      <h2>Advertiser account</h2><p>Create an advertiser profile to request website promotion. Approval is required before campaign submission.</p>
+      <button style={button} disabled={busy} onClick={register}>Apply as advertiser</button>
+    </section> : <>
+      <section style={{ ...card, marginBottom: 18 }}>
+        <h2 style={{ marginTop: 0 }}>Advertiser status: <span style={{ textTransform: 'capitalize' }}>{advertiser.status}</span></h2>
+        {advertiser.status !== 'approved' ? <p>Your advertiser profile is awaiting platform review. Campaign submission unlocks after approval.</p> : <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 14 }}>
+          <label>Campaign name<input style={field} required minLength={2} maxLength={160} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
+          <label>Destination website (HTTPS)<input style={field} type="url" required placeholder="https://example.com/landing-page" value={form.destination_url} onChange={e => setForm({ ...form, destination_url: e.target.value })} /></label>
+          <label>Objective<select style={field} value={form.objective} onChange={e => setForm({ ...form, objective: e.target.value })}><option value="website_visits">Website visits</option><option value="lead_generation">Lead generation</option><option value="product_awareness">Product awareness</option></select></label>
+          <label>Requested budget<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
+          <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>{['USD','BDT','EUR','GBP','CAD','AUD','INR','AED','SAR'].map(x => <option key={x}>{x}</option>)}</select></label>
+          <label>Target countries (ISO codes, comma-separated)<input style={field} value={form.target_countries} onChange={e => setForm({ ...form, target_countries: e.target.value })} placeholder="US, GB, BD" /></label>
+          <fieldset style={{ gridColumn: '1 / -1', border: '1px solid #cbd5e1', borderRadius: 10, padding: 14 }}>
+            <legend>Preferred promotion channels</legend>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
+              {CHANNELS.map(([value, label]) => <label key={value} style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={form.requested_channels.includes(value)} onChange={() => toggleChannel(value)} />{label}</label>)}
+            </div>
+          </fieldset>
+          <label style={{ gridColumn: '1 / -1' }}>Campaign brief<textarea style={{ ...field, minHeight: 100 }} maxLength={2000} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Describe your audience, offer and campaign requirements." /></label>
+          <div style={{ gridColumn: '1 / -1' }}><button style={button} disabled={busy}>{busy ? 'Submitting…' : 'Submit promotion brief'}</button></div>
+        </form>}
+      </section>
+      <section style={card}>
+        <h2 style={{ marginTop: 0 }}>Your promotion requests</h2>
+        {campaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Destination</th></tr></thead><tbody>{campaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}</td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}>{c.status.replaceAll('_',' ')}</td><td style={{ padding: 9 }}><a href={c.destination_url} target="_blank" rel="noreferrer">Open site</a></td></tr>)}</tbody></table></div> : <p>No promotion requests yet.</p>}
+      </section>
+    </>}
+  </main>
+}
