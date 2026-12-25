@@ -1,18 +1,8 @@
 name: Deploy Social Service Only
 
+
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/deploy-social-service-only.yml'
   workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: production-social-service-only
-  cancel-in-progress: false
 
 jobs:
   deploy-social-service:
