@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
 import { isPlatformAdmin } from '../lib/jwt'
 
-const API = 'https://shopnoltd.onrender.com/api/v1/ads'
+const API = 'https://api.shopnoltd.dpdns.org/v1/ads'
 const CHANNELS = [
   ['publisher_network', 'Verified publisher websites'],
   ['search_ads', 'Search advertising'],
