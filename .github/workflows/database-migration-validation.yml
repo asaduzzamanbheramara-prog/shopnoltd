@@ -98,3 +98,66 @@ jobs:
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/031-omnichannel-manual-leads.sql
           social_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d social -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
           test "$social_count" = "28"
+
+
+  validate-website-traffic-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Locate disposable PostgreSQL service container
+        id: postgres
+        run: |
+          container_id="$(docker ps --filter 'ancestor=postgres:16' --format '{{.ID}}' | head -n 1)"
+          test -n "$container_id"
+          echo "container_id=$container_id" >> "$GITHUB_OUTPUT"
+
+      - name: Apply ad-network foundation and traffic campaign migration
+        env:
+          PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
+        run: |
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/018-ad-network.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/019-ad-network-funding.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/032-website-traffic-campaigns.sql
+
+      - name: Verify traffic campaign schema and constraints
+        env:
+          PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
+        run: |
+          columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='website_traffic_campaigns' AND column_name IN ('id','advertiser_id','owner_user_id','name','destination_url','description','objective','requested_channels','target_countries','budget_minor','currency','status','admin_note','reviewed_by','reviewed_at','created_at','updated_at')")"
+          test "$columns" = "17"
+
+          owner_index="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname='idx_website_traffic_campaigns_owner'")"
+          test "$owner_index" = "1"
+
+          status_index="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname='idx_website_traffic_campaigns_status'")"
+          test "$status_index" = "1"
+
+          fk_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.website_traffic_campaigns'::regclass AND contype='f'")"
+          test "$fk_count" = "1"
+
+          check_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.website_traffic_campaigns'::regclass AND contype='c'")"
+          test "$check_count" = "4"
+
+      - name: Re-run traffic campaign migration to prove idempotency
+        env:
+          PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
+        run: |
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/032-website-traffic-campaigns.sql
+          columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='website_traffic_campaigns')"
+          test "$columns" = "17"
