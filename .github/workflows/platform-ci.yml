@@ -6,10 +6,12 @@ on:
       - main
       - "feat/**"
       - "fix/**"
+      - "infra/unified-api-render-blueprint-20261219"
   pull_request:
     branches:
       - main
       - "ops/cloud-ai-platform-endpoint-20261219"
+      - "infra/unified-api-render-blueprint-20261219"
   workflow_dispatch:
 
 permissions:
@@ -536,3 +538,13 @@ jobs:
         run: python -m pip install fastapi httpx python-jose[cryptography] cryptography pydantic-settings pytest
       - name: Run AI platform realm-role regression tests
         run: python -m pytest -q tests/test_admin_authorization.py
+  referral-legacy-schema-compatibility:
+    name: Validate legacy referral schema compatibility migration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Assert legacy referral constraint compatibility is present
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'ALTER TABLE referrals ALTER COLUMN referred_user_id DROP NOT NULL' platform/api-service/app/main.py
