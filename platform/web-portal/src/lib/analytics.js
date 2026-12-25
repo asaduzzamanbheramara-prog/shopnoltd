@@ -1,5 +1,11 @@
 const VISITOR_KEY = 'shopno_visitor_id_v1'
 
+// Analytics collection belongs to the unified API, not the static-site origin.
+// A relative URL is rewritten to index.html by the static host and returns 405.
+const API_ENV = import.meta.env || {}
+const API_ORIGIN = String(API_ENV.VITE_API_URL || API_ENV.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+const ANALYTICS_COLLECT_URL = `${API_ORIGIN}/api/v1/analytics/collect`
+
 function visitorId() {
   try {
     let id = localStorage.getItem(VISITOR_KEY)
@@ -177,9 +183,9 @@ export function trackPageView(path = window.location.pathname) {
   const payload = JSON.stringify({ name: 'page_view', properties, source: 'web-portal' })
   try {
     if (navigator.sendBeacon) {
-      navigator.sendBeacon('/api/v1/analytics/collect', new Blob([payload], { type: 'application/json' }))
+      navigator.sendBeacon(ANALYTICS_COLLECT_URL || '/api/v1/analytics/collect', new Blob([payload], { type: 'application/json' }))
       return
     }
   } catch {}
-  fetch('/api/v1/analytics/collect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true }).catch(() => {})
+  fetch(ANALYTICS_COLLECT_URL || '/api/v1/analytics/collect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true }).catch(() => {})
 }
