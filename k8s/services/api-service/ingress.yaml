@@ -17,6 +17,15 @@ spec:
     - host: api.shopnoltd.dpdns.org
       http:
         paths:
+          # Route ad-network APIs directly to the dedicated ad-service.
+          # This longer prefix takes precedence over the general API path.
+          - path: /v1/ads
+            pathType: Prefix
+            backend:
+              service:
+                name: ad-service
+                port:
+                  number: 8080
           - path: /
             pathType: Prefix
             backend:
