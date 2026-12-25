@@ -28,6 +28,7 @@ configMapGenerator:
   - 029-external-advertising-policy-permissions.sql
   - 030-payment-transaction-status-width.sql
   - 031-omnichannel-manual-leads.sql
+  - 032-website-traffic-campaigns.sql
   options:
     disableNameSuffixHash: true
 

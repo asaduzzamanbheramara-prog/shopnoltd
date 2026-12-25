@@ -3,10 +3,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .api import router as ads_router
+from .traffic import router as traffic_router
 from .db import get_db
 
-app = FastAPI(title="Shopnoltd Ad Service", version="0.3.0")
+app = FastAPI(title="Shopnoltd Ad Service", version="0.4.0")
 app.include_router(ads_router)
+app.include_router(traffic_router)
 
 
 @app.get("/healthz", include_in_schema=False)
