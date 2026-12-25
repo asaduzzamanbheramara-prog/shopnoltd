@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: analytics-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/analytics-service:0c5fd93eb5f90125f682c7ed6e80b6dc4a12b94d
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/analytics-service:2398764ad3e7040319d8293373d6a2c8ae7f71ff
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
