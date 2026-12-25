@@ -46,6 +46,14 @@ data:
           httpHostHeader: shopnoltd-keycloak-cloud.onrender.com
           originServerName: shopnoltd-keycloak-cloud.onrender.com
           noTLSVerify: false
+      # Serve the payment SPA from the verified Render static portal origin,
+      # avoiding dependency on the PC-1 Kubernetes web-portal upstream.
+      - hostname: payment.shopnoltd.dpdns.org
+        service: https://shopnoltd-web-portal.onrender.com
+        originRequest:
+          httpHostHeader: shopnoltd-web-portal.onrender.com
+          originServerName: shopnoltd-web-portal.onrender.com
+          noTLSVerify: false
       - hostname: billing.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: chat.shopnoltd.dpdns.org
