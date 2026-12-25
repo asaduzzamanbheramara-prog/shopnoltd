@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -752,7 +752,7 @@ async def submit_session(session_id: str, s: AsyncSession = Depends(db), u=Depen
 
 
 @router.post("/submissions/{submission_id}/approve")
-async def approve_submission(submission_id: str, creds: HTTPAuthorizationCredentials = Depends(bearer), s: AsyncSession = Depends(db), u=Depends(user)):
+async def approve_submission(submission_id: str, request: Request, creds: HTTPAuthorizationCredentials = Depends(bearer), s: AsyncSession = Depends(db), u=Depends(user)):
     sub = await s.get(WorkSubmission, submission_id)
     w = await s.get(Work, sub.work_id) if sub else None
     if not sub or not w:
@@ -772,7 +772,8 @@ async def approve_submission(submission_id: str, creds: HTTPAuthorizationCredent
         if share < 100:
             if currency.upper() != w.currency.upper():
                 raise HTTPException(409, "verified reward currency does not match the funded task currency")
-            await reserve_work_budget(w)
+            outbound_http = request.app.state.outbound_http
+            await reserve_work_budget(w, http_client=outbound_http)
             platform_user_id = await resolve_referrer_recipient(s, "admin_office", w.tenant_id)
             await preflight_referral_reward(
                 s, referred_id=sub.worker_id, submission_id=sub.id, base_amount=gross_amount,
@@ -780,7 +781,9 @@ async def approve_submission(submission_id: str, creds: HTTPAuthorizationCredent
             )
 
             async def escrow_payout(recipient_id, payout_amount, scope, note):
-                return await payout_work_escrow(w, recipient_id, payout_amount, scope, note)
+                return await payout_work_escrow(
+                    w, recipient_id, payout_amount, scope, note, http_client=outbound_http
+                )
 
             await escrow_payout(sub.worker_id, amount, f"verified-worker:{sub.id}", f"work:{sub.id}:verified-time")
             referral_reward = await settle_referral_reward_from_work_escrow(
@@ -801,11 +804,10 @@ async def approve_submission(submission_id: str, creds: HTTPAuthorizationCredent
                 "note": f"work:{sub.id}:verified-time", "idempotency_key": key,
             }
             try:
-                async with httpx.AsyncClient(timeout=15) as client:
-                    r = await client.post(
-                        f"{PAYMENTS}/api/v1/transfers",
-                        headers={"Authorization": f"Bearer {creds.credentials}"}, json=payload,
-                    )
+                r = await request.app.state.outbound_http.post(
+                    f"{PAYMENTS}/api/v1/transfers",
+                    headers={"Authorization": f"Bearer {creds.credentials}"}, json=payload, timeout=15,
+                )
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
                 raise HTTPException(503, "Payment service unavailable; submission remains pending") from exc
             if r.status_code >= 400:
@@ -814,6 +816,7 @@ async def approve_submission(submission_id: str, creds: HTTPAuthorizationCredent
                 s, referred_id=sub.worker_id, work_id=w.id, submission_id=sub.id,
                 base_amount=gross_amount, currency=currency, tenant_id=w.tenant_id,
                 token=creds.credentials, payer_id=u["sub"],
+                http_client=request.app.state.outbound_http,
             )
         sub.review_note = f"Verified reward settled: {amount} {currency}"
     else:

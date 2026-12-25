@@ -629,7 +629,7 @@ async def mark_affiliate_provider_paid(txn: str, request: Request, claims=Depend
 
 
 @router.post("/admin/conversions/{txn}/settle")
-async def settle_affiliate_conversion(txn: str, claims=Depends(current_user), session: AsyncSession = Depends(db)):
+async def settle_affiliate_conversion(txn: str, request: Request, claims=Depends(current_user), session: AsyncSession = Depends(db)):
     _require_admin(claims)
     conversion = await session.get(AffiliateConversion, txn)
     if not conversion:
@@ -656,14 +656,18 @@ async def settle_affiliate_conversion(txn: str, claims=Depends(current_user), se
         "idempotency_key": "affiliate:" + txn + ":user-reward",
         "reference": ("Affiliate reward " + txn)[:128],
     }
+    # Reuse the lifespan-owned bounded HTTPX pool. Creating a client per
+    # settlement repeatedly allocates TLS connections and sockets under load.
+    client = getattr(request.app.state, "outbound_http", None)
+    if client is None:
+        raise HTTPException(503, "Shared payment-service connection pool is unavailable; retry is safe")
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.post(
-                f"{PAYMENT_URL}/api/v1/internal/affiliate/wallet-credit",
-                json=payload, headers={"X-Internal-Api-Key": internal_key},
-            )
-            response.raise_for_status()
-            result = response.json()
+        response = await client.post(
+            f"{PAYMENT_URL}/api/v1/internal/affiliate/wallet-credit",
+            json=payload, headers={"X-Internal-Api-Key": internal_key},
+        )
+        response.raise_for_status()
+        result = response.json()
     except httpx.HTTPStatusError as exc:
         raise HTTPException(502, "Payment service rejected affiliate settlement; no success was recorded") from exc
     except httpx.HTTPError as exc:

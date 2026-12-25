@@ -294,7 +294,7 @@ def test_verified_work_approval_runs_referral_transfer_after_worker_reward():
     import inspect
     from app.api.v3_work import approve_submission
     source = inspect.getsource(approve_submission)
-    worker_transfer = source.index("await client.post(")
+    worker_transfer = source.index("await request.app.state.outbound_http.post(")
     referral_transfer = source.index("await settle_referral_reward(")
     approval = source.index('sub.status = "approved"')
     assert worker_transfer < referral_transfer < approval

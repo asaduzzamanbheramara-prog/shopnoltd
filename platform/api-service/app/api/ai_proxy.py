@@ -9,9 +9,11 @@ import os
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from starlette.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.http_client import get_outbound_http_client
 
 router = APIRouter()
 bearer = HTTPBearer()
@@ -38,16 +40,61 @@ async def raw_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> st
 async def proxy(request: Request, upstream_path: str, token: str):
     if not AI or not AI.startswith(("http://", "https://")):
         raise HTTPException(503, "AI platform URL is not configured for this cloud runtime")
-    headers = {"Accept": request.headers.get("accept", "application/json"), "Authorization": f"Bearer {token}"}
+    headers = {
+        "Accept": request.headers.get("accept", "application/json"),
+        "Authorization": f"Bearer {token}",
+    }
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
-    try:
-        async with httpx.AsyncClient(timeout=120) as client:
-            upstream = await client.request(request.method, f"{AI}{upstream_path}", headers=headers, params=dict(request.query_params), content=await request.body())
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
-        raise HTTPException(503, "AI service unavailable") from exc
-    return Response(content=upstream.content, status_code=upstream.status_code, media_type=upstream.headers.get("content-type", "application/json").split(";", 1)[0])
 
+    client = get_outbound_http_client(request)
+    body = await request.body()
+    url = f"{AI}{upstream_path}"
+    try:
+        if upstream_path == "/api/v1/inference/stream":
+            outbound = client.build_request(
+                request.method,
+                url,
+                headers=headers,
+                params=request.query_params,
+                content=body,
+                timeout=httpx.Timeout(120.0, connect=10.0),
+            )
+            upstream = await client.send(outbound, stream=True)
+
+            async def stream_upstream():
+                try:
+                    async for chunk in upstream.aiter_raw():
+                        yield chunk
+                finally:
+                    await upstream.aclose()
+
+            passthrough_headers = {
+                name: upstream.headers[name]
+                for name in ("content-type", "content-length", "content-encoding", "cache-control", "x-request-id")
+                if name in upstream.headers
+            }
+            return StreamingResponse(
+                stream_upstream(),
+                status_code=upstream.status_code,
+                headers=passthrough_headers,
+            )
+
+        upstream = await client.request(
+            request.method,
+            url,
+            headers=headers,
+            params=request.query_params,
+            content=body,
+            timeout=httpx.Timeout(120.0, connect=10.0),
+        )
+    except httpx.RequestError as exc:
+        raise HTTPException(503, "AI service unavailable") from exc
+    return Response(
+        content=upstream.content,
+        status_code=upstream.status_code,
+        media_type=upstream.headers.get("content-type", "application/json").split(";", 1)[0],
+    )
 
 @router.api_route("/ai/inference", methods=["POST"])
 async def inference(request: Request, token: str = Depends(raw_token)):
