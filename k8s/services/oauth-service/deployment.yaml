@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: oauth-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/oauth-service:12094c6baa064c8f2e5cc0f4ba91a49cace0b622
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/oauth-service:edffb99b680f5eb16ed57864f0d96801f52c4b95
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
