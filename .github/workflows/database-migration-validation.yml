@@ -159,5 +159,5 @@ jobs:
           PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
         run: |
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/032-website-traffic-campaigns.sql
-          columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='website_traffic_campaigns')"
+          columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='website_traffic_campaigns'")"
           test "$columns" = "17"
