@@ -41,6 +41,8 @@ export default function TrafficCampaigns() {
   const [advertiserName, setAdvertiserName] = useState('')
   const [campaigns, setCampaigns] = useState([])
   const [adminCampaigns, setAdminCampaigns] = useState([])
+  const [adminAdvertisers, setAdminAdvertisers] = useState([])
+  const [adminPublishers, setAdminPublishers] = useState([])
   const admin = isPlatformAdmin()
   const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' })
   const [loading, setLoading] = useState(true)
@@ -48,21 +50,42 @@ export default function TrafficCampaigns() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
+  async function refreshAdminQueues() {
+    if (!admin) return
+    const results = await Promise.allSettled([
+      request('/admin/advertisers'),
+      request('/admin/publishers'),
+      request('/traffic-campaigns/admin'),
+    ])
+    if (results[0].status === 'fulfilled') setAdminAdvertisers(results[0].value)
+    if (results[1].status === 'fulfilled') setAdminPublishers(results[1].value)
+    if (results[2].status === 'fulfilled') setAdminCampaigns(results[2].value)
+    const failed = results.find(x => x.status === 'rejected')
+    if (failed) setError(failed.reason?.message || 'One or more review queues could not be loaded')
+  }
+
+  async function approveAccount(kind, id) {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      await request('/admin/' + kind + '/' + id + '/approve', { method: 'POST' })
+      setMessage(kind === 'advertisers' ? 'Advertiser approved. Campaign intake is now available to this account.' : 'Publisher approved. Website inventory registration is now available.')
+      await refresh()
+    } catch (e) { setError(e.message || 'Could not approve account') }
+    finally { setBusy(false) }
+  }
+
   async function refresh() {
     setLoading(true); setError('')
     try {
       const a = await request('/advertisers/me')
       setAdvertiser(a)
       setCampaigns(await request('/traffic-campaigns'))
-      if (admin) setAdminCampaigns(await request('/traffic-campaigns/admin'))
+      if (admin) await refreshAdminQueues()
     } catch (e) {
       if ((e.message || '').includes('Advertiser account not found')) {
         setAdvertiser(null)
         setCampaigns([])
-        if (admin) {
-          try { setAdminCampaigns(await request('/traffic-campaigns/admin')) }
-          catch (adminError) { setError(adminError.message || 'Could not load platform review queue') }
-        }
+        if (admin) await refreshAdminQueues()
       } else setError(e.message || 'Could not load campaign workspace')
     } finally { setLoading(false) }
   }
@@ -169,6 +192,15 @@ export default function TrafficCampaigns() {
       <h2 style={{ marginTop: 0 }}>Platform review queue</h2>
       {adminCampaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign / owner</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Review</th></tr></thead><tbody>{adminCampaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}<div style={{ fontSize: 12, color: '#64748b' }}>{c.owner_user_id}</div></td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}>{c.status.replaceAll('_',' ')}</td><td style={{ padding: 9, display: 'flex', gap: 6, flexWrap: 'wrap' }}>{c.status === 'pending_review' && <><button style={button} disabled={busy} onClick={() => reviewCampaign(c.id,'approved_for_planning')}>Approve for planning</button><button style={{ ...button, background: '#991b1b' }} disabled={busy} onClick={() => reviewCampaign(c.id,'rejected')}>Reject</button></>}</td></tr>)}</tbody></table></div> : <p>No campaign requests awaiting review.</p>}
       <p style={{ color: '#64748b', fontSize: 13 }}>Approval is a policy review only. It does not authorize billing, paid serving or guaranteed traffic.</p>
+    </section>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Advertiser applications</h2>
+      {adminAdvertisers.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Business</th><th style={{ padding: 9 }}>Owner</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Action</th></tr></thead><tbody>{adminAdvertisers.map(x => <tr key={x.id}><td style={{ padding: 9 }}>{x.legal_name || 'Advertiser'}</td><td style={{ padding: 9 }}>{x.owner_user_id}</td><td style={{ padding: 9 }}>{x.status}</td><td style={{ padding: 9 }}>{x.status !== 'approved' && <button style={button} disabled={busy} onClick={() => approveAccount('advertisers', x.id)}>Approve</button>}</td></tr>)}</tbody></table></div> : <p>No advertiser applications.</p>}
+    </section>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Publisher applications</h2>
+      {adminPublishers.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Publisher</th><th style={{ padding: 9 }}>Owner</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Revenue share</th><th style={{ padding: 9 }}>Action</th></tr></thead><tbody>{adminPublishers.map(x => <tr key={x.id}><td style={{ padding: 9 }}>{x.display_name}</td><td style={{ padding: 9 }}>{x.owner_user_id}</td><td style={{ padding: 9 }}>{x.status}</td><td style={{ padding: 9 }}>{x.revenue_share_bps == null ? 'Pending' : (x.revenue_share_bps / 100) + '%'}</td><td style={{ padding: 9 }}>{x.status !== 'approved' && <button style={button} disabled={busy} onClick={() => approveAccount('publishers', x.id)}>Approve</button>}</td></tr>)}</tbody></table></div> : <p>No publisher applications.</p>}
+      <p style={{ color: '#64748b', fontSize: 13 }}>Account approval does not activate ad serving, traffic delivery, billing or payouts.</p>
     </section>}
   </main>
 }
