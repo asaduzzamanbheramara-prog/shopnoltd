@@ -216,6 +216,7 @@ function Nav() {
       </>}
       {loggedIn && <>
         <Link to="/dashboard" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Dashboard</Link>
+        <Link to="/traffic/dashboard" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Traffic Dashboard</Link>
         <Link to="/connections" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname.startsWith('/connections') ? 700 : 400 }}>Connections Hub</Link>
         <Link to="/platforms" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Platform Directory</Link>
         <Link to="/create-work" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Create Work</Link>
