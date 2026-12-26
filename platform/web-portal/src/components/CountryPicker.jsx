@@ -19,6 +19,7 @@ export default function CountryPicker({ value, onChange }) {
     <input aria-label="Search countries" placeholder="Search a country" value={query} onChange={e => setQuery(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (matches[0]) add(matches[0]) } }}
       style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', marginTop: 10, border: '1px solid #cbd5e1', borderRadius: 8, font: 'inherit' }} />
+    <select aria-label="All countries" value="" onChange={e => add(e.target.value)} style={{ width: '100%', padding: 10, marginTop: 8, borderRadius: 8, font: 'inherit' }}><option value="" disabled>Or choose from all countries</option>{[...CODES].sort((a, b) => names.of(a).localeCompare(names.of(b))).filter(c => !picked.includes(c)).map(c => <option key={c} value={c}>{names.of(c)}</option>)}</select>
     {matches.length > 0 && <div style={row}>{matches.map(c => <button key={c} type="button" style={chip(false)} onClick={() => add(c)}>+ {names.of(c)}</button>)}</div>}
     <div style={row}>{picked.length ? picked.map(c => <button key={c} type="button" style={chip(true)} aria-label={'Remove ' + c} onClick={() => onChange(picked.filter(x => x !== c).join(','))}>{CODES.includes(c) ? names.of(c) : c} ×</button>) : <span>All countries</span>}</div>
     <small style={{ color: '#64748b' }}>{picked.length}/30 selected</small>
