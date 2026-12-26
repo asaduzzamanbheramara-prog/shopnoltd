@@ -81,3 +81,13 @@ def test_shopnoltd_pay_rejects_non_shopnoltd_api_origin(monkeypatch):
     provider = ShopnoltdPayProvider()
     with pytest.raises(RuntimeError, match="Shopnoltd-owned subdomain"):
         provider._url("/api/verify-payment")
+
+
+def test_shopnoltd_pay_disables_malformed_port_configuration(monkeypatch):
+    monkeypatch.setattr(settings, "profess0rpay_api_url", "https://pay.shopnoltd.dpdns.org:not-a-port")
+    monkeypatch.setattr(settings, "profess0rpay_api_key", "test-api-key")
+    monkeypatch.setattr(settings, "profess0rpay_webhook_secret", "test-webhook-secret")
+    provider = ShopnoltdPayProvider()
+    assert provider.enabled is False
+    with pytest.raises(RuntimeError, match="Shopnoltd-owned subdomain"):
+        provider._url("/api/verify-payment")
