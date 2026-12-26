@@ -26,6 +26,7 @@ CLOUD_DOWNSTREAM_URLS = (
 # bridge. Keep this exact-host allowlist narrow; never permit arbitrary *.dpdns.org
 # targets from a cloud API process.
 APPROVED_CLOUD_BRIDGE_HOSTS = frozenset({
+    "ads-api.shopnoltd.dpdns.org",
     "ads.shopnoltd.dpdns.org",
     "analytics-service.shopnoltd.dpdns.org",
     "billing.shopnoltd.dpdns.org",
