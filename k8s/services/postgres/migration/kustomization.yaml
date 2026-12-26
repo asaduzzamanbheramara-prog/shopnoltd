@@ -31,6 +31,7 @@ configMapGenerator:
   - 031-omnichannel-manual-leads.sql
   - 032-website-traffic-campaigns.sql
   - 033-traffic-delivery.sql
+  - 034-traffic-targeting-currency.sql
   options:
     disableNameSuffixHash: true
 

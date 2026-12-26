@@ -89,7 +89,7 @@ export default function TrafficPublisher() {
       const result = await request('/publishers/sites/' + site.id + '/zones', { method: 'POST', body: JSON.stringify({ name: zone.name.trim(), width: Number(zone.width), height: Number(zone.height) }) })
       setCreatedZone(result)
       setSites(current => current.map(x => x.id === site.id ? { ...x, zones: [...(x.zones || []), result] } : x))
-      setMessage('Placement zone created. Paid ad serving remains disabled.')
+      setMessage('Placement zone created. Copy the publisher tag and add it only to a page where sponsored links are permitted.')
     })
   }
 
@@ -101,7 +101,7 @@ export default function TrafficPublisher() {
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Publisher workspace is OPEN</strong>
-      <p style={{ color: '#475569', marginBottom: 0, lineHeight: 1.6 }}>You can apply, register websites, verify domain ownership and create placement zones here. Live delivery, measured earnings and payouts will become available after supply verification, consent, invalid-traffic controls, event accounting and payout reconciliation pass testing. This workspace remains available during that rollout.</p>
+      <p style={{ color: '#475569', marginBottom: 0, lineHeight: 1.6 }}>You can apply, register websites, verify domain ownership and create placement zones here. After your site is verified, add the Shopnoltd tag to a suitable page to opt into approved, funded campaigns. Only unique verified outbound click-throughs are metered; impressions, conversions and page-load completion are not represented as visits.</p>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
@@ -125,7 +125,7 @@ export default function TrafficPublisher() {
       </section>
       {sites.length > 0 && <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Your registered inventory</h2>
-        <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Website</th><th style={{ padding: 9 }}>Ownership</th><th style={{ padding: 9 }}>Placements</th></tr></thead><tbody>{sites.map(item => <tr key={item.id}><td style={{ padding: 9 }}>{item.domain}</td><td style={{ padding: 9 }}>{item.verification_status}</td><td style={{ padding: 9 }}>{(item.zones || []).length ? item.zones.map(z => z.name + ' (' + z.width + '×' + z.height + ', ' + z.status + ')').join(', ') : 'No placements yet'}</td></tr>)}</tbody></table></div>
+        <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Website</th><th style={{ padding: 9 }}>Ownership</th><th style={{ padding: 9 }}>Placements and embed tags</th></tr></thead><tbody>{sites.map(item => <tr key={item.id}><td style={{ padding: 9 }}>{item.domain}</td><td style={{ padding: 9 }}>{item.verification_status}</td><td style={{ padding: 9 }}>{(item.zones || []).length ? item.zones.map(z => <div key={z.id} style={{ marginBottom: 10 }}><div>{z.name} ({z.width}x{z.height}, {z.status})</div><code style={{ display: 'block', maxWidth: 420, overflowWrap: 'anywhere', fontSize: 11 }}>{'<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + z.id + '.js"></script>'}</code><button type="button" style={{ ...button, padding: '6px 10px', minHeight: 30, marginTop: 4 }} onClick={() => navigator.clipboard?.writeText('<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + z.id + '.js"></script>')}>Copy tag</button></div>) : 'No placements yet'}</td></tr>)}</tbody></table></div>
       </section>}
       {site && <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Domain verification: {site.domain}</h2>
@@ -149,7 +149,9 @@ export default function TrafficPublisher() {
       {createdZone && <section style={card}>
         <h2 style={{ marginTop: 0 }}>Placement created</h2>
         <p>{createdZone.name} · {createdZone.width} × {createdZone.height}px · {createdZone.status}</p>
-        <p style={{ color: '#92400e' }}>The placement is registered but not serving ads. No script is issued while paid serving is disabled.</p>
+        <p style={{ color: '#475569' }}>Place this script in the page body exactly where you consent to display a clearly labelled sponsored link. It selects funded campaigns matching the visitor country with visits remaining.</p>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#0f172a', color: '#e2e8f0', borderRadius: 8, padding: 14 }}>{'<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + createdZone.id + '.js"></script>'}</pre>
+      <button style={button} onClick={() => navigator.clipboard?.writeText('<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + createdZone.id + '.js"></script>')}>Copy publisher tag</button>
       </section>}
     </>}
   </main>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { tryRefresh } from '../lib/tokenRefresh'
 import { isPlatformAdmin } from '../lib/jwt'
 import CountryPicker from '../components/CountryPicker'
@@ -42,7 +43,7 @@ async function request(path, options = {}) {
 
 const DRAFT = 'shopnoltd_traffic_draft'
 function withDraft(defaults) {
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem(DRAFT) || '{}'), currency: 'USD' } }
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem(DRAFT) || '{}') } }
   catch { return defaults }
 }
 
@@ -73,7 +74,7 @@ export default function TrafficCampaigns() {
   const [adminInventory, setAdminInventory] = useState([])
   const [candidateResults, setCandidateResults] = useState({})
   const admin = isPlatformAdmin()
-  const [form, setForm] = useState(() => withDraft({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' }))
+  const [form, setForm] = useState(() => withDraft({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US', budget: '25', requested_visits: '2500', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' }))
   useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify(form)) } catch {} }, [form])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -163,7 +164,10 @@ export default function TrafficCampaigns() {
     e.preventDefault(); setBusy(true); setError(''); setMessage('')
     try {
       const amount = Number(form.budget)
-      if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is $10.')
+      const visits = Number(form.requested_visits)
+      const budgetMinor = Math.round(amount * 100)
+      if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is 10 units of the selected currency.')
+      if (!Number.isSafeInteger(visits) || visits < 1 || visits > budgetMinor || budgetMinor % visits !== 0) throw new Error('Choose a whole-number visit target that divides the budget evenly.')
       if (!form.requested_channels.length) throw new Error('Choose at least one promotion channel.')
       const tagged = Boolean(form.utm_source.trim() && form.utm_medium.trim())
       let destination
@@ -177,7 +181,7 @@ export default function TrafficCampaigns() {
         name: form.name.trim(), destination_url: destination.toString(), description: form.description.trim(),
         objective: form.objective, requested_channels: form.requested_channels,
         target_countries: form.target_countries.split(',').map(x => x.trim().toUpperCase()).filter(Boolean),
-        budget_minor: Math.round(amount * 100), currency: form.currency,
+        budget_minor: budgetMinor, requested_visits: visits, currency: form.currency,
       }) })
       setMessage(result.notice || 'Campaign request submitted for review.')
       setForm(current => ({ ...current, name: '', destination_url: '', description: '' }))
@@ -194,7 +198,7 @@ export default function TrafficCampaigns() {
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Transparent delivery policy</strong>
-      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved USD publisher-website campaigns can be paid from your wallet on the traffic dashboard. Visits are counted as publishers send them. No bots, forced clicks, hidden frames or fabricated engagement.</p>
+      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved publisher-website campaigns can be paid from your matching-currency Shopnoltd wallet on the traffic dashboard. Visits are counted as publishers send them. No bots, forced clicks, hidden frames or fabricated engagement.</p>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
@@ -206,19 +210,20 @@ export default function TrafficCampaigns() {
       </form>
     </section> : <>
       <section style={{ ...card, marginBottom: 18 }}>
-        <h2 style={{ marginTop: 0 }}>Advertiser status: <span style={{ textTransform: 'capitalize' }}>{advertiser.status}</span></h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}><h2 style={{ marginTop: 0 }}>Advertiser status: <span style={{ textTransform: 'capitalize' }}>{advertiser.status}</span></h2><Link to="/wallet" style={{ color: '#0369a1', fontWeight: 750 }}>Add balance / open wallet</Link></div>
         {advertiser.status !== 'approved' ? <p>Your advertiser profile is awaiting platform review. Campaign submission unlocks after approval.</p> : <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 14 }}>
           <label>Campaign name<input style={field} required minLength={2} maxLength={160} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
           <label>Destination website (HTTPS)<input style={field} type="url" required placeholder="https://example.com/landing-page" value={form.destination_url} onChange={e => setForm({ ...form, destination_url: e.target.value })} /></label>
           <label>Objective<select style={field} value={form.objective} onChange={e => setForm({ ...form, objective: e.target.value })}><option value="website_visits">Website visits</option><option value="lead_generation">Lead generation</option><option value="product_awareness">Product awareness</option></select></label>
-          <div style={{ gridColumn: '1 / -1' }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-              {[['Starter', '10'], ['Growth', '25'], ['Pro', '50']].map(([name, price]) => <button key={name} type="button" aria-pressed={form.budget === price} onClick={() => setForm(current => ({ ...current, budget: price, currency: 'USD' }))} style={{ ...button, background: form.budget === price ? '#0369a1' : '#64748b' }}>{name}: {(Number(price) * 100).toLocaleString()} visits, ${price}</button>)}
-            </div>
-            <label>Budget (USD)<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
-            <small style={{ color: '#64748b' }}>Up to {Math.max(0, Math.round(Number(form.budget || 0) * 100)).toLocaleString()} visits at $0.01 each. Delivery time depends on publisher traffic.</small>
+          <div style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 14 }}>
+            {form.currency === 'USD' && <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {[['Starter', '10', '1000'], ['Growth', '25', '2500'], ['Pro', '50', '5000']].map(([name, price, visits]) => <button key={name} type="button" aria-pressed={form.budget === price && form.requested_visits === visits} onClick={() => setForm(current => ({ ...current, budget: price, requested_visits: visits }))} style={{ ...button, background: form.budget === price && form.requested_visits === visits ? '#0369a1' : '#64748b' }}>{name}: {visits} visits - USD {price}</button>)}
+            </div>}
+            <label>Budget ({form.currency})<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
+            <label>Target qualified visits<input style={field} type="number" min="1" step="1" required value={form.requested_visits} onChange={e => setForm({ ...form, requested_visits: e.target.value })} /></label>
+            <small style={{ gridColumn: '1 / -1', color: '#64748b' }}>Set a budget and target for the selected currency. No automatic FX conversion is applied.</small>
           </div>
-          <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}><option>USD</option></select></label>
+          <label>Currency<select style={field} value={form.currency} onChange={e => setForm(current => ({ ...current, currency: e.target.value, budget: '', requested_visits: '' }))}>{['USD','BDT','EUR','GBP','CAD','AUD','INR','SGD','HKD','NZD','CHF'].map(c => <option key={c}>{c}</option>)}</select></label>
           <CountryPicker value={form.target_countries} onChange={v => setForm(current => ({ ...current, target_countries: v }))} />
           <details style={{ gridColumn: '1 / -1' }}><summary style={{ cursor: 'pointer' }}>Advanced: tracking tags (UTM)</summary>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 14, marginTop: 10 }}>
@@ -232,13 +237,14 @@ export default function TrafficCampaigns() {
               {CHANNELS.map(([value, label]) => <label key={value} style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={form.requested_channels.includes(value)} onChange={() => toggleChannel(value)} />{label}</label>)}
             </div>
           </fieldset>
+          <small style={{ gridColumn: '1 / -1', color: '#64748b' }}>Self-serve wallet payment and live metering currently support verified publisher websites only. Other selected channels are proposal preferences and are not automatically delivered.</small>
           <label style={{ gridColumn: '1 / -1' }}>Campaign brief<textarea style={{ ...field, minHeight: 100 }} maxLength={2000} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Describe your audience, offer and campaign requirements." /></label>
           <div style={{ gridColumn: '1 / -1' }}><button style={button} disabled={busy}>{busy ? 'Submitting…' : 'Submit promotion brief'}</button></div>
         </form>}
       </section>
       <section style={card}>
         <h2 style={{ marginTop: 0 }}>Your promotion requests</h2>
-        {campaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Destination</th></tr></thead><tbody>{campaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}</td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}><Progress status={c.status} /></td><td style={{ padding: 9 }}><a href={c.destination_url} target="_blank" rel="noreferrer">Open site</a></td></tr>)}</tbody></table></div> : <p>No promotion requests yet.</p>}
+        {campaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign</th><th style={{ padding: 9 }}>Budget / target</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Destination</th></tr></thead><tbody>{campaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}</td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)} / {(c.requested_visits || 0).toLocaleString()} visits</td><td style={{ padding: 9 }}><Progress status={c.status} /></td><td style={{ padding: 9 }}><a href={c.destination_url} target="_blank" rel="noreferrer">Open site</a></td></tr>)}</tbody></table></div> : <p>No promotion requests yet.</p>}
       </section>
     </>}
     {admin && <section style={{ ...card, marginTop: 18 }}>

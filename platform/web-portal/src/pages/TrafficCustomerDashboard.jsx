@@ -133,8 +133,9 @@ export default function TrafficCustomerDashboard() {
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, marginTop: 15, color: '#334155', fontSize: 14 }}>
               <span><strong>Requested budget:</strong> {money(campaign.budget_minor, campaign.currency)}</span>
+              <span><strong>Target visits:</strong> {(campaign.requested_visits || 0).toLocaleString()}</span>
               <span><strong>Objective:</strong> {campaign.objective || '—'}</span>
-              <span><strong>Countries:</strong> {(campaign.target_countries || []).join(', ') || 'Not specified'}</span>
+              <span><strong>Countries:</strong> {(campaign.target_countries || []).join(', ') || 'Worldwide'}</span>
             </div>
             {campaign.admin_note && <p style={{ background: '#f8fafc', borderRadius: 8, padding: 10, marginBottom: 0 }}><strong>Review note:</strong> {campaign.admin_note}</p>}
             <TrafficProgress campaign={campaign} />
