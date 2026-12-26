@@ -63,6 +63,32 @@ spec:
         - port: 8080
           protocol: TCP
 
+    # API audience sync job: allow only its in-namespace pod to reach the
+    # management readiness endpoint. Keep port 9000 private to this job.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-identity
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: keycloak-api-audience-sync
+      ports:
+        - port: 9000
+          protocol: TCP
+
+    # Full OIDC client sync: narrowly permit its own pod to use the
+    # management readiness endpoint, without opening port 9000 to the namespace.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: shopno-identity
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: keycloak-client-sync
+      ports:
+        - port: 9000
+          protocol: TCP
+
     # Keycloak client-sync hook: HTTP API only; never expose management port 9000
     - from:
         - namespaceSelector:
