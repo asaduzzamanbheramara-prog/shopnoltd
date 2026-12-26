@@ -21,7 +21,7 @@ from .db import get_db
 from .security import current_user
 
 router = APIRouter(prefix="/v1/ads/traffic", tags=["traffic-delivery"])
-PUBLIC = "https://api.shopnoltd.dpdns.org/api/v1/ads/traffic"
+PUBLIC = "https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic"
 PRICE_PER_VISIT_MINOR = 1  # USD 0.01
 BOTS = re.compile(r"bot|crawl|spider|headless|curl|wget|python|preview", re.I)
 ELIGIBLE_ZONES = """SELECT 1 FROM ad_zones z JOIN publisher_sites s ON s.id=z.site_id

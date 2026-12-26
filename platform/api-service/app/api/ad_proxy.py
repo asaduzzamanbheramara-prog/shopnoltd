@@ -5,8 +5,6 @@ bearer token. The publisher ad-tag serve endpoint is intentionally public and
 remains fail-closed until paid-serving gates are complete.
 """
 
-import re
-
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -15,8 +13,6 @@ from app.core.security import verify_token
 from app.core.service_urls import service_url
 
 router = APIRouter()
-_UUID = r"[0-9a-fA-F-]{36}"
-_PUBLIC_PATHS = re.compile(rf"serve|config|traffic/tag/{_UUID}\.js|traffic/go/{_UUID}/{_UUID}")
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -41,8 +37,9 @@ async def ads_proxy(
     path: str,
     token: str | None = Depends(raw_token),
 ):
-    # Only ad serving, config, the publisher tag and visitor click pages are public.
-    if not _PUBLIC_PATHS.fullmatch(path) and token is None:
+    # /serve and /config are the only unauthenticated public endpoints. All other
+    # advertising API operations require a validated Shopnoltd JWT.
+    if path not in {"serve", "config"} and token is None:
         raise HTTPException(401, "Authentication required")
 
     headers = {
@@ -52,11 +49,6 @@ async def ads_proxy(
         headers["Authorization"] = f"Bearer {token}"
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
-    if path.startswith("traffic/go/"):
-        # Visit counting needs the visitor's browser, address and country.
-        for name in ("user-agent", "cf-connecting-ip", "cf-ipcountry"):
-            if request.headers.get(name):
-                headers[name] = request.headers[name]
 
     base_url = service_url("ads")
     if not base_url:
@@ -79,5 +71,4 @@ async def ads_proxy(
         content=upstream.content,
         status_code=upstream.status_code,
         media_type=media_type,
-        headers={k: upstream.headers[k] for k in ("location", "cache-control") if k in upstream.headers},
     )

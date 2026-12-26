@@ -14,7 +14,7 @@ export default function SponsoredSlot() {
     if (!show || !node) return undefined
     const script = document.createElement('script')
     script.async = true
-    script.src = 'https://api.shopnoltd.dpdns.org/api/v1/ads/traffic/tag/' + encodeURIComponent(ZONE) + '.js'
+    script.src = 'https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + encodeURIComponent(ZONE) + '.js'
     node.appendChild(script)
     return () => node.replaceChildren()
   }, [pathname, show])
