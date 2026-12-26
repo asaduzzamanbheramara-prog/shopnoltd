@@ -1,0 +1,93 @@
+name: Repair Remote Device Ingress (Scoped)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/repair-remote-device-ingress.yml'
+      - 'k8s/services/remote-device/ui-ingress.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-remote-device-ingress-repair
+  cancel-in-progress: false
+
+jobs:
+  apply-ingress:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Prepare kubectl backed by local K3s
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v kubectl >/dev/null 2>&1; then
+            test -x /usr/local/bin/k3s
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-scoped-kubectl"
+            mkdir -p "$wrapper_dir"
+            printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'exec /usr/local/bin/k3s kubectl "$@"' > "$wrapper_dir/kubectl"
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+            if [ -z "${KUBECONFIG:-}" ] && [ -s "$HOME/.kube/config" ]; then
+              echo "KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+              export KUBECONFIG="$HOME/.kube/config"
+            fi
+          fi
+          command -v kubectl
+          test -s "${KUBECONFIG:-$HOME/.kube/config}"
+          kubectl --request-timeout=15s cluster-info
+
+      - name: Validate and apply only the remote-devices Ingress
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest=k8s/services/remote-device/ui-ingress.yaml
+          test -s "$manifest"
+          kubectl apply --dry-run=server -f "$manifest"
+          kubectl apply -f "$manifest"
+
+      - name: Verify gateway and UI endpoints plus exact routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n shopno-tools get ingress remote-devices -o json |
+            jq -e '
+              any(.spec.rules[]?;
+                .host == "devices.shopnoltd.dpdns.org" and
+                any(.http.paths[]?;
+                  .path == "/openapi.json" and .backend.service.name == "remote-device-gateway"
+                ) and
+                any(.http.paths[]?;
+                  .path == "/docs" and .backend.service.name == "remote-device-gateway"
+                ) and
+                any(.http.paths[]?;
+                  .path == "/api" and .backend.service.name == "remote-device-gateway"
+                )
+              )' >/dev/null
+          kubectl -n shopno-tools get endpoints remote-device-gateway -o json |
+            jq -e 'any(.subsets[]?; (.addresses // [] | length) > 0)' >/dev/null
+          kubectl -n shopno-tools get endpoints remote-device-ui -o json |
+            jq -e 'any(.subsets[]?; (.addresses // [] | length) > 0)' >/dev/null
+          kubectl -n shopno-tools rollout status deployment/remote-device-gateway --timeout=90s
+          kubectl -n shopno-tools get ingress remote-devices
+          echo 'Scoped Ingress apply and backend endpoint checks passed.'
+
+      - name: Verify public Devices endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in /api/healthz /openapi.json /docs; do
+            code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://devices.shopnoltd.dpdns.org$path")"
+            echo "$path -> HTTP $code"
+            case "$path:$code" in
+              /api/healthz:200|/openapi.json:200|/docs:200) ;;
+              *) echo "Unexpected public status for $path: $code"; exit 1 ;;
+            esac
+          done
