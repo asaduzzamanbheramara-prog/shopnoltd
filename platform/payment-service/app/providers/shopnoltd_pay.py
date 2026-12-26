@@ -30,6 +30,11 @@ class ShopnoltdPayProvider(BaseProvider):
             and settings.profess0rpay_api_key
             and settings.profess0rpay_webhook_secret
         )
+        if self.enabled:
+            try:
+                self._url("/api/verify-payment")
+            except RuntimeError:
+                self.enabled = False
 
     def _url(self, path: str) -> str:
         if not self.base_url:
