@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
 const API = 'https://api.shopnoltd.dpdns.org/api/v1/ads/traffic'
-const usd = minor => '$' + (minor / 100).toFixed(2)
+const money = (minor, currency = 'USD') => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(minor || 0) / 100) } catch { return (Number(minor || 0) / 100).toFixed(2) + ' ' + currency } }
 
 async function request(path, method = 'GET') {
   const send = token => fetch(API + path, { method, headers: { Authorization: 'Bearer ' + token } })
@@ -24,12 +24,14 @@ export default function TrafficProgress({ campaign }) {
 
   useEffect(() => {
     load()
-    const timer = window.setInterval(load, 60000)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') load() }, 15000)
+    const onVisible = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
   }, [campaign.id])
 
   async function pay() {
-    if (!window.confirm('Pay ' + usd(campaign.budget_minor) + ' from your wallet for up to ' + campaign.budget_minor + ' visits? Delivery speed depends on publisher traffic and is not guaranteed.')) return
+    if (!window.confirm('Pay ' + money(campaign.budget_minor, campaign.currency) + ' from your ' + campaign.currency + ' wallet for up to ' + (campaign.requested_visits || campaign.budget_minor).toLocaleString() + ' qualified outbound visits? Delivery speed depends on eligible publisher traffic and is not guaranteed.')) return
     setBusy(true); setError('')
     try { await request('/' + campaign.id + '/pay', 'POST'); await load() }
     catch (e) { setError(e.message) }
@@ -37,16 +39,17 @@ export default function TrafficProgress({ campaign }) {
   }
 
   const live = ['approved_for_planning', 'awaiting_supply'].includes(campaign.status)
-  const payable = live && campaign.currency === 'USD' && (campaign.requested_channels || []).includes('publisher_network')
+  const payable = live && (campaign.requested_channels || []).includes('publisher_network')
   return <div style={{ marginTop: 14 }}>
-    {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
+    {error && <p role="alert" style={{ color: '#b91c1c' }}>{error} {error.toLowerCase().includes('wallet balance') && <a href="/wallet" style={{ color: '#0369a1', fontWeight: 700 }}>Add balance</a>}</p>}
     {((order === null && payable) || order?.status === 'paying') && <button type="button" onClick={pay} disabled={busy}>{busy ? 'Paying…' : 'Pay from wallet and start'}</button>}
     {order && order.status !== 'paying' && <>
-      <strong>{order.status === 'running' && !live ? 'paused' : order.status}: {order.percent}%</strong>
-      <progress value={order.delivered} max={order.target} style={{ display: 'block', width: '100%' }} />
-      <div>Visits {order.delivered} / {order.target} (remaining {order.remaining})</div>
-      <div>Paid {usd(order.paid_minor)} · Used {usd(order.spent_minor)} · Unused {usd(order.paid_minor - order.spent_minor)}</div>
-      {order.daily.map(d => <div key={d.day} style={{ color: '#64748b', fontSize: 13 }}>{d.day}: {d.visits} visits</div>)}
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><strong>{order.status === 'running' && !live ? 'Paused by campaign review' : order.status.replaceAll('_', ' ')} | {order.percent}%</strong><span style={{ color: '#64748b', fontSize: 13 }}>Auto-refreshes every 15 seconds</span></div>
+      <progress value={order.delivered} max={order.target} style={{ display: 'block', width: '100%', height: 12, margin: '9px 0' }} />
+      <div><strong>Qualified outbound visits:</strong> {Number(order.delivered).toLocaleString()} / {Number(order.target).toLocaleString()} | {Number(order.remaining).toLocaleString()} remaining</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 8, color: '#334155' }}><span>Paid: {money(order.paid_minor, order.currency)}</span><span>Metered spend: {money(order.spent_minor, order.currency)}</span><span>Prepaid not yet metered: {money(order.remaining_minor, order.currency)}</span></div>
+      <small style={{ display: 'block', color: '#64748b', marginTop: 8 }}>A qualified visit is a unique, verified outbound click-through from an approved publisher placement. It is not a guarantee that the destination page fully loads or converts.</small>
+      {order.daily.map(d => <div key={d.day} style={{ color: '#64748b', fontSize: 13 }}>{d.day}: {d.visits} qualified visits</div>)}
     </>}
   </div>
 }

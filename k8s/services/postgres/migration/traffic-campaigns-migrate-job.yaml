@@ -48,7 +48,7 @@ spec:
 
           # Establish the idempotent ad-network base schema before adding the
           # campaign-intake table. This job never enables paid delivery.
-          for migration in 018-ad-network.sql 019-ad-network-funding.sql 032-website-traffic-campaigns.sql 033-traffic-delivery.sql; do
+          for migration in 018-ad-network.sql 019-ad-network-funding.sql 032-website-traffic-campaigns.sql 033-traffic-delivery.sql 034-traffic-targeting-currency.sql; do
             echo "Applying $migration"
             psql \
               -h "${POSTGRES_HOST:-postgres}" \
@@ -91,5 +91,7 @@ spec:
             path: 032-website-traffic-campaigns.sql
           - key: 033-traffic-delivery.sql
             path: 033-traffic-delivery.sql
+          - key: 034-traffic-targeting-currency.sql
+            path: 034-traffic-targeting-currency.sql
       - name: tmp
         emptyDir: {}

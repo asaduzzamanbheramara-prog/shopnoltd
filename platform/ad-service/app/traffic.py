@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,7 +15,7 @@ from .security import current_user, require_admin
 
 router = APIRouter(prefix="/v1/ads/traffic-campaigns", tags=["website-promotion"])
 CHANNELS = {"publisher_network", "search_ads", "social_ads", "creator_partnerships", "newsletter"}
-CURRENCIES = {"USD", "BDT", "EUR", "GBP", "CAD", "AUD", "INR", "AED", "SAR"}
+CURRENCIES = {"USD", "BDT", "EUR", "GBP", "CAD", "AUD", "INR", "SGD", "HKD", "NZD", "CHF"}
 
 
 def safe_destination(value: HttpUrl) -> str:
@@ -45,6 +45,7 @@ class TrafficCampaignCreate(BaseModel):
     requested_channels: list[str] = Field(default_factory=lambda: ["publisher_network"], max_length=5)
     target_countries: list[str] = Field(default_factory=list, max_length=30)
     budget_minor: int = Field(ge=1000, le=100_000_000_000)
+    requested_visits: int | None = Field(default=None, ge=1, le=100_000_000_000)
     currency: str = Field(default="USD", pattern="^[A-Z]{3}$")
 
     @field_validator("destination_url")
@@ -77,6 +78,16 @@ class TrafficCampaignCreate(BaseModel):
             raise ValueError("Unsupported campaign currency")
         return value
 
+    @model_validator(mode="after")
+    def validate_visit_pricing(self):
+        if self.requested_visits is None:
+            self.requested_visits = self.budget_minor
+        if self.requested_visits > self.budget_minor:
+            raise ValueError("Target visits cannot exceed the budget in minor currency units")
+        if self.budget_minor % self.requested_visits:
+            raise ValueError("Budget must divide evenly across target visits")
+        return self
+
 
 class ReviewUpdate(BaseModel):
     status: str = Field(pattern="^(approved_for_planning|awaiting_supply|paused|rejected)$")
@@ -91,17 +102,17 @@ async def create_traffic_campaign(body: TrafficCampaignCreate, user=Depends(curr
     result = await db.execute(text("""
         INSERT INTO website_traffic_campaigns
           (advertiser_id, owner_user_id, name, destination_url, description, objective,
-           requested_channels, target_countries, budget_minor, currency)
+           requested_channels, target_countries, budget_minor, requested_visits, currency)
         VALUES
           (:advertiser_id, :owner, :name, :url, :description, :objective,
-           :channels, :countries, :budget, :currency)
+           :channels, :countries, :budget, :visits, :currency)
         RETURNING id, name, destination_url, objective, requested_channels, target_countries,
-                  budget_minor, currency, status, admin_note, created_at
+                  budget_minor, requested_visits, currency, status, admin_note, created_at
     """), {
         "advertiser_id": advertiser.id, "owner": subject(user), "name": body.name.strip(),
         "url": safe_destination(body.destination_url), "description": body.description.strip(),
         "objective": body.objective, "channels": body.requested_channels,
-        "countries": body.target_countries, "budget": body.budget_minor, "currency": body.currency,
+        "countries": body.target_countries, "budget": body.budget_minor, "visits": body.requested_visits, "currency": body.currency,
     })
     await db.commit()
     row = result.mappings().one()
@@ -114,7 +125,7 @@ async def list_traffic_campaigns(user=Depends(current_user), db: AsyncSession = 
     advertiser = await owned_advertiser(db, user)
     rows = (await db.execute(text("""
         SELECT id, name, destination_url, objective, requested_channels, target_countries,
-               budget_minor, currency, status, admin_note, created_at, updated_at
+               budget_minor, requested_visits, currency, status, admin_note, created_at, updated_at
         FROM website_traffic_campaigns
         WHERE advertiser_id=:advertiser_id
         ORDER BY created_at DESC
@@ -126,7 +137,7 @@ async def list_traffic_campaigns(user=Depends(current_user), db: AsyncSession = 
 async def admin_list_traffic_campaigns(user=Depends(require_admin), db: AsyncSession = Depends(get_db)):
     rows = (await db.execute(text("""
         SELECT id, advertiser_id, owner_user_id, name, destination_url, objective,
-               requested_channels, target_countries, budget_minor, currency, status,
+               requested_channels, target_countries, budget_minor, requested_visits, currency, status,
                admin_note, created_at
         FROM website_traffic_campaigns ORDER BY created_at DESC LIMIT 500
     """))).mappings().all()

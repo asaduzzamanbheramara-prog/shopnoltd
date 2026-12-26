@@ -40,6 +40,9 @@ async def network_info():
         "supported_pricing": ["CPM", "CPC", "CPA", "FLAT"],
         "inventory_requires_site_verification": True,
         "paid_serving_enabled": False,
+        "traffic_promotion_enabled": True,
+        "traffic_promotion_measurement": "unique_verified_outbound_click",
+        "traffic_promotion_currencies": ["USD", "BDT", "EUR", "GBP", "CAD", "AUD", "INR", "SGD", "HKD", "NZD", "CHF"],
     }
 
 

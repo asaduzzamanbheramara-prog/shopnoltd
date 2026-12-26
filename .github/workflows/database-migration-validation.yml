@@ -134,13 +134,15 @@ jobs:
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/018-ad-network.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/019-ad-network-funding.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/032-website-traffic-campaigns.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/033-traffic-delivery.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/034-traffic-targeting-currency.sql
 
       - name: Verify traffic campaign schema and constraints
         env:
           PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
         run: |
-          columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='website_traffic_campaigns' AND column_name IN ('id','advertiser_id','owner_user_id','name','destination_url','description','objective','requested_channels','target_countries','budget_minor','currency','status','admin_note','reviewed_by','reviewed_at','created_at','updated_at')")"
-          test "$columns" = "17"
+          columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='website_traffic_campaigns' AND column_name IN ('id','advertiser_id','owner_user_id','name','destination_url','description','objective','requested_channels','target_countries','budget_minor','requested_visits','currency','status','admin_note','reviewed_by','reviewed_at','created_at','updated_at')")"
+          test "$columns" = "18"
 
           owner_index="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname='idx_website_traffic_campaigns_owner'")"
           test "$owner_index" = "1"
@@ -152,12 +154,14 @@ jobs:
           test "$fk_count" = "1"
 
           check_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.website_traffic_campaigns'::regclass AND contype='c'")"
-          test "$check_count" = "5"
+          test "$check_count" = "6"
 
       - name: Re-run traffic campaign migration to prove idempotency
         env:
           PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
         run: |
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/032-website-traffic-campaigns.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/033-traffic-delivery.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/034-traffic-targeting-currency.sql
           columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='website_traffic_campaigns'")"
-          test "$columns" = "17"
+          test "$columns" = "18"

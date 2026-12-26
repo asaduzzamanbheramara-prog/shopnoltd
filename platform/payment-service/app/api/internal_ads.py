@@ -32,6 +32,7 @@ class AdWalletOperation(BaseModel):
 @router.post("/wallet-operation")
 async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends(db)):
     currency = body.currency.upper()
+    expected_type = TxType.withdrawal if body.operation == "debit" else TxType.deposit
 
     existing = await s.scalar(
         select(Transaction).where(
@@ -41,8 +42,13 @@ async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends
         )
     )
     if existing:
-        if existing.type not in {TxType.deposit, TxType.withdrawal} or existing.currency != currency:
-            raise HTTPException(409, "idempotency key already belongs to a different operation")
+        if (
+            existing.type != expected_type
+            or existing.currency != currency
+            or Decimal(existing.amount) != body.amount
+            or existing.reference != body.reference
+        ):
+            raise HTTPException(409, "idempotency key already belongs to a different operation or amount")
         return {
             "transaction_id": str(existing.id),
             "status": existing.status.value,
