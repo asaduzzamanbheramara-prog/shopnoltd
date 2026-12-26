@@ -10,6 +10,7 @@ from app.providers.nagad import NagadProvider
 from app.providers.payoneer import PayoneerProvider
 from app.providers.paypal import PayPalProvider
 from app.providers.razorpay import RazorpayProvider
+from app.providers.shopnoltd_pay import ShopnoltdPayProvider
 from app.providers.sslcommerz import SSLCommerzProvider
 from app.providers.stripe_provider import StripeProvider
 
@@ -21,6 +22,7 @@ _REG = {
     PaymentMethod.razorpay: RazorpayProvider(),
     PaymentMethod.sslcommerz: SSLCommerzProvider(),
     PaymentMethod.moneybag: MoneybagProvider(),
+    PaymentMethod.shopnoltd_pay: ShopnoltdPayProvider(),
     PaymentMethod.btc: CryptoProvider("btc"),
     PaymentMethod.eth: CryptoProvider("eth"),
     PaymentMethod.usdt: CryptoProvider("usdt"),
@@ -47,6 +49,7 @@ _DEPOSIT_CURRENCIES = {
     PaymentMethod.bkash: {"BDT"},
     PaymentMethod.nagad: {"BDT"},
     PaymentMethod.moneybag: {"BDT"},
+    PaymentMethod.shopnoltd_pay: {"BDT"},
     PaymentMethod.btc: {"BTC"},
     PaymentMethod.eth: {"ETH"},
     PaymentMethod.usdt: {"USDT"},

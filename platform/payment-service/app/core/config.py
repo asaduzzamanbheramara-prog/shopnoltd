@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     moneybag_mode: str = "sandbox"
     moneybag_webhook_tolerance_seconds: int = 300
     moneybag_webhook_url: str = "https://payment-service.shopnoltd.dpdns.org/api/v1/webhooks/moneybag"
+    # Self-hosted Shopnoltd-branded Bangladesh payment adapter.
+    profess0rpay_api_url: str = ""
+    profess0rpay_api_key: str = ""
+    profess0rpay_webhook_secret: str = ""
+    profess0rpay_webhook_tolerance_seconds: int = 300
+    profess0rpay_webhook_url: str = "https://payment-service.shopnoltd.dpdns.org/api/v1/webhooks/shopnoltd_pay"
     base_callback_url: str = "https://payment-service.shopnoltd.dpdns.org"
     customer_return_url_base: str = "https://shopnoltd.dpdns.org"
     rocket_merchant_id: str = ""
