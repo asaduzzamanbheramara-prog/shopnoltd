@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API = 'https://api.shopnoltd.dpdns.org/v1/ads'
+const API = 'https://api.shopnoltd.dpdns.org/api/v1/ads'
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20 }
 const button = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '10px 15px', borderRadius: 9, background: '#0369a1', color: '#fff', textDecoration: 'none', fontWeight: 750 }
 const secondary = { ...button, background: '#fff', color: '#0f172a', border: '1px solid #cbd5e1' }

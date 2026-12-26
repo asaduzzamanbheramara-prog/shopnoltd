@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API = 'https://api.shopnoltd.dpdns.org/v1/ads'
+const API = 'https://api.shopnoltd.dpdns.org/api/v1/ads'
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20 }
 const field = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 8, font: 'inherit', marginTop: 5 }
 const button = { padding: '10px 15px', border: 0, borderRadius: 8, background: '#0369a1', color: '#fff', fontWeight: 700, cursor: 'pointer' }
