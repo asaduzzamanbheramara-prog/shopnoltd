@@ -181,7 +181,13 @@ export default function TrafficCampaigns() {
           <label>Campaign name<input style={field} required minLength={2} maxLength={160} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
           <label>Destination website (HTTPS)<input style={field} type="url" required placeholder="https://example.com/landing-page" value={form.destination_url} onChange={e => setForm({ ...form, destination_url: e.target.value })} /></label>
           <label>Objective<select style={field} value={form.objective} onChange={e => setForm({ ...form, objective: e.target.value })}><option value="website_visits">Website visits</option><option value="lead_generation">Lead generation</option><option value="product_awareness">Product awareness</option></select></label>
-          <label>Requested budget<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+              {[['Starter', '10'], ['Growth', '25'], ['Pro', '50']].map(([name, price]) => <button key={name} type="button" aria-pressed={form.budget === price} onClick={() => setForm(current => ({ ...current, budget: price, currency: 'USD' }))} style={{ ...button, background: form.budget === price ? '#0369a1' : '#64748b' }}>{name}: {(Number(price) * 100).toLocaleString()} visits, ${price}</button>)}
+            </div>
+            <label>Budget (USD)<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
+            <small style={{ color: '#64748b' }}>Up to {Math.max(0, Math.round(Number(form.budget || 0) * 100)).toLocaleString()} visits at $0.01 each. Delivery time depends on publisher traffic.</small>
+          </div>
           <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}><option>USD</option></select></label>
           <div>
             <label>Target countries<input style={field} value={form.target_countries} onChange={e => setForm({ ...form, target_countries: e.target.value.toUpperCase() })} placeholder="Empty = Worldwide" /></label>
