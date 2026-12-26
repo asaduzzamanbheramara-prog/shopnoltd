@@ -85,7 +85,7 @@ function WalletTopUp({ currency }) {
       .then(([balance, paymentData]) => {
         if (cancelled) return
         setWallet(balance)
-        setGateways((paymentData?.gateways || []).filter(g => g.live && g.available !== false))
+        setGateways((paymentData?.gateways || []).filter(g => g.enabled === true && g.available === true))
       })
       .catch(e => { if (!cancelled) setError(e.message || 'Could not load wallet balance and payment gateways') })
       .finally(() => { if (!cancelled) setLoading(false) })
