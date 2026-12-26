@@ -62,6 +62,13 @@ GATEWAY_REGISTRY = {
         "integration": "native",
         "capabilities": ["checkout", "webhook", "verification"], "currencies": ["BDT"],
     },
+    "shopnoltd_pay": {
+        "id": "shopnoltd_pay", "name": "Shopnoltd Pay", "provider": "shopnoltd_pay", "supported": True,
+        "integration": "native",
+        "capabilities": ["checkout", "webhook", "verification"], "currencies": ["BDT"],
+        "payment_methods": ["bkash", "nagad", "rocket", "bank", "bangla_qr"],
+        "notes": "Shopnoltd-branded hosted BDT checkout. Availability requires the isolated Shopnoltd Pay instance and credentials to be configured.",
+    },
     "moneybag": {
         "id": "moneybag", "name": "Moneybag", "provider": "moneybag", "supported": True,
         "integration": "native",
