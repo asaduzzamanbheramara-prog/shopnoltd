@@ -35,7 +35,7 @@ async def current_user(
         key = next(k for k in keys["keys"] if k["kid"] == header["kid"])
         claims = jwt.decode(
             token,
-            key,
+            jwt.PyJWK(key).key,
             algorithms=[key.get("alg", "RS256")],
             audience=settings.keycloak_audience,
             issuer=settings.keycloak_issuer,
