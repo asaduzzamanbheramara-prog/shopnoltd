@@ -1,0 +1,23 @@
+import React, { useEffect, useRef } from 'react'
+import { useLocation } from 'react-router-dom'
+
+const ZONE = import.meta.env.VITE_AD_ZONE_ID
+const HIDDEN = /^\/(admin|login|register|callback|checkout|wallet|payments|billing|transactions|invoices|subscriptions|exchange|connections|account)/i
+
+export default function SponsoredSlot() {
+  const { pathname } = useLocation()
+  const box = useRef(null)
+  const show = Boolean(ZONE) && !HIDDEN.test(pathname)
+
+  useEffect(() => {
+    const node = box.current
+    if (!show || !node) return undefined
+    const script = document.createElement('script')
+    script.async = true
+    script.src = 'https://api.shopnoltd.dpdns.org/api/v1/ads/traffic/tag/' + encodeURIComponent(ZONE) + '.js'
+    node.appendChild(script)
+    return () => node.replaceChildren()
+  }, [pathname, show])
+
+  return show ? <div ref={box} style={{ textAlign: 'center', padding: 12 }} /> : null
+}
