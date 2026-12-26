@@ -20,7 +20,7 @@ async def list_methods():
         out.append(
             {
                 "id": method.value,
-                "display_name": method.value.replace("_", " ").title(),
+                "display_name": getattr(provider, "display_name", method.value.replace("_", " ").title()),
                 "enabled": enabled,
                 # ManualProvider is intentionally enabled to create an
                 # approval workflow; that does not mean merchant credentials
