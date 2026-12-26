@@ -28,6 +28,12 @@ data:
           noTLSVerify: false
       - hostname: domain.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
+      # Route only traffic marketplace endpoints through the local API ingress,
+      # where /v1/network and /v1/ads are explicitly handled by ad-service.
+      # All other API paths continue to use the Render Unified API origin.
+      - hostname: api.shopnoltd.dpdns.org
+        path: ^/v1/(network|ads)(/.*)?$
+        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       # Keep the public API hostname on the active Unified API service.
       # Explicit Host and SNI are required because the public hostname differs
       # from the Render service hostname. Other hostnames remain on local ingress.
