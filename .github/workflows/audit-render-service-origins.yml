@@ -1,0 +1,20 @@
+name: Audit Render service origins for Shopnoltd
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
+    steps:
+      - name: List Render services without exposing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          if [[ -z "${RENDER_API_TOKEN:-}" ]]; then echo '::error::RENDER_API_TOKEN is missing'; exit 1; fi
+          response="$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer $RENDER_API_TOKEN" -H 'Accept: application/json' 'https://api.render.com/v1/services?limit=100')"
+          jq -r '.[] | (.service // .) | "RENDER name=\(.name // "unknown") type=\(.type // "unknown") id=\(.id // "unknown") url=\(.serviceDetails.url // .url // "none") status=\(.suspended // "unknown")"' <<<"$response"
