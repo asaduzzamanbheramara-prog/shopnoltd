@@ -27,6 +27,31 @@ spec:
                 port:
                   name: http
 
+          # FastAPI's built-in schema and interactive docs.
+          - path: /openapi.json
+            pathType: Exact
+            backend:
+              service:
+                name: remote-device-gateway
+                port:
+                  name: http
+
+          - path: /docs
+            pathType: Prefix
+            backend:
+              service:
+                name: remote-device-gateway
+                port:
+                  name: http
+
+          - path: /redoc
+            pathType: Prefix
+            backend:
+              service:
+                name: remote-device-gateway
+                port:
+                  name: http
+
           - path: /healthz
             pathType: Exact
             backend:
