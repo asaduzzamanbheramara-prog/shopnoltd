@@ -48,6 +48,7 @@ class PaymentMethod(str, enum.Enum):
     razorpay = "razorpay"
     sslcommerz = "sslcommerz"
     moneybag = "moneybag"
+    shopnoltd_pay = "shopnoltd_pay"
     payoneer = "payoneer"
 
 
