@@ -237,6 +237,7 @@ export default function TrafficCampaigns() {
               {CHANNELS.map(([value, label]) => <label key={value} style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={form.requested_channels.includes(value)} onChange={() => toggleChannel(value)} />{label}</label>)}
             </div>
           </fieldset>
+          <small style={{ gridColumn: '1 / -1', color: '#64748b' }}>Self-serve wallet payment and live metering currently support verified publisher websites only. Other selected channels are proposal preferences and are not automatically delivered.</small>
           <label style={{ gridColumn: '1 / -1' }}>Campaign brief<textarea style={{ ...field, minHeight: 100 }} maxLength={2000} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Describe your audience, offer and campaign requirements." /></label>
           <div style={{ gridColumn: '1 / -1' }}><button style={button} disabled={busy}>{busy ? 'Submitting…' : 'Submit promotion brief'}</button></div>
         </form>}

@@ -39,7 +39,7 @@ export default function TrafficProgress({ campaign }) {
   }
 
   const live = ['approved_for_planning', 'awaiting_supply'].includes(campaign.status)
-  const payable = live && (campaign.requested_channels || []).includes('publisher_network')
+  const payable = live && (campaign.requested_channels || []).length === 1 && campaign.requested_channels[0] === 'publisher_network'
   return <div style={{ marginTop: 14 }}>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error} {error.toLowerCase().includes('wallet balance') && <a href="/wallet" style={{ color: '#0369a1', fontWeight: 700 }}>Add balance</a>}</p>}
     {((order === null && payable) || order?.status === 'paying') && <button type="button" onClick={pay} disabled={busy}>{busy ? 'Paying…' : 'Pay from wallet and start'}</button>}
