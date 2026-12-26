@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { tryRefresh } from '../lib/tokenRefresh'
 import { isPlatformAdmin } from '../lib/jwt'
 import CountryPicker from '../components/CountryPicker'
+import { createCheckout, getPaymentGateways, getWallet } from '../lib/financialApi'
 
 const API = 'https://api.shopnoltd.dpdns.org/api/v1/ads'
 const CHANNELS = [
@@ -62,6 +63,122 @@ function Progress({ status }) {
 function money(minor, currency) {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(minor) / 100) }
   catch { return (Number(minor) / 100).toFixed(2) + ' ' + currency }
+}
+
+
+function WalletTopUp({ currency }) {
+  const [wallet, setWallet] = useState(null)
+  const [gateways, setGateways] = useState([])
+  const [gateway, setGateway] = useState('')
+  const [amount, setAmount] = useState('25')
+  const [phone, setPhone] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setError('')
+    Promise.all([getWallet(currency), getPaymentGateways()])
+      .then(([balance, paymentData]) => {
+        if (cancelled) return
+        setWallet(balance)
+        setGateways((paymentData?.gateways || []).filter(g => g.live && g.available !== false))
+      })
+      .catch(e => { if (!cancelled) setError(e.message || 'Could not load wallet balance and payment gateways') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [currency])
+
+  const compatible = gateways.filter(g =>
+    !g.currencies?.length || g.currencies.map(x => String(x).toUpperCase()).includes(currency)
+  )
+
+  useEffect(() => {
+    if (!compatible.length) { setGateway(''); return }
+    const preferred = currency === 'BDT'
+      ? compatible.find(g => g.name === 'moneybag') || compatible[0]
+      : compatible.find(g => g.name === gateway) || compatible.find(g => g.name === 'stripe') || compatible[0]
+    if (preferred && preferred.name !== gateway) setGateway(preferred.name)
+  }, [currency, gateways, gateway])
+
+  async function addBalance(e) {
+    e.preventDefault()
+    const value = Number(amount)
+    if (!Number.isFinite(value) || value <= 0) {
+      setError('Enter an amount greater than zero.')
+      return
+    }
+    if (!gateway || !compatible.some(g => g.name === gateway)) {
+      setError('No live payment gateway supports this wallet currency right now.')
+      return
+    }
+    if (gateway === 'moneybag' && currency === 'BDT' && !/^01[3-9]\d{8}$/.test(phone.replace(/\s+/g, ''))) {
+      setError('Enter a valid Bangladesh mobile number for the hosted checkout.')
+      return
+    }
+    setWorking(true)
+    setError('')
+    setMessage('')
+    try {
+      const checkout = await createCheckout({
+        gateway,
+        amount: value,
+        currency,
+        reference: 'traffic-wallet-topup-' + crypto.randomUUID(),
+        customer_phone: phone || undefined,
+      })
+      const redirect = checkout?.redirect_url || checkout?.checkout_url
+      if (redirect) {
+        window.location.assign(redirect)
+        return
+      }
+      setMessage(checkout?.note || 'Payment request created. Check its status in Transactions.')
+    } catch (e) {
+      setError(e.message || 'Could not create wallet top-up checkout')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return (
+    <section style={{ ...card, marginBottom: 18, borderColor: '#7dd3fc' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h2 style={{ margin: '0 0 5px' }}>Shopnoltd wallet balance</h2>
+          <small style={{ color: '#64748b' }}>Campaign funding uses the wallet for the selected currency. No automatic currency conversion.</small>
+        </div>
+        <Link to="/wallet" style={{ color: '#0369a1', fontWeight: 750 }}>Full wallet & ledger</Link>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, margin: '14px 0' }}>
+        <strong style={{ fontSize: 30 }}>{loading ? '…' : (wallet?.balance ?? '—')}</strong>
+        <span style={{ color: '#64748b', fontWeight: 700 }}>{wallet?.currency || currency}</span>
+        {wallet?.frozen != null && <small style={{ color: '#64748b' }}>· Frozen: {wallet.frozen}</small>}
+      </div>
+      {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
+      {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
+      <form onSubmit={addBalance} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 12, alignItems: 'end' }}>
+        <label>Amount ({currency})
+          <input style={field} type="number" min="0.01" step="0.01" required value={amount} onChange={e => setAmount(e.target.value)} />
+        </label>
+        <label>Payment method
+          <select style={field} value={gateway} onChange={e => setGateway(e.target.value)} disabled={loading || !compatible.length} required>
+            {compatible.map(g => <option key={g.name} value={g.name}>{g.display_name || g.name}</option>)}
+          </select>
+        </label>
+        {currency === 'BDT' && gateway === 'moneybag' && <label>Mobile number
+          <input style={field} type="tel" inputMode="tel" placeholder="01XXXXXXXXX" value={phone} onChange={e => setPhone(e.target.value)} required />
+        </label>}
+        <button type="submit" style={button} disabled={loading || working || !compatible.length}>
+          {working ? 'Preparing secure checkout…' : 'Add balance securely'}
+        </button>
+      </form>
+      {!loading && !compatible.length && <p style={{ color: '#92400e', marginBottom: 0 }}>No live online gateway currently supports {currency}. You can still view your wallet and transactions.</p>}
+      <small style={{ display: 'block', color: '#64748b', marginTop: 10 }}>Your wallet is credited only after the payment provider confirms a successful payment. Creating a checkout does not add funds by itself.</small>
+    </section>
+  )
 }
 
 export default function TrafficCampaigns() {
@@ -209,8 +326,9 @@ export default function TrafficCampaigns() {
         <button style={button} disabled={busy}>{busy ? 'Submitting…' : 'Apply as advertiser'}</button>
       </form>
     </section> : <>
+      <WalletTopUp currency={form.currency} />
       <section style={{ ...card, marginBottom: 18 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}><h2 style={{ marginTop: 0 }}>Advertiser status: <span style={{ textTransform: 'capitalize' }}>{advertiser.status}</span></h2><Link to="/wallet" style={{ color: '#0369a1', fontWeight: 750 }}>Add balance / open wallet</Link></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}><h2 style={{ marginTop: 0 }}>Advertiser status: <span style={{ textTransform: 'capitalize' }}>{advertiser.status}</span></h2><Link to="/wallet" style={{ color: '#0369a1', fontWeight: 750 }}>Open full wallet</Link></div>
         {advertiser.status !== 'approved' ? <p>Your advertiser profile is awaiting platform review. Campaign submission unlocks after approval.</p> : <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 14 }}>
           <label>Campaign name<input style={field} required minLength={2} maxLength={160} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
           <label>Destination website (HTTPS)<input style={field} type="url" required placeholder="https://example.com/landing-page" value={form.destination_url} onChange={e => setForm({ ...form, destination_url: e.target.value })} /></label>
