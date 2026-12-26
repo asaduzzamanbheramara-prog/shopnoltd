@@ -35,8 +35,19 @@ class ShopnoltdPayProvider(BaseProvider):
         if not self.base_url:
             raise RuntimeError("Shopnoltd Pay is not configured")
         parsed = urlparse(self.base_url)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-            raise RuntimeError("Shopnoltd Pay URL must be a trusted HTTPS origin")
+        hostname = (parsed.hostname or "").lower()
+        owned_host = hostname == "shopnoltd.dpdns.org" or hostname.endswith(".shopnoltd.dpdns.org")
+        if (
+            parsed.scheme != "https"
+            or not owned_host
+            or parsed.username
+            or parsed.password
+            or parsed.port is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise RuntimeError("Shopnoltd Pay URL must be an HTTPS origin on a Shopnoltd-owned subdomain")
         return f"{self.base_url}{path}"
 
     def _headers(self) -> dict:
