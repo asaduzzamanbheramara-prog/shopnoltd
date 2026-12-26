@@ -70,6 +70,7 @@
   <h1>Session Manager</h1>
 </header>
 <main>
+  <div class="card"><p id="auth-status">Connecting to Shopnoltd sign-in…</p><button id="sign-out" hidden>Sign out</button></div>
   <div class="card">
     <h2>New Profile</h2>
     <input id="name" placeholder="Profile name" />
@@ -78,7 +79,7 @@
       <option value="staff">Staff Tooling</option>
       <option value="scraping">Scraping</option>
     </select>
-    <input id="owner" placeholder="Owner (optional)" />
+    
     <button onclick="createProfile()">Create</button>
   </div>
 
@@ -96,73 +97,116 @@
       Launching a session opens it on the container's virtual display.
       Watch/interact with it here once launched:
     </p>
-    <button type="button" onclick="openViewer()">Open Live Session Viewer</button>
+    <button type="button" disabled title="Viewer gateway is not implemented yet">Live Viewer unavailable</button><p>Live viewing is disabled until an authenticated, owner-bound WebSocket viewer gateway is deployed. Browser sessions can be launched, but no public VNC endpoint is exposed.</p>
   </div>
 </main>
 
+<script src="https://cdn.jsdelivr.net/npm/keycloak-js@26.2.2/lib/keycloak.min.js"></script>
 <script>
+const keycloak = new Keycloak({
+  url: 'https://auth.shopnoltd.dpdns.org',
+  realm: 'shopnoltd',
+  clientId: 'shopnoltd-web'
+});
+let authenticated = false;
+
+async function api(path, options = {}) {
+  if (!authenticated) throw new Error('Please sign in with your Shopnoltd account first.');
+  await keycloak.updateToken(30);
+  const headers = new Headers(options.headers || {});
+  headers.set('Authorization', 'Bearer ' + keycloak.token);
+  if (options.body) headers.set('Content-Type', 'application/json');
+  const response = await fetch(path, { ...options, headers });
+  if (response.status === 401) {
+    await keycloak.login();
+    throw new Error('Your session expired. Please sign in again.');
+  }
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || payload.message || ('Request failed (' + response.status + ')'));
+  return payload;
+}
+
+function setStatus(message) {
+  document.getElementById('auth-status').textContent = message;
+}
+
 async function loadProfiles() {
-  const res = await fetch('/api/profiles');
-  const profiles = await res.json();
-  const rows = document.getElementById('profile-rows');
-  rows.innerHTML = profiles.map(p => `
-    <tr>
-      <td>${p.name}</td>
-      <td><span class="badge ${p.purpose}">${p.purpose}</span></td>
-      <td>${p.owner || '-'}</td>
-      <td>${p.last_used_at ? new Date(p.last_used_at).toLocaleString() : 'never'}</td>
-      <td>
-        <button onclick="launch('${p.id}')">Launch</button>
-        <button onclick="closeSession('${p.id}')" style="background:#30363d;">Close</button>
-      </td>
-    </tr>
-  `).join('');
+  try {
+    const profiles = await api('/api/profiles');
+    const rows = document.getElementById('profile-rows');
+    rows.replaceChildren();
+    for (const p of profiles) {
+      const tr = document.createElement('tr');
+      for (const value of [p.name, p.purpose, p.owner || '-', p.last_used_at ? new Date(p.last_used_at).toLocaleString() : 'never']) {
+        const td = document.createElement('td');
+        td.textContent = value;
+        tr.appendChild(td);
+      }
+      const actions = document.createElement('td');
+      const launchButton = document.createElement('button');
+      launchButton.textContent = 'Launch';
+      launchButton.addEventListener('click', () => launch(p.id));
+      const closeButton = document.createElement('button');
+      closeButton.textContent = 'Close';
+      closeButton.style.background = '#30363d';
+      closeButton.addEventListener('click', () => closeSession(p.id));
+      actions.append(launchButton, closeButton);
+      tr.appendChild(actions);
+      rows.appendChild(tr);
+    }
+  } catch (error) { setStatus(error.message); }
 }
 
 async function createProfile() {
-  const name = document.getElementById('name').value;
+  const name = document.getElementById('name').value.trim();
   const purpose = document.getElementById('purpose').value;
-  const owner = document.getElementById('owner').value;
-  if (!name) return alert('Name required');
-  await fetch('/api/profiles', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, purpose, owner: owner || null })
-  });
-  document.getElementById('name').value = '';
-  loadProfiles();
+  if (!name) return setStatus('Profile name is required.');
+  try {
+    await api('/api/profiles', { method: 'POST', body: JSON.stringify({ name, purpose }) });
+    document.getElementById('name').value = '';
+    setStatus('Profile created for ' + (keycloak.tokenParsed.preferred_username || 'your account') + '.');
+    await loadProfiles();
+  } catch (error) { setStatus(error.message); }
 }
 
 async function launch(profileId) {
-  const targetUrl = prompt('URL to open in this profile\'s isolated session:', 'https://shopnoltd.dpdns.org');
+  const targetUrl = prompt("URL to open in this profile's isolated session:", 'https://shopnoltd.dpdns.org');
   if (!targetUrl) return;
-  const res = await fetch('/api/sessions/launch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profile_id: profileId, target_url: targetUrl, headless: true })
-  });
-  const data = await res.json();
-  alert(data.message || ('Session launched: ' + data.status));
-  openViewer();
-  loadProfiles();
-}
-
-function openViewer() {
-  // noVNC/websockify serves on port 6080, separate from the API's port 8000.
-  // In k8s this is a second Service port routed via its own ingress path
-  // (see k8s/deployment.yaml) — update VNC_HOST below if you change that.
-  const vncHost = window.location.hostname === 'localhost'
-    ? 'http://localhost:6080'
-    : `${window.location.protocol}//${window.location.hostname}/vnc`;
-  window.open(`${vncHost}/vnc.html?autoconnect=true&resize=scale`, '_blank');
+  try {
+    const url = new URL(targetUrl);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only HTTP and HTTPS URLs are supported.');
+    const data = await api('/api/sessions/launch', {
+      method: 'POST',
+      body: JSON.stringify({ profile_id: profileId, target_url: url.href, headless: true })
+    });
+    setStatus(data.message || ('Session status: ' + data.status));
+    await loadProfiles();
+  } catch (error) { setStatus(error.message); }
 }
 
 async function closeSession(profileId) {
-  await fetch(`/api/sessions/${profileId}/close`, { method: 'POST' });
-  loadProfiles();
+  try {
+    await api('/api/sessions/' + encodeURIComponent(profileId) + '/close', { method: 'POST' });
+    setStatus('Session closed.');
+    await loadProfiles();
+  } catch (error) { setStatus(error.message); }
 }
 
-loadProfiles();
+async function start() {
+  try {
+    const ok = await keycloak.init({ onLoad: 'login-required', pkceMethod: 'S256', checkLoginIframe: false });
+    if (!ok) return;
+    authenticated = true;
+    const user = keycloak.tokenParsed.preferred_username || keycloak.tokenParsed.email || 'Shopnoltd user';
+    setStatus('Signed in as ' + user + ' · API access secured by Keycloak');
+    document.getElementById('sign-out').hidden = false;
+    document.getElementById('sign-out').addEventListener('click', () => keycloak.logout({ redirectUri: window.location.origin }));
+    await loadProfiles();
+  } catch (error) {
+    setStatus('Shopnoltd sign-in could not be completed: ' + error.message);
+  }
+}
+start();
 </script>
 </body>
 </html>
