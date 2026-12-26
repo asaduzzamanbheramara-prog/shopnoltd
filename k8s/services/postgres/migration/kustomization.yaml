@@ -30,6 +30,7 @@ configMapGenerator:
   - 030-payment-transaction-status-width.sql
   - 031-omnichannel-manual-leads.sql
   - 032-website-traffic-campaigns.sql
+  - 033-traffic-delivery.sql
   options:
     disableNameSuffixHash: true
 

@@ -1,0 +1,168 @@
+"""Paid website-visit delivery: wallet debit, sponsored tag, click counting."""
+import hashlib
+import hmac
+import json
+import re
+import time
+from datetime import datetime, timezone
+from decimal import Decimal
+from html import escape
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .api import owned_advertiser, subject
+from .config import settings
+from .db import get_db
+from .security import current_user
+
+router = APIRouter(prefix="/v1/ads/traffic", tags=["traffic-delivery"])
+PUBLIC = "https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic"
+PRICE_PER_VISIT_MINOR = 1  # USD 0.01
+BOTS = re.compile(r"bot|crawl|spider|headless|curl|wget|python|preview", re.I)
+ELIGIBLE_ZONES = """SELECT 1 FROM ad_zones z JOIN publisher_sites s ON s.id=z.site_id
+  JOIN publishers p ON p.id=s.publisher_id
+  WHERE z.status='active' AND s.verification_status='verified' AND p.status='approved'"""
+ZONE_OK = ELIGIBLE_ZONES + " AND z.id=:z"
+LIVE = "c.status IN ('approved_for_planning','awaiting_supply')"
+
+
+def sign(value: str) -> str:
+    if not settings.internal_api_key:
+        raise HTTPException(503, "Delivery is not configured")
+    return hmac.new(settings.internal_api_key.encode(), value.encode(), hashlib.sha256).hexdigest()
+
+
+def client_ip(request: Request) -> str:
+    return request.headers.get("cf-connecting-ip", "")
+
+
+@router.post("/{campaign_id}/pay")
+async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
+    advertiser = await owned_advertiser(db, user)
+    c = (await db.execute(text("""SELECT status, budget_minor, currency, requested_channels
+        FROM website_traffic_campaigns WHERE id=:id AND advertiser_id=:a FOR UPDATE"""),
+        {"id": campaign_id, "a": advertiser.id})).mappings().first()
+    if not c:
+        raise HTTPException(404, "Campaign not found")
+    if advertiser.status != "approved" or c["status"] not in ("approved_for_planning", "awaiting_supply"):
+        raise HTTPException(409, "Campaign must be approved before payment")
+    if c["currency"] != "USD":
+        raise HTTPException(422, "Only USD campaigns can be paid for now")
+    if "publisher_network" not in (c["requested_channels"] or []):
+        raise HTTPException(422, "Only publisher website campaigns can be delivered")
+    exists = await db.scalar(text("SELECT 1 FROM traffic_orders WHERE campaign_id=:id"), {"id": campaign_id})
+    if not exists:
+        if not await db.scalar(text(ELIGIBLE_ZONES + " LIMIT 1")):
+            raise HTTPException(409, "No verified publisher placement is available yet")
+        await db.execute(text("""INSERT INTO traffic_orders (campaign_id, visits_target, price_minor, currency)
+            VALUES (:id, :v, :p, 'USD') ON CONFLICT DO NOTHING"""),
+            {"id": campaign_id, "v": c["budget_minor"] // PRICE_PER_VISIT_MINOR, "p": c["budget_minor"]})
+    await db.commit()
+    order = (await db.execute(text("SELECT status, price_minor FROM traffic_orders WHERE campaign_id=:id"),
+                              {"id": campaign_id})).mappings().one()
+    if order["status"] != "paying":
+        return {"status": order["status"]}
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.post(
+                f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ad-network/wallet-operation",
+                headers={"X-Internal-Api-Key": settings.internal_api_key},
+                json={"tenant_id": "default", "user_id": subject(user), "currency": "USD",
+                      "amount": str(Decimal(order["price_minor"]) / 100), "operation": "debit",
+                      "idempotency_key": f"traffic-pay:{campaign_id}",
+                      "reference": f"traffic-campaign:{campaign_id}"})
+        if r.status_code == 409:
+            raise HTTPException(409, "Payment refused. Check your wallet balance")
+        r.raise_for_status()
+        payment_id = str(r.json()["transaction_id"])
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        raise HTTPException(503, "Payment service unavailable; it is safe to retry") from exc
+    await db.execute(text("""UPDATE traffic_orders SET status='running', payment_id=:p
+        WHERE campaign_id=:id AND status='paying'"""), {"p": payment_id, "id": campaign_id})
+    await db.commit()
+    return {"status": "running"}
+
+
+@router.get("/progress")
+async def progress(user=Depends(current_user), db: AsyncSession = Depends(get_db)):
+    advertiser = await owned_advertiser(db, user)
+    params = {"a": advertiser.id}
+    orders = (await db.execute(text("""SELECT o.* FROM traffic_orders o
+        JOIN website_traffic_campaigns c ON c.id=o.campaign_id WHERE c.advertiser_id=:a"""), params)).mappings().all()
+    days = (await db.execute(text("""SELECT v.campaign_id, v.day, count(*) AS visits FROM traffic_visits v
+        JOIN website_traffic_campaigns c ON c.id=v.campaign_id WHERE c.advertiser_id=:a
+        GROUP BY v.campaign_id, v.day ORDER BY v.day DESC"""), params)).mappings().all()
+    out = {}
+    for o in orders:
+        done, target = o["visits_delivered"], o["visits_target"]
+        out[str(o["campaign_id"])] = {
+            "status": o["status"], "target": target, "delivered": done, "remaining": target - done,
+            "percent": round(done * 100 / target, 1), "paid_minor": 0 if o["status"] == "paying" else o["price_minor"],
+            "spent_minor": o["price_minor"] * done // target,
+            "daily": [{"day": str(d["day"]), "visits": d["visits"]} for d in days if d["campaign_id"] == o["campaign_id"]],
+        }
+    return out
+
+
+@router.get("/tag/{zone_id}.js")
+async def tag(zone_id: UUID, db: AsyncSession = Depends(get_db)):
+    row = None
+    if await db.scalar(text(ZONE_OK), {"z": zone_id}):
+        row = (await db.execute(text(f"""SELECT c.id, c.name FROM traffic_orders o
+            JOIN website_traffic_campaigns c ON c.id=o.campaign_id
+            WHERE o.status='running' AND {LIVE} ORDER BY random() LIMIT 1"""))).mappings().first()
+    js = ""
+    if row:
+        js = ("(function(){var a=document.createElement('a');a.href=%s;a.target='_blank';a.rel='sponsored noopener';"
+              "a.textContent=%s;document.currentScript.after(a)})();") % (
+            json.dumps(f"{PUBLIC}/go/{row['id']}/{zone_id}"), json.dumps("Sponsored: " + row["name"]))
+    return Response(js, media_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/go/{campaign_id}/{zone_id}")
+async def landing(campaign_id: UUID, zone_id: UUID, request: Request):
+    ts = str(int(time.time()))
+    token = f"{ts}.{sign(f'{campaign_id}:{zone_id}:{ts}:{client_ip(request)}')}"
+    return HTMLResponse(
+        "<!doctype html><meta name=viewport content='width=device-width'>"
+        "<p>You are leaving for a sponsored website.</p>"
+        f"<form method=post action='?t={escape(token)}'><button>Continue</button></form>",
+        headers={"Cache-Control": "no-store"})
+
+
+@router.post("/go/{campaign_id}/{zone_id}")
+async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: AsyncSession = Depends(get_db)):
+    # Only paid, still-approved campaigns redirect, so this is not an open redirect.
+    url = await db.scalar(text(f"""SELECT c.destination_url FROM website_traffic_campaigns c
+        JOIN traffic_orders o ON o.campaign_id=c.id
+        WHERE c.id=:id AND o.status IN ('running','completed') AND {LIVE}"""), {"id": campaign_id})
+    if not url:
+        raise HTTPException(404, "Campaign not available")
+    ts, _, mac = t.partition(".")
+    ua = request.headers.get("user-agent", "")
+    ip = client_ip(request)
+    country = request.headers.get("cf-ipcountry", "").upper()
+    valid = (ts.isdigit() and hmac.compare_digest(mac.encode(), sign(f"{campaign_id}:{zone_id}:{ts}:{ip}").encode())
+             and 1 <= time.time() - int(ts) <= 600)
+    if valid and ip and ua and not BOTS.search(ua) and await db.scalar(text(ZONE_OK), {"z": zone_id}):
+        running = await db.scalar(text(f"""SELECT 1 FROM traffic_orders o
+            JOIN website_traffic_campaigns c ON c.id=o.campaign_id
+            WHERE o.campaign_id=:id AND o.status='running' AND o.visits_delivered < o.visits_target AND {LIVE}
+              AND (COALESCE(cardinality(c.target_countries), 0)=0 OR :cc = ANY(c.target_countries))
+            FOR UPDATE OF o"""), {"id": campaign_id, "cc": country})
+        if running:
+            day = datetime.now(timezone.utc).date()
+            added = await db.scalar(text("""INSERT INTO traffic_visits (campaign_id, zone_id, visitor_hash, day)
+                VALUES (:id, :z, :h, :d) ON CONFLICT DO NOTHING RETURNING 1"""),
+                {"id": campaign_id, "z": zone_id, "h": sign(f"{ip}|{day}"), "d": day})
+            if added:
+                await db.execute(text("""UPDATE traffic_orders SET visits_delivered=visits_delivered+1,
+                    status=CASE WHEN visits_delivered+1 >= visits_target THEN 'completed' ELSE status END
+                    WHERE campaign_id=:id"""), {"id": campaign_id})
+        await db.commit()
+    return RedirectResponse(url, status_code=303)

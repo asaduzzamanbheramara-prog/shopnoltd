@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { tryRefresh } from '../lib/tokenRefresh'
+import TrafficProgress from './TrafficProgress'
 
 const API = 'https://api.shopnoltd.dpdns.org/api/v1/ads'
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20 }
@@ -100,7 +101,7 @@ export default function TrafficCustomerDashboard() {
         {[
           ['Campaign requests', loading ? '…' : campaigns.length, 'All requests linked to this account'],
           ['Pending review', loading ? '…' : pending, 'Awaiting administrator review'],
-          ['Approved for planning', loading ? '…' : approved, 'Planning approval only; not live delivery'],
+          ['Approved for planning', loading ? '…' : approved, 'Approved; delivery starts only after payment'],
           ['Awaiting supply', loading ? '…' : awaiting, 'Verified publisher supply not yet assigned'],
         ].map(([label, value, note]) => <article key={label} style={card}><div style={{ color: '#64748b', fontSize: 13 }}>{label}</div><div style={{ fontSize: 30, fontWeight: 850, marginTop: 7 }}>{value}</div><div style={{ color: '#64748b', fontSize: 12, marginTop: 5 }}>{note}</div></article>)}
       </section>
@@ -136,7 +137,7 @@ export default function TrafficCustomerDashboard() {
               <span><strong>Countries:</strong> {(campaign.target_countries || []).join(', ') || 'Not specified'}</span>
             </div>
             {campaign.admin_note && <p style={{ background: '#f8fafc', borderRadius: 8, padding: 10, marginBottom: 0 }}><strong>Review note:</strong> {campaign.admin_note}</p>}
-            <p style={{ color: '#64748b', fontSize: 12, marginBottom: 0 }}>Request only — no payment has been collected and no visits are recorded by this dashboard. Delivery remains disabled until operational checks are complete.</p>
+            <TrafficProgress campaign={campaign} />
           </article>)}
         </div>}
       </section>

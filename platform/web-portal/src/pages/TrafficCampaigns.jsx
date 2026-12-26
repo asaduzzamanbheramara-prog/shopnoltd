@@ -119,8 +119,8 @@ export default function TrafficCampaigns() {
   async function reviewCampaign(id, status) {
     setBusy(true); setError(''); setMessage('')
     try {
-      await request('/traffic-campaigns/admin/' + id, { method: 'PATCH', body: JSON.stringify({ status, admin_note: status === 'approved_for_planning' ? 'Approved for planning; supplier and delivery gates remain closed.' : '' }) })
-      setMessage('Campaign review status updated. No traffic was activated or billed.')
+      await request('/traffic-campaigns/admin/' + id, { method: 'PATCH', body: JSON.stringify({ status, admin_note: status === 'approved_for_planning' ? 'Approved. Delivery starts only after wallet payment.' : '' }) })
+      setMessage('Campaign review status updated.')
       await refresh()
     } catch (e) { setError(e.message || 'Could not update campaign review') }
     finally { setBusy(false) }
@@ -137,12 +137,12 @@ export default function TrafficCampaigns() {
       const amount = Number(form.budget)
       if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is 10 currency units.')
       if (!form.requested_channels.length) throw new Error('Choose at least one promotion channel.')
-      if (!form.utm_source.trim() || !form.utm_medium.trim()) throw new Error('UTM source and medium are required.')
+      const tagged = Boolean(form.utm_source.trim() && form.utm_medium.trim())
       const destination = new URL(form.destination_url.trim())
       const campaignTag = form.utm_campaign.trim() || form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-      destination.searchParams.set('utm_source', form.utm_source.trim())
-      destination.searchParams.set('utm_medium', form.utm_medium.trim())
-      destination.searchParams.set('utm_campaign', campaignTag)
+      if (tagged) destination.searchParams.set('utm_source', form.utm_source.trim())
+      if (tagged) destination.searchParams.set('utm_medium', form.utm_medium.trim())
+      if (tagged) destination.searchParams.set('utm_campaign', campaignTag)
       const result = await request('/traffic-campaigns', { method: 'POST', body: JSON.stringify({
         name: form.name.trim(), destination_url: destination.toString(), description: form.description.trim(),
         objective: form.objective, requested_channels: form.requested_channels,
@@ -164,7 +164,7 @@ export default function TrafficCampaigns() {
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Transparent delivery policy</strong>
-      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Paid traffic delivery, wallet charging and visit reporting remain disabled until verified publishers, channel contracts, consent, fraud controls and event accounting are operational. No bots, forced clicks, hidden frames or fabricated engagement.</p>
+      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved USD publisher-website campaigns can be paid from your wallet on the traffic dashboard. Visits are counted as publishers send them. No bots, forced clicks, hidden frames or fabricated engagement.</p>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
@@ -184,8 +184,8 @@ export default function TrafficCampaigns() {
           <label>Requested budget<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
           <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>{['USD','BDT','EUR','GBP','CAD','AUD','INR','AED','SAR'].map(x => <option key={x}>{x}</option>)}</select></label>
           <label>Target countries (ISO codes, comma-separated)<input style={field} value={form.target_countries} onChange={e => setForm({ ...form, target_countries: e.target.value })} placeholder="US, GB, BD" /></label>
-          <label>UTM source<input style={field} required maxLength={100} value={form.utm_source} onChange={e => setForm({ ...form, utm_source: e.target.value })} placeholder="shopnoltd" /></label>
-          <label>UTM medium<input style={field} required maxLength={100} value={form.utm_medium} onChange={e => setForm({ ...form, utm_medium: e.target.value })} placeholder="referral" /></label>
+          <label>UTM source (empty for smart links)<input style={field} maxLength={100} value={form.utm_source} onChange={e => setForm({ ...form, utm_source: e.target.value })} placeholder="shopnoltd" /></label>
+          <label>UTM medium (empty for smart links)<input style={field} maxLength={100} value={form.utm_medium} onChange={e => setForm({ ...form, utm_medium: e.target.value })} placeholder="referral" /></label>
           <label>UTM campaign<input style={field} maxLength={100} value={form.utm_campaign} onChange={e => setForm({ ...form, utm_campaign: e.target.value })} placeholder="Auto-generated from campaign name" /></label>
           <fieldset style={{ gridColumn: '1 / -1', border: '1px solid #cbd5e1', borderRadius: 10, padding: 14 }}>
             <legend>Preferred promotion channels</legend>
@@ -210,7 +210,7 @@ export default function TrafficCampaigns() {
         <p style={{ color: '#475569', fontSize: 13 }}>{result.notice || result.matching_status}</p>
         {result.candidates?.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 8 }}>Publisher</th><th style={{ padding: 8 }}>Website</th><th style={{ padding: 8 }}>Placement</th><th style={{ padding: 8 }}>Country suitability</th></tr></thead><tbody>{result.candidates.map(x => <tr key={x.zone_id}><td style={{ padding: 8 }}>{x.publisher_name}</td><td style={{ padding: 8 }}>{x.domain}</td><td style={{ padding: 8 }}>{x.zone_name} ({x.width}×{x.height})</td><td style={{ padding: 8 }}>Manual review required</td></tr>)}</tbody></table></div> : <p>No eligible verified placements found yet.</p>}
       </div>)}
-      <p style={{ color: '#64748b', fontSize: 13 }}>Approval is a policy review only. It does not authorize billing, paid serving or guaranteed traffic.</p>
+      <p style={{ color: '#64748b', fontSize: 13 }}>Approval lets the advertiser pay and start delivery. Traffic volume is not guaranteed.</p>
     </section>}
     {admin && <section style={{ ...card, marginTop: 18 }}>
       <h2 style={{ marginTop: 0 }}>Advertiser applications</h2>
