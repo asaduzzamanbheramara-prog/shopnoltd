@@ -3,7 +3,7 @@ import logging
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app import fx
@@ -141,13 +141,13 @@ class PayoneerPayoutRequest(BaseModel):
     currency: str
     description: str = "Shopnoltd payout"
 
-@app.post("/payouts/payoneer")
+@app.post("/payouts/payoneer", dependencies=[Depends(require_internal_key)])
 def send_payoneer_payout(req: PayoneerPayoutRequest):
     return payoneer_payouts.send_payout(req.payee_id, req.amount, req.currency, req.description)
 
 class CheckoutRequest(BaseModel):
     gateway: str
-    amount: float
+    amount: float = Field(gt=0, allow_inf_nan=False)
     currency: str
     customer_email: str
     reference: str | None = None
@@ -179,14 +179,21 @@ def create_checkout(req: CheckoutRequest, db: Session = Depends(get_db)):
     return {"transaction_id": txn.id, "gateway": req.gateway, "is_demo": result.get("is_demo", False), "status": txn.status, "redirect_url": result.get("redirect_url"), "gateway_reference": result.get("gateway_reference"), "note": result.get("note")}
 
 def _complete_transaction(db: Session, gateway_reference: str, gateway: str, status: str, amount: float | None = None):
-    txn = db.query(Transaction).filter(Transaction.gateway_reference == gateway_reference, Transaction.gateway == gateway).first()
+    txn = db.query(Transaction).filter(Transaction.gateway_reference == gateway_reference, Transaction.gateway == gateway).with_for_update().first()
     if not txn:
         logger.warning("Webhook for unknown transaction: %s/%s", gateway, gateway_reference)
         return None
+    if txn.status == "completed":
+        db.rollback()
+        return txn
+    if status == "completed" and (txn.is_demo or (amount is not None and abs(float(amount) - float(txn.amount)) > 0.01)):
+        logger.error("Refused to credit %s/%s: demo payment or amount mismatch", gateway, gateway_reference)
+        db.rollback()
+        return None
     txn.status = status
-    db.commit()
     if status == "completed":
-        apply_ledger_entry(db, txn.user_id, txn.currency, delta=amount if amount is not None else txn.amount, entry_type="deposit", reason=f"Payment completed via {gateway}", reference=txn.id, allow_negative=True)
+        apply_ledger_entry(db, txn.user_id, txn.currency, delta=txn.amount, entry_type="deposit", reason=f"Payment completed via {gateway}", reference=txn.id, allow_negative=True)
+    db.commit()
     log_action(db, "webhook_processed", txn.user_id, {"gateway": gateway, "status": status})
     return txn
 
@@ -216,6 +223,8 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
 def sslcommerz_success(val_id: str, tran_id: str, db: Session = Depends(get_db)):
     gw = get_gateway("sslcommerz")
     data = gw.validate_transaction(val_id)
+    if data.get("tran_id") != tran_id:
+        raise HTTPException(400, "Validation does not match this transaction")
     status = "completed" if data.get("status") in ("VALID", "VALIDATED") else "failed"
     _complete_transaction(db, tran_id, "sslcommerz", status, float(data.get("amount", 0)) or None)
     return {"received": True, "status": status}
@@ -238,10 +247,10 @@ def bkash_callback(paymentID: str, status: str, db: Session = Depends(get_db)):
     return {"received": True, "status": "completed" if ok else "failed"}
 
 @app.get("/webhook/nagad/callback")
-def nagad_callback(payment_ref_id: str, status: str, db: Session = Depends(get_db)):
-    ok = status.lower() == "success"
-    _complete_transaction(db, payment_ref_id, "nagad", "completed" if ok else "failed")
-    return {"received": True, "status": "completed" if ok else "failed"}
+def nagad_callback(payment_ref_id: str, status: str):
+    # The redirect can be forged by anyone. Do not credit from it.
+    logger.warning("Nagad callback awaiting verification: %s (%s)", payment_ref_id, status)
+    return {"received": True, "status": "pending_verification"}
 
 @app.post("/webhook/crypto")
 async def crypto_webhook(request: Request, db: Session = Depends(get_db)):
