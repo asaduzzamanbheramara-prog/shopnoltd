@@ -72,7 +72,7 @@ class ShopnoltdPayProvider(BaseProvider):
             "full_name": kwargs.get("customer_name") or "Shopnoltd Customer",
             "email_address": kwargs.get("customer_email"),
             "mobile_number": kwargs.get("customer_phone"),
-            "amount": str(Decimal(str(tx.amount))),
+            "amount": float(Decimal(str(tx.amount))),
             "currency": "BDT",
             "return_url": return_url or f"{settings.customer_return_url_base}/checkout/complete?ref={reference}",
             "webhook_url": settings.profess0rpay_webhook_url,
