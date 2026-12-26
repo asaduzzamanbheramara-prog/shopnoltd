@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web-portal
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/web-portal:d61709ee16582957e3c356c4ddefdd545f472234
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/web-portal:ebc65b17e2c5f3a4770e7f7de84234ef26e75de6
           imagePullPolicy: Always
           ports:
             - name: http
