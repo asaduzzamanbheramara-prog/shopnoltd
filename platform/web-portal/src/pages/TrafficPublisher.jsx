@@ -149,7 +149,7 @@ export default function TrafficPublisher() {
       {createdZone && <section style={card}>
         <h2 style={{ marginTop: 0 }}>Placement created</h2>
         <p>{createdZone.name} · {createdZone.width} × {createdZone.height}px · {createdZone.status}</p>
-        <p style={{ color: '#475569' }}>Add this script only to a page where you consent to display clearly labelled sponsored links. The tag selects funded campaigns that match the visitor country and still have visits remaining.</p>
+        <p style={{ color: '#475569' }}>Place this script in the page body exactly where you consent to display a clearly labelled sponsored link. It selects funded campaigns matching the visitor country with visits remaining.</p>
       <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#0f172a', color: '#e2e8f0', borderRadius: 8, padding: 14 }}>{'<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + createdZone.id + '.js"></script>'}</pre>
       <button style={button} onClick={() => navigator.clipboard?.writeText('<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + createdZone.id + '.js"></script>')}>Copy publisher tag</button>
       </section>}

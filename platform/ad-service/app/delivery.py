@@ -118,7 +118,7 @@ async def tag(zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db
     if await db.scalar(text(ZONE_OK), {"z": zone_id}):
         row = (await db.execute(text(f"""SELECT c.id, c.name FROM traffic_orders o
             JOIN website_traffic_campaigns c ON c.id=o.campaign_id
-            WHERE o.status='running' AND {LIVE} AND 'publisher_network'=ANY(c.requested_channels) AND o.visits_delivered < o.visits_target AND (COALESCE(cardinality(c.target_countries), 0)=0 OR (:country <> '' AND :country=ANY(c.target_countries))) ORDER BY o.created_at ASC LIMIT 1"""), {"country": country})).mappings().first()
+            WHERE o.status='running' AND {LIVE} AND 'publisher_network'=ANY(c.requested_channels) AND o.visits_delivered < o.visits_target AND (COALESCE(cardinality(c.target_countries), 0)=0 OR (:country <> '' AND :country=ANY(c.target_countries))) ORDER BY (o.visits_delivered::numeric / NULLIF(o.visits_target, 0)) ASC, o.created_at ASC LIMIT 1"""), {"country": country})).mappings().first()
     js = ""
     if row:
         js = ("(function(){var a=document.createElement('a');a.href=%s;a.target='_blank';a.rel='sponsored noopener';"
