@@ -39,15 +39,23 @@ class ShopnoltdPayProvider(BaseProvider):
     def _url(self, path: str) -> str:
         if not self.base_url:
             raise RuntimeError("Shopnoltd Pay is not configured")
-        parsed = urlparse(self.base_url)
-        hostname = (parsed.hostname or "").lower()
+        try:
+            parsed = urlparse(self.base_url)
+            hostname = (parsed.hostname or "").lower()
+            port = parsed.port
+        except ValueError as exc:
+            # urlparse().port raises for malformed ports (for example :not-a-port).
+            # Treat malformed configuration as disabled, never as a startup crash.
+            raise RuntimeError(
+                "Shopnoltd Pay URL must be an HTTPS origin on a Shopnoltd-owned subdomain"
+            ) from exc
         owned_host = hostname == "shopnoltd.dpdns.org" or hostname.endswith(".shopnoltd.dpdns.org")
         if (
             parsed.scheme != "https"
             or not owned_host
             or parsed.username
             or parsed.password
-            or parsed.port is not None
+            or port is not None
             or parsed.path not in {"", "/"}
             or parsed.query
             or parsed.fragment
