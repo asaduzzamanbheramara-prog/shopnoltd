@@ -24,7 +24,7 @@ jobs:
           current="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$url")"
           jq -e '.success == true and (.result.config.ingress | type == "array")' <<<"$current" >/dev/null || { echo '::error::Unable to read remote tunnel configuration; no changes made'; exit 1; }
           printf '%s\n' "$current" | jq '.result.config' > "$RUNNER_TEMP/tunnel-config-before.json"
-          for host in admin.shopnoltd.dpdns.org admin-portal.shopnoltd.dpdns.org domain.shopnoltd.dpdns.org devices.shopnoltd.dpdns.org payment.shopnoltd.dpdns.org billing.shopnoltd.dpdns.org payment-service.shopnoltd.dpdns.org web-portal.shopnoltd.dpdns.org support.shopnoltd.dpdns.org '*.shopnoltd.dpdns.org'; do
+          for host in admin.shopnoltd.dpdns.org admin-portal.shopnoltd.dpdns.org domain.shopnoltd.dpdns.org devices.shopnoltd.dpdns.org payment.shopnoltd.dpdns.org billing.shopnoltd.dpdns.org payment-service.shopnoltd.dpdns.org web-portal.shopnoltd.dpdns.org support.shopnoltd.dpdns.org exchange.shopnoltd.dpdns.org '*.shopnoltd.dpdns.org'; do
             jq -e --arg h "$host" '[.result.config.ingress[] | select(.hostname == $h)] | length > 0' <<<"$current" >/dev/null || { echo "::error::Expected route missing: $host; no changes made"; exit 1; }
           done
           patched="$(jq '
@@ -39,6 +39,7 @@ jobs:
                 elif .hostname == "payment-service.shopnoltd.dpdns.org" then .service = "http://payment-service:8080"
                 elif .hostname == "web-portal.shopnoltd.dpdns.org" then .service = "http://web-portal:3000"
                 elif .hostname == "support.shopnoltd.dpdns.org" then .service = "http://web-portal:3000"
+                elif .hostname == "exchange.shopnoltd.dpdns.org" then .service = "http://web-portal:3000" | .originRequest = {}
                 elif .hostname == "*.shopnoltd.dpdns.org" then .service = "http://web-portal:3000"
                 else . end)
           ' <<<"$current")"
@@ -47,7 +48,7 @@ jobs:
           jq -e '.success == true' <<<"$updated" >/dev/null || { echo '::error::Cloudflare rejected tunnel configuration update'; jq -c '.errors // []' <<<"$updated"; exit 1; }
           after="$(curl --fail-with-body --silent --show-error "${headers[@]}" "$url")"
           jq -e '.success == true' <<<"$after" >/dev/null
-          jq -r '.result.config.ingress[] | select(.hostname == "admin.shopnoltd.dpdns.org" or .hostname == "admin-portal.shopnoltd.dpdns.org" or .hostname == "domain.shopnoltd.dpdns.org" or .hostname == "devices.shopnoltd.dpdns.org" or .hostname == "payment.shopnoltd.dpdns.org" or .hostname == "billing.shopnoltd.dpdns.org" or .hostname == "payment-service.shopnoltd.dpdns.org" or .hostname == "web-portal.shopnoltd.dpdns.org" or .hostname == "support.shopnoltd.dpdns.org" or .hostname == "*.shopnoltd.dpdns.org") | "VERIFIED hostname=\(.hostname) path=\(.path // "ALL") service=\(.service) originRequest=\(.originRequest // {} | tojson)"' <<<"$after"
+          jq -r '.result.config.ingress[] | select(.hostname == "admin.shopnoltd.dpdns.org" or .hostname == "admin-portal.shopnoltd.dpdns.org" or .hostname == "domain.shopnoltd.dpdns.org" or .hostname == "devices.shopnoltd.dpdns.org" or .hostname == "payment.shopnoltd.dpdns.org" or .hostname == "billing.shopnoltd.dpdns.org" or .hostname == "payment-service.shopnoltd.dpdns.org" or .hostname == "web-portal.shopnoltd.dpdns.org" or .hostname == "support.shopnoltd.dpdns.org" or .hostname == "exchange.shopnoltd.dpdns.org" or .hostname == "*.shopnoltd.dpdns.org") | "VERIFIED hostname=\(.hostname) path=\(.path // "ALL") service=\(.service) originRequest=\(.originRequest // {} | tojson)"' <<<"$after"
           echo 'Remote tunnel configuration updated. Unmapped routes were preserved; no DNS, database, or secrets were changed.'
       - name: Preserve pre-change route backup
         if: always()
