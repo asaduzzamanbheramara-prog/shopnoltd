@@ -1,0 +1,22 @@
+name: Inspect Cloudflare Tunnel origin settings
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      ACCOUNT_ID: b91594fd560c58a09c43fdcb70752971
+      TUNNEL_ID: 5d6e037a-7c09-4788-8532-11dba5fc1a72
+    steps:
+      - name: Read route services and non-secret origin options
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          response="$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/cfd_tunnel/$TUNNEL_ID/configurations")"
+          jq -e '.success == true' <<<"$response" >/dev/null
+          jq -r '.result.config.ingress[] | select(.hostname != null) | "ROUTE host=\(.hostname) path=\(.path // "ALL") service=\(.service) originRequest=\(.originRequest // {} | tojson)"' <<<"$response"
