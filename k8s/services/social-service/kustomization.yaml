@@ -9,6 +9,7 @@ resources:
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
+  - external-https-networkpolicy.yaml
   - ingress.yaml
 
 labels:
