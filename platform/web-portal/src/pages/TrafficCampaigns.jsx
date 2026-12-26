@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { tryRefresh } from '../lib/tokenRefresh'
 import { isPlatformAdmin } from '../lib/jwt'
+import CountryPicker from '../components/CountryPicker'
 
 const API = 'https://api.shopnoltd.dpdns.org/api/v1/ads'
 const CHANNELS = [
@@ -10,15 +11,23 @@ const CHANNELS = [
   ['creator_partnerships', 'Creator partnerships'],
   ['newsletter', 'Permission-based newsletters'],
 ]
-const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20 }
+const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 'clamp(16px,3vw,28px)' }
 const field = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 8, font: 'inherit', marginTop: 5 }
-const button = { padding: '10px 15px', border: 0, borderRadius: 8, background: '#0369a1', color: '#fff', fontWeight: 700, cursor: 'pointer' }
+const button = { padding: '12px 18px', minHeight: 44, border: 0, borderRadius: 8, background: '#0369a1', color: '#fff', fontWeight: 700, cursor: 'pointer' }
 
 async function request(path, options = {}) {
-  const send = accessToken => fetch(API + path, {
+  const once = accessToken => fetch(API + path, {
+    signal: AbortSignal.timeout(60000),
     ...options,
     headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}) },
   })
+  const send = async token => {
+    try { return await once(token) }
+    catch {
+      if (!options.method) { try { return await once(token) } catch {} }
+      throw new Error(options.method ? 'No response from the server. Refresh and check your requests before trying again.' : 'Cannot reach the server. Check your connection and reload.')
+    }
+  }
   let response = await send(localStorage.getItem('shopno_token') || '')
   if (response.status === 401) {
     const refreshed = await tryRefresh()
@@ -29,6 +38,24 @@ async function request(path, options = {}) {
   try { body = raw ? JSON.parse(raw) : {} } catch { body = { detail: raw } }
   if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Request failed (' + response.status + ')')
   return body
+}
+
+const DRAFT = 'shopnoltd_traffic_draft'
+function withDraft(defaults) {
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem(DRAFT) || '{}'), currency: 'USD' } }
+  catch { return defaults }
+}
+
+const STEPS = ['Submitted', 'In review', 'Approved']
+function Progress({ status }) {
+  if (status === 'rejected') return <span style={{ color: '#b91c1c', fontWeight: 700 }}>Rejected</span>
+  const done = { pending_review: 2, approved_for_planning: 3, awaiting_supply: 3 }[status]
+  const label = status.replaceAll('_', ' ')
+  if (!done) return <span>{label}</span>
+  return <div style={{ minWidth: 150 }}>
+    <div aria-hidden="true" style={{ display: 'flex', gap: 3 }}>{STEPS.map((x, i) => <span key={x} style={{ flex: 1, height: 6, borderRadius: 3, background: i < done ? '#0369a1' : '#e2e8f0' }} />)}</div>
+    <small>{label}</small>
+  </div>
 }
 
 function money(minor, currency) {
@@ -46,7 +73,8 @@ export default function TrafficCampaigns() {
   const [adminInventory, setAdminInventory] = useState([])
   const [candidateResults, setCandidateResults] = useState({})
   const admin = isPlatformAdmin()
-  const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' })
+  const [form, setForm] = useState(() => withDraft({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' }))
+  useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify(form)) } catch {} }, [form])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -135,10 +163,12 @@ export default function TrafficCampaigns() {
     e.preventDefault(); setBusy(true); setError(''); setMessage('')
     try {
       const amount = Number(form.budget)
-      if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is 10 currency units.')
+      if (!Number.isFinite(amount) || amount < 10) throw new Error('Minimum requested campaign budget is $10.')
       if (!form.requested_channels.length) throw new Error('Choose at least one promotion channel.')
       const tagged = Boolean(form.utm_source.trim() && form.utm_medium.trim())
-      const destination = new URL(form.destination_url.trim())
+      let destination
+      try { destination = new URL(form.destination_url.trim()) } catch { throw new Error('Enter a full website address, such as https://example.com') }
+      if (destination.protocol !== 'https:') throw new Error('The destination website must start with https://')
       const campaignTag = form.utm_campaign.trim() || form.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
       if (tagged) destination.searchParams.set('utm_source', form.utm_source.trim())
       if (tagged) destination.searchParams.set('utm_medium', form.utm_medium.trim())
@@ -189,16 +219,13 @@ export default function TrafficCampaigns() {
             <small style={{ color: '#64748b' }}>Up to {Math.max(0, Math.round(Number(form.budget || 0) * 100)).toLocaleString()} visits at $0.01 each. Delivery time depends on publisher traffic.</small>
           </div>
           <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}><option>USD</option></select></label>
-          <div>
-            <label>Target countries<input style={field} value={form.target_countries} onChange={e => setForm({ ...form, target_countries: e.target.value.toUpperCase() })} placeholder="Empty = Worldwide" /></label>
-            <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-              {[['United States', 'US'], ['Worldwide', '']].map(([label, value]) => <button key={label} type="button" aria-pressed={form.target_countries === value} onClick={() => setForm(current => ({ ...current, target_countries: value }))} style={{ ...button, padding: '6px 10px', background: form.target_countries === value ? '#0369a1' : '#64748b' }}>{label}</button>)}
-            </div>
-            <small style={{ color: '#64748b' }}>Two-letter codes separated by commas (US, GB, BD), up to 30. Leave empty for all countries.</small>
-          </div>
+          <CountryPicker value={form.target_countries} onChange={v => setForm(current => ({ ...current, target_countries: v }))} />
+          <details style={{ gridColumn: '1 / -1' }}><summary style={{ cursor: 'pointer' }}>Advanced: tracking tags (UTM)</summary>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 14, marginTop: 10 }}>
           <label>UTM source (empty for smart links)<input style={field} maxLength={100} value={form.utm_source} onChange={e => setForm({ ...form, utm_source: e.target.value })} placeholder="shopnoltd" /></label>
           <label>UTM medium (empty for smart links)<input style={field} maxLength={100} value={form.utm_medium} onChange={e => setForm({ ...form, utm_medium: e.target.value })} placeholder="referral" /></label>
           <label>UTM campaign<input style={field} maxLength={100} value={form.utm_campaign} onChange={e => setForm({ ...form, utm_campaign: e.target.value })} placeholder="Auto-generated from campaign name" /></label>
+          </div></details>
           <fieldset style={{ gridColumn: '1 / -1', border: '1px solid #cbd5e1', borderRadius: 10, padding: 14 }}>
             <legend>Preferred promotion channels</legend>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
@@ -211,7 +238,7 @@ export default function TrafficCampaigns() {
       </section>
       <section style={card}>
         <h2 style={{ marginTop: 0 }}>Your promotion requests</h2>
-        {campaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Destination</th></tr></thead><tbody>{campaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}</td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}>{c.status.replaceAll('_',' ')}</td><td style={{ padding: 9 }}><a href={c.destination_url} target="_blank" rel="noreferrer">Open site</a></td></tr>)}</tbody></table></div> : <p>No promotion requests yet.</p>}
+        {campaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Destination</th></tr></thead><tbody>{campaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}</td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}><Progress status={c.status} /></td><td style={{ padding: 9 }}><a href={c.destination_url} target="_blank" rel="noreferrer">Open site</a></td></tr>)}</tbody></table></div> : <p>No promotion requests yet.</p>}
       </section>
     </>}
     {admin && <section style={{ ...card, marginTop: 18 }}>
