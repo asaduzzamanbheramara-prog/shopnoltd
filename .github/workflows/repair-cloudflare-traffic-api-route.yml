@@ -1,0 +1,129 @@
+name: Repair Cloudflare traffic API tunnel route
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-cloudflare-traffic-api-route
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
+      TUNNEL_ID: '5d6e037a-7c09-4788-8532-11dba5fc1a72'
+    steps:
+      - name: Insert and verify only the traffic API path rule
+        shell: python
+        run: |
+          import json
+          import os
+          import sys
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+          if not token:
+              sys.exit("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_PAGES_API_TOKEN Actions secret.")
+
+          base = (
+              "https://api.cloudflare.com/client/v4/accounts/"
+              + os.environ["CLOUDFLARE_ACCOUNT_ID"]
+              + "/cfd_tunnel/" + os.environ["TUNNEL_ID"]
+              + "/configurations"
+          )
+          headers = {
+              "Authorization": "Bearer " + token,
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+
+          def call(method, payload=None):
+              body = None if payload is None else json.dumps(payload).encode()
+              request = Request(base, data=body, headers=headers, method=method)
+              try:
+                  with urlopen(request, timeout=25) as response:
+                      return json.load(response)
+              except HTTPError as exc:
+                  detail = exc.read().decode("utf-8", "replace")[:1000]
+                  sys.exit(f"Cloudflare {method} failed ({exc.code}): {detail}")
+              except (URLError, TimeoutError) as exc:
+                  sys.exit(f"Cloudflare API network error: {exc}")
+
+          current = call("GET")
+          if not current.get("success"):
+              sys.exit("Could not read current Cloudflare tunnel configuration.")
+          config = (current.get("result") or {}).get("config") or {}
+          ingress = config.get("ingress")
+          if not isinstance(ingress, list) or not ingress:
+              sys.exit("Tunnel ingress rules are missing; refusing to replace unknown configuration.")
+
+          hostname = "api.shopnoltd.dpdns.org"
+          path = r"^/v1/(network|ads)(/.*)?$"
+          service = "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
+
+          # Preserve every existing rule except duplicate copies of this exact
+          # host/path rule. Keep the general API origin as the fallback.
+          fallback_index = next(
+              (i for i, rule in enumerate(ingress)
+               if isinstance(rule, dict)
+               and rule.get("hostname") == hostname
+               and not rule.get("path")),
+              None,
+          )
+          if fallback_index is None:
+              sys.exit("The general API hostname fallback was not found; no change made.")
+
+          ingress = [
+              rule for rule in ingress
+              if not (
+                  isinstance(rule, dict)
+                  and rule.get("hostname") == hostname
+                  and rule.get("path") == path
+              )
+          ]
+          fallback_index = next(
+              i for i, rule in enumerate(ingress)
+              if isinstance(rule, dict)
+              and rule.get("hostname") == hostname
+              and not rule.get("path")
+          )
+          route = {"hostname": hostname, "path": path, "service": service}
+          ingress.insert(fallback_index, route)
+          config["ingress"] = ingress
+
+          saved = call("PUT", {"config": config})
+          if not saved.get("success"):
+              sys.exit("Cloudflare rejected the targeted tunnel route update.")
+
+          verified = call("GET")
+          if not verified.get("success"):
+              sys.exit("Tunnel route update was accepted, but read-back failed.")
+          final_ingress = ((verified.get("result") or {}).get("config") or {}).get("ingress", [])
+          route_index = next(
+              (i for i, rule in enumerate(final_ingress)
+               if rule.get("hostname") == hostname and rule.get("path") == path),
+              None,
+          )
+          fallback_index = next(
+              (i for i, rule in enumerate(final_ingress)
+               if rule.get("hostname") == hostname and not rule.get("path")),
+              None,
+          )
+          if route_index is None:
+              sys.exit("Read-back verification failed: traffic API path rule is absent.")
+          if fallback_index is None or route_index >= fallback_index:
+              sys.exit("Read-back verification failed: traffic API path rule is shadowed by the general API fallback.")
+          if final_ingress[route_index].get("service") != service:
+              sys.exit("Read-back verification failed: traffic API path has the wrong origin.")
+
+          print("PASS: Cloudflare remote tunnel configuration updated and read-back verified.")
+          print(f"PASS: {hostname} {path} -> {service}")
+          print(f"PASS: path rule index {route_index} precedes general API fallback index {fallback_index}.")
+          print("PASS: all unrelated tunnel ingress rules were preserved.")
