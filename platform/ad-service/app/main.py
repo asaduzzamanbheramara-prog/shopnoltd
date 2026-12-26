@@ -67,3 +67,6 @@ async def serve(site_id: str, zone_id: str, db: AsyncSession = Depends(get_db)):
     if not eligible:
         return {"fill": False, "reason": "INVENTORY_NOT_ELIGIBLE"}
     return {"fill": False, "reason": "PAID_SERVING_NOT_ENABLED"}
+
+from .delivery import router as delivery_router
+app.include_router(delivery_router)

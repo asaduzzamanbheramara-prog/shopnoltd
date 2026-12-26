@@ -119,8 +119,8 @@ export default function TrafficCampaigns() {
   async function reviewCampaign(id, status) {
     setBusy(true); setError(''); setMessage('')
     try {
-      await request('/traffic-campaigns/admin/' + id, { method: 'PATCH', body: JSON.stringify({ status, admin_note: status === 'approved_for_planning' ? 'Approved for planning; supplier and delivery gates remain closed.' : '' }) })
-      setMessage('Campaign review status updated. No traffic was activated or billed.')
+      await request('/traffic-campaigns/admin/' + id, { method: 'PATCH', body: JSON.stringify({ status, admin_note: status === 'approved_for_planning' ? 'Approved. Delivery starts only after wallet payment.' : '' }) })
+      setMessage('Campaign review status updated.')
       await refresh()
     } catch (e) { setError(e.message || 'Could not update campaign review') }
     finally { setBusy(false) }
@@ -164,7 +164,7 @@ export default function TrafficCampaigns() {
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Transparent delivery policy</strong>
-      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Paid traffic delivery, wallet charging and visit reporting remain disabled until verified publishers, channel contracts, consent, fraud controls and event accounting are operational. No bots, forced clicks, hidden frames or fabricated engagement.</p>
+      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved USD publisher-website campaigns can be paid from your wallet on the traffic dashboard. Visits are counted as publishers send them. No bots, forced clicks, hidden frames or fabricated engagement.</p>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
@@ -210,7 +210,7 @@ export default function TrafficCampaigns() {
         <p style={{ color: '#475569', fontSize: 13 }}>{result.notice || result.matching_status}</p>
         {result.candidates?.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 8 }}>Publisher</th><th style={{ padding: 8 }}>Website</th><th style={{ padding: 8 }}>Placement</th><th style={{ padding: 8 }}>Country suitability</th></tr></thead><tbody>{result.candidates.map(x => <tr key={x.zone_id}><td style={{ padding: 8 }}>{x.publisher_name}</td><td style={{ padding: 8 }}>{x.domain}</td><td style={{ padding: 8 }}>{x.zone_name} ({x.width}×{x.height})</td><td style={{ padding: 8 }}>Manual review required</td></tr>)}</tbody></table></div> : <p>No eligible verified placements found yet.</p>}
       </div>)}
-      <p style={{ color: '#64748b', fontSize: 13 }}>Approval is a policy review only. It does not authorize billing, paid serving or guaranteed traffic.</p>
+      <p style={{ color: '#64748b', fontSize: 13 }}>Approval lets the advertiser pay and start delivery. Traffic volume is not guaranteed.</p>
     </section>}
     {admin && <section style={{ ...card, marginTop: 18 }}>
       <h2 style={{ marginTop: 0 }}>Advertiser applications</h2>
