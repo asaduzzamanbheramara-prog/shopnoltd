@@ -48,7 +48,7 @@ spec:
 
           # Establish the idempotent ad-network base schema before adding the
           # campaign-intake table. This job never enables paid delivery.
-          for migration in 018-ad-network.sql 019-ad-network-funding.sql 032-website-traffic-campaigns.sql; do
+          for migration in 018-ad-network.sql 019-ad-network-funding.sql 032-website-traffic-campaigns.sql 033-traffic-delivery.sql; do
             echo "Applying $migration"
             psql \
               -h "${POSTGRES_HOST:-postgres}" \
@@ -59,7 +59,7 @@ spec:
               -f "/sql/$migration"
           done
 
-          echo "Website traffic campaign schema is ready; paid serving remains disabled."
+          echo "Website traffic campaign schema is ready."
         resources:
           requests:
             cpu: 10m
@@ -89,5 +89,7 @@ spec:
             path: 019-ad-network-funding.sql
           - key: 032-website-traffic-campaigns.sql
             path: 032-website-traffic-campaigns.sql
+          - key: 033-traffic-delivery.sql
+            path: 033-traffic-delivery.sql
       - name: tmp
         emptyDir: {}

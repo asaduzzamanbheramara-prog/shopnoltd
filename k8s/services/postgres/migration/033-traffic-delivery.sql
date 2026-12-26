@@ -17,3 +17,15 @@ CREATE TABLE IF NOT EXISTS traffic_visits (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (campaign_id, visitor_hash, day)
 );
+
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT DISTINCT grantee, privilege_type FROM information_schema.role_table_grants
+    WHERE table_schema='public' AND table_name='website_traffic_campaigns'
+      AND privilege_type IN ('SELECT','INSERT','UPDATE') AND grantee <> current_user
+  LOOP
+    EXECUTE format('GRANT %s ON traffic_orders, traffic_visits TO %s', r.privilege_type,
+      CASE WHEN r.grantee='PUBLIC' THEN 'PUBLIC' ELSE quote_ident(r.grantee) END);
+  END LOOP;
+END $$;
