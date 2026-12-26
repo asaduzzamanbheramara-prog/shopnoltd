@@ -46,7 +46,7 @@ export default function TrafficCampaigns() {
   const [adminInventory, setAdminInventory] = useState([])
   const [candidateResults, setCandidateResults] = useState({})
   const admin = isPlatformAdmin()
-  const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US, GB, BD', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' })
+  const [form, setForm] = useState({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US', budget: '25', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' })
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -181,9 +181,21 @@ export default function TrafficCampaigns() {
           <label>Campaign name<input style={field} required minLength={2} maxLength={160} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
           <label>Destination website (HTTPS)<input style={field} type="url" required placeholder="https://example.com/landing-page" value={form.destination_url} onChange={e => setForm({ ...form, destination_url: e.target.value })} /></label>
           <label>Objective<select style={field} value={form.objective} onChange={e => setForm({ ...form, objective: e.target.value })}><option value="website_visits">Website visits</option><option value="lead_generation">Lead generation</option><option value="product_awareness">Product awareness</option></select></label>
-          <label>Requested budget<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
-          <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>{['USD','BDT','EUR','GBP','CAD','AUD','INR','AED','SAR'].map(x => <option key={x}>{x}</option>)}</select></label>
-          <label>Target countries (ISO codes, comma-separated)<input style={field} value={form.target_countries} onChange={e => setForm({ ...form, target_countries: e.target.value })} placeholder="US, GB, BD" /></label>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+              {[['Starter', '10'], ['Growth', '25'], ['Pro', '50']].map(([name, price]) => <button key={name} type="button" aria-pressed={form.budget === price} onClick={() => setForm(current => ({ ...current, budget: price, currency: 'USD' }))} style={{ ...button, background: form.budget === price ? '#0369a1' : '#64748b' }}>{name}: {(Number(price) * 100).toLocaleString()} visits, ${price}</button>)}
+            </div>
+            <label>Budget (USD)<input style={field} type="number" min="10" step="0.01" required value={form.budget} onChange={e => setForm({ ...form, budget: e.target.value })} /></label>
+            <small style={{ color: '#64748b' }}>Up to {Math.max(0, Math.round(Number(form.budget || 0) * 100)).toLocaleString()} visits at $0.01 each. Delivery time depends on publisher traffic.</small>
+          </div>
+          <label>Currency<select style={field} value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}><option>USD</option></select></label>
+          <div>
+            <label>Target countries<input style={field} value={form.target_countries} onChange={e => setForm({ ...form, target_countries: e.target.value.toUpperCase() })} placeholder="Empty = Worldwide" /></label>
+            <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+              {[['United States', 'US'], ['Worldwide', '']].map(([label, value]) => <button key={label} type="button" aria-pressed={form.target_countries === value} onClick={() => setForm(current => ({ ...current, target_countries: value }))} style={{ ...button, padding: '6px 10px', background: form.target_countries === value ? '#0369a1' : '#64748b' }}>{label}</button>)}
+            </div>
+            <small style={{ color: '#64748b' }}>Two-letter codes separated by commas (US, GB, BD), up to 30. Leave empty for all countries.</small>
+          </div>
           <label>UTM source (empty for smart links)<input style={field} maxLength={100} value={form.utm_source} onChange={e => setForm({ ...form, utm_source: e.target.value })} placeholder="shopnoltd" /></label>
           <label>UTM medium (empty for smart links)<input style={field} maxLength={100} value={form.utm_medium} onChange={e => setForm({ ...form, utm_medium: e.target.value })} placeholder="referral" /></label>
           <label>UTM campaign<input style={field} maxLength={100} value={form.utm_campaign} onChange={e => setForm({ ...form, utm_campaign: e.target.value })} placeholder="Auto-generated from campaign name" /></label>
