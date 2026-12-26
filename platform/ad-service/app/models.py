@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from uuid import UUID
+from uuid import uuid4
 
 from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID as PGUUID
@@ -12,7 +13,7 @@ class Base(DeclarativeBase):
 
 class Advertiser(Base):
     __tablename__ = "advertisers"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     owner_user_id: Mapped[str] = mapped_column(String(255), index=True)
     legal_name: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), default="pending")
@@ -22,7 +23,7 @@ class Advertiser(Base):
 
 class Publisher(Base):
     __tablename__ = "publishers"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     owner_user_id: Mapped[str] = mapped_column(String(255), index=True)
     display_name: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), default="pending")
@@ -33,7 +34,7 @@ class Publisher(Base):
 
 class PublisherSite(Base):
     __tablename__ = "publisher_sites"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     publisher_id: Mapped[UUID] = mapped_column(ForeignKey("publishers.id"), index=True)
     domain: Mapped[str] = mapped_column(Text)
     verification_method: Mapped[str] = mapped_column(String(32), default="pending")
@@ -44,7 +45,7 @@ class PublisherSite(Base):
 
 class AdZone(Base):
     __tablename__ = "ad_zones"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     site_id: Mapped[UUID] = mapped_column(ForeignKey("publisher_sites.id"), index=True)
     name: Mapped[str] = mapped_column(Text)
     width: Mapped[int] = mapped_column(Integer)
@@ -55,7 +56,7 @@ class AdZone(Base):
 
 class Campaign(Base):
     __tablename__ = "campaigns"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     advertiser_id: Mapped[UUID] = mapped_column(ForeignKey("advertisers.id"), index=True)
     name: Mapped[str] = mapped_column(Text)
     pricing_model: Mapped[str] = mapped_column(String(8))
@@ -84,7 +85,7 @@ class CampaignTargeting(Base):
 
 class Creative(Base):
     __tablename__ = "creatives"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     campaign_id: Mapped[UUID] = mapped_column(ForeignKey("campaigns.id"), index=True)
     name: Mapped[str] = mapped_column(Text)
     asset_url: Mapped[str] = mapped_column(Text)
@@ -98,7 +99,7 @@ class Creative(Base):
 
 class AdDelivery(Base):
     __tablename__ = "ad_deliveries"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     request_id: Mapped[str] = mapped_column(String(128), index=True)
     site_id: Mapped[UUID] = mapped_column(ForeignKey("publisher_sites.id"))
     zone_id: Mapped[UUID] = mapped_column(ForeignKey("ad_zones.id"))
@@ -115,7 +116,7 @@ class AdDelivery(Base):
 
 class AdEvent(Base):
     __tablename__ = "ad_events"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     delivery_id: Mapped[UUID] = mapped_column(ForeignKey("ad_deliveries.id"))
     event_key: Mapped[str] = mapped_column(String(128))
     event_type: Mapped[str] = mapped_column(String(32))
@@ -125,7 +126,7 @@ class AdEvent(Base):
 
 class FraudEvent(Base):
     __tablename__ = "fraud_events"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     delivery_id: Mapped[UUID | None] = mapped_column(ForeignKey("ad_deliveries.id"))
     event_type: Mapped[str] = mapped_column(String(64))
     reason: Mapped[str] = mapped_column(Text)
@@ -134,7 +135,7 @@ class FraudEvent(Base):
 
 class CampaignFunding(Base):
     __tablename__ = "campaign_fundings"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     campaign_id: Mapped[UUID] = mapped_column(ForeignKey("campaigns.id"), unique=True)
     advertiser_user_id: Mapped[str] = mapped_column(String(255), index=True)
     amount_minor: Mapped[int] = mapped_column(BigInteger)
@@ -149,7 +150,7 @@ class CampaignFunding(Base):
 
 class PublisherPayout(Base):
     __tablename__ = "publisher_payouts"
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     publisher_id: Mapped[UUID] = mapped_column(ForeignKey("publishers.id"))
     period_start: Mapped[date] = mapped_column(Date)
     period_end: Mapped[date] = mapped_column(Date)
