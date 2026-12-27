@@ -1246,6 +1246,7 @@ def _cloud_endpoint_configured(value: str) -> bool:
         return False
 
 
+@app.get("/ready", include_in_schema=False)
 @app.get("/readyz")
 def readyz():
     """Non-secret deployment readiness diagnostics; does not claim a user browser is connected."""
