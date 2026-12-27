@@ -44,7 +44,7 @@ def client_ip(request: Request) -> str:
 @router.post("/{campaign_id}/pay")
 async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
     advertiser = await owned_advertiser(db, user)
-    c = (await db.execute(text("""SELECT status, budget_minor, requested_visits, currency, requested_channels
+    c = (await db.execute(text("""SELECT status, budget_minor, requested_visits, currency, requested_channels, objective
         FROM website_traffic_campaigns WHERE id=:id AND advertiser_id=:a FOR UPDATE"""),
         {"id": campaign_id, "a": advertiser.id})).mappings().first()
     if not c:
@@ -53,6 +53,12 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
         raise HTTPException(409, "Campaign must be approved before payment")
     if c["currency"] not in SUPPORTED_CURRENCIES:
         raise HTTPException(422, "Campaign currency is not enabled for wallet delivery")
+    if c["objective"] == "website_visits":
+        raise HTTPException(
+            409,
+            "Payment is disabled: this delivery currently verifies outbound clicks, not destination-page visits. "
+            "A destination-side visit verification integration is required before this campaign can be funded.",
+        )
     if (c["requested_channels"] or []) != ["publisher_network"]:
         raise HTTPException(422, "Wallet-funded delivery currently supports verified publisher websites only. Submit a publisher-only campaign to start.")
     exists = await db.scalar(text("SELECT 1 FROM traffic_orders WHERE campaign_id=:id"), {"id": campaign_id})
