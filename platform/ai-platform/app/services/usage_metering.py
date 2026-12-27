@@ -22,12 +22,20 @@ from app.services.model_router import run_inference
 USD_QUANTUM = Decimal("0.00000001")
 
 
-def _usd_charge(input_tokens: int, output_tokens: int, pricing: AIModelPricing) -> Decimal:
+def _usd_amount(input_tokens: int, output_tokens: int, input_rate: int, output_rate: int) -> Decimal:
     micros = (
-        Decimal(input_tokens) * Decimal(pricing.input_rate_microusd_per_million)
-        + Decimal(output_tokens) * Decimal(pricing.output_rate_microusd_per_million)
+        Decimal(input_tokens) * Decimal(input_rate)
+        + Decimal(output_tokens) * Decimal(output_rate)
     ) / Decimal("1000000000000")
     return micros.quantize(USD_QUANTUM, rounding=ROUND_HALF_UP)
+
+
+def _usd_charge(input_tokens: int, output_tokens: int, pricing: AIModelPricing) -> Decimal:
+    return _usd_amount(
+        input_tokens, output_tokens,
+        pricing.input_rate_microusd_per_million,
+        pricing.output_rate_microusd_per_million,
+    )
 
 
 def _user_id(user: dict) -> str:
@@ -135,8 +143,17 @@ async def execute_metered_inference(
         output_tokens = int(getattr(result, "completion_tokens", 0) or 0)
         if input_tokens <= 0 or output_tokens < 0:
             raise HTTPException(502, "Provider did not return billable token usage; no charge was made")
+        if input_tokens > pricing.max_input_tokens or output_tokens > min(max_tokens, pricing.max_output_tokens):
+            raise HTTPException(502, "Provider usage exceeded the configured preauthorization limits; no charge was made")
 
         charge = Decimal("0.00000000") if pricing.is_free else _usd_charge(input_tokens, output_tokens, pricing)
+        provider_cost = None
+        if pricing.provider_input_rate_microusd_per_million or pricing.provider_output_rate_microusd_per_million:
+            provider_cost = _usd_amount(
+                input_tokens, output_tokens,
+                pricing.provider_input_rate_microusd_per_million,
+                pricing.provider_output_rate_microusd_per_million,
+            )
         if reservation:
             await _payment_call("settle", {
                 "tenant_id": str(user.get("tenant_id") or "default"),
@@ -164,6 +181,7 @@ async def execute_metered_inference(
             output_tokens=output_tokens,
             currency="USD",
             charged_amount=charge,
+            provider_cost_amount=provider_cost,
             status="settled" if reservation else "free",
             metadata_json={"is_free": pricing.is_free},
         )
