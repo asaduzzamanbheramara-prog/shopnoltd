@@ -959,9 +959,47 @@ def rate_ok(user: str) -> bool:
 
 
 # ---------------------------------------------------------------- sockets
-from tasks import TaskSink
+from tasks import TaskSink, TaskStore
 sinks: dict[str, TaskSink] = {}
+task_store: TaskStore | None = None
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 TASK_MAX_SECONDS = int(os.environ.get("TASK_MAX_SECONDS", "1800"))
+
+
+@app.on_event("startup")
+async def _start_task_persistence():
+    """Enable durable task replay when the configured PostgreSQL database is reachable."""
+    global task_store
+    if not DATABASE_URL:
+        return
+    pool = None
+    try:
+        parts = urlparse(DATABASE_URL)
+        if parts.scheme not in {"postgres", "postgresql"} or not parts.hostname:
+            raise ValueError("DATABASE_URL is not a valid PostgreSQL URL")
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        sslmode = query.pop("sslmode", None)
+        query.pop("channel_binding", None)
+        dsn = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+        ssl = "require" if sslmode == "require" or parts.hostname.endswith(".neon.tech") else None
+        pool = await asyncpg.create_pool(
+            dsn=dsn, ssl=ssl, min_size=1, max_size=3, timeout=8, command_timeout=10
+        )
+        candidate = TaskStore(pool)
+        await candidate.initialize()
+        task_store = candidate
+        app.state.task_store_pool = pool
+    except Exception as exc:
+        if pool is not None:
+            await pool.close()
+        app.state.task_store_error = type(exc).__name__
+
+
+@app.on_event("shutdown")
+async def _stop_task_persistence():
+    pool = getattr(app.state, "task_store_pool", None)
+    if pool is not None:
+        await pool.close()
 
 
 def normalize_agent_images(raw: object) -> list[dict]:
@@ -993,7 +1031,13 @@ def normalize_agent_images(raw: object) -> list[dict]:
 
 async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog: list, images: list | None = None):
     user = claims["sub"]
-    hist = histories.setdefault(user, [])
+    hist = histories.get(user)
+    if hist is None:
+        try:
+            hist = await task_store.load_history(user) if task_store else []
+        except Exception:
+            hist = []
+        histories[user] = hist
     failed_models: set[str] = set()
     active_model: str | None = None
     start = len(hist)
@@ -1045,6 +1089,11 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
         running.discard(user)
         await close_browser_session(user)
         trim(hist)
+        if task_store:
+            try:
+                await task_store.save_history(user, hist)
+            except Exception:
+                sink.persistence_error = True
         sink.status = "done"
         sink.finished_at = time.time()
         await sink.send_json({"type": "done"})
@@ -1088,9 +1137,18 @@ async def ui_socket(ws: WebSocket):
     attached: TaskSink | None = None
     try:
         cur = sinks.get(user)
+        if cur is None and task_store:
+            cur = await TaskSink.restore(user, task_store)
+            if cur is not None:
+                sinks[user] = cur
         if cur:
             await cur.attach(ws); attached = cur
-            await ws.send_json({"type": "state", "running": cur.status == "running"})
+            await ws.send_json({
+                "type": "state",
+                "running": cur.status == "running",
+                "status": cur.status,
+                "persistence_available": bool(task_store) and not cur.persistence_error,
+            })
         while True:
             msg = await ws.receive_json()
             if not isinstance(msg, dict):
@@ -1120,8 +1178,18 @@ async def ui_socket(ws: WebSocket):
                 try:
                     selected = normalize_config(msg.get("config") or {})
                     user_browser_configs[user] = selected
-                    await ws.send_json({"type": "browser_config_saved", "config": selected,
-                                        "persistence": "connection memory; resets when Agent Service restarts"})
+                    persisted = False
+                    if task_store:
+                        try:
+                            await task_store.save_browser_config(user, selected)
+                            persisted = True
+                        except Exception:
+                            pass
+                    await ws.send_json({
+                        "type": "browser_config_saved",
+                        "config": selected,
+                        "persistence": "PostgreSQL (7-day retention)" if persisted else "memory only; durable storage unavailable",
+                    })
                 except ValueError as exc:
                     await ws.send_json({"type": "browser_config_error", "text": str(exc), "config": user_browser_configs.get(user) or normalize_config({})})
                 continue
@@ -1149,9 +1217,24 @@ async def ui_socket(ws: WebSocket):
                 await ws.send_json({"type": "error", "text": "too many tasks this hour"}); continue
             running.add(user)
             if attached: attached.detach(ws)
-            sink = TaskSink(user)
+            sink = TaskSink(user, store=task_store)
+            if task_store:
+                try:
+                    await task_store.begin_task(user, sink.task_id)
+                except Exception:
+                    sink.persistence_error = True
             sinks[user] = sink
             await sink.attach(ws); attached = sink
+            if not task_store:
+                await sink.send_json({
+                    "type": "text",
+                    "text": "Note: durable task history is unavailable. This run will remain in session memory only.",
+                })
+            elif sink.persistence_error:
+                await sink.send_json({
+                    "type": "text",
+                    "text": "Note: durable task storage is temporarily unavailable. This run will remain in session memory only.",
+                })
             sink.task = asyncio.create_task(run_task(claims, sink, goal, model, catalog, images))
     except (WebSocketDisconnect, RuntimeError):
         pass
@@ -1268,7 +1351,8 @@ def readyz():
             "status": "ready" if ready else "not_ready",
             "checks": checks,
             "browser": browser,
-            "task_history": "process_memory_only",
+            "task_history": "postgresql_7d" if task_store else "process_memory_only",
+            "task_persistence_available": bool(task_store),
         },
     )
 
