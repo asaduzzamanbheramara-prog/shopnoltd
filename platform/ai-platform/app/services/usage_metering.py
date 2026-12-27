@@ -77,6 +77,13 @@ async def execute_metered_inference(
     if len(idempotency_key) > 128:
         raise HTTPException(422, "idempotency_key must be at most 128 characters")
 
+    existing_event = await db.scalar(select(AIUsageEvent).where(
+        AIUsageEvent.user_id == user_id,
+        AIUsageEvent.request_id == str(idempotency_key),
+    ))
+    if existing_event:
+        raise HTTPException(409, "This AI request idempotency key has already been used")
+
     # Resolve the exact model before reserving funds. Metered requests never
     # silently fall back to another model with a different price.
     from app.services.model_router import _resolve_model
