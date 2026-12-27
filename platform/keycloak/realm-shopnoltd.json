@@ -38,6 +38,8 @@
       "redirectUris": [
         "https://shopnoltd.dpdns.org/callback",
         "https://shopnoltd.dpdns.org/*",
+        "https://www.shopnoltd.dpdns.org/callback",
+        "https://www.shopnoltd.dpdns.org/*",
         "https://web-portal.shopnoltd.dpdns.org/callback",
         "https://web-portal.shopnoltd.dpdns.org/*",
         "https://devices.shopnoltd.dpdns.org/",
@@ -60,6 +62,7 @@
       ],
       "webOrigins": [
         "https://shopnoltd.dpdns.org",
+        "https://www.shopnoltd.dpdns.org",
         "https://web-portal.shopnoltd.dpdns.org",
         "https://devices.shopnoltd.dpdns.org",
         "https://device.shopnoltd.dpdns.org",
@@ -95,6 +98,8 @@
         "https://web-portal.shopnoltd.dpdns.org/callback",
         "https://shopnoltd.dpdns.org/*",
         "https://shopnoltd.dpdns.org/callback",
+        "https://www.shopnoltd.dpdns.org/*",
+        "https://www.shopnoltd.dpdns.org/callback",
         "https://billing.shopnoltd.dpdns.org/*",
         "https://billing.shopnoltd.dpdns.org/callback",
         "https://payment.shopnoltd.dpdns.org/*",
@@ -108,6 +113,7 @@
       ],
       "webOrigins": [
         "https://shopnoltd.dpdns.org",
+        "https://www.shopnoltd.dpdns.org",
         "https://web-portal.shopnoltd.dpdns.org",
         "https://billing.shopnoltd.dpdns.org",
         "https://payment.shopnoltd.dpdns.org",
