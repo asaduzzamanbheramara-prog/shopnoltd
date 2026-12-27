@@ -1,5 +1,4 @@
 """Google Gemini adapter using the public Generative Language REST API."""
-
 from __future__ import annotations
 
 import httpx
@@ -12,19 +11,11 @@ class GoogleAdapter(BaseAdapter):
         super().__init__(api_key, base_url, extra_config)
         self.base_url = (base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
 
-    async def generate(
-        self,
-        model_name: str,
-        prompt: str,
-        timeout: int,
-        attachments: list[dict] | None = None,
-    ) -> InferenceResult:
+    async def generate(self, model_name: str, prompt: str, timeout: int,
+                       attachments: list[dict] | None = None) -> InferenceResult:
         if not self.api_key:
             raise RuntimeError("Google/Gemini provider has no API key configured")
-
-        url = f"{self.base_url}/models/{model_name}:generateContent"
         parts = [{"text": prompt}]
-
         for attachment in attachments or []:
             mime_type = str(attachment.get("mime_type") or "")
             data = attachment.get("data")
@@ -32,28 +23,22 @@ class GoogleAdapter(BaseAdapter):
                 continue
             if not mime_type.startswith("image/"):
                 raise RuntimeError(f"Gemini adapter does not accept attachment type '{mime_type}'")
-            parts.append({
-                "inline_data": {
-                    "mime_type": mime_type,
-                    "data": data,
-                }
-            })
-
+            parts.append({"inline_data": {"mime_type": mime_type, "data": data}})
         payload = {"contents": [{"role": "user", "parts": parts}]}
-
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(url, params={"key": self.api_key}, json=payload)
+            response = await client.post(f"{self.base_url}/models/{model_name}:generateContent",
+                                         params={"key": self.api_key}, json=payload)
             response.raise_for_status()
             data = response.json()
         candidates = data.get("candidates") or []
         if not candidates:
             raise RuntimeError("Google Gemini returned no candidates")
-        parts = candidates[0].get("content", {}).get("parts", [])
-        text = "".join(str(part.get("text", "")) for part in parts)
+        text = "".join(str(part.get("text", "")) for part in candidates[0].get("content", {}).get("parts", []))
         usage = data.get("usageMetadata") or {}
-        tokens = int(usage.get("totalTokenCount") or 0)
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
-
+        prompt_tokens = int(usage.get("promptTokenCount") or 0)
+        output_tokens = int(usage.get("candidatesTokenCount") or 0)
+        return InferenceResult(text=text, tokens_used=prompt_tokens + output_tokens, raw=data,
+                               prompt_tokens=prompt_tokens, completion_tokens=output_tokens)
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:
         if not self.api_key:
@@ -68,23 +53,17 @@ class GoogleAdapter(BaseAdapter):
             if not name:
                 continue
             methods = item.get("supportedGenerationMethods") or []
-            models.append({
-                "id": name.removeprefix("models/"),
-                "display_name": item.get("displayName") or name,
-                "input_token_limit": item.get("inputTokenLimit"),
-                "output_token_limit": item.get("outputTokenLimit"),
-                "capabilities": {
-                    "chat": "generateContent" in methods,
-                    "supports_vision": "vision" in str(item).lower(),
-                },
-            })
+            models.append({"id": name.removeprefix("models/"),
+                           "display_name": item.get("displayName") or name,
+                           "input_token_limit": item.get("inputTokenLimit"),
+                           "output_token_limit": item.get("outputTokenLimit"),
+                           "capabilities": {"chat": "generateContent" in methods,
+                                            "supports_vision": "vision" in str(item).lower()}})
         return models
 
     async def health_check(self, timeout: int = 5) -> bool:
         if not self.api_key:
-            return False
-        # Use the model list endpoint so provider health does not require a
-        # billable generation request.
+            raise RuntimeError("Google/Gemini provider has no API key configured")
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.get(f"{self.base_url}/models", params={"key": self.api_key})
-            return response.is_success
+        return response.status_code == 200
