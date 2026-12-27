@@ -8,7 +8,7 @@ ANTHROPIC_VERSION = "2023-06-01"
 
 class AnthropicAdapter(BaseAdapter):
     async def generate(self, model_name: str, prompt: str, timeout: int,
-                       attachments: list[dict] | None = None) -> InferenceResult:
+                       attachments: list[dict] | None = None, max_tokens: int | None = None) -> InferenceResult:
         api_key = self.require_api_key("Anthropic")
         base = self.base_url or DEFAULT_BASE_URL
         headers = {"x-api-key": api_key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
@@ -21,7 +21,7 @@ class AnthropicAdapter(BaseAdapter):
             if not mime_type.startswith("image/"):
                 raise RuntimeError(f"Anthropic adapter does not accept attachment type '{mime_type}'")
             content.append({"type": "image", "source": {"type": "base64", "media_type": mime_type, "data": data}})
-        payload = {"model": model_name, "max_tokens": self.extra_config.get("max_tokens", 1024),
+        payload = {"model": model_name, "max_tokens": max_tokens if max_tokens is not None else self.extra_config.get("max_tokens", 1024),
                    "messages": [{"role": "user", "content": content}]}
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(f"{base}/messages", headers=headers, json=payload)
