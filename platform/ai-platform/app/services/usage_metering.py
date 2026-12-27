@@ -161,6 +161,7 @@ async def execute_metered_inference(
             model_id=model.id,
             attachments=attachments,
             history=history,
+            max_tokens=max_tokens,
         )
         input_tokens = int(getattr(result, "prompt_tokens", 0) or 0)
         output_tokens = int(getattr(result, "completion_tokens", 0) or 0)
