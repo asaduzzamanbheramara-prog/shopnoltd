@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_UP
 
 import httpx
 from fastapi import HTTPException
@@ -27,7 +27,7 @@ def _usd_amount(input_tokens: int, output_tokens: int, input_rate: int, output_r
         Decimal(input_tokens) * Decimal(input_rate)
         + Decimal(output_tokens) * Decimal(output_rate)
     ) / Decimal("1000000000000")
-    return micros.quantize(USD_QUANTUM, rounding=ROUND_HALF_UP)
+    return micros.quantize(USD_QUANTUM, rounding=ROUND_UP)
 
 
 def _usd_charge(input_tokens: int, output_tokens: int, pricing: AIModelPricing) -> Decimal:
@@ -150,8 +150,8 @@ async def execute_metered_inference(
             "reference": wallet_key,
             "metadata": {"model_id": str(model.id), "model_name": model.model_name},
         })
-        if reservation.get("status") != "processing":
-            raise HTTPException(409, "This AI request was already reserved or settled; submit a new request ID")
+        if reservation.get("duplicate") or reservation.get("status") != "processing":
+            raise HTTPException(409, "This AI request ID is already in use; submit a new request ID")
 
     request_id = str(idempotency_key)
     try:
