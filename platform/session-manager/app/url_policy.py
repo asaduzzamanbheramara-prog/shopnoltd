@@ -31,3 +31,28 @@ def is_allowed_session_target_url(url: str) -> bool:
         normalized_host == ALLOWED_SESSION_HOST
         or normalized_host.endswith("." + ALLOWED_SESSION_HOST)
     )
+
+
+async def enforce_session_navigation_policy(route) -> None:
+    """Guard top-level navigations while leaving subresources and iframe loads alone.
+
+    Context-level routing also covers redirects and newly opened popup pages.
+    """
+    request = route.request
+    try:
+        is_navigation = request.is_navigation_request()
+        frame = request.frame if is_navigation else None
+        is_main_frame = frame == frame.page.main_frame if frame is not None else False
+    except Exception:
+        # If Playwright cannot identify a navigation's frame, fail closed.
+        await route.abort()
+        return
+
+    if not is_navigation or not is_main_frame:
+        await route.continue_()
+        return
+
+    if is_allowed_session_target_url(request.url):
+        await route.continue_()
+    else:
+        await route.abort()
