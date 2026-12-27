@@ -77,7 +77,7 @@ export default function AffiliateOffers() {
     let cancelled = false
     setPublicLoading(true)
     setPublicError('')
-    fetch(`${FINANCIAL_API_URL.replace(/\\/+$/, '')}/api/v1/affiliate/offers/public`, {
+    fetch(`${FINANCIAL_API_URL.replace(/\/+$/, '')}/api/v1/affiliate/offers/public`, {
       headers: { Accept: 'application/json' },
     }).then(async response => {
       if (!response.ok) throw new Error(`Offer service unavailable (${response.status})`)
