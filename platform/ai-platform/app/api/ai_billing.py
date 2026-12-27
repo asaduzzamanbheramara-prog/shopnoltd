@@ -16,6 +16,8 @@ router = APIRouter(prefix="/api/v1/billing", tags=["ai-billing"])
 class PricingUpdate(BaseModel):
     input_rate_microusd_per_million: int = Field(ge=0, le=1000000000000)
     output_rate_microusd_per_million: int = Field(ge=0, le=1000000000000)
+    provider_input_rate_microusd_per_million: int = Field(default=0, ge=0, le=1000000000000)
+    provider_output_rate_microusd_per_million: int = Field(default=0, ge=0, le=1000000000000)
     is_free: bool = False
     is_active: bool = True
     max_input_tokens: int = Field(default=32768, ge=1, le=1000000)
@@ -55,6 +57,8 @@ async def update_pricing(model_id: UUID, body: PricingUpdate, user=Depends(curre
         db.add(pricing)
     pricing.input_rate_microusd_per_million = body.input_rate_microusd_per_million
     pricing.output_rate_microusd_per_million = body.output_rate_microusd_per_million
+    pricing.provider_input_rate_microusd_per_million = body.provider_input_rate_microusd_per_million
+    pricing.provider_output_rate_microusd_per_million = body.provider_output_rate_microusd_per_million
     pricing.is_free = body.is_free
     pricing.is_active = body.is_active
     pricing.max_input_tokens = body.max_input_tokens
@@ -63,7 +67,7 @@ async def update_pricing(model_id: UUID, body: PricingUpdate, user=Depends(curre
     await db.commit()
     return {"model_id": str(model_id), "pricing_configured": True, "is_free": pricing.is_free,
             "is_active": pricing.is_active, "input_rate_microusd_per_million": pricing.input_rate_microusd_per_million,
-            "output_rate_microusd_per_million": pricing.output_rate_microusd_per_million, "currency": "USD"}
+            "output_rate_microusd_per_million": pricing.output_rate_microusd_per_million, "provider_input_rate_microusd_per_million": pricing.provider_input_rate_microusd_per_million, "provider_output_rate_microusd_per_million": pricing.provider_output_rate_microusd_per_million, "currency": "USD"}
 
 
 @router.get("/usage")
