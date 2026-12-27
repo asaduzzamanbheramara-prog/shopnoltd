@@ -798,12 +798,25 @@ async def get_model_catalog(claims: dict) -> list[dict]:
             response = await client.get(AI_MODEL_CATALOG_URL, headers={"Authorization": f"Bearer {token}"})
             response.raise_for_status()
             payload = response.json()
-            gateway_response = await client.get(
-                f"{LITELLM_URL}/models",
-                headers={"Authorization": f"Bearer {LITELLM_KEY}"},
-            )
-            gateway_response.raise_for_status()
-            gateway_payload = gateway_response.json()
+            gateway_payload = None
+            for attempt in range(3):
+                try:
+                    gateway_response = await client.get(
+                        f"{LITELLM_URL}/models",
+                        headers={"Authorization": f"Bearer {LITELLM_KEY}"},
+                    )
+                    if gateway_response.status_code in {408, 425, 429, 500, 502, 503, 504} and attempt < 2:
+                        await asyncio.sleep(0.25 * (2 ** attempt))
+                        continue
+                    gateway_response.raise_for_status()
+                    gateway_payload = gateway_response.json()
+                    break
+                except (httpx.TimeoutException, httpx.NetworkError):
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.25 * (2 ** attempt))
+            if gateway_payload is None:
+                return []
         if not isinstance(payload, list):
             return []
         gateway_data = gateway_payload.get("data", []) if isinstance(gateway_payload, dict) else []
