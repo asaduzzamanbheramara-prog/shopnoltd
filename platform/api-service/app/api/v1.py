@@ -68,6 +68,30 @@ async def user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
         raise HTTPException(status_code=401, detail="Invalid authentication token") from e
 
 
+async def _request_upstream(method: str, url: str, timeout: float, headers: dict | None = None, **kw):
+    """Retry only safe reads when an upstream gateway is briefly unavailable.
+
+    Never replay POST/PATCH/PUT/DELETE requests: callers may be performing
+    financial or other state-changing operations. Authentication and ordinary
+    application errors are returned immediately without retry.
+    """
+    retryable = method.upper() in {"GET", "HEAD", "OPTIONS"}
+    attempts = 3 if retryable else 1
+    for attempt in range(attempts):
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.request(method, url, headers=headers, **kw)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.RemoteProtocolError):
+            if not retryable or attempt + 1 >= attempts:
+                raise
+            await asyncio.sleep(0.5 * (2 ** attempt))
+            continue
+        if response.status_code not in {502, 503, 504} or attempt + 1 >= attempts:
+            return response
+        await asyncio.sleep(0.5 * (2 ** attempt))
+    raise RuntimeError("Upstream request retry loop ended unexpectedly")
+
+
 async def call(method: str, url: str, user_token: str, **kw):
     # Fail closed for missing or malformed upstream URLs before calling httpx.
     if not url or not url.startswith(("http://", "https://")):
@@ -76,9 +100,8 @@ async def call(method: str, url: str, user_token: str, **kw):
         raise HTTPException(status_code=503, detail="Required upstream service is not configured for this cloud runtime")
     headers = {"Authorization": f"Bearer {user_token}"}
     try:
-        async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.request(method, url, headers=headers, **kw)
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as e:
+        r = await _request_upstream(method, url, timeout=20, headers=headers, **kw)
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError) as e:
         raise HTTPException(status_code=503, detail="Downstream service unavailable") from e
     if r.status_code >= 400:
         detail = r.text
@@ -95,11 +118,10 @@ async def public_call(method: str, url: str, **kw):
     if not url or not url.startswith(("http://", "https://")):
         raise HTTPException(status_code=503, detail="Required upstream service URL is missing or invalid for this runtime")
     if ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
-        raise HTTPException(status_code=503, detail="Required upstream service is not configured for this cloud runtime")
+        raise HTTPException(status_code=503, detail="Required upstream service is not configured for this runtime")
     try:
-        async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.request(method, url, **kw)
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as e:
+        r = await _request_upstream(method, url, timeout=10, **kw)
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError) as e:
         raise HTTPException(status_code=503, detail="Downstream service unavailable") from e
     if r.status_code >= 400:
         detail = r.text
