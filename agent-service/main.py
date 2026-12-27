@@ -1195,7 +1195,7 @@ async def ui_socket(ws: WebSocket):
                     await ws.send_json({
                         "type": "browser_config_saved",
                         "config": selected,
-                        "persistence": "PostgreSQL (7-day retention)" if persisted else "memory only; durable storage unavailable",
+                        "persistence": "PostgreSQL (persistent)" if persisted else "memory only; durable storage unavailable",
                     })
                 except ValueError as exc:
                     await ws.send_json({"type": "browser_config_error", "text": str(exc), "config": user_browser_configs.get(user) or normalize_config({})})
