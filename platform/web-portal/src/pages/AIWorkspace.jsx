@@ -141,6 +141,9 @@ function ChatMessage({ message, onSpeak, onCopy, onDownload, onRetry, onEdit, on
 
 export default function AIWorkspace() {
   const [models, setModels] = useState([])
+  const [usageRows, setUsageRows] = useState([])
+  const [usageOpen, setUsageOpen] = useState(false)
+  const [usageError, setUsageError] = useState("")
   const [chats, setChats] = useState(loadChats)
   const [activeId, setActiveId] = useState(() => chats[0]?.id)
   const [model, setModel] = useState('')
@@ -290,7 +293,17 @@ export default function AIWorkspace() {
     finally { setLoadingModels(false) }
   }
 
-  useEffect(() => { loadModels() }, [])
+  async function loadUsage() {
+    try {
+      const items = await request('/billing/usage?limit=50')
+      setUsageRows(Array.isArray(items) ? items : [])
+      setUsageError('')
+    } catch (err) {
+      setUsageError(err?.message || 'Unable to load AI usage history.')
+    }
+  }
+
+  useEffect(() => { loadModels(); loadUsage() }, [])
   const selectedModel = useMemo(() => models.find((item) => item.model_name === activeModel), [models, activeModel])
   const resolvedModelId = activeModelId || selectedModel?.id || null
 
@@ -488,6 +501,7 @@ export default function AIWorkspace() {
       if (!result) throw new Error('The AI service closed the stream without a response.')
       const content = result?.response || result?.content || 'The AI service returned an empty response.'
       setChats((current) => current.map((chat) => chat.id === chatId ? { ...chat, messages: [...chat.messages, { id: crypto.randomUUID(), role: 'assistant', content, usage: result?.usage || null }] } : chat))
+      await loadUsage()
     } catch (err) {
       if (err?.name !== 'AbortError') { setError(friendlyError(err)); setCanRetry(true) }
     } finally { abortRef.current = null; setLoading(false) }
@@ -586,12 +600,24 @@ export default function AIWorkspace() {
           <button onClick={() => setSidebarOpen((value) => !value)} aria-label="Toggle chat history" style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 7 }}><Menu size={20} /></button>
           <div className="shopno-ai-title" style={{ fontWeight: 700, marginRight: 'auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{workspaceView === 'chat' ? 'Shopnoltd AI' : workspaceView === 'new-task' ? 'New task' : workspaceView[0].toUpperCase() + workspaceView.slice(1)}</div>
           {mode === 'chat' && <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}><Sparkles size={15} style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} /><select value={activeModel} onChange={(e) => selectModel(e.target.value)} disabled={loadingModels || loading || !models.length} aria-label="AI model" style={{ appearance: 'none', padding: '8px 30px', border: '1px solid #d1d5db', borderRadius: 9, background: '#fff', fontWeight: 600, maxWidth: 300 }}>{!models.length && <option value="">No active models</option>}{models.map((item) => <option key={item.model_name} value={item.model_name}>{item.display_name || item.model_name}{item.is_default ? ' · default' : ''}</option>)}</select><ChevronDown size={15} style={{ position: 'absolute', right: 9, pointerEvents: 'none' }} /></div>}
+          <button onClick={() => { setUsageOpen(true); loadUsage() }} style={{ ...actionStyle, fontSize: 12, fontWeight: 700 }}>Usage</button>
           <button onClick={loadModels} disabled={loadingModels || loading} aria-label="Refresh models" title="Refresh models" style={actionStyle}><RefreshCw size={18} /></button>
           <button onClick={() => setFocusMode((value) => !value)} aria-label={focusMode ? 'Exit full screen' : 'Full screen'} title={focusMode ? 'Exit full screen (Esc)' : 'Full screen'} style={actionStyle}>{focusMode ? <Minimize2 size={18} /> : <Maximize2 size={18} />}</button>
           <button className="shopno-ai-mobile-only" onClick={() => setSidebarOpen(false)} aria-label="Close history" style={{ ...actionStyle, alignItems: 'center' }}><X size={18} /></button>
           <Link to="/ai/connections" style={{ ...actionStyle, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }} title="Connections">Connections</Link>
           <button type="button" onClick={() => setMode('agent')} aria-pressed={mode === 'agent'} title="Autonomous agent mode" style={{ ...actionStyle, display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700, color: mode === 'agent' ? '#10a37f' : '#4b5563' }}><Bot size={16} /> Agent</button>
         </header>
+        {usageOpen && <div style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(0,0,0,.4)', display: 'grid', placeItems: 'center', padding: 16 }}>
+          <div style={{ width: 'min(760px, 100%)', maxHeight: '85vh', overflow: 'auto', background: '#fff', borderRadius: 12, padding: 20, color: '#111827' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><strong>My AI usage</strong><button onClick={() => setUsageOpen(false)} style={actionStyle}><X size={18} /></button></div>
+            {usageError && <p style={{ color: '#b91c1c', fontSize: 13 }}>{usageError}</p>}
+            <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginTop: 12 }}>
+              <thead><tr>{['Date', 'Model', 'Input', 'Output', 'Charge', 'Status'].map(label => <th key={label} style={{ textAlign: 'left', padding: 8, borderBottom: '1px solid #e5e7eb' }}>{label}</th>)}</tr></thead>
+              <tbody>{usageRows.map(row => <tr key={row.request_id}><td style={{ padding: 8 }}>{row.created_at ? new Date(row.created_at).toLocaleString() : '—'}</td><td style={{ padding: 8 }}>{row.model_name}</td><td style={{ padding: 8 }}>{row.input_tokens}</td><td style={{ padding: 8 }}>{row.output_tokens}</td><td style={{ padding: 8 }}>{row.charged_amount} {row.currency}</td><td style={{ padding: 8 }}>{row.status}</td></tr>)}</tbody>
+            </table></div>
+            {!usageRows.length && !usageError && <p style={{ fontSize: 13, color: '#64748b' }}>No AI usage recorded yet.</p>}
+          </div>
+        </div>}
         {workspaceView === 'projects' ? <div style={{ flex: 1, overflowY: 'auto', padding: '34px max(18px, calc((100% - 820px) / 2))' }}><div style={{ color: '#6b7280', fontSize: 13, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase' }}>Projects</div><h1 style={{ margin: '8px 0 10px', fontSize: 30 }}>Organize your AI work</h1><p style={{ color: '#6b7280', lineHeight: 1.6 }}>Projects keep related tasks, chats, and files together. Your default Shopnoltd workspace is ready.</p><div style={{ marginTop: 22, border: '1px solid #e5e7eb', borderRadius: 14, padding: 18, background: '#fff' }}><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><FolderKanban size={20} color="#10a37f" /><div><strong>Shopnoltd AI</strong><div style={{ color: '#6b7280', fontSize: 13, marginTop: 3 }}>Default project · {chats.length} chat{chats.length === 1 ? '' : 's'}</div></div></div></div></div> : mode === 'agent' ? <AgentWorkspace focusMode={focusMode} onFocusToggle={() => setFocusMode((value) => !value)} onBackToChat={() => setMode('chat')} /> : (<>
         <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>
           <div ref={scrollRef} onScroll={onScroll} className="shopno-ai-content" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '0 max(18px, calc((100% - 820px) / 2))' }}>
