@@ -16,6 +16,7 @@ import asyncio
 from datetime import datetime
 
 from app.services.crypto import decrypt_secret
+from app.url_policy import enforce_session_navigation_policy
 from playwright.async_api import BrowserContext, async_playwright
 
 
@@ -60,6 +61,9 @@ class SessionPool:
                 launch_kwargs["proxy"] = proxy_cfg
 
             context = await self._playwright.chromium.launch_persistent_context(**launch_kwargs)
+            # Context-level routing applies to every page, including popup pages,
+            # and evaluates each redirect hop before Chromium follows it.
+            await context.route("**/*", enforce_session_navigation_policy)
             page = await context.new_page()
             await page.goto(target_url)
 
