@@ -70,10 +70,15 @@ jobs:
           kubectl -n shopno-identity port-forward --address 127.0.0.1 svc/keycloak 18080:80 >"$pf_log" 2>&1 &
           pf_pid=$!
           trap 'kill "$pf_pid" 2>/dev/null || true' EXIT
+          realm_for_probe="${KEYCLOAK_REALM:-shopnoltd}"
+          if [[ ! "$realm_for_probe" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::KEYCLOAK_REALM contains unsupported URL characters."
+            exit 1
+          fi
           ready=0
           for _ in $(seq 1 30); do
             if curl --fail --silent --show-error --max-time 2 \
-              http://127.0.0.1:18080/realms/shopnoltd/.well-known/openid-configuration >/dev/null 2>&1; then
+              "http://127.0.0.1:18080/realms/${realm_for_probe}/.well-known/openid-configuration" >/dev/null 2>&1; then
               ready=1
               break
             fi
@@ -85,7 +90,7 @@ jobs:
           fi
           export KEYCLOAK_BASE_URL="http://127.0.0.1:18080"
           python3 - <<'PY'
-          import csv, hashlib, json, os, re, sys, urllib.error, urllib.parse, urllib.request
+          import base64, csv, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
           from collections import Counter
 
           base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
@@ -149,11 +154,60 @@ jobs:
                   raise RuntimeError("Dedicated read-only audit client authentication failed")
               return payload["access_token"]
 
+          def verify_audit_token_claims(access_token, expected_client_id, expected_realm):
+              # The token is received directly from Keycloak over the runner's
+              # localhost-only port-forward. Check issuer, client, expiry, and
+              # the exact realm-management role set before using its privileges.
+              parts = access_token.split(".")
+              if len(parts) != 3:
+                  raise RuntimeError("Keycloak returned a token with an unexpected format")
+              try:
+                  payload_segment = parts[1]
+                  payload_segment += "=" * (-len(payload_segment) % 4)
+                  claims = json.loads(base64.urlsafe_b64decode(payload_segment.encode("ascii")))
+              except Exception:
+                  raise RuntimeError("Could not decode Keycloak access-token claims") from None
+              expected_issuer = f"{base}/realms/{urllib.parse.quote(expected_realm, safe='')}"
+              if claims.get("iss") != expected_issuer:
+                  raise RuntimeError("Audit token issuer does not match the configured Keycloak realm")
+              if claims.get("azp") != expected_client_id:
+                  raise RuntimeError("Audit token was not issued to the dedicated audit client")
+              try:
+                  if int(claims.get("exp", 0)) <= int(time.time()):
+                      raise RuntimeError("Audit token is expired or has no valid expiry")
+              except (TypeError, ValueError):
+                  raise RuntimeError("Audit token expiry claim is invalid") from None
+
+              expected_roles = {"view-users", "query-users", "view-realm"}
+              resources = claims.get("resource_access")
+              realm_management = resources.get("realm-management") if isinstance(resources, dict) else None
+              actual_roles = realm_management.get("roles") if isinstance(realm_management, dict) else None
+              if not isinstance(actual_roles, list) or set(actual_roles) != expected_roles or len(actual_roles) != len(expected_roles):
+                  raise RuntimeError("Audit token realm-management roles do not exactly match the approved read-only set")
+
+              # Reject standard Keycloak administrative roles even if they are
+              # accidentally inherited through another role/client mapping.
+              privileged_roles = {
+                  "admin", "administrator", "realm-admin", "manage-realm",
+                  "manage-users", "manage-clients", "manage-identity-providers",
+                  "manage-events", "impersonation", "create-client",
+                  "manage-authorization", "manage-roles",
+              }
+              observed_roles = set(claims.get("realm_access", {}).get("roles", [])) if isinstance(claims.get("realm_access"), dict) else set()
+              if isinstance(resources, dict):
+                  for resource in resources.values():
+                      if isinstance(resource, dict) and isinstance(resource.get("roles"), list):
+                          observed_roles.update(resource["roles"])
+              if observed_roles.intersection(privileged_roles):
+                  raise RuntimeError("Audit token contains a prohibited built-in administrative role")
+              return sorted(actual_roles)
+
           try:
               client_id, client_secret = get_audit_credentials()
               token = get_audit_token(client_id, client_secret)
-          # From this point onward, every Keycloak call is read-only and uses
-              # the dedicated service account with only the three read roles.
+              verified_roles = verify_audit_token_claims(token, client_id, realm)
+              # Every subsequent Keycloak request is read-only and uses the
+              # dedicated service account with the verified role-claim set.
               realm_settings = request(admin_url, token=token)
               if not isinstance(realm_settings, dict):
                   raise RuntimeError("Unexpected realm settings API response")
@@ -253,9 +307,10 @@ jobs:
                   "",
                   "This is a credential/readiness inventory, NOT a successful login test or a mail-delivery test. It now records Keycloak's password credential temporary flag when the API exposes it; unknown is fail-closed and must not be treated as permanent. Do not remove UPDATE_PASSWORD unless the credential is confirmed permanent and the account owner is expected to use it. The audit never attempts login as real users, resets passwords, or changes account settings. Email verification and OTP requirements depend on the configured realm policy. Review the CSV using pseudonymous references only; no names, usernames, or email addresses are included.",
                   "",
-                  "This workflow is strictly read-only: it consumes the pre-provisioned shopnoltd-keycloak-audit-client Kubernetes Secret and uses the dedicated least-privilege service account. Missing or invalid credentials fail closed; provisioning and rotation are separate operator-controlled tasks.",
-              "",
-              "New accounts are included automatically on the next scheduled or manually triggered run.",
+                  f"- Audit token realm-management roles verified: **{', '.join(verified_roles)}** (exact approved set).",
+                  "This workflow is strictly read-only: it consumes the pre-provisioned shopnoltd-keycloak-audit-client Kubernetes Secret and checks the returned token's issuer, authorized party, expiry, exact realm-management role set, and absence of standard built-in administrative roles before reading accounts. This claim check does not independently verify the JWT signature or enumerate arbitrary custom permissions; operator-side client and role-mapping review remains required. Missing or invalid credentials fail closed; provisioning and rotation are separate operator-controlled tasks.",
+                  "",
+                  "New accounts are included automatically on the next scheduled or manually triggered run.",
               ]
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
                   f.write("\n".join(summary) + "\n")
