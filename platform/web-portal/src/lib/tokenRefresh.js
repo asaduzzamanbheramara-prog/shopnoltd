@@ -8,6 +8,16 @@ const TOKEN_URL = `${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-conn
 let refreshPromise = null
 let refreshPromiseToken = null
 
+// Scope cross-tab refresh locks to the originating account session.
+function refreshLockName(token) {
+  let hash = 14695981039346656037n
+  for (const byte of new TextEncoder().encode(token)) {
+    hash ^= BigInt(byte)
+    hash = BigInt.asUintN(64, hash * 1099511628211n)
+  }
+  return 'shopnoltd-keycloak-refresh-' + hash.toString(16)
+}
+
 export async function tryRefresh() {
   const refreshToken = localStorage.getItem('shopno_refresh_token')
   if (!refreshToken) return null
@@ -79,7 +89,7 @@ export async function tryRefresh() {
 
       const locks = globalThis.navigator?.locks
       return locks?.request
-        ? await locks.request('shopnoltd-keycloak-refresh', refreshUnderLock)
+        ? await locks.request(refreshLockName(requestRefreshToken), refreshUnderLock)
         : await refreshUnderLock()
     } catch {
       return null

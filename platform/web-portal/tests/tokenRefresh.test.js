@@ -140,7 +140,7 @@ test('a tab waiting for the Web Lock reuses the token rotated by another tab', a
     value: {
       locks: {
         request: async (name, callback) => {
-          assert.equal(name, 'shopnoltd-keycloak-refresh')
+          assert.match(name, /^shopnoltd-keycloak-refresh-[0-9a-f]+$/)
           // Simulate a different tab finishing its refresh before this lock is granted.
           values.set('shopno_refresh_token', 'refresh-B')
           values.set('shopno_token', 'access-B')

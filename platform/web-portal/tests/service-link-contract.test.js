@@ -66,7 +66,7 @@ test('every external service-catalog link maps to its own public root ingress', 
   for (const host of hosts) {
     const ingressPath = ingressByHost.get(host)
     assert.ok(ingressPath, 'External service host ' + host + ' has no verified UI ingress mapping')
-    const ingress = await readFile(resolve(repositoryRoot, ingressPath), 'utf8')
+    const ingress = (await readFile(resolve(repositoryRoot, ingressPath), 'utf8')).replace(/\r\n/g, '\n')
     const escapedHost = host.replace(/\./g, '\\.')
     const rule = ingress.match(new RegExp('(?:^|\\n)    - host: ' + escapedHost + '\\n([\\s\\S]*?)(?=\\n    - host: |$)'))
     assert.ok(rule, host + ' must have an explicit ingress rule')
