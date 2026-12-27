@@ -1,11 +1,11 @@
 import { useEffect } from 'react'
 
 const API = 'https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic'
+const VISITOR_KEY = 'shopno_traffic_visitor_id_v1'
 
 /**
- * Redeems a publisher's short-lived signed click token only after this
- * first-party destination page has loaded. Measurement is limited to visitors
- * who have opted into advertising measurement in Shopnoltd consent settings.
+ * Redeems a signed publisher click only after the destination page loads and
+ * the visitor has explicitly enabled Shopnoltd advertising measurement.
  */
 export default function TrafficLandingBeacon() {
   useEffect(() => {
@@ -23,29 +23,56 @@ export default function TrafficLandingBeacon() {
       window.history.replaceState(window.history.state, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash)
     }
 
-    let consent = null
-    try { consent = JSON.parse(localStorage.getItem('shopno_consent_preferences') || 'null') } catch {}
-    if (consent?.advertising !== true) {
-      cleanUrl()
-      return
+    let sending = false
+    let finished = false
+    const attempt = async () => {
+      if (sending || finished) return
+      let consent = null
+      try { consent = JSON.parse(localStorage.getItem('shopno_consent_preferences') || 'null') } catch {}
+      // Keep the signed token while the consent dialog is open. A saved reject
+      // choice removes it; an explicit advertising opt-in allows measurement.
+      if (consent === null) return
+      if (consent?.advertising !== true) {
+        finished = true
+        cleanUrl()
+        return
+      }
+
+      let visitorId = ''
+      try {
+        visitorId = localStorage.getItem(VISITOR_KEY) || ''
+        if (!visitorId) {
+          visitorId = crypto.randomUUID()
+          localStorage.setItem(VISITOR_KEY, visitorId)
+        }
+      } catch {
+        try { visitorId = crypto.randomUUID() } catch { return }
+      }
+
+      sending = true
+      try {
+        const response = await fetch(API + '/land/' + encodeURIComponent(campaign) + '?zone=' + encodeURIComponent(zone) + '&t=' + encodeURIComponent(token), {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visitor_id: visitorId }),
+        })
+        if (response.ok || [400, 403, 409].includes(response.status)) {
+          finished = true
+          cleanUrl()
+        }
+      } catch {
+        // Retain the token so a reload can retry after a transient network error.
+      } finally {
+        sending = false
+      }
     }
 
-    const key = 'shopno_traffic_visit:' + campaign + ':' + token
-    if (sessionStorage.getItem(key)) {
-      cleanUrl()
-      return
-    }
-    fetch(API + '/land/' + encodeURIComponent(campaign) + '?zone=' + encodeURIComponent(zone) + '&t=' + encodeURIComponent(token), {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'omit',
-      keepalive: true,
-    }).then(response => {
-      if (response.ok) {
-        sessionStorage.setItem(key, '1')
-        cleanUrl()
-      }
-    }).catch(() => {})
+    attempt()
+    window.addEventListener('shopno:consent-updated', attempt)
+    return () => window.removeEventListener('shopno:consent-updated', attempt)
   }, [])
 
   return null
