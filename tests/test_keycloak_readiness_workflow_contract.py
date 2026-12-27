@@ -22,6 +22,11 @@ class KeycloakReadinessWorkflowContractTests(unittest.TestCase):
         self.assertIn('encoded.get("client-secret", "")', self.source)
         self.assertIn("operator provisioning is required", self.source)
 
+    def test_operator_provisioning_is_documented_separately(self):
+        docs = (ROOT / "docs" / "AUTHENTICATION-AUTOMATION.md").read_text(encoding="utf-8")
+        self.assertIn("strictly read-only and does not use the Keycloak bootstrap credential", docs)
+        self.assertIn("Initial provisioning, permission review, and secret rotation are separate operator-controlled changes", docs)
+
     def test_no_admin_password_or_master_realm_fallback(self):
         for forbidden in ("KEYCLOAK_ADMIN_PASSWORD", "KEYCLOAK_ADMIN_USER", "admin-cli", "/realms/master/", "get_admin_token"):
             with self.subTest(forbidden=forbidden):
