@@ -119,8 +119,10 @@ async def execute_metered_inference(
             "reference": f"ai-usage:{idempotency_key}",
             "metadata": {"model_id": str(model.id), "model_name": model.model_name},
         })
+        if reservation.get("status") != "processing":
+            raise HTTPException(409, "This AI request was already reserved or settled; submit a new request ID")
 
-    existing_event = await db.scalar(select(AIUsageEvent).where(AIUsageEvent.user_id == user_id, AIUsageEvent.request_id == str(idempotency_key)))
+    request_id = str(idempotency_key)(select(AIUsageEvent).where(AIUsageEvent.user_id == user_id, AIUsageEvent.request_id == str(idempotency_key)))
     if existing_event:
         raise HTTPException(409, "This AI request idempotency key has already been used")
     request_id = str(idempotency_key)
