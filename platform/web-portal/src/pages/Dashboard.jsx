@@ -71,6 +71,8 @@ export default function Dashboard() {
   const [notifications, setNotifications] = useState(null)
   const [works, setWorks] = useState(null)
   const [platformConnections, setPlatformConnections] = useState(null)
+  const [connectionHealth, setConnectionHealth] = useState(null)
+  const [connectionSummaryData, setConnectionSummaryData] = useState(null)
   const [panelErrors, setPanelErrors] = useState({})
   const [refreshing, setRefreshing] = useState(false)
   const inFlight = useRef(false)
@@ -93,18 +95,21 @@ export default function Dashboard() {
     try {
       const results = await Promise.allSettled([
         withTimeout(authenticatedRequest('/api/v1/users/me'), 'Profile request'),
-        withTimeout(getWallet('BDT'), 'Wallet request'),
+        withTimeout(getWallet('USD'), 'Wallet request'),
         withTimeout(getTransactions(), 'Transactions request'),
         withTimeout(platformApi.notifications(), 'Notifications request'),
         withTimeout(platformApi.activeWorks(), 'Active works request'),
-        withTimeout(platformApi.omnichannelConnections(), 'Connections request'),
+        withTimeout(platformApi.connectionsOverview(), 'Connections request'),
         withTimeout(authenticatedRequest('/api/v1/domains'), 'Domains request'),
         withTimeout(authenticatedRequest('/api/v1/free-domains/me'), 'Free domains request'),
       ])
 
       const [profile, walletResult, transactions, notificationResult, activeWorks, connectionResult, domainResult, freeDomainResult] = results
-      const authExpired = results.some((result) => result.status === 'rejected' &&
-        /session has expired|invalid authentication token|invalid token/i.test(result.reason?.message || String(result.reason || '')))
+      // Only the signed-in identity endpoint can expire the whole browser
+      // session. A downstream wallet, notification, domain or provider 401 is
+      // a panel-level authorization failure and must not log the user out.
+      const authExpired = profile.status === 'rejected' &&
+        /session has expired|invalid authentication token|invalid token/i.test(profile.reason?.message || String(profile.reason || ''))
       if (authExpired) {
         clearAuthTokens(localStorage)
         setMe(null)
@@ -112,12 +117,24 @@ export default function Dashboard() {
         navigate('/login', { replace: true })
         return
       }
+      const connectionOverview = connectionResult.status === 'fulfilled' ? connectionResult.value : null
+      const connectionRows = connectionOverview ? asArrayOrNull(connectionOverview.connections) : null
+      const connectionStatus = connectionOverview?.health || null
+      setConnectionHealth(connectionStatus)
+      setConnectionSummaryData(connectionOverview?.summary || null)
+      setPlatformConnections(connectionRows)
       setPanelErrors({
         profile: requestError(profile), wallet: requestError(walletResult),
         transactions: requestError(transactions), notifications: requestError(notificationResult),
-        works: requestError(activeWorks), connections: requestError(connectionResult),
+        works: requestError(activeWorks),
+        connections: requestError(connectionResult) || (connectionStatus?.status === 'degraded'
+          ? 'Some platform connection services are temporarily unavailable. Available connection data is still shown.'
+          : null),
         domains: requestError(domainResult), freeDomains: requestError(freeDomainResult),
       })
+      if (connectionResult.status === 'fulfilled' && connectionRows === null) {
+        setPanelErrors((current) => ({ ...current, connections: 'Unexpected response format (expected a connections list).' }))
+      }
       if (profile.status === 'fulfilled') {
         setMe(profile.value)
       } else {
@@ -134,7 +151,7 @@ export default function Dashboard() {
       }
       const collections = [
         ['notifications', notificationResult, setNotifications],
-        ['works', activeWorks, setWorks], ['connections', connectionResult, setPlatformConnections],
+        ['works', activeWorks, setWorks],
         ['domains', domainResult, setDomains], ['freeDomains', freeDomainResult, setFreeDomains],
       ]
       for (const [name, result, setter] of collections) {
@@ -205,7 +222,15 @@ export default function Dashboard() {
   const notificationCount = notifications === null ? null : notifications.length
   const activeWorkCount = works === null ? null : works.length
   const platformConnectionList = platformConnections || []
-  const connectedPlatforms = new Set(platformConnectionList.map((connection) => connection.platform)).size
+  const connectedPlatforms = connectionSummaryData?.configured_provider_count ?? new Set(platformConnectionList.map((connection) => connection.platform).filter(Boolean)).size
+  const connectedProfileCount = connectionSummaryData?.connected_account_count ?? platformConnectionList.length
+  const connectionSummary = platformConnections === null
+    ? `Connection status unavailable${panelErrors.connections ? `: ${panelErrors.connections}` : ''}. Open the connections page to check.`
+    : connectionHealth?.status === 'degraded'
+      ? `${platformConnectionList.length} connection profile(s) available. Some provider data is temporarily unavailable; retry shortly.`
+      : (connectedProfileCount
+        ? connectedProfileCount + ' connected profile' + (connectedProfileCount === 1 ? '' : 's') + ' across ' + connectedPlatforms + ' configured platform' + (connectedPlatforms === 1 ? '' : 's') + '.'
+        : 'Connect Google, Facebook, Instagram, YouTube, WhatsApp and other supported platforms.')
 
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto', padding: 'clamp(28px, 6vw, 48px) clamp(14px, 4vw, 24px) 80px', fontFamily: 'system-ui, sans-serif' }}>
@@ -228,7 +253,7 @@ export default function Dashboard() {
             <div>
               <h2 style={{ margin: 0 }}>🔗 Platform Connections</h2>
               <p style={{ margin: '7px 0 0', color: '#64748b' }}>
-                {platformConnections === null ? `Connection status unavailable${panelErrors.connections ? `: ${panelErrors.connections}` : ''}. Open the connections page to check.` : (platformConnectionList.length ? (platformConnectionList.length + ' connected profile' + (platformConnectionList.length === 1 ? '' : 's') + ' across ' + connectedPlatforms + ' platform' + (connectedPlatforms === 1 ? '' : 's') + '.') : 'Connect Google, Facebook, Instagram, YouTube, WhatsApp and other supported platforms.')}
+                {connectionSummary}
               </p>
             </div>
             <span style={{ padding: '10px 16px', borderRadius: 8, background: '#0f172a', color: 'white', fontWeight: 700 }}>{platformConnections === null ? 'View Connections →' : (platformConnectionList.length ? 'Manage Connections →' : 'Connect Platforms →')}</span>
@@ -258,7 +283,7 @@ export default function Dashboard() {
       <section style={{ marginTop: 28 }}>
         <h2>Account overview</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginTop: 14 }}>
-          <Metric label="BDT wallet" value={wallet?.balance ?? '—'} href="/wallet" note={panelErrors.wallet ? `Unavailable: ${panelErrors.wallet}` : 'Available balance'} />
+          <Metric label="USD wallet" value={wallet?.balance ?? '—'} href="/wallet" note={panelErrors.wallet ? `Unavailable: ${panelErrors.wallet}` : 'Available balance'} />
           <Metric label="Transactions" value={transactionCount ?? '—'} href="/transactions" note={transactionCount === null ? `Data unavailable${panelErrors.transactions ? `: ${panelErrors.transactions}` : ''}` : undefined} />
           <Metric label="Active works" value={activeWorkCount ?? '—'} href="/my-active-work" note={activeWorkCount === null ? `Data unavailable${panelErrors.works ? `: ${panelErrors.works}` : ''}` : undefined} />
           <Metric label="Registered domains" value={activeDomains ?? '—'} href="/domain-management" note={activeDomains === null ? `Data unavailable${panelErrors.domains ? `: ${panelErrors.domains}` : ''}` : undefined} />
@@ -269,7 +294,7 @@ export default function Dashboard() {
       <section style={{ marginTop: 32 }}>
         <h2>Financial overview</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginTop: 14 }}>
-          <Link to="/wallet" style={{ padding: 18, background: 'white', border: '1px solid #e2e8f0', borderRadius: 10, textDecoration: 'none', color: 'inherit' }}><div style={{ color: '#64748b', fontSize: 14 }}>BDT wallet</div><div style={{ fontSize: 28, fontWeight: 800 }}>{wallet?.balance ?? '—'}</div></Link>
+          <Link to="/wallet" style={{ padding: 18, background: 'white', border: '1px solid #e2e8f0', borderRadius: 10, textDecoration: 'none', color: 'inherit' }}><div style={{ color: '#64748b', fontSize: 14 }}>USD wallet</div><div style={{ fontSize: 28, fontWeight: 800 }}>{wallet?.balance ?? '—'}</div></Link>
           <Link to="/transactions" style={{ padding: 18, background: 'white', border: '1px solid #e2e8f0', borderRadius: 10, textDecoration: 'none', color: 'inherit' }}><div style={{ color: '#64748b', fontSize: 14 }}>Transactions</div><div style={{ fontSize: 28, fontWeight: 800 }}>{transactionCount ?? '—'}</div></Link>
           <Link to="/checkout" style={{ padding: 18, background: '#0ea5e9', borderRadius: 10, textDecoration: 'none', color: 'white', fontWeight: 700 }}>Open checkout →</Link>
           <Link to="/exchange" style={{ padding: 18, background: '#0f172a', borderRadius: 10, textDecoration: 'none', color: 'white', fontWeight: 700 }}>Exchange currencies →</Link>
