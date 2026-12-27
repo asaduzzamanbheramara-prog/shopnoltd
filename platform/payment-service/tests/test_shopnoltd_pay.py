@@ -74,6 +74,48 @@ def test_shopnoltd_pay_rejects_forged_webhook_before_verification(monkeypatch):
             "x-pp-signature": "sha256=forged",
         }))
 
+
+def test_shopnoltd_pay_rejects_mismatched_server_verified_payment_id(monkeypatch):
+    secret = "test-only-webhook-secret"
+    monkeypatch.setattr(settings, "profess0rpay_webhook_secret", secret)
+    monkeypatch.setattr(settings, "profess0rpay_webhook_tolerance_seconds", 300)
+    provider = ShopnoltdPayProvider()
+    body = json.dumps({"pp_id": "pp_expected"}).encode()
+
+    async def verified(_external_id):
+        return {
+            "pp_id": "pp_different",
+            "status": "completed",
+            "amount": "125.00",
+            "currency": "BDT",
+        }
+
+    monkeypatch.setattr(provider, "_verify_payment", verified)
+    with pytest.raises(ValueError, match="different payment ID"):
+        asyncio.run(provider.verify_webhook(body, _signed_headers(body, secret)))
+
+
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-Infinity", "0", "-1"])
+def test_shopnoltd_pay_rejects_non_finite_or_non_positive_verified_amount(monkeypatch, amount):
+    secret = "test-only-webhook-secret"
+    monkeypatch.setattr(settings, "profess0rpay_webhook_secret", secret)
+    monkeypatch.setattr(settings, "profess0rpay_webhook_tolerance_seconds", 300)
+    provider = ShopnoltdPayProvider()
+    body = json.dumps({"pp_id": "pp_test_amount"}).encode()
+
+    async def verified(_external_id):
+        return {
+            "pp_id": "pp_test_amount",
+            "status": "completed",
+            "amount": amount,
+            "currency": "BDT",
+        }
+
+    monkeypatch.setattr(provider, "_verify_payment", verified)
+    with pytest.raises(ValueError, match="invalid verified payment amount"):
+        asyncio.run(provider.verify_webhook(body, _signed_headers(body, secret)))
+
+
 def test_shopnoltd_pay_rejects_non_shopnoltd_api_origin(monkeypatch):
     monkeypatch.setattr(settings, "profess0rpay_api_url", "https://attacker.example")
     monkeypatch.setattr(settings, "profess0rpay_api_key", "test-api-key")
@@ -91,3 +133,29 @@ def test_shopnoltd_pay_disables_malformed_port_configuration(monkeypatch):
     assert provider.enabled is False
     with pytest.raises(RuntimeError, match="Shopnoltd-owned subdomain"):
         provider._url("/api/verify-payment")
+
+
+@pytest.mark.parametrize(
+    "checkout_url",
+    [
+        "https://user@pay.shopnoltd.dpdns.org/checkout/123",
+        "https://pay.shopnoltd.dpdns.org/checkout/123#other-host",
+    ],
+)
+def test_shopnoltd_pay_checkout_url_validation_rejects_userinfo_and_fragment(monkeypatch, checkout_url):
+    from urllib.parse import urlparse
+
+    monkeypatch.setattr(settings, "profess0rpay_api_url", "https://pay.shopnoltd.dpdns.org")
+    monkeypatch.setattr(settings, "profess0rpay_api_key", "test-api-key")
+    monkeypatch.setattr(settings, "profess0rpay_webhook_secret", "test-webhook-secret")
+    provider = ShopnoltdPayProvider()
+    checkout = urlparse(checkout_url)
+    base = urlparse(provider.base_url)
+    assert (
+        checkout.scheme == "https"
+        and checkout.hostname == base.hostname
+        and checkout.port is None
+        and not checkout.username
+        and not checkout.password
+        and not checkout.fragment
+    ) is False
