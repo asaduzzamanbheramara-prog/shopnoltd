@@ -54,6 +54,12 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
         raise HTTPException(409, "Campaign must be approved before payment")
     if c["currency"] not in SUPPORTED_CURRENCIES:
         raise HTTPException(422, "Campaign currency is not enabled for wallet delivery")
+    if c["objective"] == "website_visits":
+        raise HTTPException(
+            409,
+            "Campaign funding is locked until publisher earnings settlement, sub-cent payout accounting, "
+            "and target-country supply verification are ready.",
+        )
     if (c["requested_channels"] or []) != ["publisher_network"]:
         raise HTTPException(422, "Wallet-funded delivery currently supports verified publisher websites only. Submit a publisher-only campaign to start.")
     exists = await db.scalar(text("SELECT 1 FROM traffic_orders WHERE campaign_id=:id"), {"id": campaign_id})
