@@ -87,3 +87,22 @@ async def list_usage(user=Depends(current_user), db: AsyncSession = Depends(get_
         "status": row.status,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     } for row in result.scalars().all()]
+
+
+@router.get("/admin/usage", dependencies=[Depends(require_admin)])
+async def list_all_usage(_admin=Depends(current_user), db: AsyncSession = Depends(get_db), limit: int = 100):
+    bounded = min(max(limit, 1), 500)
+    result = await db.execute(select(AIUsageEvent).order_by(desc(AIUsageEvent.created_at)).limit(bounded))
+    return [{
+        "user_id": row.user_id,
+        "request_id": row.request_id,
+        "model_name": row.model_name,
+        "provider_name": row.provider_name,
+        "input_tokens": row.input_tokens,
+        "output_tokens": row.output_tokens,
+        "provider_cost_amount": str(row.provider_cost_amount) if row.provider_cost_amount is not None else None,
+        "charged_amount": str(row.charged_amount),
+        "currency": row.currency,
+        "status": row.status,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    } for row in result.scalars().all()]
