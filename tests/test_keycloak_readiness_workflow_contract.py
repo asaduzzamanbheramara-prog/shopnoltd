@@ -62,7 +62,7 @@ class KeycloakReadinessWorkflowContractTests(unittest.TestCase):
 
     def test_discovery_probe_uses_configured_realm(self):
         self.assertIn('realm_for_probe="${KEYCLOAK_REALM:-shopnoltd}"', self.source)
-        self.assertIn('"/realms/${realm_for_probe}/.well-known/openid-configuration"', self.source)
+        self.assertIn('"http://127.0.0.1:18080/realms/${realm_for_probe}/.well-known/openid-configuration"', self.source)
 
     @staticmethod
     def make_token(claims):
