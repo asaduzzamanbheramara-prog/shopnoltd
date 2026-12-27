@@ -877,6 +877,32 @@ def is_retryable_model_error(exc: Exception) -> bool:
     return isinstance(exc, (httpx.TimeoutException, httpx.NetworkError))
 
 
+def model_retry_delay(exc: Exception, attempt: int = 0) -> float | None:
+    """Return one bounded retry delay for transient generation failures.
+
+    Respect numeric Retry-After for 429 responses, but do not hold a task for
+    long provider cooldowns; in that case immediately fail over to another
+    explicitly eligible free model.
+    """
+    if attempt >= 1:
+        return None
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status == 429:
+            raw = exc.response.headers.get("Retry-After", "").strip()
+            try:
+                delay = float(raw)
+            except (TypeError, ValueError):
+                delay = 2.0
+            return delay if 0 < delay <= 8 else None
+        if status in {408, 425, 500, 502, 503, 504}:
+            return 1.0
+        return None
+    if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+        return 1.0
+    return None
+
+
 def eligible_free_models(catalog: list[dict], failed_models: set[str], now: float | None = None) -> list[str]:
     """Return only explicitly free-tier, active-catalog models not failed or cooling down."""
     current = time.time() if now is None else now
@@ -910,24 +936,37 @@ async def llm_with_failover(
 
     last_error: Exception | None = None
     for candidate in candidates:
-        try:
-            reply = await llm(messages, candidate)
-            if candidate != active_model:
-                await ui.send_json({"type": "model", "model": candidate, "display_name": next((item["display_name"] for item in catalog if item["model_key"] == candidate), candidate), "reason": "selected" if not failed_models else "automatic failover"})
-            return reply, candidate
-        except Exception as exc:
-            if not is_retryable_model_error(exc):
-                raise
-            last_error = exc
-            failed_models.add(candidate)
-            model_cooldowns[candidate] = time.time() + MODEL_COOLDOWN_SECONDS
-            status_code = getattr(getattr(exc, "response", None), "status_code", "network")
-            await ui.send_json({
-                "type": "model_failover",
-                "model": candidate,
-                "display_name": next((item["display_name"] for item in catalog if item["model_key"] == candidate), candidate),
-                "reason": f"temporary provider failure ({status_code}); trying another eligible model",
-            })
+        candidate_error: Exception | None = None
+        for attempt in range(2):
+            try:
+                reply = await llm(messages, candidate)
+                if candidate != active_model:
+                    await ui.send_json({"type": "model", "model": candidate, "display_name": next((item["display_name"] for item in catalog if item["model_key"] == candidate), candidate), "reason": "selected" if not failed_models else "automatic failover"})
+                return reply, candidate
+            except Exception as exc:
+                if not is_retryable_model_error(exc):
+                    raise
+                candidate_error = exc
+                delay = model_retry_delay(exc, attempt)
+                if delay is None:
+                    break
+                await ui.send_json({
+                    "type": "model_retry",
+                    "model": candidate,
+                    "display_name": next((item["display_name"] for item in catalog if item["model_key"] == candidate), candidate),
+                    "reason": f"temporary provider failure; retrying once after {delay:g}s",
+                })
+                await asyncio.sleep(delay)
+        last_error = candidate_error or last_error
+        failed_models.add(candidate)
+        model_cooldowns[candidate] = time.time() + MODEL_COOLDOWN_SECONDS
+        status_code = getattr(getattr(candidate_error, "response", None), "status_code", "network")
+        await ui.send_json({
+            "type": "model_failover",
+            "model": candidate,
+            "display_name": next((item["display_name"] for item in catalog if item["model_key"] == candidate), candidate),
+            "reason": f"temporary provider failure ({status_code}); trying another eligible model",
+        })
     raise RuntimeError(f"All eligible models failed during this task: {type(last_error).__name__ if last_error else 'unavailable'}") from last_error
 
 

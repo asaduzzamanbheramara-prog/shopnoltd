@@ -421,6 +421,37 @@ class ModelFailoverExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("OpenAI:gpt-paid", [call.args[1] for call in invoke.await_args_list])
 
 
+class ModelGenerationRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gateway_timeout_retries_same_free_model_once_before_success(self):
+        request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
+        unavailable = httpx.HTTPStatusError(
+            "gateway timeout", request=request,
+            response=httpx.Response(504, request=request),
+        )
+        catalog = [{"model_key": "provider:free-a", "display_name": "Free A", "free_tier": True}]
+        ui = mock.AsyncMock()
+        with (
+            mock.patch.object(main, "llm", new=mock.AsyncMock(side_effect=[unavailable, {"content": "ok"}])) as invoke,
+            mock.patch.object(main.asyncio, "sleep", new=mock.AsyncMock()) as sleep,
+        ):
+            reply, selected = await main.llm_with_failover([], "auto", None, catalog, set(), ui)
+        self.assertEqual(reply, {"content": "ok"})
+        self.assertEqual(selected, "provider:free-a")
+        self.assertEqual(invoke.await_count, 2)
+        sleep.assert_awaited_once_with(1.0)
+
+    async def test_rate_limit_retry_after_is_bounded_and_respected(self):
+        request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
+        response = httpx.Response(429, request=request, headers={"Retry-After": "3"})
+        error = httpx.HTTPStatusError("rate limited", request=request, response=response)
+        self.assertEqual(main.model_retry_delay(error, 0), 3.0)
+        self.assertIsNone(main.model_retry_delay(error, 1))
+        long_wait = httpx.Response(429, request=request, headers={"Retry-After": "60"})
+        self.assertIsNone(main.model_retry_delay(
+            httpx.HTTPStatusError("rate limited", request=request, response=long_wait), 0
+        ))
+
+
 class WorkspaceIsolationTests(unittest.TestCase):
     def setUp(self):
         self.previous_workspace = main.WORKSPACE
