@@ -138,7 +138,8 @@ class TaskStore:
     async def latest_task(self, user: str):
         return await self.pool.fetchrow(
             """SELECT task_id,status,finished_at FROM public.shopno_agent_task_sessions
-               WHERE user_key=$1 ORDER BY started_at DESC LIMIT 1""",
+               WHERE user_key=$1 AND started_at >= now() - interval '7 days'
+               ORDER BY started_at DESC LIMIT 1""",
             _user_key(user),
         )
 
