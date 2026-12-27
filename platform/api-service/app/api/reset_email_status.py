@@ -69,12 +69,15 @@ async def brevo_events(client):
         if len(rows) < 2500:
             break
         offset += 2500
-    # Keep only events carrying the dedicated reset tag. Some Brevo
-    # installations expose a single `tag`; tolerate `tags` as an array too.
-    return [event for event in events if (
-        event.get("tag") == reset_tag
-        or reset_tag in (event.get("tags") or [])
-    )]
+    # Keep only events carrying the dedicated reset tag. Brevo payloads may
+    # expose either `tag` or `tags`; require exact equality in both forms.
+    def has_reset_tag(event):
+        tags = event.get("tags") or []
+        if isinstance(tags, str):
+            tags = [tags]
+        return event.get("tag") == reset_tag or reset_tag in tags
+
+    return [event for event in events if has_reset_tag(event)]
 
 
 @router.get("")
