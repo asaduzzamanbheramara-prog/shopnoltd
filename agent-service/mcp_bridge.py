@@ -23,6 +23,8 @@ import main as agent
 ISSUER = os.environ.get("KEYCLOAK_ISSUER", agent.ISSUER).rstrip("/")
 AUDIENCE = os.environ.get("MCP_AUDIENCE", "").strip()
 REQUIRED_SCOPE = os.environ.get("MCP_REQUIRED_SCOPE", "shopno-agent:read").strip()
+# Comma-separated dedicated OAuth client IDs. Empty means deny all.
+ALLOWED_CLIENT_IDS = frozenset(item.strip() for item in os.environ.get("MCP_ALLOWED_CLIENT_IDS", "").split(",") if item.strip())
 RESOURCE_URL = os.environ.get(
     "MCP_RESOURCE_URL", "https://agent.shopnoltd.dpdns.org/mcp"
 ).rstrip("/")
@@ -33,7 +35,7 @@ class KeycloakMCPTokenVerifier(TokenVerifier):
     """Validate a dedicated Keycloak audience and narrow read-only scope."""
 
     async def verify_token(self, token: str) -> AccessToken | None:
-        if not AUDIENCE or not REQUIRED_SCOPE or not token:
+        if not AUDIENCE or not REQUIRED_SCOPE or not ALLOWED_CLIENT_IDS or not token:
             return None
         try:
             header = jwt.get_unverified_header(token)
@@ -58,6 +60,9 @@ class KeycloakMCPTokenVerifier(TokenVerifier):
                 issuer=ISSUER,
                 options={"require_exp": True, "require_sub": True},
             )
+            authorized_party = claims.get("azp")
+            if not isinstance(authorized_party, str) or authorized_party not in ALLOWED_CLIENT_IDS:
+                return None
             raw_scopes = claims.get("scope", "")
             # OAuth scope claims must be a space-delimited string; reject
             # arrays, objects, nulls, and other malformed token payloads.
@@ -73,7 +78,7 @@ class KeycloakMCPTokenVerifier(TokenVerifier):
                 return None
             return AccessToken(
                 token=token,
-                client_id=str(claims.get("azp") or claims.get("client_id") or "keycloak"),
+                client_id=authorized_party,
                 scopes=scopes,
                 expires_at=int(claims["exp"]),
                 subject=subject,
