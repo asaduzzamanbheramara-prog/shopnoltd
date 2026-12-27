@@ -67,8 +67,14 @@ data:
           httpHostHeader: shopnoltd-web-portal.onrender.com
           originServerName: shopnoltd-web-portal.onrender.com
           noTLSVerify: false
+      # Billing UI is a web-portal frontend alias; route directly to Render
+      # rather than depending on the PC-1 ingress/web-portal upstream.
       - hostname: billing.shopnoltd.dpdns.org
-        service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
+        service: https://shopnoltd-web-portal.onrender.com
+        originRequest:
+          httpHostHeader: shopnoltd-web-portal.onrender.com
+          originServerName: shopnoltd-web-portal.onrender.com
+          noTLSVerify: false
       - hostname: chat.shopnoltd.dpdns.org
         service: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
       - hostname: social.shopnoltd.dpdns.org
