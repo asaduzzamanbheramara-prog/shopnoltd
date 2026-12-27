@@ -35,13 +35,17 @@ export default function TrafficLandingBeacon() {
       cleanUrl()
       return
     }
-    sessionStorage.setItem(key, '1')
     fetch(API + '/land/' + encodeURIComponent(campaign) + '?zone=' + encodeURIComponent(zone) + '&t=' + encodeURIComponent(token), {
       method: 'POST',
       mode: 'cors',
       credentials: 'omit',
       keepalive: true,
-    }).catch(() => {}).finally(cleanUrl)
+    }).then(response => {
+      if (response.ok) {
+        sessionStorage.setItem(key, '1')
+        cleanUrl()
+      }
+    }).catch(() => {})
   }, [])
 
   return null
