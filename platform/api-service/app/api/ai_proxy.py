@@ -135,3 +135,8 @@ async def documents(request: Request, path: str, token: str = Depends(raw_token)
 @router.api_route("/ai/agents/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def agents(request: Request, path: str, token: str = Depends(raw_token)):
     return await proxy(request, f"/api/v1/agents/{path}", token)
+
+
+@router.api_route("/ai/billing/{path:path}", methods=["GET", "PUT"])
+async def ai_billing(request: Request, path: str, token: str = Depends(raw_token)):
+    return await proxy(request, f"/api/v1/billing/{path}", token)
