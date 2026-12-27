@@ -1132,6 +1132,13 @@ async def ui_socket(ws: WebSocket):
     user = claims["sub"]
     dog = asyncio.create_task(watchdog(ws, claims))
     await ws.send_json({"type": "models", "items": await get_model_catalog(claims)})
+    if user not in user_browser_configs and task_store:
+        try:
+            saved_config = await task_store.load_browser_config(user)
+            if saved_config:
+                user_browser_configs[user] = normalize_config(saved_config)
+        except Exception:
+            pass
     await ws.send_json({"type": "browser_catalog", "catalog": build_catalog(),
                         "config": user_browser_configs.get(user) or normalize_config({})})
     attached: TaskSink | None = None
