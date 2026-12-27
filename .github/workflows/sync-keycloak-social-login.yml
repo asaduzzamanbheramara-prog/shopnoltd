@@ -226,3 +226,59 @@ jobs:
                   raise SystemExit(f"Temporary bootstrap admin cleanup failed (HTTP {cleanup_status}).")
               print("[OK] Temporary bootstrap admin removed after permanent admin verification.")
           PY
+      - name: Reconcile and smoke-test public Render Keycloak browser redirects
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, hashlib, json, os, secrets, urllib.error, urllib.parse, urllib.request
+          base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
+          realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
+          def request(method, path, token=None, data=None, form=False):
+              body = None if data is None else (urllib.parse.urlencode(data).encode() if form else json.dumps(data).encode())
+              req = urllib.request.Request(base + path, data=body, method=method)
+              req.add_header("Accept", "application/json")
+              if body is not None: req.add_header("Content-Type", "application/x-www-form-urlencoded" if form else "application/json")
+              if token: req.add_header("Authorization", "Bearer " + token)
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      raw = res.read()
+                      return res.status, json.loads(raw) if raw else None
+              except urllib.error.HTTPError as exc:
+                  return exc.code, None
+          status, token_data = request("POST", "/realms/master/protocol/openid-connect/token", data={"grant_type":"password","client_id":"admin-cli","username":os.environ["KEYCLOAK_ADMIN_USER"],"password":os.environ["KEYCLOAK_ADMIN_PASSWORD"]}, form=True)
+          if status != 200 or not token_data or not token_data.get("access_token"):
+              raise SystemExit(f"Public Render Keycloak admin authentication failed (HTTP {status}); no redirect settings changed.")
+          token = token_data["access_token"]
+          redirects = {"https://shopnoltd.dpdns.org/callback", "https://www.shopnoltd.dpdns.org/callback"}
+          origins = {"https://shopnoltd.dpdns.org", "https://www.shopnoltd.dpdns.org"}
+          for client_id in ("shopnoltd-web", "web-portal"):
+              query = urllib.parse.urlencode({"clientId": client_id})
+              status, matches = request("GET", f"/admin/realms/{realm}/clients?{query}", token=token)
+              if status != 200 or not isinstance(matches, list) or not matches:
+                  raise SystemExit(f"Public Render Keycloak client {client_id} lookup failed (HTTP {status}).")
+              client = matches[0]
+              client_uuid = client.get("id")
+              if not client_uuid: raise SystemExit(f"Client {client_id} has no internal ID.")
+              client["redirectUris"] = sorted(set(client.get("redirectUris") or []) | redirects)
+              client["webOrigins"] = sorted(set(client.get("webOrigins") or []) | origins)
+              status, _ = request("PUT", f"/admin/realms/{realm}/clients/{client_uuid}", token=token, data=client)
+              if status not in (200, 204): raise SystemExit(f"Client {client_id} update failed (HTTP {status}).")
+              status, saved = request("GET", f"/admin/realms/{realm}/clients/{client_uuid}", token=token)
+              if status != 200 or not saved: raise SystemExit(f"Client {client_id} read-back failed (HTTP {status}).")
+              missing = (redirects - set(saved.get("redirectUris") or [])) | (origins - set(saved.get("webOrigins") or []))
+              if missing: raise SystemExit(f"Client {client_id} did not persist expected callbacks/origins: {sorted(missing)}")
+              print(f"[OK] Persisted apex and www callbacks for {client_id} on public Render Keycloak.")
+          verifier = secrets.token_urlsafe(48)
+          challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+          for client_id in ("shopnoltd-web", "web-portal"):
+              for redirect_uri in sorted(redirects):
+                  params = urllib.parse.urlencode({"client_id":client_id,"response_type":"code","scope":"openid","state":secrets.token_urlsafe(18),"code_challenge_method":"S256","code_challenge":challenge,"redirect_uri":redirect_uri})
+                  url = f"{base}/realms/{realm}/protocol/openid-connect/auth?{params}"
+                  with urllib.request.urlopen(url, timeout=20) as response:
+                      page = response.read().decode("utf-8", "replace")
+                      if response.status != 200 or "Invalid parameter: redirect_uri" in page:
+                          raise SystemExit(f"Keycloak rejected the allowlisted callback for {client_id}.")
+                  print(f"[OK] Authorization endpoint accepts {client_id}: {redirect_uri}")
+          print("[OK] Public Render Keycloak callback allowlist reconciled and smoke-tested.")
+          PY
