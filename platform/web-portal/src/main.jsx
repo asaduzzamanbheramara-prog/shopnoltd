@@ -231,7 +231,7 @@ function Nav() {
           <Link to="/admin/infrastructure" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Infrastructure</Link>
           <Link to="/admin/profile-videos" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Profile Videos</Link>
         </>}
-        {(isAdmin || isTenantOwnerUser) && <Link to="/admin/service-orders" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Service Orders</Link>}
+        {(isAdmin || isTenantOwnerUser) && <><Link to="/admin/leads" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Lead CRM</Link><Link to="/admin/service-orders" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Service Orders</Link></>}
         <button onClick={handleLogout} style={{ alignSelf: isMobile ? 'flex-start' : 'auto', color: 'white', background: 'transparent', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '8px 12px', cursor: 'pointer' }}>Logout</button>
       </>}
     </div>
