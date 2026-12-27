@@ -4,6 +4,16 @@ on:
     branches: [main]
   pull_request:
 jobs:
+  test-keycloak-readiness-workflow-contract:
+    name: Test Keycloak readiness audit is strictly read-only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Assert audit has no privileged provisioning or mutation path
+        run: python -m unittest discover -s tests -p "test_keycloak_readiness_workflow_contract.py" -v
   test-container-healthcheck-contract:
     name: Test API container health-check budgets
     runs-on: ubuntu-latest
