@@ -93,6 +93,9 @@ spec:
               value: shopno-agent-mcp
             - name: MCP_REQUIRED_SCOPE
               value: shopno-agent:read
+            # Empty allowlist intentionally keeps MCP unavailable until a dedicated OAuth client is provisioned.
+            - name: MCP_ALLOWED_CLIENT_IDS
+              value: ""
             # FastMCP is mounted at /mcp and serves Streamable HTTP at /mcp/.
             # The slash is canonical; /mcp redirects and may downgrade to HTTP behind TLS termination.
             - name: MCP_RESOURCE_URL
