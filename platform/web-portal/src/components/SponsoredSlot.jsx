@@ -5,9 +5,10 @@ const ZONE = import.meta.env.VITE_AD_ZONE_ID
 const HIDDEN = /^\/(admin|login|register|callback|checkout|wallet|payments|billing|transactions|invoices|subscriptions|exchange|connections|account)/i
 
 export default function SponsoredSlot() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const box = useRef(null)
-  const show = Boolean(ZONE) && !HIDDEN.test(pathname)
+  const campaignLanding = new URLSearchParams(search).has('snt_campaign')
+  const show = Boolean(ZONE) && !HIDDEN.test(pathname) && !campaignLanding
 
   useEffect(() => {
     const node = box.current
