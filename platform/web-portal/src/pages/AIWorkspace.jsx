@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, Bot, Check, ChevronDown, Copy, Download, Eye, FileText, FolderKanban, ListTodo, Maximize2, Menu, MessageSquare, Mic, Minimize2, Monitor, Paperclip, Plus, PlusCircle, RefreshCw, Send, Sparkles, Square, Trash2, Volume2, X } from 'lucide-react'
-import { aiPlatformRequest, aiPlatformStreamRequest } from '../lib/aiPlatformApi'
+import { authenticatedRequest, authenticatedStreamRequest } from '../lib/financialApi'
 import AgentWorkspace from './AgentWorkspace'
 import { MAX_IMAGE_INPUT_BYTES, MAX_VIDEO_INPUT_BYTES, copyToClipboard, downloadBlob, friendlyError, prepareImage, prepareVideo, resolveLanguage, splitBlocks, svgDataUrl, svgToJpegBlob, svgToPngBlob } from './aiChatHelpers'
 
 async function request(path, options = {}) {
-  return aiPlatformRequest(`/api/v1${path}`, options)
+  return authenticatedRequest(`/api/v1/ai${path}`, options)
 }
 
 async function requestStream(path, options = {}) {
-  return aiPlatformStreamRequest(`/api/v1${path}`, options)
+  return authenticatedStreamRequest(`/api/v1/ai${path}`, options)
 }
 
 const STORAGE_KEY = 'shopno_ai_chats_v3'
@@ -290,6 +290,36 @@ export default function AIWorkspace() {
   }
 
   useEffect(() => { loadModels() }, [])
+
+  // The catalog is server-owned and shared across sessions. Refresh it when
+  // this tab resumes so changes made on another device/browser appear without
+  // a manual cache clear or sign-out.
+  useEffect(() => {
+    let lastRefreshAt = Date.now()
+    let inFlight = false
+    const refreshCatalog = async () => {
+      if (document.visibilityState !== 'visible' || inFlight || Date.now() - lastRefreshAt < 15000) return
+      inFlight = true
+      lastRefreshAt = Date.now()
+      try {
+        const items = await request('/inference/models')
+        setModels(Array.isArray(items) ? items : [])
+      } catch (err) {
+        // Keep the last known catalog during transient reconnects.
+        setError((current) => current || err.message || 'Unable to refresh AI models.')
+      } finally {
+        inFlight = false
+      }
+    }
+    window.addEventListener('focus', refreshCatalog)
+    window.addEventListener('pageshow', refreshCatalog)
+    document.addEventListener('visibilitychange', refreshCatalog)
+    return () => {
+      window.removeEventListener('focus', refreshCatalog)
+      window.removeEventListener('pageshow', refreshCatalog)
+      document.removeEventListener('visibilitychange', refreshCatalog)
+    }
+  }, [])
   const selectedModel = useMemo(() => models.find((item) => item.model_name === activeModel), [models, activeModel])
   const resolvedModelId = activeModelId || selectedModel?.id || null
 
