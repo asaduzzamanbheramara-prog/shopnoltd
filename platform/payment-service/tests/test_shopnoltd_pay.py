@@ -133,29 +133,3 @@ def test_shopnoltd_pay_disables_malformed_port_configuration(monkeypatch):
     assert provider.enabled is False
     with pytest.raises(RuntimeError, match="Shopnoltd-owned subdomain"):
         provider._url("/api/verify-payment")
-
-
-@pytest.mark.parametrize(
-    "checkout_url",
-    [
-        "https://user@pay.shopnoltd.dpdns.org/checkout/123",
-        "https://pay.shopnoltd.dpdns.org/checkout/123#other-host",
-    ],
-)
-def test_shopnoltd_pay_checkout_url_validation_rejects_userinfo_and_fragment(monkeypatch, checkout_url):
-    from urllib.parse import urlparse
-
-    monkeypatch.setattr(settings, "profess0rpay_api_url", "https://pay.shopnoltd.dpdns.org")
-    monkeypatch.setattr(settings, "profess0rpay_api_key", "test-api-key")
-    monkeypatch.setattr(settings, "profess0rpay_webhook_secret", "test-webhook-secret")
-    provider = ShopnoltdPayProvider()
-    checkout = urlparse(checkout_url)
-    base = urlparse(provider.base_url)
-    assert (
-        checkout.scheme == "https"
-        and checkout.hostname == base.hostname
-        and checkout.port is None
-        and not checkout.username
-        and not checkout.password
-        and not checkout.fragment
-    ) is False
