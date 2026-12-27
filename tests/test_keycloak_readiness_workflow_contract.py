@@ -50,7 +50,8 @@ class KeycloakReadinessWorkflowContractTests(unittest.TestCase):
 
     def test_token_claims_fail_closed_on_wrong_issuer_client_or_expiry(self):
         self.assertIn("from shopnoltd_audit_token_policy import verify_audit_token_claims", self.source)
-        self.assertIn("verify_audit_token_claims(token, client_id, realm, base)", self.source)
+        self.assertIn("KEYCLOAK_EXPECTED_ISSUER", self.source)
+        self.assertIn("verify_audit_token_claims(token, client_id, expected_issuer)", self.source)
 
     def test_exact_read_only_role_set_and_admin_role_denylist(self):
         policy = (ROOT / "platform" / "keycloak" / "shopnoltd_audit_token_policy.py").read_text(encoding="utf-8")
@@ -71,7 +72,7 @@ class KeycloakReadinessWorkflowContractTests(unittest.TestCase):
 
     def valid_claims(self):
         return {
-            "iss": "http://127.0.0.1:18080/realms/shopnoltd",
+            "iss": "https://auth.shopnoltd.dpdns.org/realms/shopnoltd",
             "azp": "shopnoltd-keycloak-readiness-audit",
             "exp": 2000000000,
             "resource_access": {
@@ -85,7 +86,7 @@ class KeycloakReadinessWorkflowContractTests(unittest.TestCase):
             self.make_token(self.valid_claims()),
             "shopnoltd-keycloak-readiness-audit",
             "shopnoltd",
-            "http://127.0.0.1:18080",
+            "https://auth.shopnoltd.dpdns.org/realms/shopnoltd",
             now=1900000000,
         )
         self.assertEqual(roles, ["query-users", "view-realm", "view-users"])
@@ -94,31 +95,31 @@ class KeycloakReadinessWorkflowContractTests(unittest.TestCase):
         claims = self.valid_claims()
         claims["iss"] = "http://attacker.invalid/realms/shopnoltd"
         with self.assertRaisesRegex(RuntimeError, "issuer"):
-            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "http://127.0.0.1:18080", now=1900000000)
+            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "https://auth.shopnoltd.dpdns.org/realms/shopnoltd", now=1900000000)
 
     def test_wrong_client_fails_closed(self):
         claims = self.valid_claims()
         claims["azp"] = "shopnoltd-web"
         with self.assertRaisesRegex(RuntimeError, "dedicated audit client"):
-            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "http://127.0.0.1:18080", now=1900000000)
+            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "https://auth.shopnoltd.dpdns.org/realms/shopnoltd", now=1900000000)
 
     def test_expired_token_fails_closed(self):
         claims = self.valid_claims()
         claims["exp"] = 100
         with self.assertRaisesRegex(RuntimeError, "expired"):
-            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "http://127.0.0.1:18080", now=1900000000)
+            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "https://auth.shopnoltd.dpdns.org/realms/shopnoltd", now=1900000000)
 
     def test_extra_realm_management_role_fails_closed(self):
         claims = self.valid_claims()
         claims["resource_access"]["realm-management"]["roles"].append("manage-users")
         with self.assertRaisesRegex(RuntimeError, "exactly match"):
-            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "http://127.0.0.1:18080", now=1900000000)
+            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "https://auth.shopnoltd.dpdns.org/realms/shopnoltd", now=1900000000)
 
     def test_builtin_admin_role_in_other_claim_fails_closed(self):
         claims = self.valid_claims()
         claims["realm_access"]["roles"].append("realm-admin")
         with self.assertRaisesRegex(RuntimeError, "administrative role"):
-            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "http://127.0.0.1:18080", now=1900000000)
+            verify_audit_token_claims(self.make_token(claims), "shopnoltd-keycloak-readiness-audit", "shopnoltd", "https://auth.shopnoltd.dpdns.org/realms/shopnoltd", now=1900000000)
 
 
 if __name__ == "__main__":
