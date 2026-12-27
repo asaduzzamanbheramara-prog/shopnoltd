@@ -7,9 +7,7 @@ class Settings(BaseSettings):
     app_name: str = "shopnoltd-payment-service"
     env: str = "production"
     version: str = "0.1.0"
-    database_url: str = (
-        "postgresql+asyncpg://shopno:shopno@postgres.shopno-data.svc.cluster.local:5432/payments"
-    )
+    database_url: str = "postgresql+asyncpg://shopno:shopno@postgres.shopno-data.svc.cluster.local:5432/payments"
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
     cors_origins: str = "https://*.shopnoltd.dpdns.org"
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
@@ -20,6 +18,7 @@ class Settings(BaseSettings):
     internal_api_key: str = ""
     affiliate_internal_api_key: str = ""
     work_escrow_internal_api_key: str = ""
+    ai_usage_internal_api_key: str = ""
     exchange_service_url: str = "http://exchange-service.shopno-payments.svc.cluster.local:80"
     billing_engine_url: str = "http://billing-engine.shopno-payments.svc.cluster.local:80"
     stripe_secret_key: str = ""
@@ -56,7 +55,6 @@ class Settings(BaseSettings):
     moneybag_mode: str = "sandbox"
     moneybag_webhook_tolerance_seconds: int = 300
     moneybag_webhook_url: str = "https://payment-service.shopnoltd.dpdns.org/api/v1/webhooks/moneybag"
-    # Self-hosted Shopnoltd-branded Bangladesh payment adapter.
     profess0rpay_api_url: str = ""
     profess0rpay_api_key: str = ""
     profess0rpay_webhook_secret: str = ""
