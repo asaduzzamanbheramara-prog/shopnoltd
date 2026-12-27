@@ -126,6 +126,7 @@ function ChatMessage({ message, onSpeak, onCopy, onDownload, onRetry, onEdit, on
             </div> : <span key={`${file.name}-${index}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, border: '1px solid #d1d5db', borderRadius: 999, padding: '4px 8px', color: '#4b5563' }}><FileText size={12} />{file.name}</span>
           })}</div> : message.fileNames?.length ? <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>{message.fileNames.map((name) => <span key={name} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, border: '1px solid #d1d5db', borderRadius: 999, padding: '4px 8px', color: '#4b5563' }}><FileText size={12} />{name}</span>)}</div> : null}
           <MessageBody content={message.content} onError={onError} />
+          {!user && message.usage && <div style={{ marginTop: 5, color: "#6b7280", fontSize: 11 }}>{message.usage.input_tokens} input · {message.usage.output_tokens} output tokens · {message.usage.charged_amount} {message.usage.currency} · {message.usage.billing_status}</div>}
           <div style={{ display: 'flex', gap: 2, marginTop: 5 }}>
             <button onClick={() => onCopy(messageText(message))} aria-label="Copy message" title="Copy message" style={actionStyle}><Copy size={14} /></button>
             {!user && <button onClick={() => onDownload(messageText(message))} aria-label="Download reply" title="Download reply as .md" style={actionStyle}><Download size={14} /></button>}
@@ -448,13 +449,14 @@ export default function AIWorkspace() {
 
   async function runInference(chatId, payload) {
     setLoading(true); setError(''); setCanRetry(false)
-    lastRequestRef.current = { chatId, payload }
+    const requestPayload = { ...payload, idempotency_key: payload.idempotency_key || crypto.randomUUID() }
+    lastRequestRef.current = { chatId, payload: requestPayload }
     abortRef.current = new AbortController()
     try {
       const response = await requestStream('/inference/stream', {
         method: 'POST',
         signal: abortRef.current.signal,
-        body: JSON.stringify(payload)
+        body: JSON.stringify(requestPayload)
       })
       if (!response.body) throw new Error('AI streaming is unavailable in this browser.')
 
@@ -485,7 +487,7 @@ export default function AIWorkspace() {
       }
       if (!result) throw new Error('The AI service closed the stream without a response.')
       const content = result?.response || result?.content || 'The AI service returned an empty response.'
-      setChats((current) => current.map((chat) => chat.id === chatId ? { ...chat, messages: [...chat.messages, { id: crypto.randomUUID(), role: 'assistant', content }] } : chat))
+      setChats((current) => current.map((chat) => chat.id === chatId ? { ...chat, messages: [...chat.messages, { id: crypto.randomUUID(), role: 'assistant', content, usage: result?.usage || null }] } : chat))
     } catch (err) {
       if (err?.name !== 'AbortError') { setError(friendlyError(err)); setCanRetry(true) }
     } finally { abortRef.current = null; setLoading(false) }
@@ -540,7 +542,7 @@ export default function AIWorkspace() {
     const last = lastRequestRef.current
     if (!last || loading) return
     stickRef.current = true
-    await runInference(last.chatId, last.payload)
+    await runInference(last.chatId, { ...last.payload, idempotency_key: crypto.randomUUID() })
   }
 
   async function submit(event) { event.preventDefault(); await send() }
