@@ -29,9 +29,9 @@ def _fake_client(statuses, attempts):
     return FakeAsyncClient
 
 
-def test_authenticated_get_retries_transient_gateway_502():
+def test_authenticated_get_retries_transient_gateway_errors():
     attempts = []
-    fake_client = _fake_client([502, 200], attempts)
+    fake_client = _fake_client([502, 503, 200], attempts)
 
     async def run():
         with (
@@ -42,7 +42,7 @@ def test_authenticated_get_retries_transient_gateway_502():
 
     result = asyncio.run(run())
     assert result == {"ok": True}
-    assert len(attempts) == 2
+    assert len(attempts) == 3
     assert all(method == "GET" for method, _ in attempts)
 
 
