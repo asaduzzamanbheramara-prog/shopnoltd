@@ -38,6 +38,10 @@ async def list_pricing(_user=Depends(current_user), db: AsyncSession = Depends(g
         "is_active": bool(pricing.is_active) if pricing else False,
         "input_rate_microusd_per_million": pricing.input_rate_microusd_per_million if pricing else None,
         "output_rate_microusd_per_million": pricing.output_rate_microusd_per_million if pricing else None,
+        "provider_input_rate_microusd_per_million": pricing.provider_input_rate_microusd_per_million if pricing else None,
+        "provider_output_rate_microusd_per_million": pricing.provider_output_rate_microusd_per_million if pricing else None,
+        "max_input_tokens": pricing.max_input_tokens if pricing else None,
+        "max_output_tokens": pricing.max_output_tokens if pricing else None,
         "currency": "USD",
     } for model, pricing in result.all()]
 
