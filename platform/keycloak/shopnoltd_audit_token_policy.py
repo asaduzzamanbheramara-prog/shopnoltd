@@ -7,7 +7,6 @@ operators must separately review effective Keycloak role mappings.
 import base64
 import json
 import time
-from urllib.parse import quote
 
 
 APPROVED_REALM_MANAGEMENT_ROLES = frozenset({"view-users", "query-users", "view-realm"})
@@ -27,7 +26,7 @@ PROHIBITED_BUILTIN_ROLES = frozenset({
 })
 
 
-def verify_audit_token_claims(access_token, expected_client_id, expected_realm, base_url, now=None):
+def verify_audit_token_claims(access_token, expected_client_id, expected_issuer, now=None):
     """Return the verified realm-management role names or fail closed."""
     if not isinstance(access_token, str):
         raise RuntimeError("Keycloak returned a token with an unexpected format")
@@ -43,7 +42,8 @@ def verify_audit_token_claims(access_token, expected_client_id, expected_realm, 
     if not isinstance(claims, dict):
         raise RuntimeError("Keycloak access-token claims are not an object")
 
-    expected_issuer = f"{base_url.rstrip('/')}/realms/{quote(expected_realm, safe='')}"
+    if not isinstance(expected_issuer, str) or not expected_issuer.startswith('https://'):
+        raise RuntimeError("Expected Keycloak issuer must be an HTTPS canonical issuer URL")
     if claims.get("iss") != expected_issuer:
         raise RuntimeError("Audit token issuer does not match the configured Keycloak realm")
     if claims.get("azp") != expected_client_id:
