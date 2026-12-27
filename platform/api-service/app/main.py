@@ -175,6 +175,7 @@ app.include_router(__import__("app.api.affiliate_providers", fromlist=["router"]
 app.include_router(__import__("app.api.service_orders", fromlist=["router"]).router, prefix="/api/v1", tags=["service-orders"])
 app.include_router(__import__("app.api.integrations", fromlist=["router"]).router, prefix="/api/v1", tags=["integrations"])
 app.include_router(__import__("app.api.graphql", fromlist=["router"]).router, prefix="/graphql", tags=["graphql"])
+app.include_router(__import__("app.api.reset_email_status", fromlist=["router"]).router, prefix="/api/v1", tags=["reset-email-status"])
 app.include_router(__import__("app.api.health", fromlist=["router"]).router, prefix="", tags=["health"])
 
 
