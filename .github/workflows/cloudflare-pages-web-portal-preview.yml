@@ -2,7 +2,7 @@ name: Preview Shopnoltd web portal pull requests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/traffic-visit-measurement-safety]
     types: [opened, synchronize, reopened]
     paths:
       - 'platform/web-portal/**'
