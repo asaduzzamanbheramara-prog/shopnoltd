@@ -125,7 +125,7 @@ async def execute_metered_inference(
             "currency": "USD",
             "amount": str(reserve_amount),
             "idempotency_key": wallet_key,
-            "reference": f"ai-usage:{idempotency_key}",
+            "reference": wallet_key,
             "metadata": {"model_id": str(model.id), "model_name": model.model_name},
         })
         if reservation.get("status") != "processing":
@@ -155,23 +155,9 @@ async def execute_metered_inference(
                 pricing.provider_input_rate_microusd_per_million,
                 pricing.provider_output_rate_microusd_per_million,
             )
-        if reservation:
-            await _payment_call("settle", {
-                "tenant_id": str(user.get("tenant_id") or "default"),
-                "user_id": user_id,
-                "currency": "USD",
-                "reservation_id": reservation["reservation_id"],
-                "amount": str(charge),
-                "idempotency_key": wallet_key,
-                "reference": f"ai-usage:{idempotency_key}",
-                "metadata": {
-                    "model_id": str(resolved_model.id),
-                    "model_name": resolved_model.model_name,
-                    "input_tokens": input_tokens,
-                    "output_tokens": output_tokens,
-                },
-            })
 
+        # Persist the usage event before cross-service settlement. If the wallet
+        # call or final status update fails, admins can reconcile this durable row.
         event = AIUsageEvent(
             user_id=user_id,
             request_id=request_id,
@@ -183,11 +169,31 @@ async def execute_metered_inference(
             currency="USD",
             charged_amount=charge,
             provider_cost_amount=provider_cost,
-            status="settled" if reservation else "free",
-            metadata_json={"is_free": pricing.is_free},
+            status="free" if pricing.is_free else "pending_settlement",
+            metadata_json={"is_free": pricing.is_free, "reservation_id": reservation["reservation_id"] if reservation else None},
         )
         db.add(event)
         await db.commit()
+
+        if reservation:
+            await _payment_call("settle", {
+                "tenant_id": str(user.get("tenant_id") or "default"),
+                "user_id": user_id,
+                "currency": "USD",
+                "reservation_id": reservation["reservation_id"],
+                "amount": str(charge),
+                "idempotency_key": wallet_key,
+                "reference": wallet_key,
+                "metadata": {
+                    "model_id": str(resolved_model.id),
+                    "model_name": resolved_model.model_name,
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                },
+            })
+            event.status = "settled"
+            await db.commit()
+
         return result, resolved_model, {
             "request_id": request_id,
             "input_tokens": input_tokens,
@@ -199,6 +205,7 @@ async def execute_metered_inference(
     except Exception:
         await db.rollback()
         if reservation:
+            released = False
             try:
                 await _payment_call("release", {
                     "tenant_id": str(user.get("tenant_id") or "default"),
@@ -207,8 +214,19 @@ async def execute_metered_inference(
                     "reservation_id": reservation["reservation_id"],
                     "idempotency_key": wallet_key,
                 })
+                released = True
             except Exception:
                 # The reservation remains frozen for reconciliation rather than
                 # risking an unsafe balance adjustment.
                 pass
+            try:
+                pending_event = await db.scalar(select(AIUsageEvent).where(
+                    AIUsageEvent.user_id == user_id,
+                    AIUsageEvent.request_id == request_id,
+                ))
+                if pending_event and pending_event.status == "pending_settlement":
+                    pending_event.status = "released" if released else "reconciliation_required"
+                    await db.commit()
+            except Exception:
+                await db.rollback()
         raise
