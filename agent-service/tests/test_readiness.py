@@ -122,7 +122,7 @@ class ReadinessProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("never-return-this-secret", repr(result))
 
     async def test_optional_affiliate_probe_does_not_gate_readiness(self):
-        async def probe(url, headers=None):
+        async def probe(url, headers=None, allow_auth_required=False):
             return url != "https://affiliate.example"
 
         async def healthy():
