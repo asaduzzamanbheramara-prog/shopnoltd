@@ -160,7 +160,7 @@ jobs:
           try:
               client_id, client_secret = get_audit_credentials()
               token = get_audit_token(client_id, client_secret)
-              verified_roles = verify_audit_token_claims(token, client_id, realm)
+              verified_roles = verify_audit_token_claims(token, client_id, realm, base)
               # Every subsequent Keycloak request is read-only and uses the
               # dedicated service account with the verified role-claim set.
               realm_settings = request(admin_url, token=token)
