@@ -111,7 +111,7 @@ async def progress(user=Depends(current_user), db: AsyncSession = Depends(get_db
             "status": ("paused" if o["status"] == "running" and o["campaign_status"] not in {"approved_for_planning", "awaiting_supply"} else o["status"]), "currency": o["currency"], "target": target, "delivered": done, "remaining": max(0, target - done),
             "percent": min(100, round(done * 100 / target, 1)), "paid_minor": paid,
             "spent_minor": spent, "remaining_minor": max(0, paid - spent), "unit_price_minor": o["price_minor"] // target,
-            "verified_visits": done, "outbound_clicks": click_counts.get(str(o["campaign_id"]), 0),
+            "verified_visits": done, "unique_click_throughs": click_counts.get(str(o["campaign_id"]), 0),
             "daily": [{"day": str(d["day"]), "visits": d["visits"]} for d in days if d["campaign_id"] == o["campaign_id"]],
         }
     return out
