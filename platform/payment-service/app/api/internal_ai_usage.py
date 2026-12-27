@@ -58,7 +58,7 @@ async def reserve(body: ReserveIn, s=Depends(db)):
     existing = await s.scalar(select(Transaction).where(
         Transaction.tenant_id == body.tenant_id,
         Transaction.user_id == body.user_id,
-        Transaction.type == TxType.fee,
+        Transaction.type == TxType.withdrawal,
         Transaction.idempotency_key == body.idempotency_key,
     ).with_for_update())
     if existing:
@@ -76,11 +76,11 @@ async def reserve(body: ReserveIn, s=Depends(db)):
         raise HTTPException(402, f"No {currency} wallet exists; add funds before using this paid model")
     existing = await s.scalar(select(Transaction).where(
         Transaction.tenant_id == body.tenant_id, Transaction.user_id == body.user_id,
-        Transaction.type == TxType.fee, Transaction.idempotency_key == body.idempotency_key,
+        Transaction.type == TxType.withdrawal, Transaction.idempotency_key == body.idempotency_key,
     ).with_for_update())
     if existing:
         await s.rollback()
-        if existing.currency != currency or Decimal(str(existing.amount)) != body.amount:
+        if existing.currency != currency or Decimal(str((existing.meta or {}).get("reserved_amount", existing.amount))) != body.amount:
             raise HTTPException(409, "AI usage idempotency conflict")
         return {"reservation_id": str(existing.id), "status": existing.status.value, "reserved_amount": str((existing.meta or {}).get("reserved_amount", existing.amount)), "duplicate": True}
 
@@ -90,7 +90,7 @@ async def reserve(body: ReserveIn, s=Depends(db)):
     wallet.frozen = Decimal(str(wallet.frozen)) + body.amount
     reservation = Transaction(
         tenant_id=body.tenant_id, user_id=body.user_id, wallet_id=wallet.id,
-        type=TxType.fee, method=PaymentMethod.manual, status=TxStatus.processing,
+        type=TxType.withdrawal, method=PaymentMethod.manual, status=TxStatus.processing,
         amount=body.amount, fee=Decimal("0"), currency=currency,
         reference=body.reference, idempotency_key=body.idempotency_key,
         meta={"source": "ai-usage-metering", "reserved_amount": str(body.amount), "settled_amount": "0", **body.metadata},
@@ -102,7 +102,7 @@ async def reserve(body: ReserveIn, s=Depends(db)):
         await s.rollback()
         existing = await s.scalar(select(Transaction).where(
             Transaction.tenant_id == body.tenant_id, Transaction.user_id == body.user_id,
-            Transaction.type == TxType.fee, Transaction.idempotency_key == body.idempotency_key,
+            Transaction.type == TxType.withdrawal, Transaction.idempotency_key == body.idempotency_key,
         ))
         if existing and existing.currency == currency and Decimal(str(existing.amount)) == body.amount:
             return {"reservation_id": str(existing.id), "status": existing.status.value, "reserved_amount": str((existing.meta or {}).get("reserved_amount", existing.amount)), "duplicate": True}
@@ -114,7 +114,7 @@ async def reserve(body: ReserveIn, s=Depends(db)):
 async def settle(body: SettleIn, s=Depends(db)):
     reservation = await s.scalar(select(Transaction).where(
         Transaction.id == body.reservation_id, Transaction.tenant_id == body.tenant_id,
-        Transaction.user_id == body.user_id, Transaction.type == TxType.fee,
+        Transaction.user_id == body.user_id, Transaction.type == TxType.withdrawal,
         Transaction.idempotency_key == body.idempotency_key,
     ).with_for_update())
     if not reservation:
@@ -155,7 +155,7 @@ async def settle(body: SettleIn, s=Depends(db)):
 async def release(body: ReleaseIn, s=Depends(db)):
     reservation = await s.scalar(select(Transaction).where(
         Transaction.id == body.reservation_id, Transaction.tenant_id == body.tenant_id,
-        Transaction.user_id == body.user_id, Transaction.type == TxType.fee,
+        Transaction.user_id == body.user_id, Transaction.type == TxType.withdrawal,
         Transaction.idempotency_key == body.idempotency_key,
     ).with_for_update())
     if not reservation:
