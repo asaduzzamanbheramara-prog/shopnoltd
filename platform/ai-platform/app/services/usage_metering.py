@@ -122,9 +122,6 @@ async def execute_metered_inference(
         if reservation.get("status") != "processing":
             raise HTTPException(409, "This AI request was already reserved or settled; submit a new request ID")
 
-    request_id = str(idempotency_key)(select(AIUsageEvent).where(AIUsageEvent.user_id == user_id, AIUsageEvent.request_id == str(idempotency_key)))
-    if existing_event:
-        raise HTTPException(409, "This AI request idempotency key has already been used")
     request_id = str(idempotency_key)
     try:
         result, resolved_model = await run_inference(
