@@ -95,7 +95,7 @@ export default function Dashboard() {
     try {
       const results = await Promise.allSettled([
         withTimeout(authenticatedRequest('/api/v1/users/me'), 'Profile request'),
-        withTimeout(getWallet('BDT'), 'Wallet request'),
+        withTimeout(getWallet('USD'), 'Wallet request'),
         withTimeout(getTransactions(), 'Transactions request'),
         withTimeout(platformApi.notifications(), 'Notifications request'),
         withTimeout(platformApi.activeWorks(), 'Active works request'),
@@ -283,7 +283,7 @@ export default function Dashboard() {
       <section style={{ marginTop: 28 }}>
         <h2>Account overview</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginTop: 14 }}>
-          <Metric label="BDT wallet" value={wallet?.balance ?? '—'} href="/wallet" note={panelErrors.wallet ? `Unavailable: ${panelErrors.wallet}` : 'Available balance'} />
+          <Metric label="USD wallet" value={wallet?.balance ?? '—'} href="/wallet" note={panelErrors.wallet ? `Unavailable: ${panelErrors.wallet}` : 'Available balance'} />
           <Metric label="Transactions" value={transactionCount ?? '—'} href="/transactions" note={transactionCount === null ? `Data unavailable${panelErrors.transactions ? `: ${panelErrors.transactions}` : ''}` : undefined} />
           <Metric label="Active works" value={activeWorkCount ?? '—'} href="/my-active-work" note={activeWorkCount === null ? `Data unavailable${panelErrors.works ? `: ${panelErrors.works}` : ''}` : undefined} />
           <Metric label="Registered domains" value={activeDomains ?? '—'} href="/domain-management" note={activeDomains === null ? `Data unavailable${panelErrors.domains ? `: ${panelErrors.domains}` : ''}` : undefined} />
@@ -294,7 +294,7 @@ export default function Dashboard() {
       <section style={{ marginTop: 32 }}>
         <h2>Financial overview</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginTop: 14 }}>
-          <Link to="/wallet" style={{ padding: 18, background: 'white', border: '1px solid #e2e8f0', borderRadius: 10, textDecoration: 'none', color: 'inherit' }}><div style={{ color: '#64748b', fontSize: 14 }}>BDT wallet</div><div style={{ fontSize: 28, fontWeight: 800 }}>{wallet?.balance ?? '—'}</div></Link>
+          <Link to="/wallet" style={{ padding: 18, background: 'white', border: '1px solid #e2e8f0', borderRadius: 10, textDecoration: 'none', color: 'inherit' }}><div style={{ color: '#64748b', fontSize: 14 }}>USD wallet</div><div style={{ fontSize: 28, fontWeight: 800 }}>{wallet?.balance ?? '—'}</div></Link>
           <Link to="/transactions" style={{ padding: 18, background: 'white', border: '1px solid #e2e8f0', borderRadius: 10, textDecoration: 'none', color: 'inherit' }}><div style={{ color: '#64748b', fontSize: 14 }}>Transactions</div><div style={{ fontSize: 28, fontWeight: 800 }}>{transactionCount ?? '—'}</div></Link>
           <Link to="/checkout" style={{ padding: 18, background: '#0ea5e9', borderRadius: 10, textDecoration: 'none', color: 'white', fontWeight: 700 }}>Open checkout →</Link>
           <Link to="/exchange" style={{ padding: 18, background: '#0f172a', borderRadius: 10, textDecoration: 'none', color: 'white', fontWeight: 700 }}>Exchange currencies →</Link>
