@@ -12,7 +12,7 @@ class GoogleAdapter(BaseAdapter):
         self.base_url = (base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
 
     async def generate(self, model_name: str, prompt: str, timeout: int,
-                       attachments: list[dict] | None = None) -> InferenceResult:
+                       attachments: list[dict] | None = None, max_tokens: int | None = None) -> InferenceResult:
         if not self.api_key:
             raise RuntimeError("Google/Gemini provider has no API key configured")
         parts = [{"text": prompt}]
@@ -25,6 +25,8 @@ class GoogleAdapter(BaseAdapter):
                 raise RuntimeError(f"Gemini adapter does not accept attachment type '{mime_type}'")
             parts.append({"inline_data": {"mime_type": mime_type, "data": data}})
         payload = {"contents": [{"role": "user", "parts": parts}]}
+        if max_tokens is not None:
+            payload["generationConfig"] = {"maxOutputTokens": max_tokens}
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(f"{self.base_url}/models/{model_name}:generateContent",
                                          params={"key": self.api_key}, json=payload)
