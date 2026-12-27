@@ -1262,15 +1262,24 @@ def health():
     return {"status": "ok"}
 
 
-async def _ready_http(url: str, headers: dict | None = None) -> bool:
-    """Bounded dependency probe; expose only a boolean, never response data."""
+async def _ready_http(
+    url: str,
+    headers: dict | None = None,
+    allow_auth_required: bool = False,
+) -> bool:
+    """Bounded dependency probe; expose only a boolean, never response data.
+
+    A 401/403 from an authenticated catalog endpoint proves that the service
+    is reachable; user authorization is checked when a signed-in task loads it.
+    """
     if not url:
         return False
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=1.0), follow_redirects=False) as client:
             response = await client.get(url, headers=headers or {})
-            # Redirects and auth failures are not healthy dependency responses.
-            return 200 <= response.status_code < 300
+            if 200 <= response.status_code < 300:
+                return True
+            return allow_auth_required and response.status_code in {401, 403}
     except (httpx.HTTPError, ValueError):
         return False
 
@@ -1309,7 +1318,7 @@ async def readiness():
             f"{LITELLM_URL}/models" if LITELLM_URL else "",
             {"Authorization": f"Bearer {LITELLM_KEY}"} if LITELLM_KEY else {},
         ),
-        "model_catalog": _ready_http(AI_MODEL_CATALOG_URL),
+        "model_catalog": _ready_http(AI_MODEL_CATALOG_URL, allow_auth_required=True),
         "browser_runtime": _ready_browser_runtime(),
         "extension_grants_store": _ready_redis(),
     }
@@ -1328,7 +1337,11 @@ async def readiness():
 
 
 async def _ready_redis() -> bool:
-    if redis_client is None or ".svc.cluster.local" in AGENT_REDIS_URL:
+    if redis_client is None:
+        return False
+    # Kubernetes service DNS is valid inside a Kubernetes pod. Reject it only
+    # for non-Kubernetes deployments, where it cannot be resolved reliably.
+    if ".svc.cluster.local" in AGENT_REDIS_URL and not os.environ.get("KUBERNETES_SERVICE_HOST"):
         return False
     try:
         return bool(await asyncio.wait_for(redis_client.ping(), timeout=2.0))
