@@ -170,7 +170,8 @@ class TaskStore:
 
     async def load_history(self, user: str) -> list:
         row = await self.pool.fetchrow(
-            "SELECT history FROM public.shopno_agent_histories WHERE user_key=$1",
+            """SELECT history FROM public.shopno_agent_histories
+               WHERE user_key=$1 AND updated_at >= now() - interval '7 days'""",
             _user_key(user),
         )
         if not row:
