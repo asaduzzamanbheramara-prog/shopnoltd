@@ -71,6 +71,7 @@ export default function Dashboard() {
   const [notifications, setNotifications] = useState(null)
   const [works, setWorks] = useState(null)
   const [platformConnections, setPlatformConnections] = useState(null)
+  const [connectionHealth, setConnectionHealth] = useState(null)
   const [panelErrors, setPanelErrors] = useState({})
   const [refreshing, setRefreshing] = useState(false)
   const inFlight = useRef(false)
@@ -97,7 +98,7 @@ export default function Dashboard() {
         withTimeout(getTransactions(), 'Transactions request'),
         withTimeout(platformApi.notifications(), 'Notifications request'),
         withTimeout(platformApi.activeWorks(), 'Active works request'),
-        withTimeout(platformApi.omnichannelConnections(), 'Connections request'),
+        withTimeout(platformApi.connectionsOverview(), 'Connections request'),
         withTimeout(authenticatedRequest('/api/v1/domains'), 'Domains request'),
         withTimeout(authenticatedRequest('/api/v1/free-domains/me'), 'Free domains request'),
       ])
@@ -112,12 +113,23 @@ export default function Dashboard() {
         navigate('/login', { replace: true })
         return
       }
+      const connectionOverview = connectionResult.status === 'fulfilled' ? connectionResult.value : null
+      const connectionRows = connectionOverview ? asArrayOrNull(connectionOverview.connections) : null
+      const connectionStatus = connectionOverview?.health || null
+      setConnectionHealth(connectionStatus)
+      setPlatformConnections(connectionRows)
       setPanelErrors({
         profile: requestError(profile), wallet: requestError(walletResult),
         transactions: requestError(transactions), notifications: requestError(notificationResult),
-        works: requestError(activeWorks), connections: requestError(connectionResult),
+        works: requestError(activeWorks),
+        connections: requestError(connectionResult) || (connectionStatus?.status === 'degraded'
+          ? 'Some platform connection services are temporarily unavailable. Available connection data is still shown.'
+          : null),
         domains: requestError(domainResult), freeDomains: requestError(freeDomainResult),
       })
+      if (connectionResult.status === 'fulfilled' && connectionRows === null) {
+        setPanelErrors((current) => ({ ...current, connections: 'Unexpected response format (expected a connections list).' }))
+      }
       if (profile.status === 'fulfilled') {
         setMe(profile.value)
       } else {
@@ -134,7 +146,7 @@ export default function Dashboard() {
       }
       const collections = [
         ['notifications', notificationResult, setNotifications],
-        ['works', activeWorks, setWorks], ['connections', connectionResult, setPlatformConnections],
+        ['works', activeWorks, setWorks],
         ['domains', domainResult, setDomains], ['freeDomains', freeDomainResult, setFreeDomains],
       ]
       for (const [name, result, setter] of collections) {
@@ -206,6 +218,13 @@ export default function Dashboard() {
   const activeWorkCount = works === null ? null : works.length
   const platformConnectionList = platformConnections || []
   const connectedPlatforms = new Set(platformConnectionList.map((connection) => connection.platform)).size
+  const connectionSummary = platformConnections === null
+    ? `Connection status unavailable${panelErrors.connections ? `: ${panelErrors.connections}` : ''}. Open the connections page to check.`
+    : connectionHealth?.status === 'degraded'
+      ? `${platformConnectionList.length} connection profile(s) available. Some provider data is temporarily unavailable; retry shortly.`
+      : (platformConnectionList.length
+        ? platformConnectionList.length + ' connected profile' + (platformConnectionList.length === 1 ? '' : 's') + ' across ' + connectedPlatforms + ' platform' + (connectedPlatforms === 1 ? '' : 's') + '.'
+        : 'Connect Google, Facebook, Instagram, YouTube, WhatsApp and other supported platforms.')
 
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto', padding: 'clamp(28px, 6vw, 48px) clamp(14px, 4vw, 24px) 80px', fontFamily: 'system-ui, sans-serif' }}>
@@ -228,7 +247,7 @@ export default function Dashboard() {
             <div>
               <h2 style={{ margin: 0 }}>🔗 Platform Connections</h2>
               <p style={{ margin: '7px 0 0', color: '#64748b' }}>
-                {platformConnections === null ? `Connection status unavailable${panelErrors.connections ? `: ${panelErrors.connections}` : ''}. Open the connections page to check.` : (platformConnectionList.length ? (platformConnectionList.length + ' connected profile' + (platformConnectionList.length === 1 ? '' : 's') + ' across ' + connectedPlatforms + ' platform' + (connectedPlatforms === 1 ? '' : 's') + '.') : 'Connect Google, Facebook, Instagram, YouTube, WhatsApp and other supported platforms.')}
+                {connectionSummary}
               </p>
             </div>
             <span style={{ padding: '10px 16px', borderRadius: 8, background: '#0f172a', color: 'white', fontWeight: 700 }}>{platformConnections === null ? 'View Connections →' : (platformConnectionList.length ? 'Manage Connections →' : 'Connect Platforms →')}</span>
