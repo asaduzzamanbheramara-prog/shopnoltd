@@ -215,8 +215,17 @@ async def landing_visit(campaign_id: UUID, t: str, request: Request, db: AsyncSe
     allowed = campaign["target_countries"] or []
     if not valid or (allowed and country not in allowed) or not await db.scalar(text(ZONE_OK), {"z": zone}):
         raise HTTPException(403, "Visit verification failed")
+    try:
+        beacon_data = await request.json()
+        visitor_id = str(beacon_data.get("visitor_id", "")) if isinstance(beacon_data, dict) else ""
+        visitor_id = str(UUID(visitor_id))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "A valid consented first-party visitor ID is required")
     day = datetime.now(timezone.utc).date()
-    visitor_hash = sign(f"landing|{ip}|{ua}|{day}")
+    # Use a consented first-party browser ID for daily deduplication. IP remains
+    # bound to the signed publisher token, but shared NATs no longer collapse
+    # unrelated visitors into one paid visit.
+    visitor_hash = sign(f"landing|{visitor_id}|{day}")
     token_hash = sign(f"redeemed|{t}")
     added = await db.scalar(text("""INSERT INTO traffic_landing_visits
         (campaign_id, zone_id, visitor_hash, click_token_hash, day)
