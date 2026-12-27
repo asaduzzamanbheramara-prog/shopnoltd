@@ -29,6 +29,31 @@ The MCP adapter must be a separate, least-privilege boundary. It must not accept
 7. Apply per-user rate limits, bounded task duration/output size, concurrency limits, audit events, and immediate token/session revocation.
 8. Keep browser-control deployment disabled until OAuth client registration, Keycloak audience/scope mapping, ingress, NetworkPolicy, and end-to-end approval tests are complete.
 
+## Dedicated Keycloak client contract (manual until callback is confirmed)
+
+The browser OAuth clients `shopnoltd-web` and `web-portal` must never receive the MCP audience. PR #999 removes those exact audience mappers while preserving their unrelated API, AI, storage, and mail mappers.
+
+Before enabling an MCP client, obtain the exact OAuth redirect/callback URI from the supported MCP client setup screen and register a separate Keycloak client. Do not guess a callback URI or copy one from the Shopnoltd browser application.
+
+Required dedicated-client settings:
+
+- Use a public OpenID Connect client with Standard Flow (Authorization Code) enabled, PKCE method `S256`, Direct Access Grants disabled, service accounts disabled, and no client secret stored in the browser or repository.
+- Add only the exact redirect URI supplied by the MCP client. Do not use broad wildcard redirects.
+- Create/assign the narrow `shopno-agent:read` client scope to this client only. Add an access-token audience mapper for `shopno-agent-mcp` to that same dedicated client/scope only.
+- Enable refresh-token issuance only as required by the MCP client; configure rotation/reuse policy according to the supported Keycloak version and client compatibility.
+- Set `MCP_ALLOWED_CLIENT_IDS` on the Agent deployment to the exact Keycloak client ID(s), comma-separated. The verifier rejects tokens when this allowlist is empty, when `azp` is absent, or when `azp` is not listed. Do not add `shopnoltd-web` or `web-portal`.
+- Keep `MCP_AUDIENCE=shopno-agent-mcp` and `MCP_REQUIRED_SCOPE=shopno-agent:read`. Do not add browser-control or write scopes.
+
+Read-only verification procedure:
+
+1. Inspect the dedicated Keycloak client's effective scope assignments and protocol mappers in the Admin Console/API. Confirm no MCP scope or audience mapper is assigned to either general-purpose browser client.
+2. Complete the Authorization Code + PKCE flow from the intended MCP client using its exact callback URI and user consent.
+3. Decode the resulting access token locally in a secure environment (never paste it into chat, logs, tickets, or a website). Confirm `iss` is the Shopnoltd realm, `aud` contains `shopno-agent-mcp`, `scope` contains `shopno-agent:read`, and `azp` exactly matches one configured `MCP_ALLOWED_CLIENT_IDS` value. Do not share the token itself.
+4. From that authorized MCP client, call `tools/list` and the read-only `shopno_agent_service_health` tool, then call `shopno_agent_session_status` and confirm it reports only the signed-in subject's own session.
+5. Repeat with a token from `shopnoltd-web` or `web-portal`, a wrong `azp`, a missing scope, and a missing audience; all must be rejected.
+
+The OIDC discovery document's `scopes_supported` field is not, by itself, proof that a custom Keycloak client scope is absent or present. Verify the effective client-scope assignment and the issued token claims instead. Public metadata reachability and an anonymous HTTP 401 challenge do not prove authenticated MCP access.
+
 ## Implementation gates
 
 - [ ] Register/authorize a dedicated public OAuth client using Authorization Code + PKCE and refresh tokens, without weakening existing clients.
