@@ -1,4 +1,5 @@
 name: Preview Shopnoltd web portal pull requests
+# Keep stacked traffic-campaign PR previews enabled as well as main-targeted PR previews.
 
 on:
   pull_request:
