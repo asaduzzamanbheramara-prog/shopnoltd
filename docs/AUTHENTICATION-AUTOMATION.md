@@ -48,3 +48,8 @@ Optional repository Actions variable: `KEYCLOAK_REALM=shopnoltd`.
 The scheduled audit runs on the trusted self-hosted Linux runner and reaches Keycloak through a temporary localhost port-forward to the in-cluster Service. This avoids depending on Cloudflare allowing GitHub-hosted runner traffic to the OIDC token endpoint.
 
 The current all-user workflow is an inventory/readiness audit, not a claim that every real account has completed a successful login. The existing authenticated browser workflow tests dedicated admin/owner/user accounts only.
+
+
+### Operator provisioning runbook
+
+The dedicated audit client's initial provisioning, effective-role review, Kubernetes Secret storage, bounded token smoke, rotation, and rollback checklist is documented in [Keycloak audit client operator runbook](runbooks/keycloak-audit-client-provisioning.md). This is a privileged operator procedure; the scheduled audit remains strictly read-only and does not perform these changes.
