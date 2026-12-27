@@ -105,6 +105,9 @@ async def execute_metered_inference(
     if pricing is None:
         raise HTTPException(503, f"Pricing is not configured for model '{model.model_name}'")
 
+    if max_tokens > pricing.max_output_tokens:
+        raise HTTPException(422, "max_tokens exceeds this model's configured billing limit")
+
     if pricing.is_free:
         if pricing.input_rate_microusd_per_million != 0 or pricing.output_rate_microusd_per_million != 0:
             raise HTTPException(503, "Invalid free-model pricing configuration")
@@ -112,8 +115,6 @@ async def execute_metered_inference(
     else:
         if pricing.input_rate_microusd_per_million <= 0 and pricing.output_rate_microusd_per_million <= 0:
             raise HTTPException(503, "Paid model pricing must include a positive token rate")
-        if max_tokens > pricing.max_output_tokens:
-            raise HTTPException(422, f"max_tokens exceeds this model's configured billing limit ({pricing.max_output_tokens})")
         reserve_amount = _usd_charge(pricing.max_input_tokens, max_tokens, pricing)
         if reserve_amount <= 0:
             raise HTTPException(503, "Unable to calculate a safe AI usage reservation")
