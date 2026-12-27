@@ -104,8 +104,11 @@ export default function Dashboard() {
       ])
 
       const [profile, walletResult, transactions, notificationResult, activeWorks, connectionResult, domainResult, freeDomainResult] = results
-      const authExpired = results.some((result) => result.status === 'rejected' &&
-        /session has expired|invalid authentication token|invalid token/i.test(result.reason?.message || String(result.reason || '')))
+      // Only the signed-in identity endpoint can expire the whole browser
+      // session. A downstream wallet, notification, domain or provider 401 is
+      // a panel-level authorization failure and must not log the user out.
+      const authExpired = profile.status === 'rejected' &&
+        /session has expired|invalid authentication token|invalid token/i.test(profile.reason?.message || String(profile.reason || ''))
       if (authExpired) {
         clearAuthTokens(localStorage)
         setMe(null)
