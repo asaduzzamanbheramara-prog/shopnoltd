@@ -12,6 +12,9 @@ const money = (value, currency = 'USD') => { try { return new Intl.NumberFormat(
 export default function AffiliateOffers() {
   const { slug } = useParams()
   const [offers, setOffers] = useState([])
+  const [publicOffers, setPublicOffers] = useState([])
+  const [publicLoading, setPublicLoading] = useState(false)
+  const [publicError, setPublicError] = useState('')
   const [summary, setSummary] = useState(null)
   const [rate, setRate] = useState(null)
   const [adminOffers, setAdminOffers] = useState([])
@@ -66,6 +69,28 @@ export default function AffiliateOffers() {
   }, [loggedIn, admin])
 
   useEffect(() => { load() }, [load])
+
+  // Visitors can discover only offers already approved for incentivized promotion.
+  // Task start and attribution remain authenticated in the API.
+  useEffect(() => {
+    if (loggedIn || slug) return
+    let cancelled = false
+    setPublicLoading(true)
+    setPublicError('')
+    fetch(`${FINANCIAL_API_URL.replace(/\\/+$/, '')}/api/v1/affiliate/offers/public`, {
+      headers: { Accept: 'application/json' },
+    }).then(async response => {
+      if (!response.ok) throw new Error(`Offer service unavailable (${response.status})`)
+      const data = await response.json()
+      if (!Array.isArray(data)) throw new Error('Unexpected public offer response')
+      if (!cancelled) setPublicOffers(data)
+    }).catch(error => {
+      if (!cancelled) setPublicError(error.message || 'Could not load verified tasks')
+    }).finally(() => {
+      if (!cancelled) setPublicLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [loggedIn, slug])
 
   async function simulateEarning() {
     setError(''); setMessage('')
@@ -217,8 +242,16 @@ export default function AffiliateOffers() {
   }
 
   if (!loggedIn) return <main style={shell}>
-    <header style={{ marginBottom: 24 }}><b style={{ color: '#0284c7' }}>SHOPNOLTD PARTNER PROGRAM</b><h1 style={{ fontSize: 'clamp(30px,5vw,44px)' }}>Affiliate Offers &amp; Earnings</h1><p>Sign in to see offers available in your country, create your own tracking links and track approved earnings.</p></header>
-    <section style={panel}><h2>Sign in required</h2><p>Your personal affiliate links and earnings are tied to your verified Shopnoltd account.</p><Link to="/login" style={{ ...button, display: 'inline-block', textDecoration: 'none' }}>Sign in to continue</Link></section>
+    <header style={{ marginBottom: 24 }}><b style={{ color: '#0284c7' }}>SHOPNOLTD PARTNER PROGRAM</b><h1 style={{ fontSize: 'clamp(30px,5vw,44px)' }}>Affiliate Offers &amp; Earnings</h1><p>Browse verified tasks available to visitors. Sign in or create a free Shopnoltd account to start a task, receive personal tracking and view approved earnings.</p></header>
+    <section style={{ ...panel, marginBottom: 18 }}><h2 style={{ marginTop: 0 }}>Available verified tasks</h2><p style={{ color: '#64748b' }}>Only active offers whose provider terms permit incentivized promotion are shown. A click is not a conversion and does not guarantee a reward.</p>
+      {publicLoading && <p>Loading approved tasks…</p>}
+      {publicError && <p role="alert" style={{ color: '#991b1b' }}>{publicError}</p>}
+      {!publicLoading && !publicError && publicOffers.length === 0 && <p>No verified tasks are currently available. New tasks will appear here after provider approval and eligibility checks.</p>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,260px),1fr))', gap: 12 }}>
+        {publicOffers.map(offer => <article key={offer.id} style={{ ...panel, display: 'flex', flexDirection: 'column', gap: 8 }}><b style={{ color: '#0369a1' }}>Verified Shopnoltd task</b><h3 style={{ margin: 0 }}>{offer.title}</h3><p style={{ margin: 0, color: '#047857', fontWeight: 800 }}>Potential reward: {money(offer.reward_amount, offer.currency)}</p><small style={{ color: '#64748b' }}>Reward is subject to provider validation and actual payout to Shopnoltd.</small><Link to="/login" style={{ ...button, display: 'inline-block', textAlign: 'center', textDecoration: 'none' }}>Sign in to start</Link></article>)}
+      </div>
+    </section>
+    <section style={panel}><h2>Sign in to earn and track rewards</h2><p>Your personal task links, conversion status and earnings are tied to your verified Shopnoltd account.</p><Link to="/login" style={{ ...button, display: 'inline-block', textDecoration: 'none' }}>Sign in</Link> <Link to="/register" style={{ marginLeft: 10 }}>Create account</Link></section>
   </main>
 
   return <main style={shell}>
