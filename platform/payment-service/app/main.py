@@ -71,7 +71,8 @@ app.include_router(admin_reports.router, prefix="/api/v1/admin", tags=["admin-da
 app.include_router(admin_backups.router, prefix="/api/v1/admin", tags=["admin-backups"])
 app.include_router(internal_ads.router, prefix="/api/v1/internal/ad-network", tags=["internal-ad-network"])
 app.include_router(internal_affiliate.router, prefix="/api/v1/internal/affiliate", tags=["internal-affiliate-settlement"])
-app.include_router(work_escrow.router, prefix="/api/v1/internal/work-escrow", tags=["internal-work-escrow"])\napp.include_router(internal_ai_usage.router, prefix="/api/v1/internal/ai-usage", tags=["internal-ai-usage"])
+app.include_router(work_escrow.router, prefix="/api/v1/internal/work-escrow", tags=["internal-work-escrow"])
+app.include_router(internal_ai_usage.router, prefix="/api/v1/internal/ai-usage", tags=["internal-ai-usage"])
 
 
 @app.get("/healthz", include_in_schema=False)
