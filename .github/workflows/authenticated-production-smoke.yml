@@ -1,6 +1,11 @@
 name: Authenticated production smoke
 
 on:
+  pull_request:
+    paths:
+      - 'platform/web-portal/**'
+      - 'tests/browser-role/**'
+      - '.github/workflows/authenticated-production-smoke.yml'
   workflow_dispatch:
   schedule:
     - cron: '30 2 * * *' # Daily at 02:30 UTC (08:30 Bangladesh time)
@@ -50,7 +55,7 @@ jobs:
         working-directory: tests/browser-role
         run: |
           npm install --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
       - name: Run authenticated read-only role and service checks
         working-directory: tests/browser-role
         env:
