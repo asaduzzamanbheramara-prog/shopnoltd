@@ -26,7 +26,7 @@ class BaseAdapter(ABC):
 
     @abstractmethod
     async def generate(self, model_name: str, prompt: str, timeout: int,
-                       attachments: list[dict] | None = None) -> InferenceResult: ...
+                       attachments: list[dict] | None = None, max_tokens: int | None = None) -> InferenceResult: ...
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:
         return None
