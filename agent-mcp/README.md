@@ -41,6 +41,13 @@ The MCP adapter must be a separate, least-privilege boundary. It must not accept
 - [x] Mount the read-only MCP route on the existing Agent service and publish protected-resource metadata; retain existing single replica, resource limits, and NetworkPolicy.
 - [ ] Verify authenticated MCP tool discovery and calls from an eligible ChatGPT workspace before enabling any write capability.
 
+## Dedicated OAuth client activation
+
+- The Agent deployment reads `MCP_ALLOWED_CLIENT_IDS` as a comma-separated list of exact Keycloak `azp` client IDs. An empty value denies every MCP token.
+- Never add `shopnoltd-web` or `web-portal` to this allowlist. Provision a separate public OAuth client for MCP, use Authorization Code + PKCE (S256), and configure its audience `shopno-agent-mcp` plus scope `shopno-agent:read` only for that client.
+- The Keycloak reconciliation removes the MCP audience mapper from the two general-purpose browser clients. It does not create or activate a dedicated MCP client automatically.
+- Keep `MCP_ALLOWED_CLIENT_IDS` empty until the dedicated client is registered, its redirect URI is confirmed for the intended MCP consumer, and token issuance plus authenticated read-only MCP calls have been tested. Then set only that dedicated client ID in the deployment secret/config and roll out through the normal release process.
+
 ## ChatGPT availability
 
 OpenAI's current Help Center lists custom MCP connections with full MCP support for ChatGPT Business and Enterprise/Edu. Pro can connect custom MCP servers with read/fetch permissions; full MCP write support is limited to eligible Business and Enterprise/Edu workspaces. Free is not listed among supported plans in that guide. This is a ChatGPT product entitlement, not something the Shopnoltd server can override. See the current [OpenAI Help Center guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
