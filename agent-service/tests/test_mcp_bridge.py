@@ -13,6 +13,7 @@ if SERVICE_ROOT not in sys.path:
 os.environ.setdefault("LITELLM_MASTER_KEY", "ci-only-not-a-real-key")
 os.environ.setdefault("MCP_AUDIENCE", "shopno-agent-mcp")
 os.environ.setdefault("MCP_REQUIRED_SCOPE", "shopno-agent:read")
+os.environ.setdefault("MCP_ALLOWED_CLIENT_IDS", "shopnoltd-mcp-test-client")
 
 import main
 import mcp_bridge
@@ -38,6 +39,12 @@ class MCPBridgeTests(unittest.TestCase):
             import asyncio
             self.assertIsNone(asyncio.run(verifier.verify_token("not-a-token")))
 
+    def test_missing_client_allowlist_fails_closed(self):
+        import asyncio
+        verifier = mcp_bridge.KeycloakMCPTokenVerifier()
+        with mock.patch.object(mcp_bridge, "ALLOWED_CLIENT_IDS", frozenset()):
+            self.assertIsNone(asyncio.run(verifier.verify_token("not-a-token")))
+
     def test_verifier_requires_dedicated_audience_and_read_scope(self):
         import asyncio
         verifier = mcp_bridge.KeycloakMCPTokenVerifier()
@@ -46,10 +53,11 @@ class MCPBridgeTests(unittest.TestCase):
             "sub": "user-a",
             "exp": 2_000_000_000,
             "scope": "openid profile shopno-agent:read",
-            "azp": "chatgpt-client",
+            "azp": "shopnoltd-mcp-test-client",
         }
         with (
             mock.patch.object(mcp_bridge, "AUDIENCE", "shopno-agent-mcp"),
+            mock.patch.object(mcp_bridge, "ALLOWED_CLIENT_IDS", frozenset({"shopnoltd-mcp-test-client"})),
             mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
             mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
             mock.patch.object(mcp_bridge.jwt, "decode", return_value=valid_claims) as decode,
@@ -62,6 +70,8 @@ class MCPBridgeTests(unittest.TestCase):
             self.assertEqual(decode.call_args.kwargs["audience"], "shopno-agent-mcp")
 
         for invalid_claims in (
+            {**valid_claims, "azp": "shopnoltd-web"},
+            {**valid_claims, "azp": None},
             {**valid_claims, "scope": "openid profile"},
             {**valid_claims, "scope": ["openid", "shopno-agent:read"]},
             {**valid_claims, "scope": {"shopno-agent:read": True}},
@@ -69,6 +79,7 @@ class MCPBridgeTests(unittest.TestCase):
         ):
             with (
                 mock.patch.object(mcp_bridge, "AUDIENCE", "shopno-agent-mcp"),
+                mock.patch.object(mcp_bridge, "ALLOWED_CLIENT_IDS", frozenset({"shopnoltd-mcp-test-client"})),
                 mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
                 mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
                 mock.patch.object(mcp_bridge.jwt, "decode", return_value=invalid_claims),
