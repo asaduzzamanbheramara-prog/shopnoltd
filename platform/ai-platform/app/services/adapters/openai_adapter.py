@@ -7,7 +7,7 @@ DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 class OpenAIAdapter(BaseAdapter):
     async def generate(self, model_name: str, prompt: str, timeout: int,
-                       attachments: list[dict] | None = None) -> InferenceResult:
+                       attachments: list[dict] | None = None, max_tokens: int | None = None) -> InferenceResult:
         api_key = self.require_api_key("OpenAI-compatible")
         base = self.base_url or DEFAULT_BASE_URL
         headers = {"Authorization": f"Bearer {api_key}"}
@@ -21,6 +21,8 @@ class OpenAIAdapter(BaseAdapter):
                 raise RuntimeError(f"OpenAI-compatible adapter does not accept attachment type '{mime_type}'")
             content.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{data}"}})
         payload = {"model": model_name, "messages": [{"role": "user", "content": content}]}
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(f"{base}/chat/completions", headers=headers, json=payload)
             response.raise_for_status()
