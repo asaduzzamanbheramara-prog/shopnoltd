@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     media_service_timeout_seconds: int = 120
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_audience: str = "ai-platform"
-    payment_service_url: str = ""
+    payment_service_url: str = "https://payment-service.shopnoltd.dpdns.org"
     ai_usage_internal_api_key: str = ""
 
     @property
