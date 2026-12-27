@@ -267,13 +267,69 @@ class ModelFailoverTests(unittest.TestCase):
     def test_bad_request_and_auth_errors_are_not_retryable(self):
         request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
         for status in (400, 401, 403, 404, 422):
-            response = httpx.Response(status, request=request)
+            response = httpx.Response(status, request=request, text="client error")
             error = httpx.HTTPStatusError("client error", request=request, response=response)
             with self.subTest(status=status):
                 self.assertFalse(main.is_retryable_model_error(error))
 
+    def test_model_specific_not_found_is_retryable_for_free_model_failover(self):
+        request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
+        response = httpx.Response(
+            404,
+            request=request,
+            text='{"error":{"code":404,"message":"This model is no longer available to new users.","status":"NOT_FOUND"}}',
+        )
+        error = httpx.HTTPStatusError("provider model unavailable", request=request, response=response)
+        self.assertTrue(main.is_retryable_model_error(error))
+
+    def test_missing_endpoint_404_is_not_retryable(self):
+        request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
+        response = httpx.Response(404, request=request, text="route not found")
+        error = httpx.HTTPStatusError("route not found", request=request, response=response)
+        self.assertFalse(main.is_retryable_model_error(error))
+
     def test_network_timeout_is_retryable(self):
         self.assertTrue(main.is_retryable_model_error(httpx.TimeoutException("timeout")))
+
+
+class ModelFailoverExecutionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.previous_cooldowns = dict(main.model_cooldowns)
+        main.model_cooldowns.clear()
+
+    def tearDown(self):
+        main.model_cooldowns.clear()
+        main.model_cooldowns.update(self.previous_cooldowns)
+
+    async def test_model_specific_404_fails_over_to_next_free_model(self):
+        request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
+        response = httpx.Response(
+            404,
+            request=request,
+            text='{"error":{"message":"This model is no longer available to new users.","status":"NOT_FOUND"}}',
+        )
+        unavailable = httpx.HTTPStatusError("model unavailable", request=request, response=response)
+        catalog = [
+            {"model_key": "Google Gemini:gemini-2.5-flash-lite", "display_name": "Gemini 2.5 Flash-Lite", "free_tier": True},
+            {"model_key": "Google Gemini:gemini-3.5-flash-lite", "display_name": "Gemini 3.5 Flash-Lite", "free_tier": True},
+            {"model_key": "OpenAI:gpt-paid", "display_name": "Paid model", "free_tier": False},
+        ]
+        ui = mock.AsyncMock()
+        failed_models = set()
+        with mock.patch.object(main, "llm", new=mock.AsyncMock(side_effect=[unavailable, {"content": "fallback ok"}])) as invoke:
+            reply, selected = await main.llm_with_failover(
+                [{"role": "user", "content": "hello"}],
+                "auto",
+                "Google Gemini:gemini-2.5-flash-lite",
+                catalog,
+                failed_models,
+                ui,
+            )
+        self.assertEqual(reply, {"content": "fallback ok"})
+        self.assertEqual(selected, "Google Gemini:gemini-3.5-flash-lite")
+        self.assertEqual(invoke.await_count, 2)
+        self.assertIn("Google Gemini:gemini-2.5-flash-lite", failed_models)
+        self.assertNotIn("OpenAI:gpt-paid", [call.args[1] for call in invoke.await_args_list])
 
 
 class WorkspaceIsolationTests(unittest.TestCase):

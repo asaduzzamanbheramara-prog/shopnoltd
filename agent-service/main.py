@@ -844,9 +844,23 @@ async def get_model_catalog(claims: dict) -> list[dict]:
 
 
 def is_retryable_model_error(exc: Exception) -> bool:
-    """Retry only provider availability/quota failures, not malformed requests or auth errors."""
+    """Retry provider availability/quota failures and model-specific 404s, never auth errors."""
     if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in {402, 408, 425, 429, 500, 502, 503, 504}
+        status = exc.response.status_code
+        if status == 404:
+            # Some providers return 404 when a model is retired or access to that
+            # model is restricted for the project. Treat only explicit model
+            # availability errors as failover candidates; a missing API route
+            # or malformed endpoint must still surface immediately.
+            body = (exc.response.text or "").lower()
+            return any(marker in body for marker in (
+                "model not found",
+                "unknown model",
+                "model is not available",
+                "no longer available",
+                "not_found",
+            ))
+        return status in {402, 408, 425, 429, 500, 502, 503, 504}
     return isinstance(exc, (httpx.TimeoutException, httpx.NetworkError))
 
 
