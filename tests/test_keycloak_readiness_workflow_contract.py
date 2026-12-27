@@ -42,6 +42,23 @@ class KeycloakReadinessWorkflowContractTests(unittest.TestCase):
         self.assertIn("client_id, client_secret = get_audit_credentials()", self.source)
         self.assertIn("token = get_audit_token(client_id, client_secret)", self.source)
 
+    def test_token_claims_fail_closed_on_wrong_issuer_client_or_expiry(self):
+        self.assertIn("def verify_audit_token_claims(", self.source)
+        self.assertIn('claims.get("iss") != expected_issuer', self.source)
+        self.assertIn('claims.get("azp") != expected_client_id', self.source)
+        self.assertIn('int(claims.get("exp", 0)) <= int(time.time())', self.source)
+
+    def test_exact_read_only_role_set_and_admin_role_denylist(self):
+        self.assertIn('expected_roles = {"view-users", "query-users", "view-realm"}', self.source)
+        self.assertIn('set(actual_roles) != expected_roles', self.source)
+        for forbidden_role in ("realm-admin", "manage-realm", "manage-users", "manage-clients", "impersonation"):
+            with self.subTest(forbidden_role=forbidden_role):
+                self.assertIn(f'"{forbidden_role}"', self.source)
+
+    def test_discovery_probe_uses_configured_realm(self):
+        self.assertIn('realm_for_probe="${KEYCLOAK_REALM:-shopnoltd}"', self.source)
+        self.assertIn('"/realms/${realm_for_probe}/.well-known/openid-configuration"', self.source)
+
 
 if __name__ == "__main__":
     unittest.main()
