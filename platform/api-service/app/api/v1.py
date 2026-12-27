@@ -84,11 +84,11 @@ async def _request_upstream(method: str, url: str, timeout: float, headers: dict
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.RemoteProtocolError):
             if not retryable or attempt + 1 >= attempts:
                 raise
-            await asyncio.sleep(0.25 * (2 ** attempt))
+            await asyncio.sleep(0.5 * (2 ** attempt))
             continue
         if response.status_code not in {502, 503, 504} or attempt + 1 >= attempts:
             return response
-        await asyncio.sleep(0.25 * (2 ** attempt))
+        await asyncio.sleep(0.5 * (2 ** attempt))
     raise RuntimeError("Upstream request retry loop ended unexpectedly")
 
 
