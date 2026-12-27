@@ -44,6 +44,12 @@ export default function TrafficProgress({ campaign }) {
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error} {error.toLowerCase().includes('wallet balance') && <a href="/wallet" style={{ color: '#0369a1', fontWeight: 700 }}>Add balance</a>}</p>}
     {campaign.objective === 'website_visits' && !order && <p role="status" style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: 12, color: '#1e40af' }}>Ready for funding once verified publisher inventory is available. Only consented destination-page loads confirmed by Shopnoltd's first-party beacon count toward the visitor target.</p>}
     {((order === null && payable) || order?.status === 'paying') && <button type="button" onClick={pay} disabled={busy}>{busy ? 'Paying…' : 'Pay from wallet and start'}</button>}
+    {order === null && campaign.objective === 'website_visits' && <section aria-label="Campaign visitor progress" style={{ marginTop: 12, padding: 14, border: '1px solid #cbd5e1', borderRadius: 10, background: '#fff' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><strong>Awaiting wallet funding</strong><span style={{ color: '#64748b', fontSize: 13 }}>0% complete</span></div>
+      <progress value={0} max={Math.max(1, Number(campaign.requested_visits || 0))} style={{ display: 'block', width: '100%', height: 12, margin: '9px 0' }} />
+      <div><strong>Verified destination-page visits:</strong> 0 / {Number(campaign.requested_visits || 0).toLocaleString()} | {Number(campaign.requested_visits || 0).toLocaleString()} remaining</div>
+      <small style={{ display: 'block', color: '#64748b', marginTop: 6 }}>The live meter starts after funding and eligible publisher delivery. Only consented, signed destination-page loads count.</small>
+    </section>}
     {order && order.status !== 'paying' && <>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><strong>{order.status === 'running' && !live ? 'Paused by campaign review' : order.status.replaceAll('_', ' ')} | {order.percent}%</strong><span style={{ color: '#64748b', fontSize: 13 }}>Auto-refreshes every 15 seconds</span></div>
       <progress value={order.delivered} max={order.target} style={{ display: 'block', width: '100%', height: 12, margin: '9px 0' }} />
