@@ -100,6 +100,9 @@ app.include_router(
 app.include_router(
     __import__("app.api.ai_models", fromlist=["router"]).router,
 )
+app.include_router(
+    __import__("app.api.ai_billing", fromlist=["router"]).router,
+)
 
 
 @app.get("/healthz", include_in_schema=False)
