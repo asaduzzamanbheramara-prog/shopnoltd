@@ -290,6 +290,36 @@ export default function AIWorkspace() {
   }
 
   useEffect(() => { loadModels() }, [])
+
+  // Model availability is shared by the server, not stored in a browser profile.
+  // Revalidate the catalog when a tab returns to the foreground so changes made
+  // on another device/browser appear without requiring a logout or cache reset.
+  useEffect(() => {
+    let lastRefreshAt = Date.now()
+    let inFlight = false
+    const refreshCatalog = async () => {
+      if (document.visibilityState !== 'visible' || inFlight || Date.now() - lastRefreshAt < 15000) return
+      inFlight = true
+      lastRefreshAt = Date.now()
+      try {
+        const items = await request('/inference/models')
+        setModels(Array.isArray(items) ? items : [])
+      } catch (err) {
+        // Keep the last known catalog during transient reconnects.
+        setError((current) => current || err.message || 'Unable to refresh AI models.')
+      } finally {
+        inFlight = false
+      }
+    }
+    window.addEventListener('focus', refreshCatalog)
+    window.addEventListener('pageshow', refreshCatalog)
+    document.addEventListener('visibilitychange', refreshCatalog)
+    return () => {
+      window.removeEventListener('focus', refreshCatalog)
+      window.removeEventListener('pageshow', refreshCatalog)
+      document.removeEventListener('visibilitychange', refreshCatalog)
+    }
+  }, [])
   const selectedModel = useMemo(() => models.find((item) => item.model_name === activeModel), [models, activeModel])
   const resolvedModelId = activeModelId || selectedModel?.id || null
 
