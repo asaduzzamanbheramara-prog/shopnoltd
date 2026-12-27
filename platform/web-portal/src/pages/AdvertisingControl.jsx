@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { invalidateAdPolicyCache } from '../lib/useExternalAdPolicy'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API = 'https://shopnoltd.onrender.com/api/v1/ads'
+import { API_BASE } from '../lib/apiBase'
+
+const API = `${API_BASE}/api/v1/ads`
 const NETWORKS = [
   ['adsense', 'Google AdSense'],
   ['adsterra', 'Adsterra'],

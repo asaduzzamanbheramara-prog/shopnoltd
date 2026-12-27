@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { isPlatformAdmin } from '../lib/jwt'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API = 'https://shopnoltd.onrender.com/api/v1/ads'
+import { API_BASE } from '../lib/apiBase'
+
+const API = `${API_BASE}/api/v1/ads`
 
 function token() {
   return localStorage.getItem('shopno_token') || ''

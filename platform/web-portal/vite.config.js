@@ -13,7 +13,7 @@ export default defineConfig({
 
     proxy: {
       '/api': {
-        target: 'https://shopnoltd.onrender.com',
+        target: process.env.VITE_API_BASE || process.env.VITE_API_URL || 'https://shopnoltd-unified-api-akda.onrender.com',
         changeOrigin: true,
         secure: false,
       },
