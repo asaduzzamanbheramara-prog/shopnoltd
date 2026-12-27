@@ -44,8 +44,6 @@ class ShopnoltdPayProvider(BaseProvider):
             hostname = (parsed.hostname or "").lower()
             port = parsed.port
         except ValueError as exc:
-            # urlparse().port raises for malformed ports (for example :not-a-port).
-            # Treat malformed configuration as disabled, never as a startup crash.
             raise RuntimeError(
                 "Shopnoltd Pay URL must be an HTTPS origin on a Shopnoltd-owned subdomain"
             ) from exc
@@ -107,7 +105,14 @@ class ShopnoltdPayProvider(BaseProvider):
             raise RuntimeError("Shopnoltd Pay returned an incomplete checkout response")
         checkout = urlparse(str(checkout_url))
         base = urlparse(self.base_url)
-        if checkout.scheme != "https" or checkout.hostname != base.hostname or checkout.port is not None:
+        if (
+            checkout.scheme != "https"
+            or checkout.hostname != base.hostname
+            or checkout.port is not None
+            or checkout.username
+            or checkout.password
+            or checkout.fragment
+        ):
             raise RuntimeError("Shopnoltd Pay returned an untrusted checkout URL")
         return {
             "external_id": str(external_id),
@@ -161,6 +166,10 @@ class ShopnoltdPayProvider(BaseProvider):
             raise ValueError("Shopnoltd Pay webhook is missing pp_id")
 
         verified = await self._verify_payment(external_id)
+        verified_id = str(verified.get("pp_id") or "").strip()
+        if verified_id != external_id:
+            raise ValueError("Shopnoltd Pay verification returned a different payment ID")
+
         status = str(verified.get("status") or "").upper()
         if status == "COMPLETED":
             status = "COMPLETED"
@@ -173,7 +182,8 @@ class ShopnoltdPayProvider(BaseProvider):
         currency = str(verified.get("currency") or "").upper()
         if status == "COMPLETED":
             try:
-                if amount is None or Decimal(str(amount)) <= 0:
+                verified_amount = Decimal(str(amount)) if amount is not None else Decimal("NaN")
+                if not verified_amount.is_finite() or verified_amount <= 0:
                     raise ValueError("invalid verified payment amount")
             except InvalidOperation as exc:
                 raise ValueError("invalid verified payment amount") from exc
