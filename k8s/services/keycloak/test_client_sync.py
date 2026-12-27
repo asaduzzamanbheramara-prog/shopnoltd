@@ -243,6 +243,21 @@ class LoginBrokerFlowTests(TestCase):
 
 
 
+class CanonicalAndWwwRedirectPolicyTests(TestCase):
+
+    def test_apex_and_www_callbacks_are_allowlisted_for_both_browser_clients(self):
+        expected = {
+            "https://shopnoltd.dpdns.org/callback",
+            "https://www.shopnoltd.dpdns.org/callback",
+        }
+        for client_id in ("shopnoltd-web", "web-portal"):
+            with self.subTest(client_id=client_id):
+                redirects = set(client_sync.CLIENT_CONFIG[client_id]["redirect_uris"])
+                origins = set(client_sync.CLIENT_CONFIG[client_id]["web_origins"])
+                self.assertTrue(expected.issubset(redirects))
+                self.assertIn("https://www.shopnoltd.dpdns.org", origins)
+
+
 class MailApiSwaggerClientTests(TestCase):
     def test_swagger_callback_and_origin_are_allowed_for_browser_client(self):
         self.assertIn(
