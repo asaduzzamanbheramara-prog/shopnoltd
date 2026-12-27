@@ -1,4 +1,4 @@
-"""Paid website-visit delivery: wallet debit, sponsored tag, click counting."""
+"""Paid website-visit delivery: wallet debit, publisher click-throughs and verified landing visits."""
 import hashlib
 import hmac
 import json
@@ -7,8 +7,8 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from html import escape
-from uuid import UUID
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -166,7 +166,7 @@ async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: 
             FOR UPDATE OF o"""), {"id": campaign_id, "cc": country})
         if running:
             day = datetime.now(timezone.utc).date()
-            added = await db.scalar(text("""INSERT INTO traffic_visits (campaign_id, zone_id, visitor_hash, day)
+            await db.scalar(text("""INSERT INTO traffic_visits (campaign_id, zone_id, visitor_hash, day)
                 VALUES (:id, :z, :h, :d) ON CONFLICT DO NOTHING RETURNING 1"""),
                 {"id": campaign_id, "z": zone_id, "h": sign(f"{ip}|{day}"), "d": day})
             # This row records a publisher click only; the landing beacon counts visits.
