@@ -52,6 +52,9 @@ async def keycloak_users(client):
 
 
 async def brevo_events(client):
+    # Never mix unrelated transactional mail with password-reset reporting.
+    # The sending workflow must attach this exact Brevo tag to every reset email.
+    reset_tag = env("RESET_STATUS_BREVO_TAG")
     headers = {"api-key": env("BREVO_API_KEY")}
     events, offset = [], 0
     while offset < 20000:
@@ -66,12 +69,12 @@ async def brevo_events(client):
         if len(rows) < 2500:
             break
         offset += 2500
-    return events
-
-
-# Higher number wins when one address has several events.
-RANK = {"requests": 1, "deferred": 2, "softBounces": 3, "delivered": 4, "opened": 5,
-        "clicks": 6, "blocked": 7, "invalid": 8, "hardBounces": 9, "spam": 10}
+    # Keep only events carrying the dedicated reset tag. Some Brevo
+    # installations expose a single `tag`; tolerate `tags` as an array too.
+    return [event for event in events if (
+        event.get("tag") == reset_tag
+        or reset_tag in (event.get("tags") or [])
+    )]
 
 
 @router.get("")
@@ -83,11 +86,14 @@ async def status(response: Response, _=Depends(platform_admin)):
             events = await brevo_events(client)
     except httpx.HTTPError as exc:
         raise HTTPException(502, "Keycloak or Brevo request failed") from exc
+    # Brevo returns events newest first. Keep the latest reset-tagged event
+    # per address; event severity ranking can incorrectly let an old bounce
+    # override a later successful delivery.
     best = {}
     for event in events:
-        email, name = str(event.get("email", "")).lower(), event.get("event")
-        if RANK.get(name, 0) > RANK.get(best.get(email), 0):
-            best[email] = name
+        email = str(event.get("email", "")).strip().lower()
+        if email and email not in best:
+            best[email] = event.get("event", "unknown")
     return [
         {
             "id": u["id"],
