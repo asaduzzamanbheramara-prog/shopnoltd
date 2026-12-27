@@ -102,6 +102,28 @@ async def execute_metered_inference(
             AIModelPricing.is_active.is_(True),
         )
     )
+    if pricing is None and (model.capabilities or {}).get("free_tier") is True:
+        # The existing admin-controlled free_tier flag is only set after the
+        # exact provider/model free quota has been verified. Keep those models
+        # available at $0 without inventing any paid rate.
+        pricing = AIModelPricing(
+            model_id=model.id,
+            input_rate_microusd_per_million=0,
+            output_rate_microusd_per_million=0,
+            is_free=True,
+            is_active=True,
+            max_input_tokens=32768,
+            max_output_tokens=4096,
+        )
+        db.add(pricing)
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            pricing = await db.scalar(select(AIModelPricing).where(
+                AIModelPricing.model_id == model.id,
+                AIModelPricing.is_active.is_(True),
+            ))
     if pricing is None:
         raise HTTPException(503, f"Pricing is not configured for model '{model.model_name}'")
 
