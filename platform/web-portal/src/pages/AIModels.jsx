@@ -729,436 +729,30 @@ function UsageReport({ onClose }) {
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 30, background: 'rgba(0,0,0,.4)', display: 'grid', placeItems: 'center', padding: 16 }}>
       <div style={{ width: 'min(1000px, 100%)', maxHeight: '90vh', overflow: 'auto', background: '#fff', borderRadius: 12, padding: 22 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2 style={{ margin: 0 }}>AI usage reconciliation</h2><button onClick={onClose} style={buttonStyle}><X size={17} /></button></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ margin: 0 }}>AI usage reconciliation</h2>
+          <button onClick={onClose} style={buttonStyle}><X size={17} /></button>
+        </div>
         <ErrorBox message={error} />
-        {loading ? <p>Loading usage…</p> : <div style={{ overflowX: 'auto', marginTop: 12 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-            <thead><tr>{['User', 'Model', 'Input', 'Output', 'Provider cost', 'Customer charge', 'Status'].map(label => <th key={label} style={{ textAlign: 'left', padding: 8, borderBottom: '1px solid #e2e8f0' }}>{label}</th>)}</tr></thead>
-            <tbody>{rows.map(row => <tr key={row.request_id}>{[row.user_id, row.model_name, row.input_tokens, row.output_tokens, row.provider_cost_amount == null ? '—' : '
-  const [providers, setProviders] = useState([])
-  const [models, setModels] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [providerForm, setProviderForm] = useState(null)
-  const [modelForm, setModelForm] = useState(null)
-  const [syncing, setSyncing] = useState(false)
-  const [pricingModel, setPricingModel] = useState(null)
-  const [usageReportOpen, setUsageReportOpen] = useState(false)
-
-  const load = async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const [providerData, modelData] = await Promise.all([
-        request('/providers'),
-        request('/models?active_only=false'),
-      ])
-      setProviders(Array.isArray(providerData) ? providerData : [])
-      setModels(Array.isArray(modelData) ? modelData : [])
-    } catch (err) {
-      setError(err?.message || 'Unable to load AI provider/model registry.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    load()
-  }, [])
-
-  const confirmDelete = async (kind, item) => {
-    if (!window.confirm(`Delete ${kind} "${item.name || item.display_name || item.model_name}"?`)) return
-    try {
-      await request(`/${kind === 'provider' ? 'providers' : 'models'}/${encodeURIComponent(item.id)}`, {
-        method: 'DELETE',
-      })
-      await load()
-    } catch (err) {
-      setError(err?.message || `Unable to delete ${kind}.`)
-    }
-  }
-
-  const replaceProvider = result => {
-    setProviders(prev => {
-      const exists = prev.some(p => p.id === result.id)
-      return exists ? prev.map(p => p.id === result.id ? result : p) : [...prev, result].sort((a, b) => a.name.localeCompare(b.name))
-    })
-    setProviderForm(null)
-  }
-
-  const replaceModel = result => {
-    setModels(prev => {
-      const exists = prev.some(m => m.id === result.id)
-      return exists ? prev.map(m => m.id === result.id ? { ...m, ...result } : m) : [...prev, result]
-    })
-    setModelForm(null)
-    load()
-  }
-
-  return (
-    <main style={{ maxWidth: 1180, margin: '0 auto', padding: 24 }}>
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: 16,
-        flexWrap: 'wrap',
-        marginBottom: 8,
-      }}>
-        <div>
-          <h1 style={{ margin: 0, display: 'flex', gap: 9, alignItems: 'center' }}>
-            <Activity size={25} /> AI Models
-          </h1>
-          <p style={{ margin: '7px 0 0', opacity: .7 }}>
-            Manage AI providers, registered models, activation, defaults and connectivity.
-          </p>
-        </div>
-
-        <button onClick={() => setUsageReportOpen(true)} style={buttonStyle}>Usage report</button>
-        <button onClick={async () => { setSyncing(true); try { await request("/providers/sync-all?activation=recommended", { method: "POST" }); await load() } catch (err) { setError(err?.message || "Unable to sync provider models.") } finally { setSyncing(false) } }} disabled={syncing || loading} style={buttonStyle}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync models"}</button>
-        <button onClick={load} disabled={loading} style={buttonStyle}>
-          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-            <RefreshCw size={15} /> {loading ? 'Refreshing…' : 'Refresh'}
-          </span>
-        </button>
-      </div>
-
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        margin: '18px 0 22px',
-        padding: 11,
-        borderRadius: 8,
-        background: '#f8fafc',
-        border: '1px solid #e2e8f0',
-        fontSize: 13,
-      }}>
-        <ShieldCheck size={17} />
-        Provider credentials are encrypted server-side. Only masked credentials are returned here.
-      </div>
-
-      <ErrorBox message={error} />
-
-      {loading ? (
-        <div style={{ padding: 30, textAlign: 'center', opacity: .7 }}>Loading AI registry…</div>
-      ) : (
-        <>
-          <section style={{ marginBottom: 32 }}>
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 12,
-            }}>
-              <h2 style={{ margin: 0 }}>Providers ({providers.length})</h2>
-              <button onClick={() => setProviderForm({})} style={buttonStyle}>
-                <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                  <Plus size={15} /> Add provider
-                </span>
-              </button>
-            </div>
-
-            {providers.length === 0 ? (
-              <div style={{ padding: 20, border: '1px dashed #cbd5e1', borderRadius: 10 }}>
-                No AI providers registered.
-              </div>
-            ) : (
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                gap: 12,
-              }}>
-                {providers.map(provider => (
-                  <ProviderCard
-                    key={provider.id}
-                    provider={provider}
-                    onChange={result => setProviders(prev => prev.map(p => p.id === result.id ? result : p))}
-                    onEdit={setProviderForm}
-                    onDelete={item => confirmDelete('provider', item)}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section>
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 12,
-            }}>
-              <h2 style={{ margin: 0 }}>Models ({models.length})</h2>
-              <button
-                onClick={() => setModelForm({})}
-                disabled={!providers.length}
-                style={buttonStyle}
-              >
-                <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                  <Plus size={15} /> Add model
-                </span>
-              </button>
-            </div>
-
-            {models.length === 0 ? (
-              <div style={{ padding: 20, border: '1px dashed #cbd5e1', borderRadius: 10 }}>
-                No models registered.
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gap: 10 }}>
-                {models.map(model => (
-                  <ModelRow
-                    key={model.id}
-                    model={model}
-                    onChange={result => {
-                      setModels(prev => prev.map(m => m.id === result.id ? { ...m, ...result } : m))
-                      load()
-                    }}
-                    onEdit={setModelForm}
-                    onPricing={setPricingModel}
-                    onDelete={item => confirmDelete('model', item)}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        </>
-      )}
-
-      {providerForm !== null && (
-        <ProviderForm
-          initial={providerForm.id ? providerForm : null}
-          onClose={() => setProviderForm(null)}
-          onSaved={replaceProvider}
-        />
-      )}
-
-      {pricingModel !== null && <PricingEditor model={pricingModel} onClose={() => setPricingModel(null)} onSaved={() => { setPricingModel(null); load() }} />}
-      {usageReportOpen && <UsageReport onClose={() => setUsageReportOpen(false)} />}
-
-      {modelForm !== null && (
-        <ModelForm
-          providers={providers}
-          initial={modelForm.id ? modelForm : null}
-          onClose={() => setModelForm(null)}
-          onSaved={replaceModel}
-        />
-      )}
-    </main>
-  )
-}
- + row.provider_cost_amount, '
-  const [providers, setProviders] = useState([])
-  const [models, setModels] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [providerForm, setProviderForm] = useState(null)
-  const [modelForm, setModelForm] = useState(null)
-  const [syncing, setSyncing] = useState(false)
-
-  const load = async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const [providerData, modelData] = await Promise.all([
-        request('/providers'),
-        request('/models?active_only=false'),
-      ])
-      setProviders(Array.isArray(providerData) ? providerData : [])
-      setModels(Array.isArray(modelData) ? modelData : [])
-    } catch (err) {
-      setError(err?.message || 'Unable to load AI provider/model registry.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    load()
-  }, [])
-
-  const confirmDelete = async (kind, item) => {
-    if (!window.confirm(`Delete ${kind} "${item.name || item.display_name || item.model_name}"?`)) return
-    try {
-      await request(`/${kind === 'provider' ? 'providers' : 'models'}/${encodeURIComponent(item.id)}`, {
-        method: 'DELETE',
-      })
-      await load()
-    } catch (err) {
-      setError(err?.message || `Unable to delete ${kind}.`)
-    }
-  }
-
-  const replaceProvider = result => {
-    setProviders(prev => {
-      const exists = prev.some(p => p.id === result.id)
-      return exists ? prev.map(p => p.id === result.id ? result : p) : [...prev, result].sort((a, b) => a.name.localeCompare(b.name))
-    })
-    setProviderForm(null)
-  }
-
-  const replaceModel = result => {
-    setModels(prev => {
-      const exists = prev.some(m => m.id === result.id)
-      return exists ? prev.map(m => m.id === result.id ? { ...m, ...result } : m) : [...prev, result]
-    })
-    setModelForm(null)
-    load()
-  }
-
-  return (
-    <main style={{ maxWidth: 1180, margin: '0 auto', padding: 24 }}>
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: 16,
-        flexWrap: 'wrap',
-        marginBottom: 8,
-      }}>
-        <div>
-          <h1 style={{ margin: 0, display: 'flex', gap: 9, alignItems: 'center' }}>
-            <Activity size={25} /> AI Models
-          </h1>
-          <p style={{ margin: '7px 0 0', opacity: .7 }}>
-            Manage AI providers, registered models, activation, defaults and connectivity.
-          </p>
-        </div>
-
-        <button onClick={async () => { setSyncing(true); try { await request("/providers/sync-all?activation=recommended", { method: "POST" }); await load() } catch (err) { setError(err?.message || "Unable to sync provider models.") } finally { setSyncing(false) } }} disabled={syncing || loading} style={buttonStyle}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync models"}</button>
-        <button onClick={load} disabled={loading} style={buttonStyle}>
-          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-            <RefreshCw size={15} /> {loading ? 'Refreshing…' : 'Refresh'}
-          </span>
-        </button>
-      </div>
-
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        margin: '18px 0 22px',
-        padding: 11,
-        borderRadius: 8,
-        background: '#f8fafc',
-        border: '1px solid #e2e8f0',
-        fontSize: 13,
-      }}>
-        <ShieldCheck size={17} />
-        Provider credentials are encrypted server-side. Only masked credentials are returned here.
-      </div>
-
-      <ErrorBox message={error} />
-
-      {loading ? (
-        <div style={{ padding: 30, textAlign: 'center', opacity: .7 }}>Loading AI registry…</div>
-      ) : (
-        <>
-          <section style={{ marginBottom: 32 }}>
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 12,
-            }}>
-              <h2 style={{ margin: 0 }}>Providers ({providers.length})</h2>
-              <button onClick={() => setProviderForm({})} style={buttonStyle}>
-                <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                  <Plus size={15} /> Add provider
-                </span>
-              </button>
-            </div>
-
-            {providers.length === 0 ? (
-              <div style={{ padding: 20, border: '1px dashed #cbd5e1', borderRadius: 10 }}>
-                No AI providers registered.
-              </div>
-            ) : (
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                gap: 12,
-              }}>
-                {providers.map(provider => (
-                  <ProviderCard
-                    key={provider.id}
-                    provider={provider}
-                    onChange={result => setProviders(prev => prev.map(p => p.id === result.id ? result : p))}
-                    onEdit={setProviderForm}
-                    onDelete={item => confirmDelete('provider', item)}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section>
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 12,
-            }}>
-              <h2 style={{ margin: 0 }}>Models ({models.length})</h2>
-              <button
-                onClick={() => setModelForm({})}
-                disabled={!providers.length}
-                style={buttonStyle}
-              >
-                <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                  <Plus size={15} /> Add model
-                </span>
-              </button>
-            </div>
-
-            {models.length === 0 ? (
-              <div style={{ padding: 20, border: '1px dashed #cbd5e1', borderRadius: 10 }}>
-                No models registered.
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gap: 10 }}>
-                {models.map(model => (
-                  <ModelRow
-                    key={model.id}
-                    model={model}
-                    onChange={result => {
-                      setModels(prev => prev.map(m => m.id === result.id ? { ...m, ...result } : m))
-                      load()
-                    }}
-                    onEdit={setModelForm}
-                    onDelete={item => confirmDelete('model', item)}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        </>
-      )}
-
-      {providerForm !== null && (
-        <ProviderForm
-          initial={providerForm.id ? providerForm : null}
-          onClose={() => setProviderForm(null)}
-          onSaved={replaceProvider}
-        />
-      )}
-
-      {modelForm !== null && (
-        <ModelForm
-          providers={providers}
-          initial={modelForm.id ? modelForm : null}
-          onClose={() => setModelForm(null)}
-          onSaved={replaceModel}
-        />
-      )}
-    </main>
-  )
-}
- + row.charged_amount, row.status].map((value, i) => <td key={i} style={{ padding: 8, borderBottom: '1px solid #f1f5f9', whiteSpace: 'nowrap' }}>{value}</td>)}</tr>)}</tbody>
-          </table>
-          {!rows.length && <p>No AI usage events recorded yet.</p>}
-        </div>}
+        {loading ? <p>Loading usage…</p> : (
+          <div style={{ overflowX: 'auto', marginTop: 12 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead><tr>{['User', 'Model', 'Input', 'Output', 'Provider cost', 'Customer charge', 'Status'].map(label => <th key={label} style={{ textAlign: 'left', padding: 8, borderBottom: '1px solid #e2e8f0' }}>{label}</th>)}</tr></thead>
+              <tbody>{rows.map(row => (
+                <tr key={row.request_id}>
+                  <td style={{ padding: 8 }}>{row.user_id}</td>
+                  <td style={{ padding: 8 }}>{row.model_name}</td>
+                  <td style={{ padding: 8 }}>{row.input_tokens}</td>
+                  <td style={{ padding: 8 }}>{row.output_tokens}</td>
+                  <td style={{ padding: 8 }}>{row.provider_cost_amount == null ? '—' : ('$' + row.provider_cost_amount)}</td>
+                  <td style={{ padding: 8 }}>{'$' + row.charged_amount}</td>
+                  <td style={{ padding: 8 }}>{row.status}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {!rows.length && <p>No AI usage events recorded yet.</p>}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -1343,6 +937,7 @@ export default function AIModels() {
                       load()
                     }}
                     onEdit={setModelForm}
+                    onPricing={setPricingModel}
                     onDelete={item => confirmDelete('model', item)}
                   />
                 ))}
@@ -1359,6 +954,9 @@ export default function AIModels() {
           onSaved={replaceProvider}
         />
       )}
+
+      {pricingModel !== null && <PricingEditor model={pricingModel} onClose={() => setPricingModel(null)} onSaved={() => { setPricingModel(null); load() }} />}
+      {usageReportOpen && <UsageReport onClose={() => setUsageReportOpen(false)} />}
 
       {modelForm !== null && (
         <ModelForm
