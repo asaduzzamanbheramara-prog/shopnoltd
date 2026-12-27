@@ -80,6 +80,11 @@ jobs:
               sys.exit("Tunnel ingress catch-all is not recognizable; refusing to change it.")
 
           desired = [
+              # Marketplace network/ads endpoints are served by the in-cluster ad-service
+              # route, not the Render Unified API. Keep this regex before the API catch-all.
+              {"hostname": "api.shopnoltd.dpdns.org",
+               "path": "^/v1/(network|ads)(/.*)?$",
+               "service": "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"},
               {"hostname": "api.shopnoltd.dpdns.org",
                "service": "https://shopnoltd-unified-api-akda.onrender.com",
                "originRequest": {"httpHostHeader": "shopnoltd-unified-api-akda.onrender.com",
