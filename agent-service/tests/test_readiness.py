@@ -48,6 +48,17 @@ class ReadinessProbeTests(unittest.IsolatedAsyncioTestCase):
             ):
                 self.assertFalse(await agent_main._ready_http("https://dependency.example/health"))
 
+    async def test_http_probe_accepts_auth_required_for_protected_catalog(self):
+        for status in (401, 403):
+            with self.subTest(status=status), patch.object(
+                agent_main.httpx, "AsyncClient", return_value=_Client(status)
+            ):
+                self.assertTrue(
+                    await agent_main._ready_http(
+                        "https://catalog.example/models", allow_auth_required=True
+                    )
+                )
+
     async def test_http_probe_rejects_missing_url_and_network_error(self):
         self.assertFalse(await agent_main._ready_http(""))
         with patch.object(
@@ -95,6 +106,18 @@ class ReadinessProbeTests(unittest.IsolatedAsyncioTestCase):
             agent_main, "AGENT_REDIS_URL", "redis://cache.default.svc.cluster.local:6379"
         ):
             self.assertFalse(await agent_main._ready_redis())
+
+    async def test_redis_probe_accepts_in_cluster_service_dns_when_ping_succeeds(self):
+        class RedisOK:
+            async def ping(self):
+                return True
+
+        with (
+            patch.object(agent_main, "redis_client", RedisOK()),
+            patch.object(agent_main, "AGENT_REDIS_URL", "redis://cache.default.svc.cluster.local:6379"),
+            patch.dict(os.environ, {"KUBERNETES_SERVICE_HOST": "10.43.0.1"}),
+        ):
+            self.assertTrue(await agent_main._ready_redis())
 
     async def test_health_is_liveness_only(self):
         self.assertEqual(agent_main.health(), {"status": "ok"})
