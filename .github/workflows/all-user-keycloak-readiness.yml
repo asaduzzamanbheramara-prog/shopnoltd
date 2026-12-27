@@ -62,6 +62,7 @@ jobs:
       - name: Audit all users without changing accounts
         env:
           KEYCLOAK_REALM: ${{ vars.KEYCLOAK_REALM || 'shopnoltd' }}
+          KEYCLOAK_EXPECTED_ISSUER: ${{ vars.KEYCLOAK_EXPECTED_ISSUER || '' }}
         run: |
           set -euo pipefail
           command -v kubectl >/dev/null || { echo "::error::kubectl is required on the trusted self-hosted runner."; exit 1; }
@@ -95,6 +96,7 @@ jobs:
 
           base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
           realm = os.environ.get("KEYCLOAK_REALM", "shopnoltd")
+          expected_issuer = os.environ.get("KEYCLOAK_EXPECTED_ISSUER") or "https://auth.shopnoltd.dpdns.org/realms/" + urllib.parse.quote(realm, safe="")
           token_url = f"{base}/realms/{urllib.parse.quote(realm, safe='')}/protocol/openid-connect/token"
           admin_url = f"{base}/admin/realms/{urllib.parse.quote(realm, safe='')}"
           audit_client_id = "shopnoltd-keycloak-readiness-audit"
@@ -160,7 +162,7 @@ jobs:
           try:
               client_id, client_secret = get_audit_credentials()
               token = get_audit_token(client_id, client_secret)
-              verified_roles = verify_audit_token_claims(token, client_id, realm, base)
+              verified_roles = verify_audit_token_claims(token, client_id, expected_issuer)
               # Every subsequent Keycloak request is read-only and uses the
               # dedicated service account with the verified role-claim set.
               realm_settings = request(admin_url, token=token)
