@@ -39,16 +39,22 @@ async def enforce_session_navigation_policy(route) -> None:
     Context-level routing also covers redirects and newly opened popup pages.
     """
     request = route.request
+    if not request.is_navigation_request():
+        await route.continue_()
+        return
+
     try:
-        is_navigation = request.is_navigation_request()
-        frame = request.frame if is_navigation else None
-        is_main_frame = frame == frame.page.main_frame if frame is not None else False
+        frame = request.frame
+        if frame is None:
+            await route.abort()
+            return
+        is_main_frame = frame == frame.page.main_frame
     except Exception:
         # If Playwright cannot identify a navigation's frame, fail closed.
         await route.abort()
         return
 
-    if not is_navigation or not is_main_frame:
+    if not is_main_frame:
         await route.continue_()
         return
 
