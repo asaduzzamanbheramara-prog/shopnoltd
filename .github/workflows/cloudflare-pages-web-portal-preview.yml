@@ -1,0 +1,80 @@
+name: Preview Shopnoltd web portal pull requests
+
+on:
+  pull_request:
+    branches: [main, fix/traffic-visit-measurement-safety]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'platform/web-portal/**'
+      - '.github/workflows/cloudflare-pages-web-portal-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-web-portal-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Build and deploy isolated PR preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
+      VITE_SOCIAL_LOGIN_GOOGLE: 'true'
+      VITE_SOCIAL_LOGIN_FACEBOOK: 'true'
+      VITE_SOCIAL_LOGIN_GITHUB: 'true'
+      PREVIEW_BRANCH: pr-${{ github.event.pull_request.number }}
+    steps:
+      - name: Checkout pull request
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: platform/web-portal/package-lock.json
+
+      - name: Install portal dependencies
+        run: npm ci --prefix platform/web-portal
+
+      - name: Build portal
+        run: npm run build --prefix platform/web-portal
+
+      - name: Verify build output and preview credentials
+        run: |
+          test -s platform/web-portal/dist/index.html
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+
+      - name: Deploy only the PR preview branch
+        run: >-
+          npx --yes wrangler@4 pages deploy platform/web-portal/dist
+          --project-name shopnoltd-web-portal
+          --branch "$PREVIEW_BRANCH"
+          --commit-hash "$GITHUB_SHA"
+          --commit-message "Shopnoltd web portal PR preview $GITHUB_SHA"
+
+      - name: Smoke-test preview shell and campaign route
+        shell: bash
+        run: |
+          set -euo pipefail
+          preview="https://${PREVIEW_BRANCH}.shopnoltd-web-portal.pages.dev"
+          ready=0
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error "$preview/" --output /tmp/shopnoltd-preview-home.html; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = "1"
+          grep -Fq 'id="root"' /tmp/shopnoltd-preview-home.html
+          curl --fail --silent --show-error "$preview/traffic/dashboard" --output /tmp/shopnoltd-preview-traffic.html
+          grep -Fq 'id="root"' /tmp/shopnoltd-preview-traffic.html
+          echo "PR preview is available at $preview"
