@@ -72,6 +72,7 @@ export default function Dashboard() {
   const [works, setWorks] = useState(null)
   const [platformConnections, setPlatformConnections] = useState(null)
   const [connectionHealth, setConnectionHealth] = useState(null)
+  const [connectionSummaryData, setConnectionSummaryData] = useState(null)
   const [panelErrors, setPanelErrors] = useState({})
   const [refreshing, setRefreshing] = useState(false)
   const inFlight = useRef(false)
@@ -120,6 +121,7 @@ export default function Dashboard() {
       const connectionRows = connectionOverview ? asArrayOrNull(connectionOverview.connections) : null
       const connectionStatus = connectionOverview?.health || null
       setConnectionHealth(connectionStatus)
+      setConnectionSummaryData(connectionOverview?.summary || null)
       setPlatformConnections(connectionRows)
       setPanelErrors({
         profile: requestError(profile), wallet: requestError(walletResult),
@@ -220,13 +222,14 @@ export default function Dashboard() {
   const notificationCount = notifications === null ? null : notifications.length
   const activeWorkCount = works === null ? null : works.length
   const platformConnectionList = platformConnections || []
-  const connectedPlatforms = new Set(platformConnectionList.map((connection) => connection.platform)).size
+  const connectedPlatforms = connectionSummaryData?.configured_provider_count ?? new Set(platformConnectionList.map((connection) => connection.platform).filter(Boolean)).size
+  const connectedProfileCount = connectionSummaryData?.connected_account_count ?? platformConnectionList.length
   const connectionSummary = platformConnections === null
     ? `Connection status unavailable${panelErrors.connections ? `: ${panelErrors.connections}` : ''}. Open the connections page to check.`
     : connectionHealth?.status === 'degraded'
       ? `${platformConnectionList.length} connection profile(s) available. Some provider data is temporarily unavailable; retry shortly.`
-      : (platformConnectionList.length
-        ? platformConnectionList.length + ' connected profile' + (platformConnectionList.length === 1 ? '' : 's') + ' across ' + connectedPlatforms + ' platform' + (connectedPlatforms === 1 ? '' : 's') + '.'
+      : (connectedProfileCount
+        ? connectedProfileCount + ' connected profile' + (connectedProfileCount === 1 ? '' : 's') + ' across ' + connectedPlatforms + ' configured platform' + (connectedPlatforms === 1 ? '' : 's') + '.'
         : 'Connect Google, Facebook, Instagram, YouTube, WhatsApp and other supported platforms.')
 
   return (
