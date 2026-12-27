@@ -62,7 +62,8 @@ async def reserve(body: ReserveIn, s=Depends(db)):
         Transaction.idempotency_key == body.idempotency_key,
     ).with_for_update())
     if existing:
-        if existing.currency != currency or Decimal(str(existing.amount)) != body.amount:
+        existing_reserved = Decimal(str((existing.meta or {}).get("reserved_amount", existing.amount)))
+        if existing.currency != currency or existing_reserved != body.amount:
             raise HTTPException(409, "AI usage idempotency conflict")
         if existing.status == TxStatus.cancelled:
             raise HTTPException(409, "AI usage reservation was already released")
