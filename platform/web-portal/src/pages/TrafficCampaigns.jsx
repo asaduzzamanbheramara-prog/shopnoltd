@@ -315,7 +315,7 @@ export default function TrafficCampaigns() {
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Transparent delivery policy</strong>
-      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved publisher-website campaigns can be paid from your matching-currency Shopnoltd wallet on the traffic dashboard. Visits are counted as publishers send them. No bots, forced clicks, hidden frames or fabricated engagement.</p>
+      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved publisher-website campaigns can be paid from your matching-currency Shopnoltd wallet on the traffic dashboard. Only consented destination-page loads confirmed by a signed first-party beacon count toward the visit target; publisher clicks are reported separately. No bots, forced clicks, hidden frames or fabricated engagement.</p>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
