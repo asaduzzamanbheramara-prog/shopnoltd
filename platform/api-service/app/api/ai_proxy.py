@@ -68,6 +68,16 @@ async def proxy_stream(request: Request, upstream_path: str, token: str):
         await client.aclose()
         raise HTTPException(503, "AI service unavailable") from exc
 
+    if upstream.status_code >= 400:
+        body = await upstream.aread()
+        await upstream.aclose()
+        await client.aclose()
+        return Response(
+            content=body,
+            status_code=upstream.status_code,
+            media_type=upstream.headers.get("content-type", "application/json").split(";", 1)[0],
+        )
+
     async def stream_body():
         try:
             async for chunk in upstream.aiter_raw():
