@@ -86,6 +86,14 @@ class TaskStore:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
             );
         """)
+        await self.pool.execute(
+            "DELETE FROM public.shopno_agent_task_sessions WHERE started_at < now() - ($1::text || ' days')::interval",
+            str(RETENTION_DAYS),
+        )
+        await self.pool.execute(
+            "DELETE FROM public.shopno_agent_histories WHERE updated_at < now() - ($1::text || ' days')::interval",
+            str(RETENTION_DAYS),
+        )
 
     async def begin_task(self, user: str, task_id: str) -> None:
         key = _user_key(user)
