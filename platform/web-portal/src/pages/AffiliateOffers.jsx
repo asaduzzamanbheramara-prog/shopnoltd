@@ -4,6 +4,10 @@ import { authenticatedRequest, FINANCIAL_API_URL } from '../lib/financialApi'
 import { resolveAffiliateTaskUrl } from '../lib/affiliateTaskUrl'
 import { isPlatformAdmin } from '../lib/jwt'
 
+// Public discovery uses the unified API, not the legacy API host.
+// Override with VITE_AFFILIATE_PUBLIC_API_URL when a custom API domain is configured.
+const AFFILIATE_PUBLIC_API_URL = import.meta.env.VITE_AFFILIATE_PUBLIC_API_URL || 'https://shopnoltd-unified-api-akda.onrender.com'
+
 const shell = { maxWidth: 1120, margin: '0 auto', padding: '32px 18px 72px', fontFamily: 'system-ui,sans-serif', color: '#172033' }
 const panel = { border: '1px solid #e2e8f0', borderRadius: 14, padding: 18, background: '#fff' }
 const button = { border: 0, borderRadius: 9, padding: '10px 14px', background: '#0369a1', color: '#fff', fontWeight: 700, cursor: 'pointer' }
@@ -77,7 +81,7 @@ export default function AffiliateOffers() {
     let cancelled = false
     setPublicLoading(true)
     setPublicError('')
-    fetch(`${FINANCIAL_API_URL.replace(/\/+$/, '')}/api/v1/affiliate/offers/public`, {
+    fetch(`${AFFILIATE_PUBLIC_API_URL.replace(/\/+$/, '')}/api/v1/affiliate/offers/public`, {
       headers: { Accept: 'application/json' },
     }).then(async response => {
       if (!response.ok) throw new Error(`Offer service unavailable (${response.status})`)
