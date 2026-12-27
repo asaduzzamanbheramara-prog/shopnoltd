@@ -50,6 +50,39 @@ async def raw_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> st
     return creds.credentials
 
 
+async def proxy_stream(request: Request, upstream_path: str, token: str):
+    if not AI:
+        raise HTTPException(503, "AI platform is not configured for this cloud deployment.")
+    headers = {"Accept": "text/event-stream", "Authorization": f"Bearer {token}"}
+    if request.headers.get("content-type"):
+        headers["Content-Type"] = request.headers["content-type"]
+    client = httpx.AsyncClient(timeout=httpx.Timeout(120, read=None))
+    try:
+        upstream_request = client.build_request(
+            request.method, f"{AI}{upstream_path}", headers=headers,
+            params=dict(request.query_params), content=await request.body(),
+        )
+        upstream = await client.send(upstream_request, stream=True)
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+        await client.aclose()
+        raise HTTPException(503, "AI service unavailable") from exc
+
+    async def stream_body():
+        try:
+            async for chunk in upstream.aiter_raw():
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    return StreamingResponse(
+        stream_body(),
+        status_code=upstream.status_code,
+        media_type=upstream.headers.get("content-type", "text/event-stream").split(";", 1)[0],
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
 async def proxy(request: Request, upstream_path: str, token: str):
     if not AI:
         raise HTTPException(
@@ -74,7 +107,7 @@ async def inference(request: Request, token: str = Depends(raw_token)):
 
 @router.api_route("/ai/inference/stream", methods=["POST"])
 async def inference_stream(request: Request, token: str = Depends(raw_token)):
-    return await proxy(request, "/api/v1/inference/stream", token)
+    return await proxy_stream(request, "/api/v1/inference/stream", token)
 
 
 @router.api_route("/ai/inference/models", methods=["GET"])
