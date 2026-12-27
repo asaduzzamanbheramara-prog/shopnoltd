@@ -5,6 +5,7 @@ token counts, wallet balances and user IDs are never trusted.
 """
 from __future__ import annotations
 
+import hashlib
 import uuid
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -101,16 +102,20 @@ async def execute_metered_inference(
         reserve_amount = _usd_charge(pricing.max_input_tokens, max_tokens, pricing)
         if reserve_amount <= 0:
             raise HTTPException(503, "Unable to calculate a safe AI usage reservation")
+        wallet_key = "ai-usage:" + hashlib.sha256(f"{user_id}:{idempotency_key}".encode()).hexdigest()
         reservation = await _payment_call("reserve", {
             "tenant_id": str(user.get("tenant_id") or "default"),
             "user_id": user_id,
             "currency": "USD",
             "amount": str(reserve_amount),
-            "idempotency_key": f"ai-usage:{user_id}:{idempotency_key}",
+            "idempotency_key": wallet_key,
             "reference": f"ai-usage:{idempotency_key}",
             "metadata": {"model_id": str(model.id), "model_name": model.model_name},
         })
 
+    existing_event = await db.scalar(select(AIUsageEvent).where(AIUsageEvent.user_id == user_id, AIUsageEvent.request_id == str(idempotency_key)))
+    if existing_event:
+        raise HTTPException(409, "This AI request idempotency key has already been used")
     request_id = str(idempotency_key)
     try:
         result, resolved_model = await run_inference(
@@ -133,7 +138,7 @@ async def execute_metered_inference(
                 "currency": "USD",
                 "reservation_id": reservation["reservation_id"],
                 "amount": str(charge),
-                "idempotency_key": f"ai-usage:{user_id}:{idempotency_key}",
+                "idempotency_key": wallet_key,
                 "reference": f"ai-usage:{idempotency_key}",
                 "metadata": {
                     "model_id": str(resolved_model.id),
@@ -175,7 +180,7 @@ async def execute_metered_inference(
                     "user_id": user_id,
                     "currency": "USD",
                     "reservation_id": reservation["reservation_id"],
-                    "idempotency_key": f"ai-usage:{user_id}:{idempotency_key}",
+                    "idempotency_key": wallet_key,
                 })
             except Exception:
                 # The reservation remains frozen for reconciliation rather than
