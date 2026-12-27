@@ -6,14 +6,14 @@ from app.url_policy import (
 )
 
 
-class FakePage:
-    def __init__(self):
-        self.main_frame = object()
-
-
 class FakeFrame:
     def __init__(self, page):
         self.page = page
+
+
+class FakePage:
+    def __init__(self):
+        self.main_frame = FakeFrame(self)
 
 
 class FakeRequest:
