@@ -45,6 +45,20 @@ class MCPBridgeTests(unittest.TestCase):
         with mock.patch.object(mcp_bridge, "ALLOWED_CLIENT_IDS", frozenset()):
             self.assertIsNone(asyncio.run(verifier.verify_token("not-a-token")))
 
+    def test_wrong_audience_or_issuer_is_rejected(self):
+        import asyncio
+        verifier = mcp_bridge.KeycloakMCPTokenVerifier()
+        jwks = {"keys": [{"kid": "test-kid", "alg": "RS256"}]}
+        for reason in ("audience mismatch", "issuer mismatch"):
+            with (
+                mock.patch.object(mcp_bridge, "AUDIENCE", "shopno-agent-mcp"),
+                mock.patch.object(mcp_bridge, "ALLOWED_CLIENT_IDS", frozenset({"shopnoltd-mcp-test-client"})),
+                mock.patch.object(mcp_bridge.agent, "_jwks", new=mock.AsyncMock(return_value=jwks)),
+                mock.patch.object(mcp_bridge.jwt, "get_unverified_header", return_value={"kid": "test-kid"}),
+                mock.patch.object(mcp_bridge.jwt, "decode", side_effect=mcp_bridge.JWTError(reason)),
+            ):
+                self.assertIsNone(asyncio.run(verifier.verify_token("invalid-issuer-or-audience-token")))
+
     def test_verifier_requires_dedicated_audience_and_read_scope(self):
         import asyncio
         verifier = mcp_bridge.KeycloakMCPTokenVerifier()
