@@ -1360,6 +1360,8 @@ def readyz():
             "browser": browser,
             "task_history": "postgresql_7d" if task_store else "process_memory_only",
             "task_persistence_available": bool(task_store),
+            "task_persistence_configured": bool(DATABASE_URL),
+            "task_persistence_error": getattr(app.state, "task_store_error", None),
         },
     )
 
