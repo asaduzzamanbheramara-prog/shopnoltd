@@ -4,7 +4,7 @@ from __future__ import annotations
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 
 RENDER_SERVICE_ID = "srv-dcj2kcjtqb8s73b3iui0"
-KEYCLOAK_BASE = "https://auth.shopnoltd.dpdns.org"
+KEYCLOAK_BASE = "https://shopnoltd-keycloak-cloud.onrender.com"
 REALM = "shopnoltd"
 CLIENT_ID = "shopnoltd-web"
 AUDIENCE_MAPPER = "shopno-agent-mcp-audience"
