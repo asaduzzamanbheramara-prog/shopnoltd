@@ -57,7 +57,7 @@ class TaskStore:
 
     async def initialize(self) -> None:
         await self.pool.execute("""
-            CREATE TABLE IF NOT EXISTS public.shopno_agent_task_sessions (
+            CREATE TABLE IF NOT EXISTS shopno_agent.task_sessions (
                 task_id TEXT PRIMARY KEY,
                 user_key TEXT NOT NULL,
                 status TEXT NOT NULL CHECK (status IN ('running', 'done', 'interrupted')),
@@ -65,33 +65,33 @@ class TaskStore:
                 finished_at DOUBLE PRECISION
             );
             CREATE INDEX IF NOT EXISTS shopno_agent_task_sessions_user_started_idx
-                ON public.shopno_agent_task_sessions (user_key, started_at DESC);
-            CREATE TABLE IF NOT EXISTS public.shopno_agent_task_events (
+                ON shopno_agent.task_sessions (user_key, started_at DESC);
+            CREATE TABLE IF NOT EXISTS shopno_agent.task_events (
                 seq BIGSERIAL PRIMARY KEY,
-                task_id TEXT NOT NULL REFERENCES public.shopno_agent_task_sessions(task_id) ON DELETE CASCADE,
+                task_id TEXT NOT NULL REFERENCES shopno_agent.task_sessions(task_id) ON DELETE CASCADE,
                 user_key TEXT NOT NULL,
                 event JSONB NOT NULL,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             );
             CREATE INDEX IF NOT EXISTS shopno_agent_task_events_user_task_seq_idx
-                ON public.shopno_agent_task_events (user_key, task_id, seq);
-            CREATE TABLE IF NOT EXISTS public.shopno_agent_histories (
+                ON shopno_agent.task_events (user_key, task_id, seq);
+            CREATE TABLE IF NOT EXISTS shopno_agent.histories (
                 user_key TEXT PRIMARY KEY,
                 history JSONB NOT NULL DEFAULT '[]'::jsonb,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
             );
-            CREATE TABLE IF NOT EXISTS public.shopno_agent_browser_configs (
+            CREATE TABLE IF NOT EXISTS shopno_agent.browser_configs (
                 user_key TEXT PRIMARY KEY,
                 config JSONB NOT NULL,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
             );
         """)
         await self.pool.execute(
-            "DELETE FROM public.shopno_agent_task_sessions WHERE started_at < now() - ($1::text || ' days')::interval",
+            "DELETE FROM shopno_agent.task_sessions WHERE started_at < now() - ($1::text || ' days')::interval",
             str(RETENTION_DAYS),
         )
         await self.pool.execute(
-            "DELETE FROM public.shopno_agent_histories WHERE updated_at < now() - ($1::text || ' days')::interval",
+            "DELETE FROM shopno_agent.histories WHERE updated_at < now() - ($1::text || ' days')::interval",
             str(RETENTION_DAYS),
         )
 
@@ -100,22 +100,22 @@ class TaskStore:
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute(
-                    """INSERT INTO public.shopno_agent_task_sessions(task_id,user_key,status)
+                    """INSERT INTO shopno_agent.task_sessions(task_id,user_key,status)
                        VALUES($1,$2,'running') ON CONFLICT(task_id) DO UPDATE
                        SET user_key=EXCLUDED.user_key,status='running',started_at=now(),finished_at=NULL""",
                     task_id, key,
                 )
                 await conn.execute(
-                    """DELETE FROM public.shopno_agent_task_sessions
+                    """DELETE FROM shopno_agent.task_sessions
                        WHERE user_key=$1 AND task_id IN (
-                         SELECT task_id FROM public.shopno_agent_task_sessions
+                         SELECT task_id FROM shopno_agent.task_sessions
                          WHERE user_key=$1 ORDER BY started_at DESC
                          OFFSET $2
                        )""",
                     key, MAX_TASKS_PER_USER,
                 )
                 await conn.execute(
-                    "DELETE FROM public.shopno_agent_task_sessions WHERE started_at < now() - ($1::text || ' days')::interval",
+                    "DELETE FROM shopno_agent.task_sessions WHERE started_at < now() - ($1::text || ' days')::interval",
                     str(RETENTION_DAYS),
                 )
 
@@ -125,19 +125,19 @@ class TaskStore:
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute(
-                    "INSERT INTO public.shopno_agent_task_events(task_id,user_key,event) VALUES($1,$2,$3::jsonb)",
+                    "INSERT INTO shopno_agent.task_events(task_id,user_key,event) VALUES($1,$2,$3::jsonb)",
                     task_id, key, payload,
                 )
                 await conn.execute(
-                    """DELETE FROM public.shopno_agent_task_events
+                    """DELETE FROM shopno_agent.task_events
                        WHERE user_key=$1 AND task_id=$2 AND seq NOT IN (
-                         SELECT seq FROM public.shopno_agent_task_events
+                         SELECT seq FROM shopno_agent.task_events
                          WHERE user_key=$1 AND task_id=$2 ORDER BY seq DESC LIMIT $3
                        )""",
                     key, task_id, MAX_EVENTS,
                 )
                 await conn.execute(
-                    """UPDATE public.shopno_agent_task_sessions
+                    """UPDATE shopno_agent.task_sessions
                        SET status=$3, finished_at=$4
                        WHERE user_key=$1 AND task_id=$2""",
                     key, task_id, status, finished_at,
@@ -145,7 +145,7 @@ class TaskStore:
 
     async def latest_task(self, user: str):
         return await self.pool.fetchrow(
-            """SELECT task_id,status,finished_at FROM public.shopno_agent_task_sessions
+            """SELECT task_id,status,finished_at FROM shopno_agent.task_sessions
                WHERE user_key=$1 AND started_at >= now() - interval '7 days'
                ORDER BY started_at DESC LIMIT 1""",
             _user_key(user),
@@ -153,7 +153,7 @@ class TaskStore:
 
     async def task_events(self, user: str, task_id: str) -> list[dict]:
         rows = await self.pool.fetch(
-            """SELECT event FROM public.shopno_agent_task_events
+            """SELECT event FROM shopno_agent.task_events
                WHERE user_key=$1 AND task_id=$2 ORDER BY seq ASC""",
             _user_key(user), task_id,
         )
@@ -171,7 +171,7 @@ class TaskStore:
 
     async def save_history(self, user: str, history: list) -> None:
         await self.pool.execute(
-            """INSERT INTO public.shopno_agent_histories(user_key,history,updated_at)
+            """INSERT INTO shopno_agent.histories(user_key,history,updated_at)
                VALUES($1,$2::jsonb,now())
                ON CONFLICT(user_key) DO UPDATE SET history=EXCLUDED.history,updated_at=now()""",
             _user_key(user), json.dumps(_redact_history(history), ensure_ascii=False),
@@ -179,7 +179,7 @@ class TaskStore:
 
     async def load_history(self, user: str) -> list:
         row = await self.pool.fetchrow(
-            """SELECT history FROM public.shopno_agent_histories
+            """SELECT history FROM shopno_agent.histories
                WHERE user_key=$1 AND updated_at >= now() - interval '7 days'""",
             _user_key(user),
         )
@@ -195,7 +195,7 @@ class TaskStore:
 
     async def save_browser_config(self, user: str, config: dict) -> None:
         await self.pool.execute(
-            """INSERT INTO public.shopno_agent_browser_configs(user_key,config,updated_at)
+            """INSERT INTO shopno_agent.browser_configs(user_key,config,updated_at)
                VALUES($1,$2::jsonb,now())
                ON CONFLICT(user_key) DO UPDATE SET config=EXCLUDED.config,updated_at=now()""",
             _user_key(user), json.dumps(config, ensure_ascii=False),
@@ -203,7 +203,7 @@ class TaskStore:
 
     async def load_browser_config(self, user: str) -> dict | None:
         row = await self.pool.fetchrow(
-            "SELECT config FROM public.shopno_agent_browser_configs WHERE user_key=$1",
+            "SELECT config FROM shopno_agent.browser_configs WHERE user_key=$1",
             _user_key(user),
         )
         if not row:
