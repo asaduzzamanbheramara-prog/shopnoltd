@@ -102,7 +102,7 @@ def session_status(subject: str) -> dict[str, Any]:
 mcp = FastMCP(
     "Shopno Agent",
     instructions=(
-        "Read-only access to the authenticated caller's own Shopno Agent session. "
+        "Access to the authenticated caller's own Shopno Agent session, with write actions gated by a dedicated OAuth scope. "
         "Never request credentials, tokens, cookies, or secrets."
     ),
     token_verifier=KeycloakMCPTokenVerifier(),
@@ -139,6 +139,55 @@ def shopno_agent_session_status() -> dict[str, Any]:
 def shopno_agent_service_health() -> dict[str, str]:
     """Check Shopno Agent service health; returns no private user data."""
     return {"service": "Shopno Agent", "status": "ok"}
+
+
+WRITE_SCOPE = "shopno-agent:write"
+WRITE_ENABLED = os.environ.get("MCP_ENABLE_WRITE", "false").lower() == "true"
+READ_ACTIONS = {"snapshot", "get_text", "scroll", "wait_for"}
+WRITE_ACTIONS = {"open", "click", "type", "select", "check", "uncheck"}
+
+
+class _NoUI:
+    """browser_action expects a UI socket; MCP calls have none."""
+
+    async def send_json(self, data: Any) -> None:
+        return None
+
+
+async def _run(args: dict[str, str], write: bool) -> str:
+    access = get_access_token()
+    if access is None or not access.subject:
+        raise ValueError("authentication required")
+    if write and (not WRITE_ENABLED or WRITE_SCOPE not in access.scopes):
+        raise ValueError("write access is not enabled")
+    user = access.subject
+    if user in agent.running:
+        raise ValueError("another agent task is already running")
+    clean = agent.clean_browser_args(args)
+    agent.running.add(user)
+    try:
+        return await agent.browser_action(user, _NoUI(), clean)
+    finally:
+        agent.running.discard(user)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True))
+async def browser_read(action: str = "snapshot", selector: str = "") -> str:
+    """Read the current page. action: snapshot, get_text, scroll or wait_for."""
+    if action not in READ_ACTIONS:
+        raise ValueError("not a read action")
+    return await _run({"action": action, "selector": selector}, write=False)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True))
+async def browser_write(action: str, selector: str = "", text: str = "", value: str = "", url: str = "") -> str:
+    """Change the page. action: open, click, type, select, check or uncheck."""
+    if action not in WRITE_ACTIONS:
+        raise ValueError("not a write action")
+    return await _run(
+        {"action": action, "selector": selector, "text": text, "value": value, "url": url},
+        write=True,
+    )
 
 
 mcp_app = mcp.streamable_http_app()
