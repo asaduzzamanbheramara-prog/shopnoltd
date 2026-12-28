@@ -4,6 +4,11 @@ kind: Kustomization
 resources:
   - https://github.com/kubernetes-sigs/metrics-server//manifests/overlays/release?ref=v0.9.0
 
+images:
+  - name: registry.k8s.io/metrics-server/metrics-server
+    newName: rancher/mirrored-metrics-server
+    newTag: v0.9.1
+
 patches:
   - target:
       kind: Deployment
@@ -19,12 +24,15 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 1
+      - op: replace
+        path: /spec/template/spec/priorityClassName
+        value: system-node-critical
       - op: add
         path: /spec/template/spec/containers/0/resources
         value:
           requests:
-            cpu: 30m
-            memory: 40Mi
+            cpu: 100m
+            memory: 70Mi
           limits:
             cpu: 100m
             memory: 100Mi
