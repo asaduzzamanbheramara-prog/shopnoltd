@@ -204,12 +204,92 @@ def reconcile(token):
     print("[OK] shopno-agent:read and shopno-agent:write are optional, not default scopes")
     print("[OK] shopno-agent-mcp audience is scoped to the optional Agent scopes only")
 
+PERMANENT_ADMIN_USERNAME = "shopnoltd-keycloak-sync"
+TEMPORARY_ADMIN_USERNAME = "shopnoltd-admin"
+ADMIN_CLIENT_ID = "realm-management"
+ADMIN_CLIENT_ROLES = ("manage-clients", "view-clients", "manage-users", "view-users", "view-realm")
+
+def find_user(token, root, username):
+    query = urllib.parse.urlencode({"username": username, "exact": "true"})
+    status, users = api(token, "GET", f"{root}/users?{query}")
+    if status != 200 or not isinstance(users, list):
+        raise RuntimeError(f"Could not look up Keycloak admin user {username}")
+    return next((user for user in users if user.get("username") == username), None)
+
+def ensure_permanent_sync_admin(token, password):
+    root = "/admin/realms/master"
+    user = find_user(token, root, PERMANENT_ADMIN_USERNAME)
+    if not user:
+        status, _ = api(token, "POST", f"{root}/users", {
+            "username": PERMANENT_ADMIN_USERNAME,
+            "enabled": True,
+            "emailVerified": True,
+            "firstName": "Shopnoltd",
+            "lastName": "Keycloak Sync",
+        })
+        if status != 201:
+            raise RuntimeError("Could not create the permanent Keycloak sync admin")
+        user = find_user(token, root, PERMANENT_ADMIN_USERNAME)
+    if not user or not user.get("id"):
+        raise RuntimeError("Permanent Keycloak sync admin was not persisted")
+    user_id = user["id"]
+    user["enabled"] = True
+    status, _ = api(token, "PUT", f"{root}/users/{user_id}", user)
+    if status not in (200, 204):
+        raise RuntimeError("Could not enable the permanent Keycloak sync admin")
+    status, _ = api(token, "PUT", f"{root}/users/{user_id}/reset-password", {
+        "type": "password",
+        "value": password,
+        "temporary": False,
+    })
+    if status not in (200, 204):
+        raise RuntimeError("Could not set the permanent Keycloak sync admin password")
+
+    query = urllib.parse.urlencode({"clientId": ADMIN_CLIENT_ID})
+    status, clients = api(token, "GET", f"{root}/clients?{query}")
+    if status != 200 or not isinstance(clients, list) or not clients or not clients[0].get("id"):
+        raise RuntimeError("Keycloak realm-management client was not found")
+    client_uuid = clients[0]["id"]
+    status, existing = api(token, "GET", f"{root}/users/{user_id}/role-mappings/clients/{client_uuid}")
+    if status != 200 or not isinstance(existing, list):
+        raise RuntimeError("Could not inspect permanent sync-admin roles")
+    existing_names = {role.get("name") for role in existing}
+    missing = []
+    for role_name in ADMIN_CLIENT_ROLES:
+        status, role = api(token, "GET", f"{root}/clients/{client_uuid}/roles/{urllib.parse.quote(role_name, safe='')}")
+        if status != 200 or not isinstance(role, dict) or not role.get("id"):
+            raise RuntimeError(f"Required Keycloak role {role_name} was not found")
+        if role_name not in existing_names:
+            missing.append(role)
+    if missing:
+        status, _ = api(token, "POST", f"{root}/users/{user_id}/role-mappings/clients/{client_uuid}", missing)
+        if status not in (200, 204):
+            raise RuntimeError("Could not grant least-privilege Keycloak sync roles")
+    print("[OK] Permanent Shopnoltd Keycloak sync admin is provisioned with client/user management roles")
+
+def remove_temporary_admin(token, active_username):
+    if active_username != PERMANENT_ADMIN_USERNAME:
+        print("[INFO] Temporary recovery admin retained until Render admin username is switched to the permanent sync identity")
+        return
+    root = "/admin/realms/master"
+    temporary = find_user(token, root, TEMPORARY_ADMIN_USERNAME)
+    if temporary and temporary.get("id"):
+        status, _ = api(token, "DELETE", f"{root}/users/{temporary['id']}")
+        if status not in (200, 204):
+            raise RuntimeError("Could not remove the temporary Keycloak recovery admin")
+        print("[OK] Temporary Keycloak recovery admin removed")
+    else:
+        print("[OK] No temporary Keycloak recovery admin remains")
+
 def main():
     env = render_environment()
     features = env.get("KC_FEATURES", "")
     if "parameterized-scopes" in features or "dynamic-scopes" in features:
         raise RuntimeError("Render Keycloak enables parameterized scopes; refusing an incompatible named-scope update")
-    reconcile(admin_token(env))
+    token = admin_token(env)
+    ensure_permanent_sync_admin(token, env["KC_BOOTSTRAP_ADMIN_PASSWORD"])
+    reconcile(token)
+    remove_temporary_admin(token, env["KC_BOOTSTRAP_ADMIN_USERNAME"])
 
 if __name__ == "__main__":
     try:
