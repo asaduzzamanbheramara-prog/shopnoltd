@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { invalidateAdPolicyCache } from '../lib/useExternalAdPolicy'
 import { tryRefresh } from '../lib/tokenRefresh'
 
-const API = 'https://shopnoltd.onrender.com/api/v1/ads'
+const API = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'https://shopnoltd-unified-api-akda.onrender.com').replace(/\/+$/, '') + '/api/v1/ads'
 const NETWORKS = [
   ['adsense', 'Google AdSense'],
   ['adsterra', 'Adsterra'],
