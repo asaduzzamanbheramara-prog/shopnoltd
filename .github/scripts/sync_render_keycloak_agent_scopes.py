@@ -206,7 +206,7 @@ def reconcile(token):
 
 PERMANENT_ADMIN_USERNAME = "shopnoltd-keycloak-sync"
 TEMPORARY_ADMIN_USERNAME = "shopnoltd-admin"
-ADMIN_CLIENT_ID = "realm-management"
+ADMIN_CLIENT_ID = "shopnoltd-realm"
 ADMIN_CLIENT_ROLES = ("manage-clients", "view-clients", "manage-users", "view-users", "view-realm")
 
 def find_user(token, root, username):
