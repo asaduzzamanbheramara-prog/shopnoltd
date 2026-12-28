@@ -1,0 +1,45 @@
+name: Sync Render Keycloak Shopno Agent scopes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sync-render-keycloak-agent-scopes.yml"
+      - ".github/scripts/sync_render_keycloak_agent_scopes.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-keycloak-agent-oauth-scopes
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Reconcile public Render Keycloak OAuth scopes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Verify required secret is configured
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${RENDER_API_TOKEN:-}" ]]; then
+            echo "::error::GitHub Actions secret RENDER_API_TOKEN is missing; no Render or Keycloak changes were attempted."
+            exit 1
+          fi
+
+      - name: Apply consent-gated optional Agent scopes to public Render Keycloak
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/sync_render_keycloak_agent_scopes.py
