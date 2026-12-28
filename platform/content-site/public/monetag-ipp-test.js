@@ -7,7 +7,6 @@
   const CONSENT_KEY = 'shopnoltd-content-ad-consent-v1';
   const path = location.pathname.replace(/\/+$/, '') || '/';
 
-  // This publisher integration is deliberately isolated to editorial articles.
   // This publisher integration is a manual article-only test. Require the explicit query gate.
   const testMode = new URLSearchParams(location.search).get('monetag-test') === '1';
   if (!testMode || location.hostname !== HOST || !/^\/blog\/[^/]+$/.test(path)) return;
