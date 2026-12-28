@@ -583,10 +583,12 @@ class AffmineInspectionRoutingTests(unittest.TestCase):
 
 class CloudReadinessTests(unittest.IsolatedAsyncioTestCase):
     async def test_readiness_requires_explicit_https_cloud_dependencies(self):
-        with mock.patch.object(main, "LITELLM_URL", "https://llm.example.com/v1"), \\
-             mock.patch.object(main, "LITELLM_KEY", "test-key"), \\
-             mock.patch.object(main, "AI_MODEL_CATALOG_URL", "https://catalog.example.com/models"), \\
-             mock.patch.object(main, "BROWSER_WS_ENDPOINT", "wss://browser.example.com/cdp"):
+        with (
+            mock.patch.object(main, "LITELLM_URL", "https://llm.example.com/v1"),
+            mock.patch.object(main, "LITELLM_KEY", "test-key"),
+            mock.patch.object(main, "AI_MODEL_CATALOG_URL", "https://catalog.example.com/models"),
+            mock.patch.object(main, "BROWSER_WS_ENDPOINT", "wss://browser.example.com/cdp"),
+        ):
             response = await main.readyz()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.body and __import__("json").loads(response.body)["status"], "ready")
@@ -596,9 +598,11 @@ class CloudReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["extension_grant_store"]["status"], "local_memory")
 
     async def test_readiness_rejects_kubernetes_internal_defaults(self):
-        with mock.patch.object(main, "LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1"), \\
-             mock.patch.object(main, "LITELLM_KEY", "test-key"), \\
-             mock.patch.object(main, "AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/models"):
+        with (
+            mock.patch.object(main, "LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1"),
+            mock.patch.object(main, "LITELLM_KEY", "test-key"),
+            mock.patch.object(main, "AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/models"),
+        ):
             response = await main.readyz()
         self.assertEqual(response.status_code, 503)
         payload = __import__("json").loads(response.body)
@@ -607,9 +611,11 @@ class CloudReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(payload["checks"]["model_catalog_url"])
 
     async def test_readiness_requires_model_gateway_key(self):
-        with mock.patch.object(main, "LITELLM_URL", "https://llm.example.com/v1"), \\
-             mock.patch.object(main, "LITELLM_KEY", ""), \\
-             mock.patch.object(main, "AI_MODEL_CATALOG_URL", "https://catalog.example.com/models"):
+        with (
+            mock.patch.object(main, "LITELLM_URL", "https://llm.example.com/v1"),
+            mock.patch.object(main, "LITELLM_KEY", ""),
+            mock.patch.object(main, "AI_MODEL_CATALOG_URL", "https://catalog.example.com/models"),
+        ):
             response = await main.readyz()
         self.assertEqual(response.status_code, 503)
         payload = __import__("json").loads(response.body)
