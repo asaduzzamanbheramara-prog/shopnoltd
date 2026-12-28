@@ -1372,11 +1372,11 @@ app.mount("/mcp", mcp_app)
 def mcp_protected_resource_metadata():
     # The MCP app is mounted below /mcp, so publish RFC 9728 metadata at the
     # origin-root discovery path expected by OAuth clients.
-    from mcp_bridge import ISSUER, RESOURCE_URL, REQUIRED_SCOPE
+    from mcp_bridge import ISSUER, RESOURCE_URL, REQUIRED_SCOPE, WRITE_ENABLED, WRITE_SCOPE
     return {
         "resource": RESOURCE_URL,
         "authorization_servers": [ISSUER],
-        "scopes_supported": [REQUIRED_SCOPE],
+        "scopes_supported": [REQUIRED_SCOPE] + ([WRITE_SCOPE] if WRITE_ENABLED else []),
         "bearer_methods_supported": ["header"],
     }
 
