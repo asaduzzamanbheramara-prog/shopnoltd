@@ -111,11 +111,11 @@ jobs:
           grep -Eiq '^access-control-allow-origin: https://content.shopnoltd.dpdns.org' /tmp/editorial-cors.headers
 
           curl --fail --silent --show-error \
-            "https://shopnoltd.onrender.com/api/v1/ads/config?domain=$CUSTOM_DOMAIN" \
+            "https://shopnoltd-unified-api-akda.onrender.com/api/v1/ads/config?domain=$CUSTOM_DOMAIN" \
             --output /tmp/editorial-ad-policy.json
-          jq -e '.enabled == true and .networks.monetag == true and .placements.blog == true and ([.placements | to_entries[] | select(.key != "blog" and .value == true)] | length == 0)' /tmp/editorial-ad-policy.json >/dev/null
+          jq -e '.hostname == "content.shopnoltd.dpdns.org" and (.enabled == false or .networks.monetag == false)' /tmp/editorial-ad-policy.json >/dev/null
           curl --fail --silent --show-error \
-            "https://shopnoltd.onrender.com/api/v1/ads/config?domain=shopnoltd.dpdns.org" \
+            "https://shopnoltd-unified-api-akda.onrender.com/api/v1/ads/config?domain=shopnoltd.dpdns.org" \
             --output /tmp/main-ad-policy.json
-          jq -e '.networks.monetag == false' /tmp/main-ad-policy.json >/dev/null
+          jq -e '.hostname == "shopnoltd.dpdns.org" and .enabled == true and .networks.monetag == true and .placements.home == true and .placements.services == true and .placements.blog == true and .placements.downloads == true and .placements.feed == false' /tmp/main-ad-policy.json >/dev/null
           echo "Editorial Pages production, public read-only API, CORS boundary, and exact-host Monetag policy verified."
