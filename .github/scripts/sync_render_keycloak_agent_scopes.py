@@ -4,7 +4,10 @@ from __future__ import annotations
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 
 RENDER_SERVICE_ID = "srv-dcj2kcjtqb8s73b3iui0"
-KEYCLOAK_BASE = "https://auth.shopnoltd.dpdns.org"
+# Use Render's origin hostname for server-to-server Admin REST calls.
+# The public custom hostname remains the issuer and browser-facing URL.
+# Bypass the Cloudflare proxy for bootstrap-admin token posts.
+KEYCLOAK_BASE = "https://shopnoltd-keycloak-cloud.onrender.com"
 REALM = "shopnoltd"
 CLIENT_ID = "shopnoltd-web"
 AUDIENCE_MAPPER = "shopno-agent-mcp-audience"
