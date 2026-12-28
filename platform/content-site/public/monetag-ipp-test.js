@@ -3,7 +3,7 @@
 
   const HOST = 'content.shopnoltd.dpdns.org';
   const ZONE_ID = '12129960';
-  const POLICY_URL = 'https://shopnoltd.onrender.com/api/v1/ads/config?domain=' + encodeURIComponent(HOST);
+  const POLICY_URL = 'https://shopnoltd-unified-api-akda.onrender.com/api/v1/ads/config?domain=' + encodeURIComponent(HOST);
   const CONSENT_KEY = 'shopnoltd-content-ad-consent-v1';
   const path = location.pathname.replace(/\/+$/, '') || '/';
 
