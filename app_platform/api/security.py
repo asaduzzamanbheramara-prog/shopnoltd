@@ -31,10 +31,32 @@ def verify_admin_token(token: str) -> dict[str, Any]:
             token,
             signing_key.key,
             algorithms=["RS256"],
-            audience=AUDIENCE,
+            audience=None,
             issuer=ISSUER,
-            options={"require": ["exp", "iat", "sub", "iss", "aud"]},
+            options={
+                "verify_aud": False,
+                "require": ["exp", "iat", "sub", "iss", "aud"],
+            },
         )
+        raw_audiences = claims.get("aud", [])
+        if isinstance(raw_audiences, str):
+            audiences = {raw_audiences}
+        elif isinstance(raw_audiences, list) and all(
+            isinstance(item, str) for item in raw_audiences
+        ):
+            audiences = set(raw_audiences)
+        else:
+            raise jwt.InvalidAudienceError("Malformed token audience")
+
+        # The portal's signed-in web client receives the standard Keycloak
+        # "account" audience. Accept it only for the known first-party client;
+        # all other callers must carry the configured API audience.
+        first_party_web_token = (
+            "account" in audiences
+            and claims.get("azp") in {"shopnoltd-web", "web-portal"}
+        )
+        if AUDIENCE not in audiences and not first_party_web_token:
+            raise jwt.InvalidAudienceError("Token audience is not authorized")
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="Authentication provider is not configured") from exc
     except jwt.PyJWTError as exc:

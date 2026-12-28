@@ -30,23 +30,58 @@ class AdminTokenSecurityTests(unittest.TestCase):
         client = MagicMock()
         client.get_signing_key_from_jwt.return_value.key = "public-key"
         jwks.return_value = client
-        claims = {"sub": "user-1", "roles": [], "realm_access": {"roles": ["customer"]}}
+        claims = {"sub": "user-1", "aud": ["api-service"], "roles": [], "realm_access": {"roles": ["customer"]}}
         with patch.object(security.jwt, "decode", return_value=claims):
             with self.assertRaises(HTTPException) as raised:
                 security.verify_admin_token("valid-user-token")
         self.assertEqual(raised.exception.status_code, 403)
 
     @patch.object(security, "_jwks_client")
+    def test_first_party_web_platform_admin_token_is_accepted(self, jwks):
+        client = MagicMock()
+        client.get_signing_key_from_jwt.return_value.key = "public-key"
+        jwks.return_value = client
+        claims = {
+            "sub": "admin-web",
+            "aud": ["account"],
+            "azp": "shopnoltd-web",
+            "roles": [],
+            "realm_access": {"roles": ["platform_admin"]},
+        }
+        with patch.object(security.jwt, "decode", return_value=claims) as decode:
+            result = security.verify_admin_token("valid-web-admin-token")
+        self.assertEqual(result["sub"], "admin-web")
+        self.assertEqual(decode.call_args.kwargs["issuer"], security.ISSUER)
+
+    @patch.object(security, "_jwks_client")
+    def test_account_audience_from_unknown_client_is_rejected(self, jwks):
+        client = MagicMock()
+        client.get_signing_key_from_jwt.return_value.key = "public-key"
+        jwks.return_value = client
+        claims = {
+            "sub": "other-client",
+            "aud": ["account"],
+            "azp": "untrusted-client",
+            "roles": [],
+            "realm_access": {"roles": ["platform_admin"]},
+        }
+        with patch.object(security.jwt, "decode", return_value=claims):
+            with self.assertRaises(HTTPException) as raised:
+                security.verify_admin_token("invalid-client-token")
+        self.assertEqual(raised.exception.status_code, 401)
+
+    @patch.object(security, "_jwks_client")
     def test_platform_admin_token_is_accepted(self, jwks):
         client = MagicMock()
         client.get_signing_key_from_jwt.return_value.key = "public-key"
         jwks.return_value = client
-        claims = {"sub": "admin-1", "roles": [], "realm_access": {"roles": ["platform_admin"]}}
+        claims = {"sub": "admin-1", "aud": ["api-service"], "azp": "service-client", "roles": [], "realm_access": {"roles": ["platform_admin"]}}
         with patch.object(security.jwt, "decode", return_value=claims) as decode:
             result = security.verify_admin_token("valid-admin-token")
         self.assertEqual(result["sub"], "admin-1")
         decode.assert_called_once()
-        self.assertEqual(decode.call_args.kwargs["audience"], security.AUDIENCE)
+        self.assertIsNone(decode.call_args.kwargs["audience"])
+        self.assertFalse(decode.call_args.kwargs["options"]["verify_aud"])
         self.assertEqual(decode.call_args.kwargs["issuer"], security.ISSUER)
 
 
