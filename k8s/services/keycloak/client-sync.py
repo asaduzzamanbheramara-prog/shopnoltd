@@ -261,6 +261,224 @@ def sync_mail_audience_mapper(token, client_uuid):
     sync_audience_mapper(token, client_uuid, canonical_name=MAIL_AUDIENCE_MAPPER_NAME, repair_name=MAIL_AUDIENCE_REPAIR_MAPPER_NAME, audience="mail-service")
 
 
+
+
+MCP_OPTIONAL_SCOPE_CONFIG = {
+    "shopno-agent:read": {
+        "description": "Optional read-only access to the signed-in user's approved Shopno Agent browser tab.",
+        "consent_text": "Shopno Agent read access: view the browser tab you explicitly attach and approve.",
+    },
+    "shopno-agent:write": {
+        "description": "Optional browser interaction access for the signed-in user's approved Shopno Agent tab.",
+        "consent_text": "Shopno Agent write access: navigate, click, type, and interact with the browser tab you explicitly approve.",
+    },
+}
+
+
+def sync_mcp_scope_audience_mapper(token, scope_uuid, scope_name):
+    """Put the dedicated MCP audience only on the optional scope being requested."""
+    code, mappers = request(
+        "GET",
+        f"/admin/realms/{REALM}/client-scopes/{scope_uuid}/protocol-mappers/models",
+        token=token,
+    )
+    if code != 200 or not isinstance(mappers, list):
+        raise RuntimeError(f"Unable to query protocol mappers for {scope_name} (HTTP {code})")
+    mapper = next(
+        (
+            item for item in mappers
+            if item.get("name") == MCP_AUDIENCE_MAPPER_NAME
+            and item.get("protocol") == "openid-connect"
+            and item.get("protocolMapper") == "oidc-audience-mapper"
+        ),
+        None,
+    )
+    payload = {
+        "name": MCP_AUDIENCE_MAPPER_NAME,
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {
+            "included.custom.audience": "shopno-agent-mcp",
+            "included.client.audience": "",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "access.tokenResponse.claim": "false",
+        },
+    }
+    if mapper:
+        payload["id"] = mapper["id"]
+        code, _ = request(
+            "PUT",
+            f"/admin/realms/{REALM}/client-scopes/{scope_uuid}/protocol-mappers/models/{mapper['id']}",
+            token=token,
+            body=payload,
+        )
+        if code != 204:
+            raise RuntimeError(f"Unable to update MCP audience mapper for {scope_name} (HTTP {code})")
+    else:
+        code, _ = request(
+            "POST",
+            f"/admin/realms/{REALM}/client-scopes/{scope_uuid}/protocol-mappers/models",
+            token=token,
+            body=payload,
+        )
+        if code != 201:
+            raise RuntimeError(f"Unable to create MCP audience mapper for {scope_name} (HTTP {code})")
+
+
+def sync_optional_mcp_scopes(token, client_uuid, client_id):
+    """Create consent-visible optional Agent scopes and scope their JWT audience."""
+    # Remove the legacy client-level mapper: it would put the MCP audience on
+    # every token for this client, including ordinary website sign-ins.
+    code, client_mappers = request(
+        "GET",
+        f"/admin/realms/{REALM}/clients/{client_uuid}/protocol-mappers/models",
+        token=token,
+    )
+    if code != 200 or not isinstance(client_mappers, list):
+        raise RuntimeError(f"Unable to inspect legacy MCP client mappers (HTTP {code})")
+    for mapper in client_mappers:
+        if (
+            mapper.get("name") in {MCP_AUDIENCE_MAPPER_NAME, MCP_AUDIENCE_REPAIR_MAPPER_NAME}
+            and mapper.get("protocol") == "openid-connect"
+            and mapper.get("protocolMapper") == "oidc-audience-mapper"
+            and mapper.get("id")
+        ):
+            code, _ = request(
+                "DELETE",
+                f"/admin/realms/{REALM}/clients/{client_uuid}/protocol-mappers/models/{mapper['id']}",
+                token=token,
+            )
+            if code != 204:
+                raise RuntimeError(f"Unable to remove legacy client-level MCP audience mapper (HTTP {code})")
+
+    # The Agent is authorized only through the Shopnoltd Web client. Never
+    # grant its optional scopes to the separate generic web-portal client.
+    if client_id != "shopnoltd-web":
+        print(f"[OK] removed any legacy client-level MCP audience from {client_id}; no Agent scopes attached")
+        return
+
+    code, client = request("GET", f"/admin/realms/{REALM}/clients/{client_uuid}", token=token)
+    if code != 200 or not isinstance(client, dict):
+        raise RuntimeError(f"Unable to inspect {client_id} before consent configuration (HTTP {code})")
+    if not client.get("consentRequired"):
+        client["consentRequired"] = True
+        code, _ = request("PUT", f"/admin/realms/{REALM}/clients/{client_uuid}", token=token, body=client)
+        if code != 204:
+            raise RuntimeError(f"Unable to require explicit OAuth consent for {client_id} (HTTP {code})")
+
+    code, client_scopes = request("GET", f"/admin/realms/{REALM}/client-scopes", token=token)
+    if code != 200 or not isinstance(client_scopes, list):
+        raise RuntimeError(f"Unable to list Keycloak client scopes (HTTP {code})")
+
+    for scope_name, settings in MCP_OPTIONAL_SCOPE_CONFIG.items():
+        scope = next((item for item in client_scopes if item.get("name") == scope_name), None)
+        attributes = dict((scope or {}).get("attributes") or {})
+        attributes.update({
+            "include.in.token.scope": "true",
+            "display.on.consent.screen": "true",
+            "consent.screen.text": settings["consent_text"],
+        })
+        scope_payload = {
+            "name": scope_name,
+            "description": settings["description"],
+            "protocol": "openid-connect",
+            "attributes": attributes,
+        }
+        if scope and scope.get("id"):
+            scope_uuid = scope["id"]
+            code, _ = request(
+                "PUT",
+                f"/admin/realms/{REALM}/client-scopes/{scope_uuid}",
+                token=token,
+                body={**scope, **scope_payload},
+            )
+            if code != 204:
+                raise RuntimeError(f"Unable to update optional scope {scope_name} (HTTP {code})")
+        else:
+            code, _ = request(
+                "POST",
+                f"/admin/realms/{REALM}/client-scopes",
+                token=token,
+                body=scope_payload,
+            )
+            if code != 201:
+                raise RuntimeError(f"Unable to create optional scope {scope_name} (HTTP {code})")
+            code, refreshed_scopes = request("GET", f"/admin/realms/{REALM}/client-scopes", token=token)
+            if code != 200 or not isinstance(refreshed_scopes, list):
+                raise RuntimeError(f"Unable to verify newly-created scope {scope_name} (HTTP {code})")
+            scope = next((item for item in refreshed_scopes if item.get("name") == scope_name), None)
+            if not scope or not scope.get("id"):
+                raise RuntimeError(f"New optional scope {scope_name} was not persisted")
+            scope_uuid = scope["id"]
+            client_scopes = refreshed_scopes
+
+        sync_mcp_scope_audience_mapper(token, scope_uuid, scope_name)
+
+        code, optional_scopes = request(
+            "GET",
+            f"/admin/realms/{REALM}/clients/{client_uuid}/optional-client-scopes",
+            token=token,
+        )
+        if code != 200 or not isinstance(optional_scopes, list):
+            raise RuntimeError(f"Unable to inspect optional scopes for {client_id} (HTTP {code})")
+        if not any(item.get("id") == scope_uuid for item in optional_scopes):
+            code, _ = request(
+                "PUT",
+                f"/admin/realms/{REALM}/clients/{client_uuid}/optional-client-scopes/{scope_uuid}",
+                token=token,
+            )
+            if code != 204:
+                raise RuntimeError(f"Unable to attach optional scope {scope_name} to {client_id} (HTTP {code})")
+
+    # Verify the client is consent-gated and both scopes are optional, not default.
+    verify_code, verified_client = request("GET", f"/admin/realms/{REALM}/clients/{client_uuid}", token=token)
+    if verify_code != 200 or not isinstance(verified_client, dict) or not verified_client.get("consentRequired"):
+        raise RuntimeError("Keycloak OAuth consent requirement did not persist")
+    code, optional_scopes = request(
+        "GET",
+        f"/admin/realms/{REALM}/clients/{client_uuid}/optional-client-scopes",
+        token=token,
+    )
+    if code != 200 or not isinstance(optional_scopes, list):
+        raise RuntimeError(f"Unable to verify optional Agent scopes (HTTP {code})")
+    names = {item.get("name") for item in optional_scopes}
+    missing = set(MCP_OPTIONAL_SCOPE_CONFIG) - names
+    if missing:
+        raise RuntimeError(f"Optional Agent scopes were not attached: {sorted(missing)}")
+    code, default_scopes = request(
+        "GET",
+        f"/admin/realms/{REALM}/clients/{client_uuid}/default-client-scopes",
+        token=token,
+    )
+    if code != 200 or not isinstance(default_scopes, list):
+        raise RuntimeError(f"Unable to verify default scopes (HTTP {code})")
+    if set(MCP_OPTIONAL_SCOPE_CONFIG) & {item.get("name") for item in default_scopes}:
+        raise RuntimeError("An Agent scope was incorrectly attached as a default scope")
+    code, remaining_mappers = request(
+        "GET",
+        f"/admin/realms/{REALM}/clients/{client_uuid}/protocol-mappers/models",
+        token=token,
+    )
+    if code != 200 or not isinstance(remaining_mappers, list):
+        raise RuntimeError(f"Unable to verify client-level MCP audience removal (HTTP {code})")
+    if any(item.get("name") in {MCP_AUDIENCE_MAPPER_NAME, MCP_AUDIENCE_REPAIR_MAPPER_NAME} for item in remaining_mappers):
+        raise RuntimeError("Legacy client-level MCP audience mapper is still present")
+    print("[OK] shopnoltd-web has consent-gated optional shopno-agent:read and shopno-agent:write scopes")
+    print("[OK] shopno-agent-mcp audience is emitted only by the requested optional Agent scopes")
+
+
+def sync_mcp_scopes_only():
+    """Run the Agent OAuth-scope reconciliation without changing SMTP or social login."""
+    wait_for_keycloak_ready()
+    token = get_admin_token()
+    query = urllib.parse.urlencode({"clientId": "shopnoltd-web"})
+    code, clients = request("GET", f"/admin/realms/{REALM}/clients?{query}", token=token)
+    if code != 200 or not isinstance(clients, list) or not clients or not clients[0].get("id"):
+        raise RuntimeError(f"Unable to find the shopnoltd-web Keycloak client (HTTP {code})")
+    sync_optional_mcp_scopes(token, clients[0]["id"], "shopnoltd-web")
+
+
 def sync_client(token, client_id):
     config = CLIENT_CONFIG[client_id]
     required_redirect_uris = config["redirect_uris"]
@@ -286,7 +504,7 @@ def sync_client(token, client_id):
         sync_ai_audience_mapper(token, client_uuid)
         sync_storage_audience_mapper(token, client_uuid)
         sync_mail_audience_mapper(token, client_uuid)
-        sync_audience_mapper(token, client_uuid, canonical_name=MCP_AUDIENCE_MAPPER_NAME, repair_name=MCP_AUDIENCE_REPAIR_MAPPER_NAME, audience="shopno-agent-mcp")
+        sync_optional_mcp_scopes(token, client_uuid, client_id)
         print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
     else:
         payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}}
@@ -301,7 +519,7 @@ def sync_client(token, client_id):
         sync_ai_audience_mapper(token, client_uuid)
         sync_storage_audience_mapper(token, client_uuid)
         sync_mail_audience_mapper(token, client_uuid)
-        sync_audience_mapper(token, client_uuid, canonical_name=MCP_AUDIENCE_MAPPER_NAME, repair_name=MCP_AUDIENCE_REPAIR_MAPPER_NAME, audience="shopno-agent-mcp")
+        sync_optional_mcp_scopes(token, client_uuid, client_id)
         print(f"[OK] created {client_id} client")
         print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
 
@@ -541,4 +759,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--mcp-scopes-only" in sys.argv:
+        try:
+            sync_mcp_scopes_only()
+        except Exception as exc:
+            print(f"[FAIL] MCP optional-scope reconciliation failed: {exc}", file=sys.stderr, flush=True)
+            sys.exit(1)
+    else:
+        main()
