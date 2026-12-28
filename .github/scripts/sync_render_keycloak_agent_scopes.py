@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile consent-gated optional Shopno Agent scopes on Render's public Keycloak."""
+"""Reconcile consent-gated Agent scopes and retire temporary Keycloak recovery admins."""
 from __future__ import annotations
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 
