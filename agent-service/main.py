@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from browser_config import build_catalog, normalize_config
 from jose import JWTError, jwt
 from extension_origin import is_allowed_extension_origin
-from extension_grants import issue_extension_grant, consume_extension_grant
+from extension_grants import issue_extension_grant, consume_extension_grant, extension_grant_store_health, close_extension_grant_store
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "")
@@ -1404,12 +1404,19 @@ def _cloud_endpoint_configured(value: str) -> bool:
 
 @app.get("/ready", include_in_schema=False)
 @app.get("/readyz")
-def readyz():
+async def readyz():
     """Non-secret deployment readiness diagnostics; does not claim a user browser is connected."""
+    try:
+        grant_store = await extension_grant_store_health()
+        grant_store_ready = grant_store.get("status") in {"connected", "local_memory"}
+    except Exception:
+        grant_store = {"status": "unavailable", "shared": bool(os.environ.get("AGENT_REDIS_URL", "").strip())}
+        grant_store_ready = False
     checks = {
         "model_gateway_url": _cloud_endpoint_configured(LITELLM_URL),
         "model_gateway_key": bool(LITELLM_KEY.strip()),
         "model_catalog_url": _cloud_endpoint_configured(AI_MODEL_CATALOG_URL),
+        "extension_grant_store": grant_store_ready,
     }
     ready = all(checks.values())
     browser = {
@@ -1428,6 +1435,7 @@ def readyz():
             "task_persistence_available": bool(task_store),
             "task_persistence_configured": bool(DATABASE_URL),
             "task_persistence_error": getattr(app.state, "task_store_error", None),
+            "extension_grant_store": grant_store,
         },
     )
 
@@ -1473,3 +1481,4 @@ async def _stop_mcp_session_manager():
     context = getattr(app.state, "mcp_session_context", None)
     if context is not None:
         await context.__aexit__(None, None, None)
+    await close_extension_grant_store()
