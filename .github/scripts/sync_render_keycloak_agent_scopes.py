@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile consent-gated optional Shopno Agent scopes on Render's public Keycloak."""
+"""Reconcile consent-gated Agent scopes and retire temporary Keycloak recovery admins."""
 from __future__ import annotations
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 
@@ -207,7 +207,7 @@ def reconcile(token):
 PERMANENT_ADMIN_USERNAME = "shopnoltd-keycloak-sync"
 TEMPORARY_ADMIN_USERNAME = "shopnoltd-admin"
 ADMIN_CLIENT_ID = "shopnoltd-realm"
-ADMIN_CLIENT_ROLES = ("manage-clients", "view-clients", "manage-users", "view-users", "view-realm")
+ADMIN_CLIENT_ROLES = ("manage-clients", "view-clients", "manage-users", "view-users", "query-users", "view-realm")
 
 def find_user(token, root, username):
     query = urllib.parse.urlencode({"username": username, "exact": "true"})
