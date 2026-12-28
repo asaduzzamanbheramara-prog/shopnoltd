@@ -21,7 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
+      # Keycloak is hosted in Render's Primary account, not the separate
+      # Render 2nd account that hosts Shopno Agent and its Valkey grant store.
+      # This secret must be an API token from the Primary account.
+      RENDER_API_TOKEN: ${{ secrets.RENDER_PRIMARY_API_TOKEN }}
     steps:
       - name: Checkout trusted main revision
         uses: actions/checkout@v4
@@ -29,12 +32,12 @@ jobs:
           ref: main
           fetch-depth: 1
 
-      - name: Verify required secret is configured
+      - name: Verify Primary Render account token is configured
         shell: bash
         run: |
           set -euo pipefail
           if [[ -z "${RENDER_API_TOKEN:-}" ]]; then
-            echo "::error::GitHub Actions secret RENDER_API_TOKEN is missing; no Render or Keycloak changes were attempted."
+            echo "::error::GitHub Actions secret RENDER_PRIMARY_API_TOKEN is missing. Add a Render API token from the Primary account; do not use the Render 2nd account token. No Render or Keycloak changes were attempted."
             exit 1
           fi
 
