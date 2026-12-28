@@ -8,7 +8,9 @@
   const path = location.pathname.replace(/\/+$/, '') || '/';
 
   // This publisher integration is deliberately isolated to editorial articles.
-  if (location.hostname !== HOST || !/^\/blog\/[^/]+$/.test(path)) return;
+  // This publisher integration is a manual article-only test. Require the explicit query gate.
+  const testMode = new URLSearchParams(location.search).get('monetag-test') === '1';
+  if (!testMode || location.hostname !== HOST || !/^\/blog\/[^/]+$/.test(path)) return;
 
   const root = document.querySelector('#content');
   const consentPanel = document.querySelector('#content-ad-consent');
