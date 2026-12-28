@@ -1,12 +1,14 @@
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { isPlatformAdmin, isTenantOwner } from '../lib/jwt'
 
 export default function AdminRoute({ children, allowTenantOwner = false }) {
+  const location = useLocation()
   const token = localStorage.getItem('shopno_token')
 
   // Not authenticated.
   if (!token) {
-    return <Navigate to="/login" replace />
+    const next = `${location.pathname}${location.search}${location.hash}`
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />
   }
 
   // Platform administration stays platform_admin-only. Individual tenant
