@@ -75,6 +75,31 @@ class MCPBridgeTests(unittest.TestCase):
             ):
                 self.assertIsNone(asyncio.run(verifier.verify_token("invalid-claims-token")))
 
+    def test_metadata_advertises_write_scope_only_when_enabled(self):
+        from fastapi.testclient import TestClient
+
+        with mock.patch.object(mcp_bridge, "WRITE_ENABLED", True):
+            response = TestClient(main.app).get("/.well-known/oauth-protected-resource/mcp")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["scopes_supported"],
+            ["shopno-agent:read", "shopno-agent:write"],
+        )
+
+    def test_write_tool_is_gated_by_enable_flag_and_write_scope(self):
+        import asyncio
+
+        class Access:
+            subject = "user-a"
+            scopes = ["shopno-agent:read"]
+
+        with (
+            mock.patch.object(mcp_bridge, "get_access_token", return_value=Access()),
+            mock.patch.object(mcp_bridge, "WRITE_ENABLED", False),
+        ):
+            with self.assertRaisesRegex(ValueError, "write access is not enabled"):
+                asyncio.run(mcp_bridge._run({"action": "click", "selector": "#x"}, write=True))
+
     def test_session_status_is_scoped_to_one_user(self):
         class Sink:
             status = "running"
