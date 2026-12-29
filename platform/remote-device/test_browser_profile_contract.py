@@ -83,6 +83,8 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("Remote Desktop</button>", DEVICES_UI)
         self.assertIn("-ExecutionPolicy Bypass -File", DEVICES_UI)
         self.assertIn("One-time setup code prepared", DEVICES_UI)
+        self.assertIn("<strong>Target device:</strong>", DEVICES_UI)
+        self.assertIn("{enrollmentDevice.id}", DEVICES_UI)
         self.assertIn("Render: cloud service detected", DEVICES_UI)
         self.assertNotIn("request('/api/devices', { method: 'POST'", DEVICES_UI[DEVICES_UI.index("async function connectAllMyDevices()"):DEVICES_UI.index("async function addDevice(event)")])
 
