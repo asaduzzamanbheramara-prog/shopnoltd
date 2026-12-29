@@ -88,6 +88,8 @@ async def sync_provider_models(
         model_name = _model_id(raw)
         if not model_name:
             continue
+        if (provider.name, model_name) in RETIRED_MODELS:
+            continue
         discovered_ids.add(model_name)
         result = await db.execute(
             select(AIModel).where(
