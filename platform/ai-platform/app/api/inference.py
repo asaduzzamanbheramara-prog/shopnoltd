@@ -62,7 +62,7 @@ async def _stream_result(body: InferIn, user: dict):
                     yield ": keep-alive\n\n"
             try:
                 result, resolved_model = await task
-                await charge_inference(
+                billing = await charge_inference(
                     user,
                     resolved_model.model_name,
                     result.tokens_used,
@@ -74,6 +74,7 @@ async def _stream_result(body: InferIn, user: dict):
                     response=result.text,
                     model=resolved_model.model_name,
                     tokens=result.tokens_used,
+                    billing=billing,
                 ).model_dump(mode="json")
                 yield f"event: result\ndata: {json.dumps(payload)}\n\n"
             except HTTPException as exc:
@@ -118,11 +119,19 @@ async def infer(
             attachments=body.attachments,
             history=body.history,
         )
-        await charge_inference(user, resolved_model.model_name, result.tokens_used, body.request_id)
+        billing = await charge_inference(
+            user,
+            resolved_model.model_name,
+            result.tokens_used,
+            body.request_id,
+            result.prompt_tokens,
+            result.completion_tokens,
+        )
         return InferOut(
             response=result.text,
             model=resolved_model.model_name,
             tokens=result.tokens_used,
+            billing=billing,
         )
     except HTTPException:
         raise
