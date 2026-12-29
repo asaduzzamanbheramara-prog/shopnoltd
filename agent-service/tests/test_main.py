@@ -690,3 +690,52 @@ class TokenAudienceTests(unittest.IsolatedAsyncioTestCase):
                 "aud": {"unexpected": "object"},
                 "azp": "shopnoltd-web",
             })
+
+
+class ModelAvailabilityGuardTests(unittest.TestCase):
+    def test_gateway_catalog_is_authoritative_even_when_allowlist_is_stale(self):
+        catalog = [{
+            "model_key": "Google Gemini:gemini-3.5-flash-lite",
+            "free_tier": True,
+        }]
+        with mock.patch.object(main, "ALLOWED_MODELS", ["Google Gemini:gemini-2.5-flash-lite"]):
+            self.assertFalse(main.model_is_available(
+                "Google Gemini:gemini-2.5-flash-lite", catalog
+            ))
+            self.assertFalse(main.model_is_available(
+                "Google Gemini:gemini-3.5-flash-lite", catalog
+            ))
+
+    def test_allowlist_can_narrow_but_never_expand_gateway_catalog(self):
+        catalog = [{"model_key": "provider:live-model", "free_tier": True}]
+        self.assertTrue(main.model_is_available("provider:live-model", catalog, ["provider:live-model"]))
+        self.assertFalse(main.model_is_available("provider:live-model", catalog, ["provider:other-model"]))
+        self.assertFalse(main.model_is_available("provider:retired-model", catalog, ["provider:retired-model"]))
+
+    def test_auto_candidates_obey_configured_allowlist(self):
+        catalog = [
+            {"model_key": "provider:free-a", "free_tier": True},
+            {"model_key": "provider:free-b", "free_tier": True},
+        ]
+        with mock.patch.object(main, "ALLOWED_MODELS", ["provider:free-b"]):
+            self.assertEqual(main.eligible_free_models(catalog, set(), now=100), ["provider:free-b"])
+
+
+class StaleModelFailoverGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stale_explicit_model_is_rejected_before_gateway_completion(self):
+        catalog = [{"model_key": "Google Gemini:gemini-3.5-flash-lite", "free_tier": True}]
+        invoke = mock.AsyncMock(return_value={"content": "should not be called"})
+        with (
+            mock.patch.object(main, "ALLOWED_MODELS", ["Google Gemini:gemini-2.5-flash-lite"]),
+            mock.patch.object(main, "llm", new=invoke),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "no longer available"):
+                await main.llm_with_failover(
+                    [{"role": "user", "content": "hello"}],
+                    "Google Gemini:gemini-2.5-flash-lite",
+                    None,
+                    catalog,
+                    set(),
+                    mock.AsyncMock(),
+                )
+        invoke.assert_not_awaited()
