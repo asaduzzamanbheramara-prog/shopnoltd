@@ -323,7 +323,7 @@ test('checkout lists only configured gateways using the billing API availability
   await expect(page.getByRole('button', { name: 'Continue to secure payment' })).toBeEnabled()
 })
 
-test('purchase conversion is emitted only after the payment API confirms completion', async ({ page }) => {
+test('wallet top-up conversion is emitted only after the payment API confirms completion', async ({ page }) => {
   const transactionId = '00000000-0000-4000-8000-000000000001'
   await page.route('**/api/v1/users/me', route => route.fulfill({
     status: 200,
@@ -359,12 +359,12 @@ test('purchase conversion is emitted only after the payment API confirms complet
   await expect(page.getByText('Payment confirmed.')).toBeVisible({ timeout: 12000 })
   await expect.poll(() => page.evaluate(() => {
     const events = (window.dataLayer || []).map(item => Array.from(item || []))
-    return events.filter(item => item[0] === 'event' && item[1] === 'purchase').length
+    return events.filter(item => item[0] === 'event' && item[1] === 'add_funds').length
   })).toBe(1)
 
   const purchase = await page.evaluate(() => {
     const events = (window.dataLayer || []).map(item => Array.from(item || []))
-    return events.find(item => item[0] === 'event' && item[1] === 'purchase')
+    return events.find(item => item[0] === 'event' && item[1] === 'add_funds')
   })
   expect(purchase[2]).toMatchObject({
     transaction_id: transactionId,
