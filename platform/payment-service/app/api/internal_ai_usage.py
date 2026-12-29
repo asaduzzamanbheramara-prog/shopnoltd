@@ -151,6 +151,8 @@ async def debit_ai_usage(body: AIUsageDebit, s=Depends(db)):
                 and existing.reference == body.reference
                 and meta.get("model") == body.model
                 and int(meta.get("total_tokens", -1)) == body.total_tokens
+                and meta.get("prompt_tokens") == body.prompt_tokens
+                and meta.get("completion_tokens") == body.completion_tokens
             ):
                 wallet = await s.scalar(select(Wallet).where(Wallet.id == existing.wallet_id))
                 return {
