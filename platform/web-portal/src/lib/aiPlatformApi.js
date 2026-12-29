@@ -45,7 +45,8 @@ async function fetchAuthenticated(path, options, token) {
 }
 
 function withInferenceRequestId(path, options = {}) {
-  if (!/^\/api\/v1\/inference(?:\/stream)?$/.test(path) || typeof options.body !== 'string') return options
+  const meteredEndpoint = /^\/api\/v1\/(?:inference(?:\/stream)?|ai\/corrections\/(?:propose|fix))$/.test(path)
+  if (!meteredEndpoint || typeof options.body !== 'string') return options
   try {
     const body = JSON.parse(options.body)
     if (!body || typeof body !== 'object' || Array.isArray(body)) return options
