@@ -158,7 +158,7 @@ jobs:
               time.sleep(5)
           if not page or 'name="username"' not in page or 'name="password"' not in page:
               raise SystemExit("Native username/password login form was not present after configuration.")
-          if re.search(r'id=["\\']social-[^"\\']+["\\']', page, re.IGNORECASE):
+          if re.search(r"""id=[\"']social-[^\"']+[\"']""", page, re.IGNORECASE):
               raise SystemExit("A social identity-provider button is still present on the public login page.")
 
           print("[OK] Native Shopnoltd username/password form is available.")
