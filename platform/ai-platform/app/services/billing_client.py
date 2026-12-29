@@ -254,8 +254,10 @@ class UsageMeter:
                     "AI usage exceeded available wallet funds; the available amount was charged and the result was withheld",
                 )
         except HTTPException:
-            if self._hold is not None:
-                await self.release()
+            # Generation has already consumed provider resources. If usage is
+            # missing, pricing cannot be reconciled, or settlement is temporarily
+            # unavailable, retain the reservation for a safe retry/reconciliation.
+            # Releasing here would let a completed provider call escape billing.
             raise
         self._hold = None
         return {
