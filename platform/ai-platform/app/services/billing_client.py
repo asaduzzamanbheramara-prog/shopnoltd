@@ -45,6 +45,11 @@ def _amount_for_usage(
                 503,
                 f"Provider usage lacks input/output token counts for priced model '{model_name}'",
             )
+        if prompt_tokens + completion_tokens != total_tokens:
+            raise HTTPException(
+                503,
+                f"Provider token totals could not be reconciled for model '{model_name}'",
+            )
         try:
             model_rates = split_prices[model_name]
             if not isinstance(model_rates, dict):
