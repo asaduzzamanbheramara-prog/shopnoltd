@@ -16,10 +16,14 @@ def test_ai_usage_debit_contract_is_bdt_and_positive():
         reference="ai-usage:1234567890123456",
         model="gemini-2.5-flash-lite",
         total_tokens=1250,
+        prompt_tokens=1000,
+        completion_tokens=250,
     )
     assert body.currency == "BDT"
     assert body.amount > 0
     assert body.total_tokens == 1250
+    assert body.prompt_tokens == 1000
+    assert body.completion_tokens == 250
     assert [route.path for route in router.routes] == ["/debit"]
 
     with pytest.raises(ValidationError):
