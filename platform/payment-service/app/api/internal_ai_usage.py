@@ -109,6 +109,43 @@ async def _expire_stale(s, wallet: Wallet) -> None:
         _close(wallet, tx, TxStatus.cancelled)
 
 
+
+async def expire_stale_ai_usage_reservations(s, batch_size: int = 100) -> int:
+    """Release abandoned AI holds in bounded batches.
+
+    Wallet rows are locked with SKIP LOCKED, so multiple Payment Service
+    replicas can run this lightweight sweeper without double-releasing holds.
+    """
+    stale_wallet_ids = (
+        select(Transaction.wallet_id)
+        .where(
+            Transaction.type == TxType.withdrawal,
+            Transaction.status == TxStatus.processing,
+            Transaction.meta["source"].astext == "ai-usage",
+            Transaction.created_at < datetime.utcnow() - RESERVATION_TTL,
+        )
+        .distinct()
+    )
+    wallets = await s.scalars(
+        select(Wallet)
+        .where(Wallet.id.in_(stale_wallet_ids))
+        .order_by(Wallet.id)
+        .limit(max(1, min(batch_size, 500)))
+        .with_for_update(skip_locked=True)
+    )
+    count = 0
+    for wallet in wallets.all():
+        before = Decimal(wallet.frozen or ZERO)
+        await _expire_stale(s, wallet)
+        after = Decimal(wallet.frozen or ZERO)
+        count += int(before != after)
+    if count:
+        await s.commit()
+    else:
+        await s.rollback()
+    return count
+
+
 def _result(tx: Transaction, wallet: Wallet, duplicate: bool) -> dict:
     return {
         "transaction_id": str(tx.id),
