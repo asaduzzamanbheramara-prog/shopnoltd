@@ -56,10 +56,17 @@ class AnthropicAdapter(BaseAdapter):
             for block in data.get("content", [])
             if block.get("type") == "text"
         )
-        tokens = data.get("usage", {}).get("output_tokens", 0) + data.get("usage", {}).get(
-            "input_tokens", 0
+        usage = data.get("usage") or {}
+        prompt_tokens = usage.get("input_tokens")
+        completion_tokens = usage.get("output_tokens")
+        total_tokens = int(prompt_tokens or 0) + int(completion_tokens or 0)
+        return InferenceResult(
+            text=text,
+            tokens_used=total_tokens,
+            raw=data,
+            prompt_tokens=int(prompt_tokens) if prompt_tokens is not None else None,
+            completion_tokens=int(completion_tokens) if completion_tokens is not None else None,
         )
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
 
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:
