@@ -15,6 +15,7 @@ class InferIn(BaseModel):
     model: str | None = None
     model_id: UUID | None = None
     agent_id: str | None = None
+    request_id: str | None = Field(default=None, min_length=8, max_length=128)
     max_tokens: int = 512
     temperature: float = 0.7
     attachments: list[InferAttachment] = Field(default_factory=list)
