@@ -191,3 +191,71 @@ async def test_settlement_requires_provider_start(sessions):
     await call(sessions, reserve_ai_usage, reserve(user, "request-not-started", "3"))
     assert await call(sessions, settle_ai_usage, settle(user, "request-not-started", "1")) == 409
     assert await wallet(sessions, user) == (Decimal("5"), Decimal("3"))
+
+
+@pytest.mark.asyncio
+async def test_authenticated_http_reserve_settle_and_release_lifecycle(sessions, monkeypatch):
+    """Exercise the real HTTP routes and bridge-key dependency against throwaway PostgreSQL."""
+    import httpx
+    from fastapi import FastAPI
+    from app.api.internal_ai_usage import db as request_db, router
+    from app.core.config import settings
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1/internal/ai-usage")
+
+    async def override_db():
+        async with sessions() as session:
+            yield session
+
+    app.dependency_overrides[request_db] = override_db
+    monkeypatch.setattr(settings, "ai_usage_internal_api_key", "ci-only-ai-usage-bridge-secret")
+    transport = httpx.ASGITransport(app=app)
+    user = await funded(sessions, "12")
+    headers = {"X-Internal-API-Key": "ci-only-ai-usage-bridge-secret"}
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # The dedicated credential is mandatory; wrong credentials cannot create a hold.
+        denied = await client.post(
+            "/api/v1/internal/ai-usage/reserve",
+            headers={"X-Internal-API-Key": "wrong-ci-key"},
+            json={"user_id": user, "idempotency_key": "http-denied-001", "amount": "1", "reference": "http-denied-001", "model": "ci-test-model"},
+        )
+        assert denied.status_code == 403
+        assert await wallet(sessions, user) == (Decimal("12"), Decimal("0"))
+
+        reserve_response = await client.post(
+            "/api/v1/internal/ai-usage/reserve", headers=headers,
+            json={"user_id": user, "idempotency_key": "http-settle-001", "amount": "3", "reference": "http-settle-001", "model": "ci-test-model"},
+        )
+        assert reserve_response.status_code == 200, reserve_response.text
+        assert reserve_response.json()["status"] == "processing"
+        assert await wallet(sessions, user) == (Decimal("12"), Decimal("3"))
+
+        started = await client.post(
+            "/api/v1/internal/ai-usage/start", headers=headers,
+            json={"user_id": user, "idempotency_key": "http-settle-001"},
+        )
+        assert started.status_code == 200, started.text
+
+        settled = await client.post(
+            "/api/v1/internal/ai-usage/settle", headers=headers,
+            json={"user_id": user, "idempotency_key": "http-settle-001", "amount": "1.25", "total_tokens": 25, "prompt_tokens": 15, "completion_tokens": 10},
+        )
+        assert settled.status_code == 200, settled.text
+        assert settled.json()["status"] == "completed"
+        assert await wallet(sessions, user) == (Decimal("10.75"), Decimal("0"))
+
+        # A separate unstarted request can be released without charging the wallet.
+        reserve_release = await client.post(
+            "/api/v1/internal/ai-usage/reserve", headers=headers,
+            json={"user_id": user, "idempotency_key": "http-release-001", "amount": "2", "reference": "http-release-001", "model": "ci-test-model"},
+        )
+        assert reserve_release.status_code == 200, reserve_release.text
+        released = await client.post(
+            "/api/v1/internal/ai-usage/release", headers=headers,
+            json={"user_id": user, "idempotency_key": "http-release-001"},
+        )
+        assert released.status_code == 200, released.text
+        assert released.json()["status"] == "cancelled"
+        assert await wallet(sessions, user) == (Decimal("10.75"), Decimal("0"))
