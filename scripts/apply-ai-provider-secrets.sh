@@ -108,20 +108,41 @@ kubectl -n shopno-ai patch secret litellm-provider-keys --type merge \
   -p "{\"data\":{\"DATABASE_URL\":\"$LITELLM_DB_B64\"}}" >/dev/null
 echo "PASS: synchronized normalized LiteLLM DATABASE_URL"
 
-# Code Server receives a separate restricted LiteLLM virtual key.
-# It must never receive LITELLM_MASTER_KEY.
-CODE_SERVER_KEY_B64="$(python3 - "$ENV_FILE" <<'PY'
+# Agent and Code Server each receive a distinct, restricted LiteLLM virtual key.
+# Never copy LITELLM_MASTER_KEY into either workload.
+readarray -t VIRTUAL_KEY_B64 < <(python3 - "$ENV_FILE" <<'PY'
 import base64, sys
-value = ""
+values = {}
 for raw in open(sys.argv[1], encoding="utf-8"):
     line = raw.strip()
-    if line.startswith("CODE_SERVER_LITELLM_API_KEY="):
-        value = line.split("=", 1)[1].strip()
-if not value:
-    raise SystemExit("ERROR: CODE_SERVER_LITELLM_API_KEY is required (LiteLLM virtual key only)")
-print(base64.b64encode(value.encode()).decode())
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    name, value = line.split("=", 1)
+    values[name.strip()] = value.strip()
+master = values.get("LITELLM_MASTER_KEY", "")
+agent = values.get("AGENT_LITELLM_VIRTUAL_KEY", "")
+code = values.get("CODE_SERVER_LITELLM_API_KEY", "")
+if not agent or not code:
+    raise SystemExit("ERROR: AGENT_LITELLM_VIRTUAL_KEY and CODE_SERVER_LITELLM_API_KEY are both required")
+if agent == code or agent == master or code == master:
+    raise SystemExit("ERROR: workload virtual keys must be distinct from each other and from LITELLM_MASTER_KEY")
+print(base64.b64encode(agent.encode()).decode())
+print(base64.b64encode(code.encode()).decode())
 PY
-)"
+)
+if [[ "${#VIRTUAL_KEY_B64[@]}" -ne 2 ]]; then
+  echo "ERROR: expected two distinct workload virtual keys" >&2
+  exit 1
+fi
+AGENT_KEY_B64="${VIRTUAL_KEY_B64[0]}"
+CODE_SERVER_KEY_B64="${VIRTUAL_KEY_B64[1]}"
+if kubectl -n shopno-apps get secret agent-service-litellm-virtual-key >/dev/null 2>&1; then
+  kubectl -n shopno-apps patch secret agent-service-litellm-virtual-key --type merge \
+    -p "{\"data\":{\"LITELLM_KEY\":\"$AGENT_KEY_B64\"}}" >/dev/null
+else
+  kubectl -n shopno-apps create secret generic agent-service-litellm-virtual-key \
+    --from-file=LITELLM_KEY=<(printf '%s' "$AGENT_KEY_B64" | base64 -d) >/dev/null
+fi
 if kubectl -n shopno-apps get secret code-server-litellm-key >/dev/null 2>&1; then
   kubectl -n shopno-apps patch secret code-server-litellm-key --type merge \
     -p "{\"data\":{\"LITELLM_KEY\":\"$CODE_SERVER_KEY_B64\"}}" >/dev/null
@@ -129,7 +150,7 @@ else
   kubectl -n shopno-apps create secret generic code-server-litellm-key \
     --from-file=LITELLM_KEY=<(printf '%s' "$CODE_SERVER_KEY_B64" | base64 -d) >/dev/null
 fi
-unset CODE_SERVER_KEY_B64
-echo "PASS: synchronized dedicated Code Server virtual key (value not displayed)"
+unset AGENT_KEY_B64 CODE_SERVER_KEY_B64 VIRTUAL_KEY_B64
+echo "PASS: synchronized separate Agent and Code Server virtual keys (values not displayed)"
 
 echo "NOTE: restart the affected deployments after changing credentials."
