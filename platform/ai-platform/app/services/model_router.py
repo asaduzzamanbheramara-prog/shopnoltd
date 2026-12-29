@@ -42,6 +42,11 @@ class ProviderInferenceError(ModelNotAvailableError):
         self.status_code = status_code
 
 
+def _free_tier_filter():
+    """Auto mode must never route to a model that may incur provider charges."""
+    return AIModel.capabilities["free_tier"].as_boolean().is_(True)
+
+
 async def _resolve_model(
     db: AsyncSession,
     model_name: str | None,
@@ -75,6 +80,7 @@ async def _resolve_model(
                 AIModel.is_active,
                 AIProvider.is_active,
                 AIModel.is_default,
+                _free_tier_filter(),
             )
             .order_by(AIModel.priority.asc())
         )
@@ -96,7 +102,11 @@ async def _resolve_model(
         stmt = (
             select(AIModel)
             .join(AIProvider)
-            .where(AIModel.is_active, AIProvider.is_active)
+            .where(
+                AIModel.is_active,
+                AIProvider.is_active,
+                _free_tier_filter(),
+            )
             .order_by(AIModel.priority.asc())
         )
         result = await db.execute(stmt)
@@ -104,8 +114,9 @@ async def _resolve_model(
 
     if model is None:
         raise ModelNotAvailableError(
-            "No active AI model is configured. Add a provider and activate at least one model "
-            "via POST /api/ai/providers and /api/ai/models."
+            "No active free-tier AI model is configured for Auto mode. "
+            "Enable a verified free-tier model or explicitly select a Manual model; "
+            "Auto will not fall back to potentially billable models."
         )
 
     provider_result = await db.execute(
@@ -270,6 +281,7 @@ async def run_inference(
                 AIModel.is_active,
                 AIProvider.is_active,
                 AIModel.id != model.id,
+                _free_tier_filter(),
             )
         )
         if needs_vision:
