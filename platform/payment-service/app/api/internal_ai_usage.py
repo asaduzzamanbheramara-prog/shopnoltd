@@ -109,6 +109,7 @@ async def debit_ai_usage(body: AIUsageDebit, s=Depends(db)):
         amount=body.amount,
         fee=Decimal("0"),
         currency=currency,
+        external_id=body.reference,
         reference=body.reference,
         idempotency_key=body.idempotency_key,
         meta={
