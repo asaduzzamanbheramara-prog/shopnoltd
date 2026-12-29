@@ -11,7 +11,7 @@ from app.db.models import AIModel, AIProvider
 from app.db.session import AsyncSessionLocal, get_db
 from app.schemas.schemas import InferIn, InferOut
 from app.services.model_router import ModelNotAvailableError, ProviderInferenceError, run_inference
-from app.services.billing_client import charge_inference
+from app.services.billing_client import UsageMeter
 
 router = APIRouter()
 
@@ -43,6 +43,7 @@ async def list_active_models(
 
 
 async def _stream_result(body: InferIn, user: dict):
+    meter = UsageMeter(user, body.request_id)
     async with AsyncSessionLocal() as db:
         task = asyncio.create_task(
             run_inference(
@@ -53,6 +54,7 @@ async def _stream_result(body: InferIn, user: dict):
                 attachments=body.attachments,
                 history=body.history,
                 max_tokens=body.max_tokens,
+                meter=meter,
             )
         )
         try:
@@ -63,15 +65,9 @@ async def _stream_result(body: InferIn, user: dict):
                     yield ": keep-alive\n\n"
             try:
                 result, resolved_model = await task
-                billing = await charge_inference(
-                    user,
-                    resolved_model.model_name,
-                    result.tokens_used,
-                    body.request_id,
-                    result.prompt_tokens,
-                    result.completion_tokens,
-                    free_tier=bool(resolved_model.capabilities and resolved_model.capabilities.get("free_tier")),
-                )
+                billing = await meter.settle(
+            result.tokens_used, result.prompt_tokens, result.completion_tokens
+        )
                 payload = InferOut(
                     response=result.text,
                     model=resolved_model.model_name,
@@ -112,6 +108,7 @@ async def infer(
     user=Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    meter = UsageMeter(user, body.request_id)
     try:
         result, resolved_model = await run_inference(
             db=db,
@@ -121,15 +118,10 @@ async def infer(
             attachments=body.attachments,
             history=body.history,
             max_tokens=body.max_tokens,
+            meter=meter,
         )
-        billing = await charge_inference(
-            user,
-            resolved_model.model_name,
-            result.tokens_used,
-            body.request_id,
-            result.prompt_tokens,
-            result.completion_tokens,
-            free_tier=bool(resolved_model.capabilities and resolved_model.capabilities.get("free_tier")),
+        billing = await meter.settle(
+            result.tokens_used, result.prompt_tokens, result.completion_tokens
         )
         return InferOut(
             response=result.text,

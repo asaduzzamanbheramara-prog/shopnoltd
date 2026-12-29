@@ -4,7 +4,7 @@ from app.core.security import current_user
 from app.core.config import settings
 from app.db.session import get_db
 from app.services.model_router import run_inference
-from app.services.billing_client import charge_inference
+from app.services.billing_client import UsageMeter
 
 router = APIRouter(prefix="/api/v1/ai/corrections", tags=["ai-corrections"])
 
@@ -26,22 +26,18 @@ async def propose(body: CorrectionRequest, user=Depends(current_user), db=Depend
     )
     if settings.ai_billing_enabled and not body.request_id:
         raise HTTPException(422, "request_id is required for safely metered AI corrections")
+    meter = UsageMeter(user, body.request_id)
     result, resolved_model = await run_inference(
         db=db,
         prompt=prompt,
         model_name=body.model,
         attachments=[],
         max_tokens=body.max_tokens,
+        meter=meter,
     )
-    billing = await charge_inference(
-        user,
-        resolved_model.model_name,
-        result.tokens_used,
-        body.request_id,
-        result.prompt_tokens,
-        result.completion_tokens,
-        free_tier=bool(resolved_model.capabilities and resolved_model.capabilities.get("free_tier")),
-    )
+    billing = await meter.settle(
+            result.tokens_used, result.prompt_tokens, result.completion_tokens
+        )
     return {
         "mode": "propose",
         "corrected_text": result.text,
@@ -59,22 +55,18 @@ async def fix(body: CorrectionRequest, user=Depends(current_user), db=Depends(ge
     )
     if settings.ai_billing_enabled and not body.request_id:
         raise HTTPException(422, "request_id is required for safely metered AI corrections")
+    meter = UsageMeter(user, body.request_id)
     result, resolved_model = await run_inference(
         db=db,
         prompt=prompt,
         model_name=body.model,
         attachments=[],
         max_tokens=body.max_tokens,
+        meter=meter,
     )
-    billing = await charge_inference(
-        user,
-        resolved_model.model_name,
-        result.tokens_used,
-        body.request_id,
-        result.prompt_tokens,
-        result.completion_tokens,
-        free_tier=bool(resolved_model.capabilities and resolved_model.capabilities.get("free_tier")),
-    )
+    billing = await meter.settle(
+            result.tokens_used, result.prompt_tokens, result.completion_tokens
+        )
     return {
         "mode": "fix",
         "proposal": result.text,

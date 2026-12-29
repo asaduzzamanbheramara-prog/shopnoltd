@@ -50,13 +50,16 @@ async def test_correction_route_debits_the_canonical_wallet(monkeypatch):
         captured["max_tokens"] = kwargs["max_tokens"]
         return result, model
 
-    async def fake_charge(*args, **kwargs):
-        captured["charge_args"] = args
-        captured["charge_kwargs"] = kwargs
-        return {"charged": True, "amount": "0.01", "currency": "BDT"}
+    class FakeMeter:
+        def __init__(self, user, request_id):
+            captured["meter"] = (user, request_id)
+
+        async def settle(self, *usage):
+            captured["usage"] = usage
+            return {"charged": True, "amount": "0.01", "currency": "BDT"}
 
     monkeypatch.setattr(ai_corrections, "run_inference", fake_run)
-    monkeypatch.setattr(ai_corrections, "charge_inference", fake_charge)
+    monkeypatch.setattr(ai_corrections, "UsageMeter", FakeMeter)
 
     response = await ai_corrections.propose(
         ai_corrections.CorrectionRequest(
@@ -70,7 +73,5 @@ async def test_correction_route_debits_the_canonical_wallet(monkeypatch):
 
     assert response["billing"]["charged"] is True
     assert captured["max_tokens"] == 123
-    assert captured["charge_args"][0] == {"sub": "user-1"}
-    assert captured["charge_args"][3] == "correction-request-123"
-    assert captured["charge_args"][4:] == (8, 4)
-    assert captured["charge_kwargs"]["free_tier"] is False
+    assert captured["meter"] == ({"sub": "user-1"}, "correction-request-123")
+    assert captured["usage"] == (12, 8, 4)

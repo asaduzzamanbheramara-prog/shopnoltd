@@ -138,73 +138,118 @@ def validate_model_billing(model_name: str, capabilities: dict | None = None) ->
     return True
 
 
-async def charge_inference(
-    user: dict,
-    model_name: str,
-    tokens: int,
-    request_id: str | None = None,
-    prompt_tokens: int | None = None,
-    completion_tokens: int | None = None,
-    free_tier: bool = False,
-) -> dict | None:
-    if not validate_model_billing(model_name, {"free_tier": free_tier}):
-        return None
-    if not settings.payment_ai_usage_internal_api_key:
-        raise HTTPException(503, "AI billing is enabled but Payment Service credentials are not configured")
-    subject = str(user.get("sub") or "").strip()
-    if not subject:
-        raise HTTPException(403, "A verified account identity is required for paid AI usage")
-    if not request_id:
-        raise HTTPException(422, "request_id is required for safely metered AI usage")
-    if (
-        tokens <= 0
-        or (prompt_tokens is not None and prompt_tokens < 0)
-        or (completion_tokens is not None and completion_tokens < 0)
-    ):
-        raise HTTPException(502, "Provider did not return valid billable token usage")
+def _estimate_prompt_tokens(prompt: str, attachments: list[dict] | None) -> int:
+    """Deliberately high estimate: one token per UTF-8 byte plus framing."""
+    total = len(prompt.encode()) + 256
+    for item in attachments or []:
+        total += len(str(item.get("text") or "").encode())
+        if item.get("data"):
+            total += max(4096, len(item["data"]) // 64)
+    return total
 
-    amount = _amount_for_usage(model_name, tokens, prompt_tokens, completion_tokens)
-    if amount == 0:
-        return {
-            "charged": False,
-            "amount": "0",
+
+class UsageMeter:
+    """One request: reserve before the provider call, then settle or release."""
+
+    def __init__(self, user: dict, request_id: str | None):
+        self.user = user
+        self.request_id = request_id
+        self._hold: dict | None = None
+        self._model: str | None = None
+
+    async def _post(self, action: str, payload: dict) -> dict:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                response = await client.post(
+                    f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ai-usage/{action}",
+                    json=payload,
+                    headers={"X-Internal-Api-Key": settings.payment_ai_usage_internal_api_key},
+                )
+            if response.status_code == 402:
+                raise HTTPException(402, "Insufficient wallet balance for this AI request")
+            if response.status_code == 409:
+                raise HTTPException(409, "This AI request was already started or charged")
+            response.raise_for_status()
+            return response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.exception("AI usage %s failed for model %s", action, self._model)
+            raise HTTPException(503, "AI usage could not be billed; request was not completed") from exc
+
+    async def reserve(
+        self,
+        model_name: str,
+        capabilities: dict | None,
+        prompt: str,
+        attachments: list[dict] | None,
+        max_tokens: int,
+    ) -> None:
+        """Hold the worst-case price. Raises before any provider credit is spent."""
+        if not validate_model_billing(model_name, capabilities):
+            return
+        subject = str(self.user.get("sub") or "").strip()
+        if not subject:
+            raise HTTPException(403, "A verified account identity is required for paid AI usage")
+        if not self.request_id:
+            raise HTTPException(422, "request_id is required for safely metered AI usage")
+        prompt_tokens = _estimate_prompt_tokens(prompt, attachments)
+        amount = _amount_for_usage(model_name, prompt_tokens + max_tokens, prompt_tokens, max_tokens)
+        if amount == 0:
+            return
+        tenant_id = str(self.user.get("tenant_id") or "default")
+        stable_id = uuid5(NAMESPACE_URL, f"shopnoltd-ai:{tenant_id}:{subject}:{self.request_id}")
+        hold = {
+            "tenant_id": tenant_id,
+            "user_id": subject,
             "currency": "BDT",
-            "tokens": tokens,
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
+            "idempotency_key": f"ai_usage_{stable_id.hex}",
         }
+        self._model = model_name
+        await self._post(
+            "reserve",
+            {**hold, "amount": str(amount), "reference": f"ai-usage:{stable_id.hex}", "model": model_name},
+        )
+        self._hold = hold
 
-    tenant_id = str(user.get("tenant_id") or "default")
-    stable_id = uuid5(NAMESPACE_URL, f"shopnoltd-ai:{tenant_id}:{subject}:{request_id}")
-    reference = f"ai-usage:{stable_id.hex}"
-    payload = {
-        "tenant_id": tenant_id,
-        "user_id": subject,
-        "currency": "BDT",
-        "amount": str(amount),
-        "idempotency_key": f"ai_usage_{stable_id.hex}",
-        "reference": reference,
-        "model": model_name,
-        "total_tokens": tokens,
-        "prompt_tokens": prompt_tokens,
-        "completion_tokens": completion_tokens,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.post(
-                f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ai-usage/debit",
-                json=payload,
-                headers={"X-Internal-Api-Key": settings.payment_ai_usage_internal_api_key},
+    async def release(self) -> None:
+        """Best effort: an unreleased hold expires in Payment Service."""
+        hold, self._hold = self._hold, None
+        if hold is None:
+            return
+        try:
+            await self._post("release", hold)
+        except HTTPException:
+            logger.warning("AI usage hold %s left to expire", hold["idempotency_key"])
+
+    async def settle(
+        self,
+        tokens: int,
+        prompt_tokens: int | None = None,
+        completion_tokens: int | None = None,
+    ) -> dict | None:
+        hold = self._hold
+        if hold is None:
+            return None
+        try:
+            if tokens <= 0 or (prompt_tokens or 0) < 0 or (completion_tokens or 0) < 0:
+                raise HTTPException(502, "Provider did not return valid billable token usage")
+            amount = _amount_for_usage(self._model, tokens, prompt_tokens, completion_tokens)
+            data = await self._post(
+                "settle",
+                {
+                    **hold,
+                    "amount": str(amount),
+                    "total_tokens": tokens,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                },
             )
-        if response.status_code == 402:
-            raise HTTPException(402, "Insufficient wallet balance for this AI request")
-        if response.status_code == 409:
-            raise HTTPException(409, "AI usage request conflicts with an existing billing record")
-        response.raise_for_status()
-        data = response.json()
+        except HTTPException:
+            await self.release()
+            raise
+        self._hold = None
         return {
             "charged": True,
-            "amount": str(amount),
+            "amount": data.get("amount"),
             "currency": "BDT",
             "tokens": tokens,
             "prompt_tokens": prompt_tokens,
@@ -212,10 +257,4 @@ async def charge_inference(
             "transaction_id": data.get("transaction_id"),
             "balance_after": data.get("balance"),
             "duplicate": bool(data.get("duplicate", False)),
-            "reference": reference,
         }
-    except HTTPException:
-        raise
-    except (httpx.HTTPError, ValueError, KeyError) as exc:
-        logger.exception("AI usage billing failed for model %s", model_name)
-        raise HTTPException(503, "AI usage could not be billed; request was not completed") from exc

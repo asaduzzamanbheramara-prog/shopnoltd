@@ -230,6 +230,7 @@ async def _generate(
     prompt: str,
     attachments: list[dict],
     max_tokens: int = 512,
+    meter=None,
 ) -> InferenceResult:
     model_limit = (model.capabilities or {}).get("output_token_limit")
     try:
@@ -237,6 +238,8 @@ async def _generate(
             max_tokens = min(max_tokens, int(model_limit))
     except (TypeError, ValueError):
         pass
+    if meter is not None:
+        await meter.reserve(model.model_name, model.capabilities, prompt, attachments, max_tokens)
     try:
         return await adapter.generate(
             model.model_name,
@@ -245,7 +248,12 @@ async def _generate(
             attachments=attachments,
             max_tokens=max_tokens,
         )
-    except Exception as exc:
+    except BaseException as exc:
+        # Includes client disconnects (CancelledError).
+        if meter is not None:
+            await meter.release()
+        if not isinstance(exc, Exception):
+            raise
         raise _provider_error(model, provider, exc) from exc
 
 
@@ -257,6 +265,7 @@ async def run_inference(
     attachments: list[dict] | None = None,
     history: list[dict] | None = None,
     max_tokens: int = 512,
+    meter=None,
 ) -> tuple[InferenceResult, AIModel]:
     # Pydantic request models arrive here as InferAttachment objects. Adapters
     # intentionally consume plain mappings, so normalize once at the service boundary
@@ -283,7 +292,7 @@ async def run_inference(
 
     try:
         result = await _generate(
-            model, provider, adapter, prompt, attachments, max_tokens=max_tokens
+            model, provider, adapter, prompt, attachments, max_tokens=max_tokens, meter=meter
         )
         return result, model
     except ProviderInferenceError as first_error:
@@ -333,6 +342,7 @@ async def run_inference(
                 prompt,
                 attachments,
                 max_tokens=max_tokens,
+                meter=meter,
             )
             return result, fallback_model
         except ProviderInferenceError as fallback_error:

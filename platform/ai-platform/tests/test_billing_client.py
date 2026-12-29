@@ -1,15 +1,19 @@
+import asyncio
+from types import SimpleNamespace
+
 import pytest
 from fastapi import HTTPException
 
 from app.core.config import settings
-from app.services.billing_client import _amount_for_usage, charge_inference
+from app.services.billing_client import UsageMeter, _amount_for_usage
+from app.services.model_router import ProviderInferenceError, _generate
 
 
 @pytest.mark.asyncio
 async def test_paid_billing_is_fail_closed_by_default(monkeypatch):
     monkeypatch.setattr(settings, "ai_billing_enabled", False)
     with pytest.raises(HTTPException) as error:
-        await charge_inference({"sub": "user-1"}, "model-a", 100, None)
+        await UsageMeter({"sub": "user-1"}, None).reserve("model-a", {}, "hi", [], 10)
     assert error.value.status_code == 503
 
 
@@ -20,7 +24,7 @@ async def test_enabled_billing_requires_request_id(monkeypatch):
     monkeypatch.setattr(settings, "ai_model_prices_bdt_per_1k", '{"model-a":"1"}')
     monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", "{}")
     with pytest.raises(HTTPException) as error:
-        await charge_inference({"sub": "user-1"}, "model-a", 100, None)
+        await UsageMeter({"sub": "user-1"}, None).reserve("model-a", {}, "hi", [], 10)
     assert error.value.status_code == 422
 
 
@@ -31,9 +35,7 @@ async def test_enabled_billing_requires_an_approved_model_price(monkeypatch):
     monkeypatch.setattr(settings, "ai_model_prices_bdt_per_1k", "{}")
     monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", "{}")
     with pytest.raises(HTTPException) as error:
-        await charge_inference(
-            {"sub": "user-1"}, "unpriced-model", 100, "request-12345678"
-        )
+        await UsageMeter({"sub": "user-1"}, "request-12345678").reserve("unpriced-model", {}, "hi", [], 10)
     assert error.value.status_code == 503
 
 
@@ -76,14 +78,19 @@ async def test_enabled_billing_rejects_missing_or_zero_provider_usage(monkeypatc
     monkeypatch.setattr(settings, "payment_ai_usage_internal_api_key", "test-only")
     monkeypatch.setattr(settings, "ai_model_prices_bdt_per_1k", '{"model-a":"1"}')
     monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", "{}")
+    meter = UsageMeter({"sub": "user-1"}, "request-12345678")
+    calls = []
+
+    async def fake_post(action, payload):
+        calls.append(action)
+        return {}
+
+    monkeypatch.setattr(meter, "_post", fake_post)
+    await meter.reserve("model-a", {}, "hi", [], 10)
     with pytest.raises(HTTPException) as error:
-        await charge_inference(
-            {"sub": "user-1"},
-            "model-a",
-            0,
-            "request-12345678",
-        )
+        await meter.settle(0)
     assert error.value.status_code == 502
+    assert calls == ["reserve", "release"]
 
 
 
@@ -133,3 +140,48 @@ def test_paid_model_requires_exact_price_before_provider_execution(monkeypatch):
     with pytest.raises(HTTPException) as error:
         validate_model_billing("unpriced-model", {"free_tier": False})
     assert error.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_reserve_holds_worst_case_and_settle_charges_actual(monkeypatch):
+    monkeypatch.setattr(settings, "ai_billing_enabled", True)
+    monkeypatch.setattr(settings, "payment_ai_usage_internal_api_key", "test-only")
+    monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", '{"model-a":{"input":"100","output":"400"}}')
+    meter = UsageMeter({"sub": "user-1"}, "request-12345678")
+    sent = {}
+
+    async def fake_post(action, payload):
+        sent[action] = payload
+        return {"amount": payload.get("amount")}
+
+    monkeypatch.setattr(meter, "_post", fake_post)
+    await meter.reserve("model-a", {}, "hello", [], 500)
+    receipt = await meter.settle(30, 10, 20)
+    assert float(sent["reserve"]["amount"]) > float(sent["settle"]["amount"])
+    assert receipt["charged"] is True
+    await meter.release()
+    assert "release" not in sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [RuntimeError("boom"), asyncio.CancelledError()])
+async def test_provider_failure_releases_the_hold(failure):
+    events = []
+
+    class Meter:
+        async def reserve(self, *args):
+            events.append("reserve")
+
+        async def release(self):
+            events.append("release")
+
+    class Adapter:
+        async def generate(self, *args, **kwargs):
+            events.append("generate")
+            raise failure
+
+    model = SimpleNamespace(model_name="m", capabilities={})
+    expected = asyncio.CancelledError if isinstance(failure, asyncio.CancelledError) else ProviderInferenceError
+    with pytest.raises(expected):
+        await _generate(model, SimpleNamespace(name="p"), Adapter(), "hi", [], meter=Meter())
+    assert events == ["reserve", "generate", "release"]
