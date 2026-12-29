@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import current_user
+from app.core.config import settings
 from app.db.models import AIModel, AIProvider
 from app.db.session import AsyncSessionLocal, get_db
 from app.schemas.schemas import InferIn, InferOut
@@ -21,10 +22,15 @@ async def list_active_models(
     _user=Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    filters = [AIModel.is_active, AIProvider.is_active]
+    # Do not advertise paid models while wallet billing is disabled: they are
+    # deliberately rejected by inference validation and cannot be used yet.
+    if not settings.ai_billing_enabled:
+        filters.append(AIModel.capabilities["free_tier"].as_boolean().is_(True))
     result = await db.execute(
         select(AIModel, AIProvider)
         .join(AIProvider)
-        .where(AIModel.is_active, AIProvider.is_active)
+        .where(*filters)
         .order_by(AIModel.is_default.desc(), AIModel.priority.asc(), AIModel.display_name.asc())
     )
     return [
@@ -66,8 +72,8 @@ async def _stream_result(body: InferIn, user: dict):
             try:
                 result, resolved_model = await task
                 billing = await meter.settle(
-            result.tokens_used, result.prompt_tokens, result.completion_tokens
-        )
+                    result.tokens_used, result.prompt_tokens, result.completion_tokens
+                )
                 payload = InferOut(
                     response=result.text,
                     model=resolved_model.model_name,
