@@ -80,3 +80,15 @@ async def test_enabled_billing_rejects_missing_or_zero_provider_usage(monkeypatc
             "request-12345678",
         )
     assert error.value.status_code == 502
+
+
+
+def test_split_pricing_rejects_unreconciled_provider_totals(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "ai_model_pricing_bdt_per_1m",
+        '{"model-a":{"input":"100","output":"400"}}',
+    )
+    with pytest.raises(HTTPException) as error:
+        _amount_for_usage("model-a", 1600, 1000, 500)
+    assert error.value.status_code == 503
