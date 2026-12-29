@@ -43,8 +43,12 @@ AUTO_BLOCK="$TMP/auto.yaml"
 awk "/model_name: 'auto'/{inside=1} inside && /router_settings:/{inside=0} inside" "$CONFIG" > "$AUTO_BLOCK"
 
 grep -Fq "model: 'gemini/gemini-3.5-flash-lite'" "$AUTO_BLOCK"
-grep -Fq "model: 'gemini/gemini-3.5-flash'" "$AUTO_BLOCK"
-grep -Fq "model: 'openai/meta-llama/llama-3.3-70b-instruct:free'" "$AUTO_BLOCK"
+if grep -Eq "gemini-3.5-flash|llama-3.3-70b" "$AUTO_BLOCK"; then
+  echo "FAIL: unapproved Gemini or third-party free model entered Auto" >&2
+  exit 1
+fi
+auto_count=$(grep -c "^  - model_name:" "$AUTO_BLOCK")
+test "$auto_count" -eq 1
 if grep -Eq "gemini-2.5-pro|gpt-4\\.1|claude-haiku" "$AUTO_BLOCK"; then
   echo "FAIL: a non-free model entered the LiteLLM Auto group" >&2
   exit 1
@@ -62,4 +66,4 @@ test "$anthropic_deployments" -eq 2
 grep -Fq "api_key: os.environ/ANTHROPIC_API_KEY" "$CONFIG"
 grep -Fq "api_key: os.environ/ANTHROPIC_API_KEY_1" "$CONFIG"
 
-echo "PASS: Auto excludes retired/paid models, has no paid fallback, and Anthropic key rotation is preserved"
+echo "PASS: Auto allowlists only the verified Gemini Flash-Lite model, excludes all other free/paid candidates, has no paid fallback, and Anthropic key rotation is preserved"
