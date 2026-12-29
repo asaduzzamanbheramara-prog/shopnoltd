@@ -107,7 +107,7 @@ export default function CheckoutCurrencySafe() {
       setError('Choose a live gateway that supports the selected currency')
       return
     }
-    if (selectedGateway.name === 'moneybag' && currency === 'BDT' && (!phone || !/^01[3-9]\\d{8}$/.test(phone.replace(/\\s+/g, '')))) {
+    if (selectedGateway.name === 'moneybag' && currency === 'BDT' && (!phone || !/^01[3-9]\d{8}$/.test(phone.replace(/\s+/g, '')))) {
       setError('Enter a valid Bangladesh mobile number for the hosted checkout')
       return
     }
