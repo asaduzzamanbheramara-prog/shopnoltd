@@ -477,6 +477,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
   const [model, setModel] = useState('auto')
   const [modelCatalog, setModelCatalog] = useState([])
   const [browserCatalog, setBrowserCatalog] = useState(null)
+  const isolatedBrowserReady = browserBackend === 'isolated' && Array.isArray(browserCatalog?.browser_engines) && browserCatalog.browser_engines.some((engine) => engine?.id === 'chromium' && engine?.available === true)
   const [browserConfig, setBrowserConfig] = useState(null)
   const [browserConfigStatus, setBrowserConfigStatus] = useState('')
   const [goal, setGoal] = useState('')
@@ -881,8 +882,8 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         <button type="button" onClick={onFocusToggle} style={smallBtn} aria-label={focusMode ? 'Exit full screen workspace' : 'Expand workspace'}>{focusMode ? 'Exit full screen' : 'Expand workspace'}</button>
         <span style={{ width: 9, height: 9, borderRadius: 99, background: connected ? '#10a37f' : status === 'connecting' ? '#f59e0b' : '#ef4444' }} />
         <span style={{ fontSize: 13, color: '#4b5563', marginRight: 'auto' }}>{STATUS_LABEL[status] || status}</span>
-        <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : '#fffbeb' }}>
-          {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser connected' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
+        <span role="status" aria-live="polite" style={{ fontSize: 12, border: '1px solid #e5e7eb', borderRadius: 999, padding: '4px 9px', color: browserTransportAvailable ? '#047857' : isolatedBrowserReady ? '#1d4ed8' : '#92400e', background: browserTransportAvailable ? '#ecfdf5' : isolatedBrowserReady ? '#eff6ff' : '#fffbeb' }}>
+          {browserBackend === 'isolated' ? (browserTransportAvailable ? 'Isolated browser connected' : isolatedBrowserReady ? 'Isolated browser ready · starts on demand' : 'Isolated browser unavailable') : (browserTransportAvailable ? 'Browser extension connected' : 'Browser extension offline')}
         </span>
         <button type="button" onClick={connectAgentBrowser} disabled={status !== 'connected'} style={{ ...smallBtn, background: '#0f766e', color: '#fff', borderColor: '#0f766e' }} title="Create a short-lived, single-use grant and send it to the installed Shopno Agent extension">Connect Chrome / Edge</button>
         <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
