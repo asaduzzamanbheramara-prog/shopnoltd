@@ -83,19 +83,13 @@ jobs:
           }
           echo "PASS: existing LiteLLM secret has required runtime and provider key names ($provider_count provider entries)"
 
-      - name: Sync only the LiteLLM master key to code-server namespace
+      - name: Verify dedicated code-server virtual key exists
         shell: bash
         run: |
           set -euo pipefail
-          # The PC-1 self-hosted runner has k3s, not a standalone kubectl binary.
-          # Pin every workflow step to the local Shopnoltd cluster explicitly.
           kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
-          kubectl -n shopno-ai get secret litellm-provider-keys \
-            -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d | \
-            kubectl -n shopno-apps create secret generic code-server-litellm-key \
-              --from-file=LITELLM_MASTER_KEY=/dev/stdin \
-              --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-          echo 'PASS: synced code-server namespace runtime key without printing its value'
+          kubectl -n shopno-apps get secret code-server-litellm-key -o json | jq -e '.data.LITELLM_KEY | strings | length > 0' >/dev/null
+          echo 'PASS: dedicated code-server virtual-key Secret exists (value not displayed)'
 
       - name: Restore LiteLLM deployment
         shell: bash
