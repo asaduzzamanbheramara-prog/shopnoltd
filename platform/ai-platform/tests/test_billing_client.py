@@ -83,6 +83,17 @@ async def test_enabled_billing_rejects_missing_or_zero_provider_usage(monkeypatc
 
 
 
+def test_positive_price_below_currency_precision_fails_closed(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "ai_model_pricing_bdt_per_1m",
+        '{"model-a":{"input":"0.000001","output":"0.000001"}}',
+    )
+    with pytest.raises(HTTPException) as error:
+        _amount_for_usage("model-a", 1, 1, 0)
+    assert error.value.status_code == 503
+
+
 def test_split_pricing_rejects_unreconciled_provider_totals(monkeypatch):
     monkeypatch.setattr(
         settings,
