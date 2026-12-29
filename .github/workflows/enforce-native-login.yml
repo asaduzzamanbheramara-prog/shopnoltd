@@ -1,0 +1,168 @@
+name: Enforce Shopnoltd-native login screen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/enforce-native-login.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-native-login-screen
+  cancel-in-progress: false
+
+jobs:
+  hide-social-login-buttons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      KEYCLOAK_BASE_URL: https://shopnoltd-keycloak-cloud.onrender.com
+      KEYCLOAK_PUBLIC_URL: https://auth.shopnoltd.dpdns.org
+      KEYCLOAK_REALM: shopnoltd
+      KEYCLOAK_ADMIN_USER: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+    steps:
+      - name: Hide external identity-provider buttons without changing provider credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$KEYCLOAK_ADMIN_PASSWORD" || {
+            echo "::error::Missing Actions secret KEYCLOAK_ADMIN_PASSWORD; no Keycloak settings changed."
+            exit 1
+          }
+          python - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import re
+          import secrets
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
+          public = os.environ["KEYCLOAK_PUBLIC_URL"].rstrip("/")
+          realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
+          admin_user = os.environ["KEYCLOAK_ADMIN_USER"]
+          admin_password = os.environ["KEYCLOAK_ADMIN_PASSWORD"]
+
+          def request(method, url, token=None, data=None, form=False):
+              body = None
+              if data is not None:
+                  body = urllib.parse.urlencode(data).encode() if form else json.dumps(data).encode()
+              req = urllib.request.Request(url, data=body, method=method)
+              req.add_header("Accept", "application/json")
+              if body is not None:
+                  req.add_header("Content-Type", "application/x-www-form-urlencoded" if form else "application/json")
+              if token:
+                  req.add_header("Authorization", "Bearer " + token)
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as response:
+                      raw = response.read()
+                      try:
+                          payload = json.loads(raw) if raw else None
+                      except Exception:
+                          payload = raw.decode("utf-8", "replace")
+                      return response.status, payload
+              except urllib.error.HTTPError as exc:
+                  return exc.code, None
+
+          discovery_url = f"{base}/realms/{realm}/.well-known/openid-configuration"
+          last_error = "not attempted"
+          for attempt in range(1, 25):
+              try:
+                  with urllib.request.urlopen(discovery_url, timeout=20) as response:
+                      if response.status == 200:
+                          break
+                      last_error = f"HTTP {response.status}"
+              except Exception as exc:
+                  last_error = type(exc).__name__
+              if attempt == 24:
+                  raise SystemExit(f"Keycloak discovery did not become healthy ({last_error}); no settings changed.")
+              time.sleep(5)
+
+          status, token_data = request(
+              "POST",
+              f"{base}/realms/master/protocol/openid-connect/token",
+              data={
+                  "grant_type": "password",
+                  "client_id": "admin-cli",
+                  "username": admin_user,
+                  "password": admin_password,
+              },
+              form=True,
+          )
+          if status != 200 or not isinstance(token_data, dict) or not token_data.get("access_token"):
+              raise SystemExit(f"Keycloak admin authentication failed (HTTP {status}); no settings changed.")
+          token = token_data["access_token"]
+
+          providers_url = f"{base}/admin/realms/{realm}/identity-provider/instances"
+          status, providers = request("GET", providers_url, token=token)
+          if status != 200 or not isinstance(providers, list):
+              raise SystemExit(f"Unable to read identity-provider configuration (HTTP {status}); no settings changed.")
+
+          aliases = []
+          for provider in providers:
+              alias = provider.get("alias")
+              if not alias:
+                  continue
+              aliases.append(alias)
+              if provider.get("hideOnLogin") is True:
+                  continue
+              updated = dict(provider)
+              updated["hideOnLogin"] = True
+              status, _ = request(
+                  "PUT",
+                  providers_url + "/" + urllib.parse.quote(alias, safe=""),
+                  token=token,
+                  data=updated,
+              )
+              if status not in (200, 204):
+                  raise SystemExit(f"Unable to hide sign-in button for provider {alias} (HTTP {status}).")
+
+          status, verified = request("GET", providers_url, token=token)
+          if status != 200 or not isinstance(verified, list):
+              raise SystemExit(f"Unable to verify identity-provider settings (HTTP {status}).")
+          visible = [item.get("alias") for item in verified if item.get("enabled") and not item.get("hideOnLogin")]
+          if visible:
+              raise SystemExit("External sign-in buttons remain visible for: " + ", ".join(visible))
+
+          verifier = secrets.token_urlsafe(48)
+          challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+          params = urllib.parse.urlencode({
+              "client_id": "shopnoltd-web",
+              "redirect_uri": "https://shopnoltd.dpdns.org/callback",
+              "response_type": "code",
+              "scope": "openid profile email",
+              "state": secrets.token_urlsafe(24),
+              "code_challenge": challenge,
+              "code_challenge_method": "S256",
+              "prompt": "login",
+          })
+          login_url = f"{public}/realms/{realm}/protocol/openid-connect/auth?{params}"
+          page = None
+          for attempt in range(1, 13):
+              try:
+                  with urllib.request.urlopen(login_url, timeout=25) as response:
+                      if response.status == 200:
+                          page = response.read().decode("utf-8", "replace")
+                          break
+              except Exception:
+                  if attempt == 12:
+                      raise SystemExit("Public Keycloak login page did not become available after configuration.")
+              time.sleep(5)
+          if not page or 'name="username"' not in page or 'name="password"' not in page:
+              raise SystemExit("Native username/password login form was not present after configuration.")
+          if re.search(r'id=["\\']social-[^"\\']+["\\']', page, re.IGNORECASE):
+              raise SystemExit("A social identity-provider button is still present on the public login page.")
+
+          print("[OK] Native Shopnoltd username/password form is available.")
+          print("[OK] All configured external identity-provider buttons are hidden on the login screen.")
+          print("[OK] Provider credentials, enabled state, users, passwords, and OAuth clients were not changed.")
+          print("[INFO] Hidden provider aliases: " + (", ".join(sorted(aliases)) if aliases else "none configured"))
+          PY
