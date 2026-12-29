@@ -170,6 +170,23 @@ data:
         key = (platform_name or "other").lower()
         return dict(PLATFORM_PROFILES.get(key, PLATFORM_PROFILES["other"]))
 
+    def executor_heartbeat_is_fresh(device: dict, now: datetime | None = None) -> bool:
+        """Only a live executor blocks re-pairing; stale credentials must be recoverable."""
+        if device.get("executor_enabled") is not True or device.get("status") != "online":
+            return False
+        last_seen = device.get("executor_last_seen")
+        if not isinstance(last_seen, str) or not last_seen.strip():
+            return False
+        try:
+            seen_at = datetime.fromisoformat(last_seen)
+        except (TypeError, ValueError):
+            return False
+        if seen_at.tzinfo is None or seen_at.utcoffset() is None:
+            return False
+        current = now or datetime.now(timezone.utc)
+        age_seconds = (current - seen_at).total_seconds()
+        return -30 <= age_seconds <= 120
+
     def public_device(device: dict) -> DevicePublic:
         status = device.get("status", "pending")
         last_seen = device.get("executor_last_seen")
@@ -508,8 +525,8 @@ data:
             for device in devices:
                 if device.get("id") != device_id:
                     continue
-                if device.get("executor_enabled") is True:
-                    raise HTTPException(status_code=409, detail="device is already enrolled")
+                if executor_heartbeat_is_fresh(device):
+                    raise HTTPException(status_code=409, detail="device executor is online; reconnect is not required")
                 if str(device.get("platform", "")).lower() != req.platform.lower():
                     raise HTTPException(status_code=400, detail="pairing platform does not match the device profile")
                 secret = secrets.token_urlsafe(32)
@@ -583,8 +600,8 @@ data:
                     raise HTTPException(status_code=410, detail="pairing session expired")
                 if req.platform.lower() != pairing.get("platform"):
                     raise HTTPException(status_code=403, detail="pairing platform mismatch")
-                if device.get("executor_enabled") is True:
-                    raise HTTPException(status_code=409, detail="device is already enrolled")
+                if executor_heartbeat_is_fresh(device):
+                    raise HTTPException(status_code=409, detail="device executor is online; reconnect is not required")
                 enrollment_token = secrets.token_urlsafe(32)
                 device["enrollment_token"] = None
                 device["enrollment_token_hash"] = hashlib.sha256(enrollment_token.encode()).hexdigest()
@@ -604,8 +621,8 @@ data:
             devices = load_devices()
             for device in devices:
                 if device["id"] == device_id:
-                    if device.get("executor_enabled") is True:
-                        raise HTTPException(status_code=409, detail="device is already enrolled")
+                    if executor_heartbeat_is_fresh(device):
+                        raise HTTPException(status_code=409, detail="device executor is online; reconnect is not required")
                     token = secrets.token_urlsafe(32)
                     device.pop("enrollment_token", None)
                     device["enrollment_token_hash"] = hashlib.sha256(token.encode()).hexdigest()
@@ -634,8 +651,8 @@ data:
             for device in devices:
                 if device["id"] != device_id:
                     continue
-                if device.get("executor_enabled") is True:
-                    raise HTTPException(status_code=409, detail="device is already enrolled")
+                if executor_heartbeat_is_fresh(device):
+                    raise HTTPException(status_code=409, detail="device executor is online; reconnect is not required")
                 token_hash = device.get("enrollment_token_hash")
                 if token_hash:
                     expires_at = device.get("enrollment_token_expires_at")
