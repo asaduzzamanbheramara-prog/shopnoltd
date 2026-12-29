@@ -16,7 +16,7 @@ export default function Contact() {
       '',
       `Name: ${form.name || '(not provided)'}`,
       `Reply email: ${form.email || '(not provided)'}`,
-    ].join('\\n')
+    ].join('\n')
     return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
   }, [form])
 
