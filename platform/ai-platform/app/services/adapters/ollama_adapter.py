@@ -46,6 +46,8 @@ class OllamaAdapter(BaseAdapter):
             text=data.get("response", ""),
             tokens_used=total_tokens,
             raw=data,
+            prompt_tokens=int(prompt_tokens) if prompt_tokens is not None else None,
+            completion_tokens=int(completion_tokens) if completion_tokens is not None else None,
         )
 
 
