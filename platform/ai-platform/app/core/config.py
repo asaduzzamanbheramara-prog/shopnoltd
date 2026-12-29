@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     media_service_timeout_seconds: int = 120
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_audience: str = "ai-platform"
+    # Billing remains off until operators set explicit prices and service credentials.
+    ai_billing_enabled: bool = False
+    billing_engine_url: str | None = None
+    billing_internal_api_key: str | None = None
+    ai_model_prices_bdt_per_1k: str = "{}"
 
     @property
     def cors_origins_list(self) -> list[str]:
