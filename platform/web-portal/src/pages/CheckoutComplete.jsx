@@ -35,7 +35,7 @@ export default function CheckoutComplete() {
             currency: String(transaction.currency || pending?.currency || 'USD').toUpperCase(),
             value: Number(transaction.amount ?? pending?.value),
             method: String(transaction.method || pending?.gateway || 'unknown'),
-          }, { dedupeKey: String(transaction.id || pending.transaction_id) })
+          }, { dedupeKey: String(transaction.id || transactionId) })
           sessionStorage.removeItem('shopno_pending_checkout')
         }
       } catch {
