@@ -2,10 +2,13 @@ name: Sync Shopnoltd social login providers
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/sync-keycloak-social-login.yml"
+    inputs:
+      confirm_admin_account_reconcile:
+        description: "I approve resetting the master admin password to the GitHub secret, granting global admin, deleting the temporary bootstrap admin if present, and reconciling external providers and OAuth callbacks."
+        required: true
+        type: boolean
+        default: false
+
 
 permissions:
   contents: read
@@ -16,6 +19,7 @@ concurrency:
 
 jobs:
   sync-social-providers:
+    if: ${{ inputs.confirm_admin_account_reconcile == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
