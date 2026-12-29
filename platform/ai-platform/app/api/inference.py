@@ -111,7 +111,7 @@ async def infer(
             attachments=body.attachments,
             history=body.history,
         )
-        await charge_inference(user, resolved_model.model_name, result.tokens_used)
+        await charge_inference(user, resolved_model.model_name, result.tokens_used, body.request_id)
         return InferOut(
             response=result.text,
             model=resolved_model.model_name,
