@@ -26,6 +26,7 @@ class InferOut(BaseModel):
     response: str
     model: str
     tokens: int
+    billing: dict | None = None
 
 
 class EmbedIn(BaseModel):
