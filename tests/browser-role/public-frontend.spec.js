@@ -284,6 +284,45 @@ test('advertising-only consent does not load or configure the GA4 library', asyn
 })
 
 
+test('checkout lists only configured gateways using the billing API availability contract', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('shopno_token', 'e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig')
+  })
+  await page.route('**/api/v1/users/me', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 'checkout-gateway-test', email: 'checkout-gateway@example.invalid', roles: ['customer'] }),
+  }))
+  await page.route('**/api/v1/billing/gateways', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      gateways: [
+        { name: 'shopnoltd_pay', display_name: 'Shopnoltd Pay', available: true, currencies: ['BDT'], payment_methods: ['bkash', 'nagad', 'rocket', 'bank', 'bangla_qr'] },
+        { name: 'stripe', display_name: 'Stripe', available: false, currencies: ['USD', 'EUR'] },
+      ],
+      payout_providers: {},
+    }),
+  }))
+  await page.route('**/api/v1/exchanges/rate**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ rate: 120, base: 'USD', quote: 'BDT', source: 'test' }),
+  }))
+
+  const response = await page.goto(`${baseURL}/checkout?plan=starter`, { waitUntil: 'domcontentloaded' })
+  await dismissConsentBanner(page)
+  expect(response?.status()).toBeLessThan(400)
+
+  const currency = page.getByLabel('Currency')
+  await expect(currency).toHaveValue('BDT')
+  const gateway = page.getByLabel('Secure payment gateway')
+  await expect(gateway.locator('option').filter({ hasText: 'Shopnoltd Pay' })).toHaveCount(1)
+  await expect(gateway.locator('option').filter({ hasText: 'Stripe' })).toHaveCount(0)
+  await expect(gateway).toHaveValue('shopnoltd_pay')
+  await expect(page.getByRole('button', { name: 'Continue to secure payment' })).toBeEnabled()
+})
+
 test('purchase conversion is emitted only after the payment API confirms completion', async ({ page }) => {
   const transactionId = '00000000-0000-4000-8000-000000000001'
   await page.route('**/api/v1/users/me', route => route.fulfill({
