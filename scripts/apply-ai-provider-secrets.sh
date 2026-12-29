@@ -31,7 +31,7 @@ allowed = {
     "OPENROUTER_API_KEY", "TOGETHERAI_API_KEY", "FIREWORKS_API_KEY",
     "PERPLEXITY_API_KEY", "CEREBRAS_API_KEY", "AI21_API_KEY",
     "SAMBANOVA_API_KEY", "REPLICATE_API_TOKEN", "HUGGINGFACE_API_KEY",
-    "LITELLM_MASTER_KEY",
+    "LITELLM_MASTER_KEY", "CODE_SERVER_LITELLM_API_KEY",
 }
 values = {}
 for raw in open(path, encoding="utf-8"):
@@ -108,25 +108,28 @@ kubectl -n shopno-ai patch secret litellm-provider-keys --type merge \
   -p "{\"data\":{\"DATABASE_URL\":\"$LITELLM_DB_B64\"}}" >/dev/null
 echo "PASS: synchronized normalized LiteLLM DATABASE_URL"
 
-# Code Server runs in a different namespace, so it cannot reference the
-# shopno-ai Secret directly. Keep a namespace-local Secret containing only the
-# LiteLLM master key required by Continue.
-MASTER_KEY_B64="$(python3 - "$PATCH_JSON" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1]).get("data", {})
-value = data.get("LITELLM_MASTER_KEY", "")
+# Code Server receives a separate restricted LiteLLM virtual key.
+# It must never receive LITELLM_MASTER_KEY.
+CODE_SERVER_KEY_B64="$(python3 - "$ENV_FILE" <<'PY'
+import base64, sys
+value = ""
+for raw in open(sys.argv[1], encoding="utf-8"):
+    line = raw.strip()
+    if line.startswith("CODE_SERVER_LITELLM_API_KEY="):
+        value = line.split("=", 1)[1].strip()
 if not value:
-    raise SystemExit("ERROR: LITELLM_MASTER_KEY is required for Code Server")
-print(value)
+    raise SystemExit("ERROR: CODE_SERVER_LITELLM_API_KEY is required (LiteLLM virtual key only)")
+print(base64.b64encode(value.encode()).decode())
 PY
 )"
 if kubectl -n shopno-apps get secret code-server-litellm-key >/dev/null 2>&1; then
   kubectl -n shopno-apps patch secret code-server-litellm-key --type merge \
-    -p "{\"data\":{\"LITELLM_MASTER_KEY\":\"$MASTER_KEY_B64\"}}" >/dev/null
+    -p "{\"data\":{\"LITELLM_KEY\":\"$CODE_SERVER_KEY_B64\"}}" >/dev/null
 else
   kubectl -n shopno-apps create secret generic code-server-litellm-key \
-    --from-literal="LITELLM_MASTER_KEY=$(printf '%s' "$MASTER_KEY_B64" | base64 -d)" >/dev/null
+    --from-file=LITELLM_KEY=<(printf '%s' "$CODE_SERVER_KEY_B64" | base64 -d) >/dev/null
 fi
-echo "PASS: synchronized shopno-apps/code-server-litellm-key"
+unset CODE_SERVER_KEY_B64
+echo "PASS: synchronized dedicated Code Server virtual key (value not displayed)"
 
 echo "NOTE: restart the affected deployments after changing credentials."
