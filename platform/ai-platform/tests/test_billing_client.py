@@ -63,3 +63,20 @@ def test_split_pricing_rejects_negative_rates(monkeypatch):
     with pytest.raises(HTTPException) as error:
         _amount_for_usage("model-a", 1500, 1000, 500)
     assert error.value.status_code == 503
+
+
+
+@pytest.mark.asyncio
+async def test_enabled_billing_rejects_missing_or_zero_provider_usage(monkeypatch):
+    monkeypatch.setattr(settings, "ai_billing_enabled", True)
+    monkeypatch.setattr(settings, "payment_ai_usage_internal_api_key", "test-only")
+    monkeypatch.setattr(settings, "ai_model_prices_bdt_per_1k", '{"model-a":"1"}')
+    monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", "{}")
+    with pytest.raises(HTTPException) as error:
+        await charge_inference(
+            {"sub": "user-1"},
+            "model-a",
+            0,
+            "request-12345678",
+        )
+    assert error.value.status_code == 502
