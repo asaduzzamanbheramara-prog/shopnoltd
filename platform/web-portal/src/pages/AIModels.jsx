@@ -233,12 +233,18 @@ function ModelForm({ providers, initial, onClose, onSaved }) {
     is_active: initial?.is_active ?? true,
     is_default: initial?.is_default ?? false,
     capabilities: {
+      ...initial?.capabilities,
       chat: initial?.capabilities?.chat ?? true,
       supports_vision: initial?.capabilities?.supports_vision ?? false,
       supports_documents: initial?.capabilities?.supports_documents ?? false,
       supports_audio: initial?.capabilities?.supports_audio ?? false,
       embeddings: initial?.capabilities?.embeddings ?? false,
       free_tier: initial?.capabilities?.free_tier ?? false,
+      billing: {
+        enabled: initial?.capabilities?.billing?.enabled ?? false,
+        input_bdt_per_1m: initial?.capabilities?.billing?.input_bdt_per_1m ?? '',
+        output_bdt_per_1m: initial?.capabilities?.billing?.output_bdt_per_1m ?? '',
+      },
     },
   })
   const [saving, setSaving] = useState(false)
@@ -250,6 +256,13 @@ function ModelForm({ providers, initial, onClose, onSaved }) {
     setError('')
 
     try {
+      const billing = form.capabilities.billing
+      if (billing.enabled && (billing.input_bdt_per_1m === '' || billing.output_bdt_per_1m === '')) {
+        throw new Error('Enter both input and output BDT rates per 1M tokens before enabling model billing.')
+      }
+      if (billing.enabled && [billing.input_bdt_per_1m, billing.output_bdt_per_1m].some(value => !Number.isFinite(Number(value)) || Number(value) < 0)) {
+        throw new Error('Model billing rates must be finite, non-negative numbers.')
+      }
       const payload = {
         model_name: form.model_name.trim(),
         display_name: form.display_name.trim() || null,
@@ -390,6 +403,52 @@ function ModelForm({ providers, initial, onClose, onSaved }) {
                 {label}
               </label>
             ))}
+          </div>
+        </Field>
+
+        <Field
+          label="Usage billing (BDT per 1 million tokens)"
+          hint="Set administrator-approved input and output rates for this exact model. Rates are saved with the model; global billing must also be enabled before any wallet is charged."
+        >
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+            <input
+              type="checkbox"
+              checked={Boolean(form.capabilities.billing.enabled)}
+              onChange={e => setForm({
+                ...form,
+                capabilities: {
+                  ...form.capabilities,
+                  billing: { ...form.capabilities.billing, enabled: e.target.checked },
+                },
+              })}
+            />
+            Enable paid metering for this model
+          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>
+              Input BDT / 1M
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={form.capabilities.billing.input_bdt_per_1m}
+                onChange={e => setForm({ ...form, capabilities: { ...form.capabilities, billing: { ...form.capabilities.billing, input_bdt_per_1m: e.target.value } } })}
+                style={inputStyle}
+                disabled={!form.capabilities.billing.enabled}
+              />
+            </label>
+            <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>
+              Output BDT / 1M
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={form.capabilities.billing.output_bdt_per_1m}
+                onChange={e => setForm({ ...form, capabilities: { ...form.capabilities, billing: { ...form.capabilities.billing, output_bdt_per_1m: e.target.value } } })}
+                style={inputStyle}
+                disabled={!form.capabilities.billing.enabled}
+              />
+            </label>
           </div>
         </Field>
 

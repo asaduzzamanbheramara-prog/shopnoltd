@@ -29,17 +29,35 @@ def _object(raw: str, error: str) -> dict:
         raise HTTPException(503, error) from exc
 
 
+def _model_split_rates(capabilities: dict | None) -> tuple[Decimal, Decimal] | None:
+    """Read explicit per-model BDT rates saved by an administrator."""
+    billing = (capabilities or {}).get("billing") or {}
+    if not isinstance(billing, dict) or billing.get("enabled") is not True:
+        return None
+    try:
+        input_rate = Decimal(str(billing["input_bdt_per_1m"]))
+        output_rate = Decimal(str(billing["output_bdt_per_1m"]))
+        if (
+            not input_rate.is_finite()
+            or not output_rate.is_finite()
+            or input_rate < 0
+            or output_rate < 0
+        ):
+            raise ValueError("rates must be finite and non-negative")
+        return input_rate, output_rate
+    except Exception as exc:
+        raise HTTPException(503, "AI model billing rates are invalid") from exc
+
+
 def _amount_for_usage(
     model_name: str,
     total_tokens: int,
     prompt_tokens: int | None,
     completion_tokens: int | None,
+    capabilities: dict | None = None,
 ) -> Decimal:
-    split_prices = _object(
-        settings.ai_model_pricing_bdt_per_1m,
-        "AI input/output pricing configuration is invalid",
-    )
-    if model_name in split_prices:
+    model_rates = _model_split_rates(capabilities)
+    if model_rates is not None:
         if prompt_tokens is None or completion_tokens is None:
             raise HTTPException(
                 503,
@@ -50,39 +68,60 @@ def _amount_for_usage(
                 503,
                 f"Provider token totals could not be reconciled for model '{model_name}'",
             )
-        try:
-            model_rates = split_prices[model_name]
-            if not isinstance(model_rates, dict):
-                raise ValueError("model pricing must be an object")
-            input_rate = Decimal(str(model_rates["input"]))
-            output_rate = Decimal(str(model_rates["output"]))
-            if (
-                not input_rate.is_finite()
-                or not output_rate.is_finite()
-                or input_rate < 0
-                or output_rate < 0
-            ):
-                raise ValueError("rates must be finite and non-negative")
-            raw = (
-                Decimal(prompt_tokens) * input_rate
-                + Decimal(completion_tokens) * output_rate
-            ) / _MILLION
-        except Exception as exc:
-            raise HTTPException(503, "AI input/output pricing configuration is invalid") from exc
+        input_rate, output_rate = model_rates
+        raw = (
+            Decimal(prompt_tokens) * input_rate
+            + Decimal(completion_tokens) * output_rate
+        ) / _MILLION
     else:
-        legacy = _object(
-            settings.ai_model_prices_bdt_per_1k,
-            "AI total-token pricing configuration is invalid",
+        split_prices = _object(
+            settings.ai_model_pricing_bdt_per_1m,
+            "AI input/output pricing configuration is invalid",
         )
-        if model_name not in legacy:
-            raise HTTPException(503, f"No approved AI price is configured for model '{model_name}'")
-        try:
-            rate = Decimal(str(legacy[model_name]))
-            if not rate.is_finite() or rate < 0:
-                raise ValueError("rate must be finite and non-negative")
-            raw = rate * Decimal(total_tokens) / _THOUSAND
-        except Exception as exc:
-            raise HTTPException(503, "AI total-token pricing configuration is invalid") from exc
+        if model_name in split_prices:
+            if prompt_tokens is None or completion_tokens is None:
+                raise HTTPException(
+                    503,
+                    f"Provider usage lacks input/output token counts for priced model '{model_name}'",
+                )
+            if prompt_tokens + completion_tokens != total_tokens:
+                raise HTTPException(
+                    503,
+                    f"Provider token totals could not be reconciled for model '{model_name}'",
+                )
+            try:
+                rates = split_prices[model_name]
+                if not isinstance(rates, dict):
+                    raise ValueError("model pricing must be an object")
+                input_rate = Decimal(str(rates["input"]))
+                output_rate = Decimal(str(rates["output"]))
+                if (
+                    not input_rate.is_finite()
+                    or not output_rate.is_finite()
+                    or input_rate < 0
+                    or output_rate < 0
+                ):
+                    raise ValueError("rates must be finite and non-negative")
+                raw = (
+                    Decimal(prompt_tokens) * input_rate
+                    + Decimal(completion_tokens) * output_rate
+                ) / _MILLION
+            except Exception as exc:
+                raise HTTPException(503, "AI input/output pricing configuration is invalid") from exc
+        else:
+            legacy = _object(
+                settings.ai_model_prices_bdt_per_1k,
+                "AI total-token pricing configuration is invalid",
+            )
+            if model_name not in legacy:
+                raise HTTPException(503, f"No approved AI price is configured for model '{model_name}'")
+            try:
+                rate = Decimal(str(legacy[model_name]))
+                if not rate.is_finite() or rate < 0:
+                    raise ValueError("rates must be finite and non-negative")
+                raw = rate * Decimal(total_tokens) / _THOUSAND
+            except Exception as exc:
+                raise HTTPException(503, "AI total-token pricing configuration is invalid") from exc
     rounded = raw.quantize(_QUANTUM, rounding=ROUND_HALF_UP)
     # Never silently turn a positive configured price into a free request due
     # to currency precision. Explicit zero-rate models remain intentionally free.
@@ -102,36 +141,38 @@ def validate_model_billing(model_name: str, capabilities: dict | None = None) ->
             return False
         raise HTTPException(503, "Paid AI inference is unavailable until wallet billing is enabled")
 
-    split_prices = _object(
-        settings.ai_model_pricing_bdt_per_1m,
-        "AI input/output pricing configuration is invalid",
-    )
-    legacy = _object(
-        settings.ai_model_prices_bdt_per_1k,
-        "AI total-token pricing configuration is invalid",
-    )
-    if model_name in split_prices:
-        try:
-            rates = split_prices[model_name]
-            if not isinstance(rates, dict):
-                raise ValueError("model pricing must be an object")
-            for key in ("input", "output"):
-                rate = Decimal(str(rates[key]))
+    model_rates = _model_split_rates(capabilities)
+    if model_rates is None:
+        split_prices = _object(
+            settings.ai_model_pricing_bdt_per_1m,
+            "AI input/output pricing configuration is invalid",
+        )
+        legacy = _object(
+            settings.ai_model_prices_bdt_per_1k,
+            "AI total-token pricing configuration is invalid",
+        )
+        if model_name in split_prices:
+            try:
+                rates = split_prices[model_name]
+                if not isinstance(rates, dict):
+                    raise ValueError("model pricing must be an object")
+                for key in ("input", "output"):
+                    rate = Decimal(str(rates[key]))
+                    if not rate.is_finite() or rate < 0:
+                        raise ValueError("rates must be finite and non-negative")
+            except Exception as exc:
+                raise HTTPException(503, "AI input/output pricing configuration is invalid") from exc
+        elif model_name in legacy:
+            try:
+                rate = Decimal(str(legacy[model_name]))
                 if not rate.is_finite() or rate < 0:
-                    raise ValueError("rates must be finite and non-negative")
-        except Exception as exc:
-            raise HTTPException(503, "AI input/output pricing configuration is invalid") from exc
-    elif model_name in legacy:
-        try:
-            rate = Decimal(str(legacy[model_name]))
-            if not rate.is_finite() or rate < 0:
-                raise ValueError("rate must be finite and non-negative")
-        except Exception as exc:
-            raise HTTPException(503, "AI total-token pricing configuration is invalid") from exc
-    elif free_tier:
-        return False
-    else:
-        raise HTTPException(503, f"No approved AI price is configured for model '{model_name}'")
+                    raise ValueError("rate must be finite and non-negative")
+            except Exception as exc:
+                raise HTTPException(503, "AI total-token pricing configuration is invalid") from exc
+        elif free_tier:
+            return False
+        else:
+            raise HTTPException(503, f"No approved AI price is configured for model '{model_name}'")
 
     if not settings.payment_ai_usage_internal_api_key:
         raise HTTPException(503, "AI billing is enabled but Payment Service credentials are not configured")
@@ -156,6 +197,7 @@ class UsageMeter:
         self.request_id = request_id
         self._hold: dict | None = None
         self._model: str | None = None
+        self._capabilities: dict = {}
 
     async def _post(self, action: str, payload: dict) -> dict:
         try:
@@ -192,7 +234,11 @@ class UsageMeter:
         if not self.request_id:
             raise HTTPException(422, "request_id is required for safely metered AI usage")
         prompt_tokens = _estimate_prompt_tokens(prompt, attachments)
-        amount = _amount_for_usage(model_name, prompt_tokens + max_tokens, prompt_tokens, max_tokens)
+        self._capabilities = dict(capabilities or {})
+        amount = _amount_for_usage(
+            model_name, prompt_tokens + max_tokens, prompt_tokens, max_tokens,
+            capabilities=self._capabilities,
+        )
         if amount == 0:
             return
         tenant_id = str(self.user.get("tenant_id") or "default")
@@ -251,7 +297,10 @@ class UsageMeter:
         try:
             if tokens <= 0 or (prompt_tokens or 0) < 0 or (completion_tokens or 0) < 0:
                 raise HTTPException(502, "Provider did not return valid billable token usage")
-            amount = _amount_for_usage(self._model, tokens, prompt_tokens, completion_tokens)
+            amount = _amount_for_usage(
+                self._model, tokens, prompt_tokens, completion_tokens,
+                capabilities=self._capabilities,
+            )
             data = await self._post(
                 "settle",
                 {

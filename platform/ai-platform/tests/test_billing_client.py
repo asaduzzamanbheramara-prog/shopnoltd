@@ -252,3 +252,28 @@ async def test_release_clears_hold_only_after_payment_service_confirms_cancelled
     monkeypatch.setattr(meter, "_post", successful_post)
     await meter.release(provider_not_billed=True)
     assert meter.held is False
+
+
+def test_model_specific_admin_rates_override_environment_prices(monkeypatch):
+    monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", "{}")
+    monkeypatch.setattr(settings, "ai_model_prices_bdt_per_1k", "{}")
+    capabilities = {"billing": {"enabled": True, "input_bdt_per_1m": "100", "output_bdt_per_1m": "400"}}
+    amount = _amount_for_usage("model-a", 1500, 1000, 500, capabilities=capabilities)
+    assert str(amount) == "0.30000000"
+
+
+def test_model_specific_admin_rates_fail_closed_when_invalid():
+    capabilities = {"billing": {"enabled": True, "input_bdt_per_1m": "-1", "output_bdt_per_1m": "400"}}
+    with pytest.raises(HTTPException) as error:
+        _amount_for_usage("model-a", 1500, 1000, 500, capabilities=capabilities)
+    assert error.value.status_code == 503
+
+
+def test_model_specific_admin_rates_validate_without_global_price_map(monkeypatch):
+    from app.services.billing_client import validate_model_billing
+    monkeypatch.setattr(settings, "ai_billing_enabled", True)
+    monkeypatch.setattr(settings, "payment_ai_usage_internal_api_key", "test-only")
+    monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", "{}")
+    monkeypatch.setattr(settings, "ai_model_prices_bdt_per_1k", "{}")
+    capabilities = {"billing": {"enabled": True, "input_bdt_per_1m": "100", "output_bdt_per_1m": "400"}}
+    assert validate_model_billing("model-a", capabilities) is True
