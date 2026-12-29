@@ -33,7 +33,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: admin-infrastructure
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-admin-infrastructure:c2b03c5df3fac5b08291b71bf0b15d9abf10458a
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd-admin-infrastructure:7c839734d507aa0ea0d344686cfc4b75b9d5a251
+
 
 
 
