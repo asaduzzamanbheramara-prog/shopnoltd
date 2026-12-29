@@ -902,6 +902,12 @@ async def create_session(body: CreateSessionIn, user_id: str = Depends(current_u
     return response_for(session)
 
 
+@app.get("/api/v1/android-cloud/sessions/{session_id}")
+async def read_session(session_id: str, user_id: str = Depends(current_user)) -> dict[str, Any]:
+    session = await get_session_for_user(session_id, user_id)
+    return response_for(session)
+
+
 @app.delete("/api/v1/android-cloud/sessions/{session_id}")
 async def stop_session(session_id: str, user_id: str = Depends(current_user)) -> dict[str, str]:
     session = await get_session_for_user(session_id, user_id)
