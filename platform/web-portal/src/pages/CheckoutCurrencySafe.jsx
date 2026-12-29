@@ -30,7 +30,11 @@ export default function CheckoutCurrencySafe() {
 
   useEffect(() => {
     getPaymentGateways().then(data => {
-      const live = (data?.gateways || []).filter(g => g.live && g.available !== false)
+      // /api/v1/billing/gateways exposes `available` after checking the
+      // payment-service runtime configuration and manual receiving accounts.
+      // It does not expose a `live` property; filtering on that nonexistent
+      // field hid every gateway and made the customer checkout unusable.
+      const live = (data?.gateways || []).filter(g => g.available === true)
       setGateways(live)
       const available = [...new Set(live.flatMap(g => (g.currencies || []).map(x => String(x).toUpperCase())))]
       if (available.length) {
