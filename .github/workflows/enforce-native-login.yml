@@ -45,7 +45,6 @@ jobs:
           import urllib.request
 
           base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
-          public = os.environ["KEYCLOAK_PUBLIC_URL"].rstrip("/")
           realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
           admin_user = os.environ["KEYCLOAK_ADMIN_USER"]
           admin_password = os.environ["KEYCLOAK_ADMIN_PASSWORD"]
