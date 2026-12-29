@@ -51,8 +51,14 @@ class GoogleAdapter(BaseAdapter):
         parts = candidates[0].get("content", {}).get("parts", [])
         text = "".join(str(part.get("text", "")) for part in parts)
         usage = data.get("usageMetadata") or {}
-        prompt_tokens = usage.get("promptTokenCount")
-        completion_tokens = usage.get("candidatesTokenCount")
+        # Gemini may report auxiliary tool-use prompt and reasoning/thought
+        # tokens separately; include these in the billable input/output buckets.
+        prompt_tokens = int(usage.get("promptTokenCount") or 0) + int(
+            usage.get("toolUsePromptTokenCount") or 0
+        )
+        completion_tokens = int(usage.get("candidatesTokenCount") or 0) + int(
+            usage.get("thoughtsTokenCount") or 0
+        )
         total_tokens = usage.get("totalTokenCount")
         if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
             total_tokens = int(prompt_tokens) + int(completion_tokens)
@@ -60,8 +66,8 @@ class GoogleAdapter(BaseAdapter):
             text=text,
             tokens_used=int(total_tokens or 0),
             raw=data,
-            prompt_tokens=int(prompt_tokens) if prompt_tokens is not None else None,
-            completion_tokens=int(completion_tokens) if completion_tokens is not None else None,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
         )
 
 
