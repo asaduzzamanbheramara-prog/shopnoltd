@@ -185,3 +185,26 @@ async def test_provider_failure_releases_the_hold(failure):
     with pytest.raises(expected):
         await _generate(model, SimpleNamespace(name="p"), Adapter(), "hi", [], meter=Meter())
     assert events == ["reserve", "generate", "release"]
+
+
+@pytest.mark.asyncio
+async def test_settle_withholds_result_when_wallet_cannot_cover_actual_usage(monkeypatch):
+    monkeypatch.setattr(settings, "ai_billing_enabled", True)
+    monkeypatch.setattr(settings, "payment_ai_usage_internal_api_key", "test-only")
+    monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", '{"model-a":{"input":"100","output":"400"}}')
+    meter = UsageMeter({"sub": "user-1"}, "request-overage-123")
+    calls = []
+
+    async def fake_post(action, payload):
+        calls.append(action)
+        if action == "reserve":
+            return {"amount": payload["amount"], "shortfall": "0"}
+        return {"amount": "0.10", "shortfall": "0.05"}
+
+    monkeypatch.setattr(meter, "_post", fake_post)
+    await meter.reserve("model-a", {}, "hello", [], 500)
+    with pytest.raises(HTTPException) as error:
+        await meter.settle(1000, 500, 500)
+    assert error.value.status_code == 402
+    assert calls == ["reserve", "settle"]
+    assert meter._hold is None

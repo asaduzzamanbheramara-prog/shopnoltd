@@ -105,6 +105,7 @@ async def test_overage_never_takes_other_held_funds(sessions):
     await call(sessions, reserve_ai_usage, reserve(user, "request-two", "4"))
     out = await call(sessions, settle_ai_usage, settle(user, "request-one", "9"))
     assert Decimal(out["amount"]) == Decimal("6")
+    assert Decimal(out["shortfall"]) == Decimal("3")
     assert await wallet(sessions, user) == (Decimal("4"), Decimal("4"))
 
 

@@ -116,6 +116,7 @@ def _result(tx: Transaction, wallet: Wallet, duplicate: bool) -> dict:
         "amount": str(tx.amount),
         "currency": tx.currency,
         "balance": str(wallet.balance),
+        "shortfall": str((tx.meta or {}).get("shortfall", "0")),
         "duplicate": duplicate,
     }
 

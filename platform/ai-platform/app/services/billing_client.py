@@ -243,8 +243,19 @@ class UsageMeter:
                     "completion_tokens": completion_tokens,
                 },
             )
+            shortfall = Decimal(str(data.get("shortfall", "0")))
+            if shortfall > 0:
+                # Payment Service has already charged every available BDT and
+                # closed the hold. Never return a successful AI result when the
+                # provider usage could not be fully paid.
+                self._hold = None
+                raise HTTPException(
+                    402,
+                    "AI usage exceeded available wallet funds; the available amount was charged and the result was withheld",
+                )
         except HTTPException:
-            await self.release()
+            if self._hold is not None:
+                await self.release()
             raise
         self._hold = None
         return {
