@@ -44,8 +44,19 @@ class OpenAIAdapter(BaseAdapter):
             r.raise_for_status()
             data = r.json()
         text = data["choices"][0]["message"]["content"]
-        tokens = data.get("usage", {}).get("total_tokens", 0)
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
+        usage = data.get("usage") or {}
+        prompt_tokens = usage.get("prompt_tokens")
+        completion_tokens = usage.get("completion_tokens")
+        total_tokens = usage.get("total_tokens")
+        if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
+            total_tokens = int(prompt_tokens) + int(completion_tokens)
+        return InferenceResult(
+            text=text,
+            tokens_used=int(total_tokens or 0),
+            raw=data,
+            prompt_tokens=int(prompt_tokens) if prompt_tokens is not None else None,
+            completion_tokens=int(completion_tokens) if completion_tokens is not None else None,
+        )
 
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:
