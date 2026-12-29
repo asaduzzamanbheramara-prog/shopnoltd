@@ -14,7 +14,7 @@ export default function About() {
     <header style={{ maxWidth: 820, marginBottom: 42 }}>
       <div style={{ color: '#0284c7', fontWeight: 800, letterSpacing: .6 }}>{translate('ABOUT SHOPNOLTD', locale)}</div>
       <h1 style={{ fontSize: 'clamp(36px,6vw,60px)', lineHeight: 1.08, margin: '12px 0 18px' }}>{translate('A practical digital-services platform for people and businesses.', locale)}</h1>
-      <p style={{ fontSize: 19, color: '#475569', lineHeight: 1.75 }}>{translate('One service directory for your workspace, business tools, developer tools, communications, business application builders and supported integrations.', locale)}</p>
+      <p style={{ fontSize: 19, color: '#475569', lineHeight: 1.75 }}>{translate('Shopnoltd is designed to bring useful online services, professional profiles, marketplace activity, business tools, communication, and digital infrastructure into a single website. The goal is straightforward: make commonly used services easier to discover, understand, and use without hiding important conditions behind a login.', locale)}</p>
     </header>
     <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 18 }}>
       {areas.map(([title,body]) => <article key={title} style={{ padding: 24, border: '1px solid #e2e8f0', borderRadius: 16, background: '#fff' }}><h2 style={{ fontSize: 22, marginTop: 0 }}>{translate(title, locale)}</h2><p style={{ marginBottom: 0, color: '#475569' }}>{translate(body, locale)}</p></article>)}
