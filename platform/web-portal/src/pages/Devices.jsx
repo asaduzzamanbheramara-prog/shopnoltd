@@ -12,7 +12,7 @@ const input = { padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius:
 
 const AGENT_RAW = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor'
 function windowsAutoConnectCommand(deviceId) {
-  return "$u='" + AGENT_RAW + "/install-windows.ps1';$p=Join-Path $env:TEMP 'shopnoltd-device-install.ps1';Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p;& $p -DeviceId '" + deviceId + "' -GatewayUrl 'https://devices.shopnoltd.dpdns.org'"
+  return "$u='" + AGENT_RAW + "/install-windows.ps1';$p=Join-Path $env:TEMP 'shopnoltd-device-install.ps1';Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p;powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p -DeviceId '" + deviceId + "' -GatewayUrl 'https://devices.shopnoltd.dpdns.org'"
 }
 function linuxAutoConnectCommand(deviceId) {
   return "d=\"$HOME/shopnoltd-device-installer\"; mkdir -p \"$d\" && curl -fsSL '" + AGENT_RAW + "/agent.py' -o \"$d/agent.py\" && curl -fsSL '" + AGENT_RAW + "/install-wsl.sh' -o \"$d/install-wsl.sh\" && chmod 700 \"$d/install-wsl.sh\" && bash \"$d/install-wsl.sh\" '" + deviceId + "' 'https://devices.shopnoltd.dpdns.org'"
@@ -68,10 +68,10 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {!admin && !device.shared_access && browserProfileOnly && <><label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#334155' }}>Session <select aria-label="Browser session duration" value={browserSessionMode} onChange={event => setBrowserSessionMode(event.target.value)} disabled={busy} style={{ ...input, padding: '8px 9px' }}><option value="renewable">Auto-renew while active</option><option value="fixed">12 hours</option></select></label><button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device, browserSessionMode) } finally { setBusy(false) } }}>{busy ? 'Creating code…' : 'Pair Browser Extension'}</button></>}
       {!admin && !device.shared_access && browserProfileOnly && device.browser_session_status !== 'not_paired' && <button type="button" style={{ ...button, background: '#b91c1c' }} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserRevoke(device) } finally { setBusy(false) } }}>Revoke Browser Session</button>}
-      {!admin && !device.shared_access && !device.executor_enabled && supported && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>Auto Connect</button>}
+      {!admin && !device.shared_access && supported && (!device.executor_enabled || device.status !== 'online') && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>{device.executor_enabled ? 'Reconnect Agent' : 'Auto Connect'}</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles use a separate extension presence session; no host or tab control is granted.' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
-      {device.meshcentral_node_id && !mobile && !browserProfileOnly && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Connect</button>}
+      {device.meshcentral_node_id && !mobile && !browserProfileOnly && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Remote Desktop</button>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
     </div>
   </article>
@@ -152,7 +152,7 @@ export default function Devices({ admin = false }) {
       else if (browser) status.push('ChatGPT Browser Agent: select Pair Browser Extension on its card to complete the extension handshake.')
       else status.push('ChatGPT Browser Agent: browser profile not found.')
       if (render) status.push('Render: cloud service detected; do not install a Windows/Linux host agent into the Render service. It needs its dedicated cloud integration.')
-      const nextNative = [linux, pc2, android, pc1].find(d => d && !(d.executor_enabled && d.status === 'online'))
+      const nextNative = [pc1, linux, pc2, android].find(d => d && !(d.executor_enabled && d.status === 'online'))
       if (nextNative) {
         const targetPlatform = platformOf(nextNative)
         const paired = await request('/api/devices/' + encodeURIComponent(nextNative.id) + '/pairing', { method: 'POST', body: JSON.stringify({ platform: targetPlatform }) })
