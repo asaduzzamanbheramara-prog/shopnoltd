@@ -224,3 +224,31 @@ async def test_settle_withholds_result_when_wallet_cannot_cover_actual_usage(mon
     assert error.value.status_code == 402
     assert calls == ["reserve", "settle"]
     assert meter._hold is None
+
+
+@pytest.mark.asyncio
+async def test_release_retains_hold_when_payment_service_does_not_confirm_closure(monkeypatch):
+    meter = UsageMeter({"sub": "user-1"}, "request-release-123")
+    meter._hold = {"idempotency_key": "ai_usage_test"}
+
+    async def failed_post(action, payload):
+        assert action == "release"
+        raise HTTPException(503, "payment service unavailable")
+
+    monkeypatch.setattr(meter, "_post", failed_post)
+    await meter.release(provider_not_billed=True)
+    assert meter.held is True
+
+
+@pytest.mark.asyncio
+async def test_release_clears_hold_only_after_payment_service_confirms_cancelled(monkeypatch):
+    meter = UsageMeter({"sub": "user-1"}, "request-release-456")
+    meter._hold = {"idempotency_key": "ai_usage_test"}
+
+    async def successful_post(action, payload):
+        assert action == "release"
+        return {"status": "cancelled"}
+
+    monkeypatch.setattr(meter, "_post", successful_post)
+    await meter.release(provider_not_billed=True)
+    assert meter.held is False

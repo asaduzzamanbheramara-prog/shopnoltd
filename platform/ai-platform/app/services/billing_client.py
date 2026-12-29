@@ -220,14 +220,24 @@ class UsageMeter:
             await self._post("start", self._hold)
 
     async def release(self, *, provider_not_billed: bool = False) -> None:
-        """Best effort. A started hold needs provider_not_billed=True."""
-        hold, self._hold = self._hold, None
+        """Release a hold only when Payment Service confirms it is closed.
+
+        Keep the local hold on transport/authorization/conflict failures. This
+        prevents fallback inference from treating an unreleased reservation as
+        free capacity and preserves the request state for safe reconciliation.
+        """
+        hold = self._hold
         if hold is None:
             return
         try:
-            await self._post("release", {**hold, "provider_not_billed": provider_not_billed})
+            result = await self._post(
+                "release", {**hold, "provider_not_billed": provider_not_billed}
+            )
         except HTTPException:
             logger.warning("AI usage hold %s could not be released", hold["idempotency_key"])
+            return
+        if result.get("status") == "cancelled":
+            self._hold = None
 
     async def settle(
         self,
