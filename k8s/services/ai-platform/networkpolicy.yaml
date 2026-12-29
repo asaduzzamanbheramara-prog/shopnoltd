@@ -91,6 +91,18 @@ spec:
         - port: 443
           protocol: TCP
 
+    # AI Platform -> canonical Payment Service for authenticated, metered wallet debits.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: shopno-payments
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: payment-service
+      ports:
+        - port: 8080
+          protocol: TCP
+
     # Cluster DNS and internal dependencies.
     - to:
         - namespaceSelector:
