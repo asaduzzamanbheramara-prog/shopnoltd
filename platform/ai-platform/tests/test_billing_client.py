@@ -1,6 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import HTTPException
 
@@ -165,16 +166,27 @@ async def test_reserve_holds_worst_case_and_settle_charges_actual(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [RuntimeError("boom"), asyncio.CancelledError()])
-async def test_provider_failure_releases_the_hold(failure):
+@pytest.mark.parametrize("failure,released", [
+    (RuntimeError("boom"), False),
+    (asyncio.CancelledError(), False),
+    (httpx.ReadTimeout("slow"), False),
+    (httpx.ConnectError("down"), True),
+])
+async def test_hold_released_only_if_provider_cannot_have_billed(failure, released):
     events = []
 
     class Meter:
+        held = True
+
         async def reserve(self, *args):
             events.append("reserve")
 
-        async def release(self):
+        async def start(self):
+            events.append("start")
+
+        async def release(self, **kwargs):
             events.append("release")
+            self.held = False
 
     class Adapter:
         async def generate(self, *args, **kwargs):
@@ -182,10 +194,13 @@ async def test_provider_failure_releases_the_hold(failure):
             raise failure
 
     model = SimpleNamespace(model_name="m", capabilities={})
-    expected = asyncio.CancelledError if isinstance(failure, asyncio.CancelledError) else ProviderInferenceError
+    if isinstance(failure, asyncio.CancelledError):
+        expected = asyncio.CancelledError
+    else:
+        expected = ProviderInferenceError if released else HTTPException
     with pytest.raises(expected):
         await _generate(model, SimpleNamespace(name="p"), Adapter(), "hi", [], meter=Meter())
-    assert events == ["reserve", "generate", "release"]
+    assert events == ["reserve", "start", "generate"] + (["release"] if released else [])
 
 
 @pytest.mark.asyncio

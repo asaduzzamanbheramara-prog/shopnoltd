@@ -24,7 +24,7 @@ def test_ai_usage_settle_contract_is_bdt_and_non_negative():
     assert body.total_tokens == 1250
     assert body.prompt_tokens == 1000
     assert body.completion_tokens == 250
-    assert [route.path for route in router.routes] == ["/reserve", "/settle", "/release"]
+    assert [route.path for route in router.routes] == ["/reserve", "/start", "/settle", "/release"]
 
     with pytest.raises(ValidationError):
         AIUsageSettle(

@@ -210,15 +210,24 @@ class UsageMeter:
         )
         self._hold = hold
 
-    async def release(self) -> None:
-        """Best effort: an unreleased hold expires in Payment Service."""
+    @property
+    def held(self) -> bool:
+        return self._hold is not None
+
+    async def start(self) -> None:
+        """Record that the provider call is about to happen. Fails closed."""
+        if self._hold is not None:
+            await self._post("start", self._hold)
+
+    async def release(self, *, provider_not_billed: bool = False) -> None:
+        """Best effort. A started hold needs provider_not_billed=True."""
         hold, self._hold = self._hold, None
         if hold is None:
             return
         try:
-            await self._post("release", hold)
+            await self._post("release", {**hold, "provider_not_billed": provider_not_billed})
         except HTTPException:
-            logger.warning("AI usage hold %s left to expire", hold["idempotency_key"])
+            logger.warning("AI usage hold %s could not be released", hold["idempotency_key"])
 
     async def settle(
         self,

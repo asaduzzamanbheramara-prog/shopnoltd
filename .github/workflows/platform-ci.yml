@@ -545,3 +545,20 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest==9.2.0 pytest-asyncio==1.5.0
       - run: pytest -rs -v tests/test_internal_ai_usage.py tests/test_internal_ai_usage_db.py
+
+  ai-usage-billing-client:
+    name: AI usage billing client tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/ai-platform
+    env:
+      DATABASE_URL: postgresql+asyncpg://test:test@localhost/test
+      PYTHONPATH: .:../../shared/libraries/python
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest==9.2.0 pytest-asyncio==1.5.0
+      - run: pytest -rs -v tests/test_billing_client.py tests/test_ai_corrections_billing.py

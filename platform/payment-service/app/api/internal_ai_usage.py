@@ -22,6 +22,8 @@ router = APIRouter(dependencies=[Depends(require_ai_usage_key)])
 # Far longer than the inference timeout: only abandoned requests get this old.
 RESERVATION_TTL = timedelta(minutes=30)
 ZERO = Decimal("0")
+# A hold whose provider call started is never expired automatically.
+NOT_STARTED = Transaction.meta["provider_started"].astext.is_distinct_from("true")
 
 
 async def db():
@@ -34,6 +36,10 @@ class AIUsageKey(BaseModel):
     user_id: str = Field(min_length=1, max_length=64)
     currency: str = Field(default="BDT", pattern="^BDT$")
     idempotency_key: str = Field(min_length=8, max_length=128)
+
+
+class AIUsageRelease(AIUsageKey):
+    provider_not_billed: bool = False
 
 
 class AIUsageReserve(AIUsageKey):
@@ -103,6 +109,7 @@ async def _expire_stale(s, wallet: Wallet) -> None:
             Transaction.status == TxStatus.processing,
             Transaction.meta["source"].astext == "ai-usage",
             Transaction.created_at < datetime.utcnow() - RESERVATION_TTL,
+            NOT_STARTED,
         )
     )
     for tx in stale.all():
@@ -123,6 +130,7 @@ async def expire_stale_ai_usage_reservations(s, batch_size: int = 100) -> int:
             Transaction.status == TxStatus.processing,
             Transaction.meta["source"].astext == "ai-usage",
             Transaction.created_at < datetime.utcnow() - RESERVATION_TTL,
+            NOT_STARTED,
         )
         .distinct()
     )
@@ -187,6 +195,19 @@ async def reserve_ai_usage(body: AIUsageReserve, s=Depends(db)):
     return _result(tx, wallet, False)
 
 
+@router.post("/start")
+async def start_ai_usage(body: AIUsageKey, s=Depends(db)):
+    wallet = await _lock_wallet(s, body)
+    tx = await _find(s, body)
+    if tx is None:
+        raise HTTPException(404, "AI usage reservation not found")
+    if tx.status != TxStatus.processing:
+        raise HTTPException(409, "AI usage reservation is no longer active")
+    tx.meta = {**(tx.meta or {}), "provider_started": True}
+    await s.commit()
+    return _result(tx, wallet, False)
+
+
 @router.post("/settle")
 async def settle_ai_usage(body: AIUsageSettle, s=Depends(db)):
     wallet = await _lock_wallet(s, body)
@@ -220,12 +241,14 @@ async def settle_ai_usage(body: AIUsageSettle, s=Depends(db)):
 
 
 @router.post("/release")
-async def release_ai_usage(body: AIUsageKey, s=Depends(db)):
+async def release_ai_usage(body: AIUsageRelease, s=Depends(db)):
     wallet = await _lock_wallet(s, body)
     tx = await _find(s, body)
     if tx is None:
         raise HTTPException(404, "AI usage reservation not found")
     if tx.status == TxStatus.processing:
+        if (tx.meta or {}).get("provider_started") and not getattr(body, "provider_not_billed", False):
+            raise HTTPException(409, "Provider call started; this hold needs review")
         _close(wallet, tx, TxStatus.cancelled)
         await s.commit()
         return _result(tx, wallet, False)

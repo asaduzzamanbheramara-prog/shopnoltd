@@ -10,6 +10,7 @@ available only when the caller did not explicitly select a model.
 
 import httpx
 from uuid import UUID
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -223,6 +224,14 @@ def _provider_error(model: AIModel, provider: AIProvider, exc: Exception) -> Pro
     )
 
 
+def _not_billed(exc: BaseException) -> bool:
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return True
+    return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {
+        400, 401, 402, 403, 404, 413, 422, 429,
+    }
+
+
 async def _generate(
     model: AIModel,
     provider: AIProvider,
@@ -240,6 +249,11 @@ async def _generate(
         pass
     if meter is not None:
         await meter.reserve(model.model_name, model.capabilities, prompt, attachments, max_tokens)
+        try:
+            await meter.start()
+        except BaseException:
+            await meter.release(provider_not_billed=True)
+            raise
     try:
         return await adapter.generate(
             model.model_name,
@@ -249,11 +263,14 @@ async def _generate(
             max_tokens=max_tokens,
         )
     except BaseException as exc:
-        # Includes client disconnects (CancelledError).
-        if meter is not None:
-            await meter.release()
+        # Timeouts and disconnects may still be billed, so the hold stays.
+        if meter is not None and _not_billed(exc):
+            await meter.release(provider_not_billed=True)
         if not isinstance(exc, Exception):
             raise
+        if meter is not None and meter.held:
+            # HTTPException also stops the fallback model from being tried.
+            raise HTTPException(502, f"{_provider_error(model, provider, exc)} Funds stay held for review.") from exc
         raise _provider_error(model, provider, exc) from exc
 
 

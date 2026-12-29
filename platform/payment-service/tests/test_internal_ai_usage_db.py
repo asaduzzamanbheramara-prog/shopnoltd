@@ -157,3 +157,26 @@ async def test_sweeper_is_idempotent(sessions):
         assert await expire_stale_ai_usage_reservations(s, batch_size=100) == 0
     assert await wallet(sessions, user) == (Decimal("8"), Decimal("0"))
 
+
+@pytest.mark.asyncio
+async def test_started_hold_is_never_released_automatically(sessions):
+    from datetime import datetime, timedelta
+    from app.api.internal_ai_usage import AIUsageRelease, expire_stale_ai_usage_reservations, start_ai_usage
+    from app.models.models import Transaction
+
+    user = await funded(sessions, "8")
+    await call(sessions, reserve_ai_usage, reserve(user, "request-started", "5"))
+    k = AIUsageKey(**key(user, "request-started"))
+    await call(sessions, start_ai_usage, k)
+    async with sessions() as s:
+        tx = await s.scalar(select(Transaction).where(Transaction.user_id == user))
+        tx.created_at = datetime.utcnow() - timedelta(minutes=31)
+        await s.commit()
+    async with sessions() as s:
+        await expire_stale_ai_usage_reservations(s)
+    assert await call(sessions, reserve_ai_usage, reserve(user, "request-other", "4")) == 402
+    assert await wallet(sessions, user) == (Decimal("8"), Decimal("5"))
+    assert await call(sessions, release_ai_usage, k) == 409
+    rejected = AIUsageRelease(**key(user, "request-started"), provider_not_billed=True)
+    assert isinstance(await call(sessions, release_ai_usage, rejected), dict)
+    assert await wallet(sessions, user) == (Decimal("8"), Decimal("0"))
