@@ -103,7 +103,7 @@ async def charge_inference(
         or (prompt_tokens is not None and prompt_tokens < 0)
         or (completion_tokens is not None and completion_tokens < 0)
     ):
-        raise HTTPException(502, "Provider returned an invalid token count")
+        raise HTTPException(502, "Provider did not return valid billable token usage")
 
     amount = _amount_for_usage(model_name, tokens, prompt_tokens, completion_tokens)
     if amount == 0:
