@@ -16,7 +16,7 @@ export default function Contact() {
       '',
       `Name: ${form.name || '(not provided)'}`,
       `Reply email: ${form.email || '(not provided)'}`,
-    ].join('\n')
+    ].join('\\n')
     return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
   }, [form])
 
@@ -33,7 +33,7 @@ export default function Contact() {
 
   return <main style={{ maxWidth: 900, margin: '0 auto', padding: '48px 20px 80px', lineHeight: 1.7, color: '#172033', fontFamily: 'system-ui,sans-serif' }}>
     <header style={{ marginBottom: 32 }}>
-      <div style={{ color: '#0284c7', fontWeight: 800 }}>SHOPNOLTD</div>
+      <div style={{ color: '#0284c7', fontWeight: 800 }}>{translate('Shopnoltd', locale)}</div>
       <h1 style={{ fontSize: 'clamp(34px,6vw,52px)', lineHeight: 1.1, margin: '12px 0' }}>{translate('Contact Shopnoltd', locale)}</h1>
       <p style={{ color: '#475569', fontSize: 18 }}>{translate('For account, privacy, service, or general website questions, use the support request composer below.', locale)}</p>
     </header>
