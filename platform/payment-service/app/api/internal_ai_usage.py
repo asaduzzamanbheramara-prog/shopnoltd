@@ -11,7 +11,7 @@ from app.core.db import SessionLocal
 from app.core.security import require_ai_usage_key
 from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -35,12 +35,16 @@ class AIUsageDebit(BaseModel):
     prompt_tokens: int | None = Field(default=None, ge=0, le=100_000_000)
     completion_tokens: int | None = Field(default=None, ge=0, le=100_000_000)
 
+    @model_validator(mode="after")
+    def validate_token_sum(self):
+        if self.prompt_tokens is not None and self.completion_tokens is not None:
+            if self.prompt_tokens + self.completion_tokens != self.total_tokens:
+                raise ValueError("prompt_tokens + completion_tokens must equal total_tokens")
+        return self
+
 
 @router.post("/debit")
 async def debit_ai_usage(body: AIUsageDebit, s=Depends(db)):
-    if body.prompt_tokens is not None and body.completion_tokens is not None:
-        if body.prompt_tokens + body.completion_tokens != body.total_tokens:
-            raise HTTPException(422, "Input and output token counts must sum to total_tokens")
     currency = body.currency.upper()
     existing = await s.scalar(
         select(Transaction).where(
