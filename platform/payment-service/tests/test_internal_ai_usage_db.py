@@ -63,8 +63,11 @@ def reserve(user, k, amount):
     return AIUsageReserve(**key(user, k), amount=amount, reference=k, model="m")
 
 
-def settle(user, k, amount):
-    return AIUsageSettle(**key(user, k), amount=amount, total_tokens=10)
+def settle(user, k, amount, prompt_tokens=None, completion_tokens=None):
+    return AIUsageSettle(
+        **key(user, k), amount=amount, total_tokens=10,
+        prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+    )
 
 
 @pytest.mark.asyncio
@@ -87,6 +90,22 @@ async def test_same_request_is_reserved_and_charged_once(sessions):
     assert await wallet(sessions, user) == (Decimal("9"), Decimal("0"))
     assert await call(sessions, release_ai_usage, AIUsageKey(**key(user, "request-same"))) == 409
     assert await call(sessions, settle_ai_usage, settle(user, "request-same", "2")) == 409
+
+
+@pytest.mark.asyncio
+async def test_settlement_idempotency_rejects_changed_token_breakdown(sessions):
+    user = await funded(sessions, "10")
+    await call(sessions, reserve_ai_usage, reserve(user, "request-split-usage", "3"))
+    await call(sessions, start_ai_usage, AIUsageKey(**key(user, "request-split-usage")))
+
+    original = settle(user, "request-split-usage", "1", 6, 4)
+    first = await call(sessions, settle_ai_usage, original)
+    assert isinstance(first, dict)
+    assert first["duplicate"] is False
+
+    changed_breakdown = settle(user, "request-split-usage", "1", 7, 3)
+    assert await call(sessions, settle_ai_usage, changed_breakdown) == 409
+    assert await wallet(sessions, user) == (Decimal("9"), Decimal("0"))
 
 
 @pytest.mark.asyncio
