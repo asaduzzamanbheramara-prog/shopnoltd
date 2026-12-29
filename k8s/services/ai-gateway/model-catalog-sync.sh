@@ -1,7 +1,8 @@
 #!/bin/sh
 # Generates the LiteLLM config from the ai_providers / ai_models tables.
 # - Anthropic: one deployment per API key (ANTHROPIC_API_KEY + _1.._N) => key rotation
-# - "auto" group: only models explicitly marked capabilities.free_tier = true
+# - "auto" group: only explicitly free-tier models, excluding known retired model IDs
+# - Auto never falls back to paid models; agent-level failover must honor catalog eligibility.
 # - Unknown providers are skipped with a warning instead of failing the pod
 set -eu
 
@@ -10,17 +11,17 @@ set -eu
 # ai-platform stores an async SQLAlchemy URL; psql needs a plain PostgreSQL URL.
 PSQL_DATABASE_URL="$(printf '%s' "$AI_DATABASE_URL" | sed 's/^postgresql+asyncpg:/postgresql:/')"
 ANTHROPIC_KEY_COUNT="${ANTHROPIC_KEY_COUNT:-5}"
+# Provider-qualified IDs confirmed retired by the provider. Override via env when needed.
+AUTO_EXCLUDED_MODELS="${AUTO_EXCLUDED_MODELS:-Google Gemini:gemini-2.5-flash-lite}"
 
 generated_dir="${GENERATED_DIR:-/generated}"
 mkdir -p "$generated_dir"
 out="$generated_dir/config.yaml"
 body="$generated_dir/body.yaml"
 auto="$generated_dir/auto.yaml"
-fb="$generated_dir/fallbacks.yaml"
 rows_file="$generated_dir/rows.txt"
 : > "$body"
 : > "$auto"
-: > "$fb"
 
 psql "$PSQL_DATABASE_URL" -AtF '|' -c "
   SELECT p.name, p.provider_type::text, COALESCE(p.base_url, ''), m.model_name,
@@ -54,10 +55,18 @@ done
 skipped=""
 while IFS='|' read -r provider ptype base_url model in_auto; do
   [ -n "$model" ] || continue
+
+  # Do not expose provider-confirmed retired model IDs in either the catalog or Auto.
+  case " $AUTO_EXCLUDED_MODELS " in
+    *" $provider:$model "*)
+      echo "WARN: excluding retired model: $provider:$model" >&2
+      continue
+      ;;
+  esac
+
   prefix=""
   keys=""
   use_base=1
-  is_anthropic=0
 
   case "$provider" in
     "Google Gemini") prefix="gemini/"; keys="GEMINI_API_KEY" ;;
@@ -66,7 +75,7 @@ while IFS='|' read -r provider ptype base_url model in_auto; do
     "Cerebras")      prefix="openai/"; keys="CEREBRAS_API_KEY" ;;
     *)
       case "$ptype" in
-        anthropic) prefix="anthropic/"; keys="$ANTHROPIC_KEYS"; use_base=0; is_anthropic=1 ;;
+        anthropic) prefix="anthropic/"; keys="$ANTHROPIC_KEYS"; use_base=0 ;;
         openai)    prefix="openai/"; keys="OPENAI_API_KEY"; use_base=0 ;;
         *)
           case " $skipped " in
@@ -84,16 +93,14 @@ while IFS='|' read -r provider ptype base_url model in_auto; do
   base=""
   if [ "$use_base" = "1" ]; then base="$base_url"; fi
 
+  # Repeated aliases for Anthropic are intentional: LiteLLM treats each as a
+  # separate deployment so it can rotate across the configured API keys.
   for k in $keys; do
     emit "$body" "$alias" "$upstream" "$k" "$base"
     if [ "$in_auto" = "true" ]; then
       emit "$auto" "auto" "$upstream" "$k" "$base"
     fi
   done
-
-  if [ "$is_anthropic" = "1" ]; then
-    printf "  - '%s': ['auto']\n" "$(q "$alias")" >> "$fb"
-  fi
 done < "$rows_file"
 
 body_count="$(grep -c '^  - model_name:' "$body" || true)"
@@ -105,10 +112,6 @@ auto_count="$(grep -c '^  - model_name:' "$auto" || true)"
   cat "$body"
   cat "$auto"
   printf '%s\n' '' 'router_settings:' '  routing_strategy: simple-shuffle' '  num_retries: 2' '  allowed_fails: 3' '  cooldown_time: 60' '  timeout: 120'
-  if [ "$auto_count" -gt 0 ] && [ -s "$fb" ]; then
-    printf '%s\n' '  fallbacks:'
-    cat "$fb"
-  fi
   printf '%s\n' '' 'general_settings:' '  master_key: os.environ/LITELLM_MASTER_KEY'
 } > "$out"
 
