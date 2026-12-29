@@ -104,7 +104,7 @@ async def charge_inference(
     if not request_id:
         raise HTTPException(422, "request_id is required for safely metered AI usage")
     if (
-        tokens < 0
+        tokens <= 0
         or (prompt_tokens is not None and prompt_tokens < 0)
         or (completion_tokens is not None and completion_tokens < 0)
     ):
