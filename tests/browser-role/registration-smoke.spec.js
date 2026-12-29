@@ -3,7 +3,6 @@ import { test, expect } from '@playwright/test'
 const baseURL = (process.env.SHOPNOLTD_BASE_URL || 'https://shopnoltd.dpdns.org').replace(/\/$/, '')
 const authPattern = 'https://auth.shopnoltd.dpdns.org/**'
 
-
 async function dismissConsentBanner(page) {
   const rejectAll = page.getByRole('button', { name: 'Reject all', exact: true })
   try {
@@ -61,14 +60,13 @@ async function captureAuthHandoff(page, buttonName, expectedPath, query = '') {
   return { url, storage: capturedStorage }
 }
 
-test('registration page exposes local signup and supported social signup choices', async ({ page }) => {
+test('registration page offers only Shopnoltd-native signup', async ({ page }) => {
   await page.goto(baseURL + '/register', { waitUntil: 'domcontentloaded' })
   await dismissConsentBanner(page)
   await expect(page.getByRole('heading', { name: 'Create your Shopnoltd account' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Register with Shopnoltd', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Sign up with Google/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Sign up with Facebook/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Sign up with GitHub/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Sign up with Google|Sign up with Facebook|Sign up with GitHub/ })).toHaveCount(0)
+  await expect(page.getByText('OR CONTINUE WITH', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', '/login')
 })
 
@@ -80,19 +78,3 @@ test('local signup hands off to the configured Keycloak registration endpoint wi
   )
   expect(url.searchParams.get('kc_idp_hint')).toBeNull()
 })
-
-for (const provider of ['google', 'facebook', 'github']) {
-  const labels = { google: 'Sign up with Google', facebook: 'Sign up with Facebook', github: 'Sign up with GitHub' }
-  test(provider + ' signup hands off with provider hint and PKCE', async ({ page }) => {
-    const { url, storage } = await captureAuthHandoff(
-      page,
-      labels[provider],
-      '/realms/shopnoltd/protocol/openid-connect/auth',
-      '?ref=SMOKE123&category=business',
-    )
-    // Keycloak keeps separate aliases so signup can use the first-broker-login flow.
-    expect(url.searchParams.get('kc_idp_hint')).toBe(`${provider}-signup`)
-    expect(storage.pending_referral_code).toBe('SMOKE123')
-    expect(storage.pending_referral_category).toBe('business')
-  })
-}
