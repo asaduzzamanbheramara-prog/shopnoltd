@@ -279,6 +279,62 @@ class ModelCatalogGatewayRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["model_name"] for item in models], ["gemini-3.5-flash-lite"])
         self.assertTrue(models[0]["free_tier"])
 
+
+    async def test_virtual_key_stale_alias_is_filtered_even_if_gateway_lists_it(self):
+        catalog_url = "https://catalog.example/api/v1/models"
+        gateway_url = "https://gateway.example/v1"
+        catalog_request = httpx.Request("GET", catalog_url)
+        gateway_request = httpx.Request("GET", f"{gateway_url}/models")
+        catalog_payload = [
+            {
+                "model_name": "gemini-2.5-flash-lite",
+                "provider_name": "Google Gemini",
+                "display_name": "Retired Gemini 2.5 Flash-Lite",
+                "capabilities": {"free_tier": True},
+                "priority": 1,
+            },
+            {
+                "model_name": "gemini-3.5-flash-lite",
+                "provider_name": "Google Gemini",
+                "display_name": "Gemini 3.5 Flash-Lite",
+                "capabilities": {"free_tier": True},
+                "priority": 10,
+            },
+        ]
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            async def get(self, url, headers=None):
+                if url == catalog_url:
+                    return httpx.Response(200, json=catalog_payload, request=catalog_request)
+                # Simulate a stale virtual-key ACL that still lists the retired alias.
+                return httpx.Response(
+                    200,
+                    json={"data": [
+                        {"id": "Google Gemini:gemini-2.5-flash-lite"},
+                        {"id": "Google Gemini:gemini-3.5-flash-lite"},
+                    ]},
+                    request=gateway_request,
+                )
+
+        with (
+            mock.patch.object(main, "AI_MODEL_CATALOG_URL", catalog_url),
+            mock.patch.object(main, "LITELLM_URL", gateway_url),
+            mock.patch.object(main, "LITELLM_KEY", "test-virtual-key"),
+            mock.patch.object(main.httpx, "AsyncClient", FakeAsyncClient),
+        ):
+            models = await main.get_model_catalog({"_access_token": "test-session-token"})
+
+        self.assertEqual([item["model_key"] for item in models], ["Google Gemini:gemini-3.5-flash-lite"])
+
     async def test_gateway_auth_failure_is_not_retried(self):
         catalog_url = "https://catalog.example/api/v1/models"
         gateway_url = "https://gateway.example/v1"
@@ -345,6 +401,16 @@ class ModelFailoverTests(unittest.TestCase):
         ]
         self.assertEqual(main.eligible_free_models(catalog, {"provider:failed"}, now=100), ["provider:ready"])
 
+    def test_auto_candidates_never_include_provider_confirmed_retired_alias(self):
+        catalog = [
+            {"model_key": "Google Gemini:gemini-2.5-flash-lite", "free_tier": True},
+            {"model_key": "Google Gemini:gemini-3.5-flash-lite", "free_tier": True},
+        ]
+        self.assertEqual(
+            main.eligible_free_models(catalog, set(), now=100),
+            ["Google Gemini:gemini-3.5-flash-lite"],
+        )
+
     def test_quota_and_provider_outages_are_retryable(self):
         request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
         for status in (402, 408, 425, 429, 500, 502, 503, 504):
@@ -390,14 +456,7 @@ class ModelFailoverExecutionTests(unittest.IsolatedAsyncioTestCase):
         main.model_cooldowns.clear()
         main.model_cooldowns.update(self.previous_cooldowns)
 
-    async def test_model_specific_404_fails_over_to_next_free_model(self):
-        request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
-        response = httpx.Response(
-            404,
-            request=request,
-            text='{"error":{"message":"This model is no longer available to new users.","status":"NOT_FOUND"}}',
-        )
-        unavailable = httpx.HTTPStatusError("model unavailable", request=request, response=response)
+    async def test_retired_model_is_skipped_and_next_free_model_used(self):
         catalog = [
             {"model_key": "Google Gemini:gemini-2.5-flash-lite", "display_name": "Gemini 2.5 Flash-Lite", "free_tier": True},
             {"model_key": "Google Gemini:gemini-3.5-flash-lite", "display_name": "Gemini 3.5 Flash-Lite", "free_tier": True},
@@ -405,7 +464,7 @@ class ModelFailoverExecutionTests(unittest.IsolatedAsyncioTestCase):
         ]
         ui = mock.AsyncMock()
         failed_models = set()
-        with mock.patch.object(main, "llm", new=mock.AsyncMock(side_effect=[unavailable, {"content": "fallback ok"}])) as invoke:
+        with mock.patch.object(main, "llm", new=mock.AsyncMock(return_value={"content": "fallback ok"})) as invoke:
             reply, selected = await main.llm_with_failover(
                 [{"role": "user", "content": "hello"}],
                 "auto",
@@ -416,9 +475,9 @@ class ModelFailoverExecutionTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(reply, {"content": "fallback ok"})
         self.assertEqual(selected, "Google Gemini:gemini-3.5-flash-lite")
-        self.assertEqual(invoke.await_count, 2)
-        self.assertIn("Google Gemini:gemini-2.5-flash-lite", failed_models)
-        self.assertNotIn("OpenAI:gpt-paid", [call.args[1] for call in invoke.await_args_list])
+        self.assertEqual(invoke.await_count, 1)
+        self.assertNotIn("Google Gemini:gemini-2.5-flash-lite", failed_models)
+        self.assertEqual([call.args[1] for call in invoke.await_args_list], ["Google Gemini:gemini-3.5-flash-lite"])
 
 
 class ModelGenerationRetryTests(unittest.IsolatedAsyncioTestCase):
@@ -705,6 +764,14 @@ class ModelAvailabilityGuardTests(unittest.TestCase):
             self.assertFalse(main.model_is_available(
                 "Google Gemini:gemini-3.5-flash-lite", catalog
             ))
+
+    def test_provider_confirmed_retired_alias_is_blocked_even_if_catalog_lists_it(self):
+        catalog = [
+            {"model_key": "Google Gemini:gemini-2.5-flash-lite", "free_tier": True},
+            {"model_key": "Google Gemini:gemini-3.5-flash-lite", "free_tier": True},
+        ]
+        self.assertFalse(main.model_is_available("Google Gemini:gemini-2.5-flash-lite", catalog))
+        self.assertTrue(main.model_is_available("Google Gemini:gemini-3.5-flash-lite", catalog))
 
     def test_allowlist_can_narrow_but_never_expand_gateway_catalog(self):
         catalog = [{"model_key": "provider:live-model", "free_tier": True}]
