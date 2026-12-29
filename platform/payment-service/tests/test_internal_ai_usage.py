@@ -46,3 +46,19 @@ def test_ai_usage_bridge_uses_its_own_secret(monkeypatch):
     with pytest.raises(HTTPException) as error:
         require_ai_usage_key("wrong-key")
     assert error.value.status_code == 403
+
+
+
+def test_ai_usage_rejects_inconsistent_token_totals():
+    with pytest.raises(ValidationError):
+        AIUsageDebit(
+            user_id="keycloak-subject-123",
+            currency="BDT",
+            amount="0.01250000",
+            idempotency_key="ai_usage_1234567890123456",
+            reference="ai-usage:1234567890123456",
+            model="gemini-2.5-flash-lite",
+            total_tokens=1250,
+            prompt_tokens=1000,
+            completion_tokens=200,
+        )
