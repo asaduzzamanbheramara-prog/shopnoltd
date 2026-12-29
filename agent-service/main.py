@@ -843,6 +843,12 @@ async def get_model_catalog(claims: dict) -> list[dict]:
             else:
                 continue
 
+            # The gateway's authenticated /models response is authoritative. An
+            # environment allow-list may further restrict models, but must never
+            # resurrect a stale/retired model that the gateway no longer serves.
+            if ALLOWED_MODELS and model_key not in ALLOWED_MODELS:
+                continue
+
             models.append({
                 "model_name": model_name,
                 "model_key": model_key,
@@ -903,12 +909,25 @@ def model_retry_delay(exc: Exception, attempt: int = 0) -> float | None:
     return None
 
 
+def model_is_available(model: str, catalog: list[dict], allowed_models: list[str] | None = None) -> bool:
+    """A model must exist in the live gateway-filtered catalog; allow-lists only narrow it."""
+    if model == "auto":
+        return True
+    available = {
+        str(item.get("model_key")) for item in catalog
+        if isinstance(item, dict) and item.get("model_key")
+    }
+    allowed = ALLOWED_MODELS if allowed_models is None else allowed_models
+    return model in available and (not allowed or model in set(allowed))
+
+
 def eligible_free_models(catalog: list[dict], failed_models: set[str], now: float | None = None) -> list[str]:
-    """Return only explicitly free-tier, active-catalog models not failed or cooling down."""
+    """Return only explicitly free-tier, gateway-available models not failed or cooling down."""
     current = time.time() if now is None else now
     return [
         item["model_key"] for item in catalog
         if item.get("free_tier") is True
+        and model_is_available(item["model_key"], catalog)
         and item["model_key"] not in failed_models
         and model_cooldowns.get(item["model_key"], 0) <= current
     ]
@@ -924,8 +943,10 @@ async def llm_with_failover(
 ) -> tuple[dict, str]:
     free_models = eligible_free_models(catalog, failed_models)
     candidates: list[str] = []
+    if requested_model != "auto" and not model_is_available(requested_model, catalog):
+        raise RuntimeError("The selected model is no longer available through the live gateway. Refresh the model list or choose Auto.")
     preferred = active_model or (requested_model if requested_model != "auto" else None)
-    if preferred and preferred not in failed_models:
+    if preferred and model_is_available(preferred, catalog) and preferred not in failed_models:
         candidates.append(preferred)
     candidates.extend(name for name in free_models if name not in candidates)
 
@@ -1281,9 +1302,12 @@ async def ui_socket(ws: WebSocket):
             if images and not goal:
                 goal = "Please inspect and describe the attached image(s), then help with the user's request."
             catalog = await get_model_catalog(claims)
-            catalog_names = {item["model_key"] for item in catalog}
-            if model != "auto" and model not in catalog_names and (not ALLOWED_MODELS or model not in ALLOWED_MODELS):
-                await ws.send_json({"type": "error", "text": "model not active or not permitted"}); continue
+            if not model_is_available(model, catalog):
+                await ws.send_json({
+                    "type": "error",
+                    "text": "The selected model is no longer available through the live gateway. Refresh the model list or choose Auto.",
+                })
+                continue
             if user in running:
                 await ws.send_json({"type": "error", "text": "a task is already running"}); continue
             if not rate_ok(user):
