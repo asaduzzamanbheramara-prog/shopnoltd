@@ -335,7 +335,8 @@ test('wallet top-up conversion is emitted only after the payment API confirms co
     localStorage.setItem('shopno_consent_preferences', JSON.stringify({ analytics: true, advertising: false }))
     sessionStorage.setItem('shopno_pending_checkout', JSON.stringify({
       transaction_id: transactionId,
-      plan: 'pro',
+      purpose: 'wallet_topup',
+      preset: 'pro',
       currency: 'USD',
       value: 29,
       gateway: 'stripe',
