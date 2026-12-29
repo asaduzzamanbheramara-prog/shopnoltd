@@ -277,3 +277,25 @@ def test_model_specific_admin_rates_validate_without_global_price_map(monkeypatc
     monkeypatch.setattr(settings, "ai_model_prices_bdt_per_1k", "{}")
     capabilities = {"billing": {"enabled": True, "input_bdt_per_1m": "100", "output_bdt_per_1m": "400"}}
     assert validate_model_billing("model-a", capabilities) is True
+
+
+@pytest.mark.asyncio
+async def test_usage_meter_uses_admin_model_rates_for_reserve_and_settlement(monkeypatch):
+    monkeypatch.setattr(settings, "ai_billing_enabled", True)
+    monkeypatch.setattr(settings, "payment_ai_usage_internal_api_key", "test-only")
+    monkeypatch.setattr(settings, "ai_model_pricing_bdt_per_1m", "{}")
+    monkeypatch.setattr(settings, "ai_model_prices_bdt_per_1k", "{}")
+    meter = UsageMeter({"sub": "user-1"}, "request-model-rate-123")
+    capabilities = {"billing": {"enabled": True, "input_bdt_per_1m": "100", "output_bdt_per_1m": "400"}}
+    sent = {}
+
+    async def fake_post(action, payload):
+        sent[action] = payload
+        return {"status": "completed" if action == "settle" else "processing", "amount": payload.get("amount"), "shortfall": "0"}
+
+    monkeypatch.setattr(meter, "_post", fake_post)
+    await meter.reserve("model-a", capabilities, "hello", [], 500)
+    receipt = await meter.settle(30, 10, 20)
+    assert sent["reserve"]["amount"] == "0.22610000"
+    assert sent["settle"]["amount"] == "0.00900000"
+    assert receipt["charged"] is True
