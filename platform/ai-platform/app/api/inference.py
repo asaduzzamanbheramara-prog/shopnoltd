@@ -11,6 +11,7 @@ from app.db.models import AIModel, AIProvider
 from app.db.session import AsyncSessionLocal, get_db
 from app.schemas.schemas import InferIn, InferOut
 from app.services.model_router import ModelNotAvailableError, ProviderInferenceError, run_inference
+from app.services.billing_client import charge_inference
 
 router = APIRouter()
 
@@ -41,7 +42,7 @@ async def list_active_models(
     ]
 
 
-async def _stream_result(body: InferIn):
+async def _stream_result(body: InferIn, user: dict):
     async with AsyncSessionLocal() as db:
         task = asyncio.create_task(
             run_inference(
@@ -61,12 +62,16 @@ async def _stream_result(body: InferIn):
                     yield ": keep-alive\n\n"
             try:
                 result, resolved_model = await task
+                await charge_inference(user, resolved_model.model_name, result.tokens_used)
                 payload = InferOut(
                     response=result.text,
                     model=resolved_model.model_name,
                     tokens=result.tokens_used,
                 ).model_dump(mode="json")
                 yield f"event: result\ndata: {json.dumps(payload)}\n\n"
+            except HTTPException as exc:
+                error_payload = {'status': exc.status_code, 'detail': exc.detail}
+                yield f"event: error\ndata: {json.dumps(error_payload)}\n\n"
             except ProviderInferenceError as exc:
                 yield f"event: error\ndata: {json.dumps({'status': exc.status_code, 'detail': str(exc)})}\n\n"
             except ModelNotAvailableError as exc:
@@ -82,10 +87,10 @@ async def _stream_result(body: InferIn):
 @router.post("/stream")
 async def infer_stream(
     body: InferIn,
-    _user=Depends(current_user),
+    user=Depends(current_user),
 ):
     return StreamingResponse(
-        _stream_result(body),
+        _stream_result(body, user),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -106,11 +111,14 @@ async def infer(
             attachments=body.attachments,
             history=body.history,
         )
+        await charge_inference(user, resolved_model.model_name, result.tokens_used)
         return InferOut(
             response=result.text,
             model=resolved_model.model_name,
             tokens=result.tokens_used,
         )
+    except HTTPException:
+        raise
     except ProviderInferenceError as exc:
         code = exc.status_code if 400 <= exc.status_code < 500 else status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=code, detail=str(exc)) from exc
