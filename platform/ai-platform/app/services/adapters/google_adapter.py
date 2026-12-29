@@ -51,8 +51,18 @@ class GoogleAdapter(BaseAdapter):
         parts = candidates[0].get("content", {}).get("parts", [])
         text = "".join(str(part.get("text", "")) for part in parts)
         usage = data.get("usageMetadata") or {}
-        tokens = int(usage.get("totalTokenCount") or 0)
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
+        prompt_tokens = usage.get("promptTokenCount")
+        completion_tokens = usage.get("candidatesTokenCount")
+        total_tokens = usage.get("totalTokenCount")
+        if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
+            total_tokens = int(prompt_tokens) + int(completion_tokens)
+        return InferenceResult(
+            text=text,
+            tokens_used=int(total_tokens or 0),
+            raw=data,
+            prompt_tokens=int(prompt_tokens) if prompt_tokens is not None else None,
+            completion_tokens=int(completion_tokens) if completion_tokens is not None else None,
+        )
 
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:
