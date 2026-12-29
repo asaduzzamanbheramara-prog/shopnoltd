@@ -1,14 +1,40 @@
 <!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
-<body style="width:300px;font:14px system-ui,sans-serif;padding:12px;color:#172033">
-  <b>Shopno Agent Browser</b>
-  <p style="line-height:1.5;color:#475569">Connect from the signed-in Shopnoltd Agent Workspace. The site sends a 60-second, single-use grant; this extension never receives your account access token.</p>
-  <button id="workspace" style="width:100%;padding:8px">Open Agent Workspace</button>
-  <button id="disconnect" style="width:100%;padding:8px;margin-top:6px">Disconnect Agent</button>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shopno Agent</title>
+<style>
+:root{color-scheme:light;--ink:#142033;--muted:#66758a;--line:#e5eaf1;--accent:#176b58;--soft:#eff8f4}
+*{box-sizing:border-box}body{margin:0;width:360px;background:#f7f9fc;color:var(--ink);font:13px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+main{padding:17px}.top{display:flex;align-items:center;gap:11px}.mark{width:38px;height:38px;border-radius:12px;background:#123f36;color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px}.brand{font-weight:800;font-size:17px;letter-spacing:-.3px}.eyebrow{font-size:10px;letter-spacing:1.5px;color:var(--muted);font-weight:800}.pro{margin-left:auto;border:1px solid #cfe4da;background:var(--soft);color:var(--accent);font-size:10px;font-weight:800;padding:4px 8px;border-radius:99px}
+.hero{margin:16px 0 13px;padding:16px;border-radius:16px;background:linear-gradient(135deg,#123f36,#176b58);color:#fff}.hero .eyebrow{color:#c7e4d9}.hero h1{font-size:20px;line-height:1.2;margin:7px 0}.hero p{margin:0;color:#e0eee9;font-size:12px}
+label{display:block;font-weight:700;margin:12px 0 6px}.select,textarea{width:100%;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit;padding:10px}.select{height:39px}textarea{height:82px;resize:vertical;line-height:1.45}
+.note{font-size:11px;color:var(--muted);margin:6px 0 10px}.primary,.secondary{width:100%;border:0;border-radius:10px;padding:10px 12px;font-weight:750;cursor:pointer}.primary{background:#176b58;color:#fff}.secondary{background:#fff;color:#203047;border:1px solid var(--line);margin-top:7px}.primary:disabled{opacity:.55;cursor:not-allowed}
+.features{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:13px 0}.feature{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px;font-size:11px;color:#435168}.feature b{display:block;color:var(--ink);font-size:12px;margin-bottom:2px}
+hr{border:0;border-top:1px solid var(--line);margin:13px 0}.status{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 10px;color:#435168;font-size:11px;min-height:36px}.safety{font-size:10px;color:var(--muted);line-height:1.5;margin:9px 1px 0}.social{display:flex;gap:12px;justify-content:center;margin-top:12px;font-size:10px}.social a{color:#65758a;text-decoration:none}
+</style>
+</head>
+<body>
+<main>
+  <header class="top"><div class="mark">S</div><div><div class="brand">Shopno Agent</div><div class="eyebrow">BROWSER ASSISTANT</div></div><span class="pro">PRO</span></header>
+  <section class="hero"><div class="eyebrow">YOUR WEB, WELL HANDLED</div><h1>Get more done on the web.</h1><p>A thoughtful AI assistant for the pages, tasks, and workflows you already use.</p></section>
+  <label for="model">AI model</label>
+  <select id="model" class="select"><option value="auto">Shopno Auto Engine · Best free model first</option></select>
+  <p class="note">Your live model catalogue and other enabled choices are available in the signed-in Agent Workspace.</p>
+  <label for="goal">Ask Shopno to take care of it</label>
+  <textarea id="goal" maxlength="4000" placeholder="Describe the research or browser task you want help with…"></textarea>
+  <button id="start" class="primary">Copy prompt &amp; open Agent Workspace</button>
+  <button id="workspace" class="secondary">Open Agent Workspace</button>
+  <div class="features"><div class="feature"><b>01 · Research</b>Summarize pages</div><div class="feature"><b>02 · Workflows</b>Handle repetitive tasks</div><div class="feature"><b>03 · Models</b>Choose from live models</div><div class="feature"><b>04 · Control</b>Approve browser actions</div></div>
   <hr>
-  <button id="grant" style="width:100%;padding:8px">Grant access to this site</button>
-  <button id="attach" style="width:100%;padding:8px;margin-top:6px">Attach current tab</button>
-  <p id="s" role="status" style="line-height:1.5">Not connected · connect from Agent Workspace</p>
-  <p style="font-size:11px;color:#64748b;line-height:1.5">Site permission and tab attachment are local consent only. Connect your account from the signed-in Agent Workspace using a short-lived, single-use grant. The Agent cannot access password, OTP or payment fields.</p>
-  <script src="popup.js"></script>
-</body>
+  <button id="connect" class="secondary">Reconnect extension</button>
+  <button id="disconnect" class="secondary">Disconnect Agent</button>
+  <button id="grant" class="secondary">Grant access to this site</button>
+  <button id="attach" class="secondary">Attach current tab</button>
+  <p id="s" class="status" role="status">Extension ready · open the signed-in Agent Workspace to connect.</p>
+  <p class="safety">A short-lived, single-use grant connects your signed-in account. The extension never receives your account token. Site access and tab attachment require your action; password, OTP and payment fields remain blocked. Each consequential action needs approval in the workspace.</p>
+  <nav class="social"><a href="https://www.facebook.com/ImDarkMagician" target="_blank">Facebook</a><a href="https://www.youtube.com/@CyberPrinceTrick" target="_blank">YouTube</a><a href="https://www.linkedin.com/in/cyber-prince-a77b571a4/" target="_blank">LinkedIn</a></nav>
+</main>
+<script src="popup.js"></script>
+</body></html>
