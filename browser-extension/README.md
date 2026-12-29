@@ -1,25 +1,35 @@
-# Shopnoltd Agent Browser Extension
+# Shopnoltd Universal Agent Browser Extension
 
-This Manifest V3 extension contains approved tab-automation code for Chrome and Edge. The separate Browser Session Connector (v0.1.1) is presence-only and is not this extension.
+This is the single browser-extension package for Shopnoltd browser automation and browser-profile presence. Version 0.2.0 combines the previous **Shopno Agent** automation extension with the separate **Browser Session Connector** presence workflow.
 
-## Install
+## Current scope
+
+- **Browser automation:** approved tab automation through the Shopnoltd Agent service for supported Chromium Manifest V3 browsers (Chrome and Edge are the current targets).
+- **Browser profile presence:** optional device-bound pairing and heartbeat through the Devices service, exposed in this same extension popup.
+- **Not the same capability:** pairing a browser profile reports presence only. It does not grant tab/page control. Tab automation requires the separate signed-in Agent Workspace grant, local site permission and explicit tab attachment.
+- **Not yet verified:** Firefox, Safari, Android browsers and other mobile/desktop browser builds. Do not install this Chromium package on unsupported browsers or claim universal compatibility until dedicated builds and E2E tests pass.
+
+## Install for development
 
 1. Download or clone this repository.
 2. Open `chrome://extensions` or `edge://extensions`.
 3. Enable **Developer mode** and choose **Load unpacked**.
-4. Select this repository's `browser-extension/` folder.
-5. Sign in to Shopnoltd, open Agent Workspace, and click **Connect Chrome / Edge**. Approve the browser's extension message if prompted; the portal sends a 60-second single-use grant, never your account token.
-6. Open the extension popup on each website you want the Agent to access. Choose **Grant access to this site**.
-7. Choose **Attach current tab** only for a tab you explicitly want the Agent to use. Confirm **Browser extension connected** in Agent Workspace before starting a task.
+4. Select the repository's `browser-extension/` folder.
+5. Sign in to Shopnoltd and open Agent Workspace. Choose **Connect Chrome / Edge**; the portal sends a 60-second, single-use grant, never an account access token.
+6. For each website the Agent should use, open the extension popup and choose **Grant access to this site**, then **Attach current tab**.
+7. For browser-profile presence, create a Browser Profile in Shopnoltd Devices and enter its Device ID and one-time pairing code in the same extension popup.
 
-## User control and security
+## Security and lifecycle
 
-- The signed-in Shopnoltd Agent Workspace requests a 60-second, single-use, owner-bound grant from the Agent service and sends it directly to the extension through Chrome's externally-connectable messaging API. The extension redeems the grant once over its authenticated WebSocket. Long-lived account access tokens are never sent to or stored by the extension. Reconnect by clicking Connect Chrome / Edge again in the signed-in workspace; a redeemed grant cannot be replayed.
-- The extension only controls tabs it created or tabs explicitly attached by the user.
-- Site access is optional and must be granted by the user for each origin.
-- Every Agent browser action (including page reads and screenshots) requires a one-time approval in Shopnoltd AI Workspace.
+- Agent grants are short-lived, single-use, owner-bound and held in memory only. Reconnect from the signed-in workspace; a redeemed grant cannot be replayed.
+- The Agent only controls tabs it created or tabs explicitly attached by the user.
+- Site access is optional and requested per origin.
+- Every Agent browser action requires one-time approval in Shopnoltd AI Workspace.
 - Password, one-time-code and payment credential fields are blocked from Agent typing.
+- Browser-profile pairing consumes a one-time code over HTTPS. Its session token is stored in extension-local storage and used only for the presence heartbeat endpoint. It is never shared with the Agent WebSocket.
+- Presence heartbeat renews the lease only according to the server-returned fixed/renewable mode. Disconnecting locally clears this extension's token; server-side revocation remains available from Shopnoltd Devices.
 - No host shell, local filesystem, downloads or native device executor access is exposed.
-- Disconnect from the extension popup to revoke the browser's live Agent socket.
 
-The separate Browser Profile pairing flow on the Devices page is presence-only and is not required for Agent browser control.
+## Legacy presence package
+
+`platform/remote-device/browser-extension/` is the former standalone presence-only package. The unified package in this directory now contains that workflow. Keep the legacy package available for rollback until the unified extension passes CI and browser E2E validation; do not install both packages for the same browser profile.

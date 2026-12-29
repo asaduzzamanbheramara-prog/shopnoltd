@@ -22,6 +22,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run unified extension pairing and capability contract tests
+        run: python -m unittest discover -s platform/remote-device -p 'test_unified_extension_contract.py' -v
       - name: Validate extension scripts and manifest
         run: |
           node --check browser-extension/background.js
@@ -30,7 +35,7 @@ jobs:
       - name: Assert Agent endpoint, reconnect and extension allowlist contract
         run: |
           grep -Fq 'wss://agent.shopnoltd.dpdns.org/ws/ext' browser-extension/background.js
-          grep -Fq 'A redeemed grant cannot be replayed' browser-extension/background.js
+          grep -Fq 'Grants are single-use and memory-only' browser-extension/background.js
           ! grep -Fq 'connect(authGrant)' browser-extension/background.js
           grep -Fq 'chrome.storage.session' browser-extension/background.js
           grep -Fq 'function waitVisible' browser-extension/background.js

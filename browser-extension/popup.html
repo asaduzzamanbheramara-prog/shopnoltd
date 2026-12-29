@@ -1,14 +1,29 @@
 <!doctype html>
 <meta charset="utf-8">
-<body style="width:300px;font:14px system-ui,sans-serif;padding:12px;color:#172033">
-  <b>Shopno Agent Browser</b>
-  <p style="line-height:1.5;color:#475569">Connect from the signed-in Shopnoltd Agent Workspace. The site sends a 60-second, single-use grant; this extension never receives your account access token.</p>
-  <button id="workspace" style="width:100%;padding:8px">Open Agent Workspace</button>
-  <button id="disconnect" style="width:100%;padding:8px;margin-top:6px">Disconnect Agent</button>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="width:320px;font:14px system-ui,sans-serif;padding:12px;color:#172033">
+  <h2 style="font-size:17px;margin:0 0 8px">Shopnoltd Universal Agent</h2>
+  <p style="line-height:1.45;color:#475569">One extension for approved browser automation and browser-profile presence. Your Shopnoltd account token is never stored here.</p>
+  <section>
+    <b>Browser automation</b>
+    <button id="workspace" style="width:100%;padding:8px;margin-top:7px">Open Agent Workspace</button>
+    <button id="disconnect" style="width:100%;padding:8px;margin-top:6px">Disconnect Agent</button>
+    <button id="grant" style="width:100%;padding:8px;margin-top:6px">Grant access to this site</button>
+    <button id="attach" style="width:100%;padding:8px;margin-top:6px">Attach current tab</button>
+    <p id="s" role="status" style="line-height:1.45;color:#475569">Checking Agent connection…</p>
+  </section>
   <hr>
-  <button id="grant" style="width:100%;padding:8px">Grant access to this site</button>
-  <button id="attach" style="width:100%;padding:8px;margin-top:6px">Attach current tab</button>
-  <p id="s" role="status" style="line-height:1.5">Not connected · connect from Agent Workspace</p>
-  <p style="font-size:11px;color:#64748b;line-height:1.5">Site permission and tab attachment are local consent only. Connect your account from the signed-in Agent Workspace using a short-lived, single-use grant. The Agent cannot access password, OTP or payment fields.</p>
+  <section>
+    <b>Browser profile connection</b>
+    <p style="font-size:12px;color:#64748b;line-height:1.4">Create a Browser Profile in Shopnoltd Devices, then enter its one-time pairing code here. This reports profile presence only; it does not grant tab control.</p>
+    <label for="device" style="display:block;font-size:12px;margin:6px 0 3px">Device ID</label>
+    <input id="device" autocomplete="off" style="box-sizing:border-box;width:100%;padding:8px">
+    <label for="code" style="display:block;font-size:12px;margin:6px 0 3px">One-time pairing code</label>
+    <input id="code" type="password" autocomplete="off" style="box-sizing:border-box;width:100%;padding:8px">
+    <button id="pair" style="width:100%;padding:8px;margin-top:7px">Pair browser profile</button>
+    <button id="unpair" style="width:100%;padding:8px;margin-top:6px">Disconnect profile here</button>
+    <p id="presence" role="status" style="line-height:1.45;color:#475569">Checking browser profile…</p>
+  </section>
+  <p style="font-size:11px;color:#64748b;line-height:1.4">Presence disconnect clears this extension's local token. For server-side revocation, use Shopnoltd Devices. Site permissions and tab attachment are always user-controlled.</p>
   <script src="popup.js"></script>
 </body>

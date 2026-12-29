@@ -5,28 +5,113 @@
 //  - Only http(s) URLs. Password fields are never typed into. Typed text is not logged.
 //  - Every action is logged to chrome.storage.local ("log", last 200).
 const AGENT_WS = "wss://agent.shopnoltd.dpdns.org/ws/ext";
+const DEVICE_API = "https://devices.shopnoltd.dpdns.org";
+const PRESENCE_ALARM = "shopnoltd-unified-presence-heartbeat";
+const PRESENCE_KEYS = ["presenceDeviceId", "presenceToken", "presenceExpiresAt", "presenceMode", "presenceLastHeartbeatAt", "presenceHeartbeatToken"];
+const MAX_PRESENCE_SECONDS = 12 * 60 * 60;
+let presenceHeartbeatInFlight = false;
+
+async function clearPresenceIfCurrent(deviceId, sessionToken) {
+  const current = await chrome.storage.local.get(["presenceDeviceId", "presenceToken"]);
+  if (current.presenceDeviceId === deviceId && current.presenceToken === sessionToken) {
+    await chrome.storage.local.remove(PRESENCE_KEYS);
+  }
+}
+
+async function presenceHeartbeat() {
+  if (presenceHeartbeatInFlight) return false;
+  presenceHeartbeatInFlight = true;
+  try {
+  const current = await chrome.storage.local.get(PRESENCE_KEYS);
+  const { presenceDeviceId: deviceId, presenceToken: sessionToken, presenceExpiresAt: expiresAt } = current;
+  if (!deviceId || !sessionToken) return false;
+  if (!Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt) {
+    await clearPresenceIfCurrent(deviceId, sessionToken);
+    return false;
+  }
+    const response = await fetch(DEVICE_API + "/api/browser-session/heartbeat", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + sessionToken, Accept: "application/json" }
+    });
+    if (response.status === 401 || response.status === 403) {
+      await clearPresenceIfCurrent(deviceId, sessionToken);
+      return false;
+    }
+    if (!response.ok) return false;
+    const result = await response.json().catch(() => null);
+    if (result?.ok !== true || result.device_id !== deviceId ||
+        result.status !== "connected" ||
+        !["fixed", "renewable"].includes(result.session_mode) ||
+        !Number.isSafeInteger(result.expires_in_seconds) ||
+        result.expires_in_seconds <= 0 ||
+        result.expires_in_seconds > MAX_PRESENCE_SECONDS) return false;
+    const latest = await chrome.storage.local.get(["presenceDeviceId", "presenceToken"]);
+    if (latest.presenceDeviceId !== deviceId || latest.presenceToken !== sessionToken) return false;
+    await chrome.storage.local.set({
+      presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
+      presenceMode: result.session_mode,
+      presenceLastHeartbeatAt: Date.now(),
+      presenceHeartbeatToken: sessionToken
+    });
+    return true;
+  } catch (_) {
+    // Retry on the next alarm; never log browser-session credentials.
+    return false;
+  } finally {
+    presenceHeartbeatInFlight = false;
+  }
+}
+
+async function ensurePresenceAlarm() {
+  await chrome.alarms.create(PRESENCE_ALARM, { periodInMinutes: 1 });
+}
+chrome.runtime.onInstalled.addListener(() => { ensurePresenceAlarm(); presenceHeartbeat(); });
+chrome.runtime.onStartup.addListener(() => { ensurePresenceAlarm(); presenceHeartbeat(); });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === PRESENCE_ALARM) presenceHeartbeat();
+});
+
 const MAX_LOG = 200;
 let ws = null;
 let authed = false;
 let keepAlive = null;
-let authGrant = null;
 let manualDisconnect = true;
 let connectionGeneration = 0;
 
 // ---------- agent tab registry (survives service-worker restarts) ----------
-async function agentTabs() {
+// Serialize read-modify-write operations so concurrent opens, attaches, and
+// tab-close events cannot overwrite each other's session registry updates.
+let agentTabsMutation = Promise.resolve();
+async function readAgentTabs() {
   const { tabs = [] } = await chrome.storage.session.get("tabs");
   return tabs;
 }
-async function addAgentTab(id) {
-  const tabs = await agentTabs();
-  if (!tabs.includes(id)) tabs.push(id);
-  await chrome.storage.session.set({ tabs, last: id });
+async function agentTabs() {
+  await agentTabsMutation;
+  return readAgentTabs();
 }
-chrome.tabs.onRemoved.addListener(async (id) => {
-  const tabs = (await agentTabs()).filter((t) => t !== id);
-  const { last } = await chrome.storage.session.get("last");
-  await chrome.storage.session.set({ tabs, last: last === id ? tabs[tabs.length - 1] : last });
+function mutateAgentTabs(mutator) {
+  const operation = agentTabsMutation.then(async () => {
+    const tabs = await readAgentTabs();
+    const { last } = await chrome.storage.session.get("last");
+    const next = mutator(tabs, last);
+    await chrome.storage.session.set({ tabs: next.tabs, last: next.last });
+    return next;
+  });
+  agentTabsMutation = operation.catch(() => {});
+  return operation;
+}
+async function addAgentTab(id) {
+  return mutateAgentTabs((tabs) => {
+    if (!tabs.includes(id)) tabs.push(id);
+    return { tabs, last: id };
+  });
+}
+chrome.tabs.onRemoved.addListener((id) => {
+  mutateAgentTabs((tabs, last) => {
+    const remaining = tabs.filter((tabId) => tabId !== id);
+    return { tabs: remaining, last: last === id ? remaining[remaining.length - 1] : last };
+  }).catch(() => {});
 });
 
 // ---------- log ----------
@@ -39,7 +124,6 @@ async function log(entry) {
 // ---------- connection ----------
 function connect(grant) {
   if (typeof grant !== "string" || grant.length < 40 || grant.length > 64) return;
-  authGrant = grant;
   // Grants are single-use and memory-only. Reconnect requires a fresh owner-authorized grant.
   manualDisconnect = false;
   const generation = ++connectionGeneration;
@@ -52,7 +136,7 @@ function connect(grant) {
   const socket = new WebSocket(AGENT_WS);
   ws = socket;
   socket.onopen = () => {
-    if (ws === socket) socket.send(JSON.stringify({ type: "auth", grant: authGrant }));
+    if (ws === socket) socket.send(JSON.stringify({ type: "auth", grant }));
   };
   socket.onmessage = async (e) => {
     if (ws !== socket) return;
@@ -75,10 +159,8 @@ function connect(grant) {
     if (keepAlive) clearInterval(keepAlive);
     keepAlive = null;
     if (event.code === 4401 || event.code === 4403) {
-      authGrant = null;
       return;
     }
-    authGrant = null; // A redeemed grant cannot be replayed; reconnect from the signed-in workspace.
   };
   socket.onerror = () => {};
   keepAlive = setInterval(() => {
@@ -101,10 +183,51 @@ async function waitLoad(tabId, ms = 15000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const t = await chrome.tabs.get(tabId);
-    if (t.status === "complete") return;
+    if (t.status === "complete") return true;
     await new Promise((r) => setTimeout(r, 300));
   }
+  throw new Error("page load timed out; tab remains open and can be inspected with snapshot");
 }
+// Watch navigation before dispatching a click so fast redirects are not missed.
+// SPA clicks fall back quickly; real navigations wait for the tab's complete event.
+function watchTabNavigation(tabId, startTimeoutMs = 500, completeTimeoutMs = 15000) {
+  let started = false;
+  let timer;
+  let resolvePromise;
+  let rejectPromise;
+  const promise = new Promise((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
+  const finish = (navigated) => {
+    clearTimeout(timer);
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+    resolvePromise(navigated);
+  };
+  const fail = (message) => {
+    clearTimeout(timer);
+    chrome.tabs.onUpdated.removeListener(onUpdated);
+    rejectPromise(new Error(message));
+  };
+  const onUpdated = (updatedTabId, changeInfo) => {
+    if (updatedTabId !== tabId) return;
+    if (changeInfo.status === "loading" || changeInfo.url) {
+      if (!started) {
+        started = true;
+        clearTimeout(timer);
+        timer = setTimeout(
+          () => fail("navigation started but did not complete; inspect the tab before retrying"),
+          completeTimeoutMs
+        );
+      }
+    }
+    if (started && changeInfo.status === "complete") finish(true);
+  };
+  chrome.tabs.onUpdated.addListener(onUpdated);
+  timer = setTimeout(() => finish(false), startTimeoutMs);
+  return { promise, cancel: () => finish(false) };
+}
+
 async function inPage(tabId, fn, args) {
   const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: fn, args });
   return r.result;
@@ -200,12 +323,23 @@ async function run(cmd) {
       return { url: tab.url, title: tab.title || "", text, image };
     }
     case "click": {
-      const clicked = await inPage(tabId, (sel) => {
-        const el = document.querySelector(sel); if (!el) return false; el.click(); return true;
-      }, [String(cmd.selector).slice(0, 500)]);
+      const navigation = watchTabNavigation(tabId);
+      let clicked;
+      try {
+        clicked = await inPage(tabId, (sel) => {
+          const el = document.querySelector(sel); if (!el) return false; el.click(); return true;
+        }, [String(cmd.selector).slice(0, 500)]);
+      } catch (error) {
+        navigation.cancel();
+        throw error;
+      }
+      if (clicked) await navigation.promise;
+      else navigation.cancel();
+      // Read the tab after any navigation event rather than returning stale metadata.
+      const currentTab = await chrome.tabs.get(tabId);
       const image = await capturePreview(tabId);
       await log({ action: "click", host, selector: String(cmd.selector).slice(0, 100), ok: clicked });
-      return { clicked, url: tab.url, title: tab.title || "", image };
+      return { clicked, url: currentTab.url, title: currentTab.title || "", image };
     }
     case "select": {
       const r = await inPage(tabId, (sel, value) => {
@@ -302,7 +436,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   if (m.type === "disconnect") {
     manualDisconnect = true;
-    authGrant = null;
     const socket = ws;
     ws = null;
     authed = false;
@@ -311,12 +444,67 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (socket) socket.close();
     reply({ status: "disconnected" });
   } else if (m.type === "status") {
-    reply({ status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected") });
-  } else if (m.type === "attach") {
-    chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
-      if (tab) await addAgentTab(tab.id);
-      reply({ attached: tab ? tab.id : null });
+    Promise.all([chrome.storage.local.get(PRESENCE_KEYS)]).then(([presence]) => {
+      reply({
+        status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected"),
+        presence: presence.presenceDeviceId && presence.presenceToken &&
+          Number.isSafeInteger(presence.presenceExpiresAt) && Date.now() < presence.presenceExpiresAt
+          ? {
+              status: presence.presenceHeartbeatToken === presence.presenceToken &&
+                Number.isSafeInteger(presence.presenceLastHeartbeatAt) &&
+                Date.now() - presence.presenceLastHeartbeatAt < 180000 ? "connected" : "pending",
+              deviceId: presence.presenceDeviceId,
+              mode: presence.presenceMode,
+              expiresAt: presence.presenceExpiresAt,
+              lastHeartbeatAt: presence.presenceLastHeartbeatAt || null
+            }
+          : { status: "disconnected" }
+      });
     });
+    return true;
+  } else if (m.type === "pair_presence") {
+    (async () => {
+      const deviceId = String(m.deviceId || "").trim();
+      const pairingSecret = String(m.pairingSecret || "").trim();
+      if (!deviceId || !pairingSecret) throw new Error("Device ID and one-time pairing code are required.");
+      const response = await fetch(DEVICE_API + "/api/browser-session/consume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ device_id: deviceId, pairing_secret: pairingSecret })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Browser pairing failed.");
+      if (result.ok !== true || result.device_id !== deviceId ||
+          typeof result.session_token !== "string" || result.session_token.length < 40 ||
+          !["fixed", "renewable"].includes(result.session_mode) ||
+          !Number.isSafeInteger(result.expires_in_seconds) || result.expires_in_seconds <= 0 ||
+          result.expires_in_seconds > MAX_PRESENCE_SECONDS) {
+        throw new Error("The server returned an invalid pairing response.");
+      }
+      await chrome.storage.local.set({
+        presenceDeviceId: deviceId,
+        presenceToken: result.session_token,
+        presenceExpiresAt: Date.now() + result.expires_in_seconds * 1000,
+        presenceMode: result.session_mode,
+        presenceLastHeartbeatAt: null,
+        presenceHeartbeatToken: null
+      });
+      const heartbeatOk = await presenceHeartbeat();
+      return { ok: true, heartbeatOk };
+    })().then(reply).catch(error => reply({ ok: false, error: error.message || "Pairing failed." }));
+    return true;
+  } else if (m.type === "disconnect_presence") {
+    chrome.storage.local.remove(PRESENCE_KEYS).then(() => reply({ ok: true }));
+    return true;
+  } else if (m.type === "attach") {
+    (async () => {
+      if (!Number.isInteger(m.tabId) || m.tabId < 0) throw new Error("A valid tab ID is required.");
+      const tab = await chrome.tabs.get(m.tabId);
+      if (!tab || !isHttp(tab.url)) throw new Error("Only normal http(s) website tabs can be attached.");
+      if (!(await siteAllowed(tab.url))) throw new Error("Grant this site's origin before attaching the tab.");
+      await addAgentTab(tab.id);
+      return { attached: tab.id };
+    })().then(reply).catch(error => reply({ attached: null, error: error.message || "Could not attach tab." }));
     return true;
   } else if (m.type === "log") {
     chrome.storage.local.get("log").then((result) => reply({ log: result.log || [] }));
