@@ -52,6 +52,7 @@ async def _stream_result(body: InferIn, user: dict):
                 model_id=body.model_id,
                 attachments=body.attachments,
                 history=body.history,
+                max_tokens=body.max_tokens,
             )
         )
         try:
@@ -69,6 +70,7 @@ async def _stream_result(body: InferIn, user: dict):
                     body.request_id,
                     result.prompt_tokens,
                     result.completion_tokens,
+                    free_tier=bool(resolved_model.capabilities and resolved_model.capabilities.get("free_tier")),
                 )
                 payload = InferOut(
                     response=result.text,
@@ -118,6 +120,7 @@ async def infer(
             model_id=body.model_id,
             attachments=body.attachments,
             history=body.history,
+            max_tokens=body.max_tokens,
         )
         billing = await charge_inference(
             user,
@@ -126,6 +129,7 @@ async def infer(
             body.request_id,
             result.prompt_tokens,
             result.completion_tokens,
+            free_tier=bool(resolved_model.capabilities and resolved_model.capabilities.get("free_tier")),
         )
         return InferOut(
             response=result.text,

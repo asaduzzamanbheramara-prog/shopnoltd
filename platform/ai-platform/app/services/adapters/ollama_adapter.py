@@ -10,6 +10,7 @@ class OllamaAdapter(BaseAdapter):
         prompt: str,
         timeout: int,
         attachments: list[dict] | None = None,
+        max_tokens: int = 512,
     ) -> InferenceResult:
         base = self.base_url or "http://ollama.shopno-apps.svc.cluster.local:11434"
 
@@ -29,6 +30,7 @@ class OllamaAdapter(BaseAdapter):
             "model": model_name,
             "prompt": prompt,
             "stream": False,
+            "options": {"num_predict": max_tokens},
         }
         if images:
             payload["images"] = images

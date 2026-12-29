@@ -31,12 +31,14 @@ class AIUsageDebit(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=128)
     reference: str = Field(min_length=1, max_length=128)
     model: str = Field(min_length=1, max_length=128)
-    total_tokens: int = Field(ge=0, le=100_000_000)
+    total_tokens: int = Field(ge=1, le=100_000_000)
     prompt_tokens: int | None = Field(default=None, ge=0, le=100_000_000)
     completion_tokens: int | None = Field(default=None, ge=0, le=100_000_000)
 
     @model_validator(mode="after")
     def validate_token_sum(self):
+        if (self.prompt_tokens is None) != (self.completion_tokens is None):
+            raise ValueError("prompt_tokens and completion_tokens must be supplied together")
         if self.prompt_tokens is not None and self.completion_tokens is not None:
             if self.prompt_tokens + self.completion_tokens != self.total_tokens:
                 raise ValueError("split token counts must equal total_tokens")

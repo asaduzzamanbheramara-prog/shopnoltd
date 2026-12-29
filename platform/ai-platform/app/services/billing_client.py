@@ -94,6 +94,50 @@ def _amount_for_usage(
     return rounded
 
 
+def validate_model_billing(model_name: str, capabilities: dict | None = None) -> bool:
+    """Validate billing before provider execution; return whether this model is billable."""
+    free_tier = bool((capabilities or {}).get("free_tier"))
+    if not settings.ai_billing_enabled:
+        if free_tier:
+            return False
+        raise HTTPException(503, "Paid AI inference is unavailable until wallet billing is enabled")
+
+    split_prices = _object(
+        settings.ai_model_pricing_bdt_per_1m,
+        "AI input/output pricing configuration is invalid",
+    )
+    legacy = _object(
+        settings.ai_model_prices_bdt_per_1k,
+        "AI total-token pricing configuration is invalid",
+    )
+    if model_name in split_prices:
+        try:
+            rates = split_prices[model_name]
+            if not isinstance(rates, dict):
+                raise ValueError("model pricing must be an object")
+            for key in ("input", "output"):
+                rate = Decimal(str(rates[key]))
+                if not rate.is_finite() or rate < 0:
+                    raise ValueError("rates must be finite and non-negative")
+        except Exception as exc:
+            raise HTTPException(503, "AI input/output pricing configuration is invalid") from exc
+    elif model_name in legacy:
+        try:
+            rate = Decimal(str(legacy[model_name]))
+            if not rate.is_finite() or rate < 0:
+                raise ValueError("rate must be finite and non-negative")
+        except Exception as exc:
+            raise HTTPException(503, "AI total-token pricing configuration is invalid") from exc
+    elif free_tier:
+        return False
+    else:
+        raise HTTPException(503, f"No approved AI price is configured for model '{model_name}'")
+
+    if not settings.payment_ai_usage_internal_api_key:
+        raise HTTPException(503, "AI billing is enabled but Payment Service credentials are not configured")
+    return True
+
+
 async def charge_inference(
     user: dict,
     model_name: str,
@@ -101,8 +145,9 @@ async def charge_inference(
     request_id: str | None = None,
     prompt_tokens: int | None = None,
     completion_tokens: int | None = None,
+    free_tier: bool = False,
 ) -> dict | None:
-    if not settings.ai_billing_enabled:
+    if not validate_model_billing(model_name, {"free_tier": free_tier}):
         return None
     if not settings.payment_ai_usage_internal_api_key:
         raise HTTPException(503, "AI billing is enabled but Payment Service credentials are not configured")

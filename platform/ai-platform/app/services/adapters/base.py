@@ -33,6 +33,7 @@ class BaseAdapter(ABC):
         prompt: str,
         timeout: int,
         attachments: list[dict] | None = None,
+        max_tokens: int = 512,
     ) -> InferenceResult: ...
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:

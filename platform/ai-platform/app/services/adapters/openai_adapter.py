@@ -12,6 +12,7 @@ class OpenAIAdapter(BaseAdapter):
         prompt: str,
         timeout: int,
         attachments: list[dict] | None = None,
+        max_tokens: int = 512,
     ) -> InferenceResult:
         api_key = self.require_api_key("OpenAI-compatible")
         base = self.base_url or DEFAULT_BASE_URL
@@ -37,6 +38,7 @@ class OpenAIAdapter(BaseAdapter):
         payload = {
             "model": model_name,
             "messages": [{"role": "user", "content": content}],
+            "max_tokens": max_tokens,
         }
 
         async with httpx.AsyncClient(timeout=timeout) as client:

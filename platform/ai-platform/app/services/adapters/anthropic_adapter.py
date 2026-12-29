@@ -13,6 +13,7 @@ class AnthropicAdapter(BaseAdapter):
         prompt: str,
         timeout: int,
         attachments: list[dict] | None = None,
+        max_tokens: int = 512,
     ) -> InferenceResult:
         api_key = self.require_api_key("Anthropic")
         base = self.base_url or DEFAULT_BASE_URL
@@ -43,7 +44,7 @@ class AnthropicAdapter(BaseAdapter):
 
         payload = {
             "model": model_name,
-            "max_tokens": self.extra_config.get("max_tokens", 1024),
+            "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": content}],
         }
 

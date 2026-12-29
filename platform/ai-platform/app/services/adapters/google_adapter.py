@@ -18,6 +18,7 @@ class GoogleAdapter(BaseAdapter):
         prompt: str,
         timeout: int,
         attachments: list[dict] | None = None,
+        max_tokens: int = 512,
     ) -> InferenceResult:
         if not self.api_key:
             raise RuntimeError("Google/Gemini provider has no API key configured")
@@ -39,7 +40,10 @@ class GoogleAdapter(BaseAdapter):
                 }
             })
 
-        payload = {"contents": [{"role": "user", "parts": parts}]}
+        payload = {
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"maxOutputTokens": max_tokens},
+        }
 
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, params={"key": self.api_key}, json=payload)

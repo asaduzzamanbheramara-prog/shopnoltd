@@ -21,6 +21,7 @@ from app.services.adapters.base import BaseAdapter, InferenceResult
 from app.services.adapters.google_adapter import GoogleAdapter
 from app.services.adapters.ollama_adapter import OllamaAdapter
 from app.services.adapters.openai_adapter import OpenAIAdapter
+from app.services.billing_client import validate_model_billing
 
 ADAPTER_MAP: dict[ProviderType, type[BaseAdapter]] = {
     ProviderType.openai: OpenAIAdapter,
@@ -75,6 +76,11 @@ async def _resolve_model(
                 AIModel.is_active,
                 AIProvider.is_active,
                 AIModel.is_default,
+                *(
+                    (AIModel.capabilities["free_tier"].as_boolean().is_(True),)
+                    if not settings.ai_billing_enabled
+                    else ()
+                ),
             )
             .order_by(AIModel.priority.asc())
         )
@@ -96,7 +102,15 @@ async def _resolve_model(
         stmt = (
             select(AIModel)
             .join(AIProvider)
-            .where(AIModel.is_active, AIProvider.is_active)
+            .where(
+                AIModel.is_active,
+                AIProvider.is_active,
+                *(
+                    (AIModel.capabilities["free_tier"].as_boolean().is_(True),)
+                    if not settings.ai_billing_enabled
+                    else ()
+                ),
+            )
             .order_by(AIModel.priority.asc())
         )
         result = await db.execute(stmt)
@@ -215,13 +229,21 @@ async def _generate(
     adapter: BaseAdapter,
     prompt: str,
     attachments: list[dict],
+    max_tokens: int = 512,
 ) -> InferenceResult:
+    model_limit = (model.capabilities or {}).get("output_token_limit")
+    try:
+        if model_limit is not None and int(model_limit) > 0:
+            max_tokens = min(max_tokens, int(model_limit))
+    except (TypeError, ValueError):
+        pass
     try:
         return await adapter.generate(
             model.model_name,
             prompt,
             timeout=settings.inference_timeout_seconds,
             attachments=attachments,
+            max_tokens=max_tokens,
         )
     except Exception as exc:
         raise _provider_error(model, provider, exc) from exc
@@ -234,6 +256,7 @@ async def run_inference(
     model_id: UUID | None = None,
     attachments: list[dict] | None = None,
     history: list[dict] | None = None,
+    max_tokens: int = 512,
 ) -> tuple[InferenceResult, AIModel]:
     # Pydantic request models arrive here as InferAttachment objects. Adapters
     # intentionally consume plain mappings, so normalize once at the service boundary
@@ -254,10 +277,14 @@ async def run_inference(
             "Enable capabilities.supports_vision for a compatible model."
         )
 
+    # Never spend provider credits on an unpriced or unbillable paid model.
+    validate_model_billing(model.model_name, model.capabilities)
     adapter = _build_adapter(provider)
 
     try:
-        result = await _generate(model, provider, adapter, prompt, attachments)
+        result = await _generate(
+            model, provider, adapter, prompt, attachments, max_tokens=max_tokens
+        )
         return result, model
     except ProviderInferenceError as first_error:
         if explicit_selection:
@@ -270,6 +297,11 @@ async def run_inference(
                 AIModel.is_active,
                 AIProvider.is_active,
                 AIModel.id != model.id,
+                *(
+                    (AIModel.capabilities["free_tier"].as_boolean().is_(True),)
+                    if not settings.ai_billing_enabled
+                    else ()
+                ),
             )
         )
         if needs_vision:
@@ -290,6 +322,7 @@ async def run_inference(
             select(AIProvider).where(AIProvider.id == fallback_model.provider_id)
         )
         fallback_provider = provider_result.scalar_one()
+        validate_model_billing(fallback_model.model_name, fallback_model.capabilities)
         fallback_adapter = _build_adapter(fallback_provider)
 
         try:
@@ -299,6 +332,7 @@ async def run_inference(
                 fallback_adapter,
                 prompt,
                 attachments,
+                max_tokens=max_tokens,
             )
             return result, fallback_model
         except ProviderInferenceError as fallback_error:

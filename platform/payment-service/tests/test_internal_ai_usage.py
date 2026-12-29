@@ -62,3 +62,31 @@ def test_ai_usage_rejects_inconsistent_token_totals():
             prompt_tokens=1000,
             completion_tokens=250,
         )
+
+
+
+def test_ai_usage_requires_both_split_counts_or_neither():
+    with pytest.raises(ValidationError):
+        AIUsageDebit(
+            user_id="keycloak-subject-123",
+            currency="BDT",
+            amount="0.01250000",
+            idempotency_key="ai_usage_1234567890123456",
+            reference="ai-usage:invalid",
+            model="test-model",
+            total_tokens=100,
+            prompt_tokens=100,
+        )
+
+
+def test_ai_usage_rejects_zero_total_tokens():
+    with pytest.raises(ValidationError):
+        AIUsageDebit(
+            user_id="keycloak-subject-123",
+            currency="BDT",
+            amount="0.01250000",
+            idempotency_key="ai_usage_1234567890123456",
+            reference="ai-usage:invalid",
+            model="test-model",
+            total_tokens=0,
+        )

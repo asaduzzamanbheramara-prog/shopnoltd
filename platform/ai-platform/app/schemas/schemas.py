@@ -16,7 +16,7 @@ class InferIn(BaseModel):
     model_id: UUID | None = None
     agent_id: str | None = None
     request_id: str | None = Field(default=None, min_length=8, max_length=128)
-    max_tokens: int = 512
+    max_tokens: int = Field(default=512, ge=1, le=32768)
     temperature: float = 0.7
     attachments: list[InferAttachment] = Field(default_factory=list)
     history: list[dict] = Field(default_factory=list, description="Prior chat messages for conversational continuity.")
