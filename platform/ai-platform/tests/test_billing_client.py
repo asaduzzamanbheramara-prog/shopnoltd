@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.core.config import settings
-from app.services.billing_client import charge_inference
+from app.services.billing_client import _amount_for_usage, charge_inference
 
 
 @pytest.mark.asyncio
@@ -29,4 +29,36 @@ async def test_enabled_billing_requires_an_approved_model_price(monkeypatch):
         await charge_inference(
             {"sub": "user-1"}, "unpriced-model", 100, "request-12345678"
         )
+    assert error.value.status_code == 503
+
+
+def test_split_input_output_pricing_uses_provider_reported_usage(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "ai_model_pricing_bdt_per_1m",
+        '{"model-a":{"input":"100","output":"400"}}',
+    )
+    amount = _amount_for_usage("model-a", 1500, 1000, 500)
+    assert str(amount) == "0.00030000"
+
+
+def test_split_pricing_fails_closed_if_provider_usage_is_missing(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "ai_model_pricing_bdt_per_1m",
+        '{"model-a":{"input":"100","output":"400"}}',
+    )
+    with pytest.raises(HTTPException) as error:
+        _amount_for_usage("model-a", 1500, None, None)
+    assert error.value.status_code == 503
+
+
+def test_split_pricing_rejects_negative_rates(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "ai_model_pricing_bdt_per_1m",
+        '{"model-a":{"input":"-1","output":"400"}}',
+    )
+    with pytest.raises(HTTPException) as error:
+        _amount_for_usage("model-a", 1500, 1000, 500)
     assert error.value.status_code == 503
