@@ -128,6 +128,15 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn('result.status !== "connected"', background)
         self.assertNotIn("executeScript", background + popup)
 
+    def test_offline_enrolled_executor_can_be_repaired_without_resetting_device_identity(self):
+        self.assertIn("def executor_heartbeat_is_fresh(device: dict", REGISTRY_CONFIGMAP)
+        self.assertIn("return -30 <= age_seconds <= 120", REGISTRY_CONFIGMAP)
+        self.assertGreaterEqual(REGISTRY_CONFIGMAP.count("if executor_heartbeat_is_fresh(device):"), 4)
+        self.assertNotIn('detail="device is already enrolled"', GATEWAY)
+        self.assertNotIn('detail="device is already enrolled"', GATEWAY_CONFIGMAP)
+        self.assertIn('"executor_secret_hash": hashlib.sha256(raw_secret).hexdigest()', REGISTRY_CONFIGMAP)
+        self.assertIn('"executor_auth_secret_hash": auth_key.hex()', REGISTRY_CONFIGMAP)
+
     def test_gateway_requires_fresh_executor_heartbeat_before_job_creation(self):
         for source in (GATEWAY, GATEWAY_CONFIGMAP):
             self.assertIn("def executor_heartbeat_is_fresh", source)
