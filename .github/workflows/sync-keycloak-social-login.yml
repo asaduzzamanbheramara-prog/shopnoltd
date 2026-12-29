@@ -181,7 +181,7 @@ jobs:
                   "alias": alias,
                   "providerId": provider_id,
                   "enabled": True,
-                  "hideOnLogin": False,
+                  "hideOnLogin": True,
                   "trustEmail": trust_email,
                   "storeToken": False,
                   "config": {
