@@ -90,7 +90,8 @@ async def test_enabled_billing_rejects_missing_or_zero_provider_usage(monkeypatc
     with pytest.raises(HTTPException) as error:
         await meter.settle(0)
     assert error.value.status_code == 502
-    assert calls == ["reserve", "release"]
+    assert calls == ["reserve"]
+    assert meter._hold is not None
 
 
 
