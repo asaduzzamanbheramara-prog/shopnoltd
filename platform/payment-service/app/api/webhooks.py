@@ -2,6 +2,7 @@ import hashlib
 import json
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from app.core.db import SessionLocal
 from app.models.models import PaymentMethod, Transaction, TxStatus, Wallet, WebhookEvent
@@ -71,8 +72,10 @@ async def webhook(provider: str, request: Request):
             or data.get("payment_transaction_id")
             or stripe_object.get("id")
         )
+        metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
         order_reference = data.get("order_id") or event.get("order_id")
-        if not external and not order_reference:
+        local_transaction_id = metadata.get("shopnoltd_transaction_id")
+        if not external and not order_reference and not local_transaction_id:
             return {"received": True, "warning": "missing transaction identity"}
 
         identity_filters = []
@@ -80,6 +83,14 @@ async def webhook(provider: str, request: Request):
             identity_filters.append(Transaction.external_id == str(external))
         if order_reference:
             identity_filters.append(Transaction.reference == str(order_reference))
+        # Profess0rPay echoes this Shopnoltd-owned transaction UUID in its
+        # server-verified metadata. It lets a callback correlate safely even
+        # if it arrives before create_deposit has persisted the provider ID.
+        if local_transaction_id:
+            try:
+                identity_filters.append(Transaction.id == UUID(str(local_transaction_id)))
+            except (ValueError, TypeError, AttributeError):
+                return {"received": True, "warning": "invalid Shopnoltd transaction metadata"}
 
         res = await s.execute(
             select(Transaction)
@@ -98,6 +109,11 @@ async def webhook(provider: str, request: Request):
         if len(matches) != 1:
             return {"received": True, "warning": "ambiguous transaction identity"}
         tx = matches[0]
+        if external:
+            if tx.external_id and str(tx.external_id) != str(external):
+                return {"received": True, "warning": "provider payment ID does not match transaction"}
+            if not tx.external_id:
+                tx.external_id = str(external)
 
         supplied_event_id = event.get("event_id") or headers.get("x-webhook-event-id")
         if supplied_event_id:
