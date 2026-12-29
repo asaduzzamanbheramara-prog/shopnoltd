@@ -21,8 +21,9 @@ def test_auto_model_resolution_filters_paid_models_from_default_and_fallback():
     statements = [call.args[0] for call in db.execute.await_args_list]
     assert len(statements) == 2
     for statement in statements:
-        sql = str(statement.compile(dialect=postgresql.dialect()))
-        assert "free_tier" in sql
+        compiled = statement.compile(dialect=postgresql.dialect())
+        assert "->>" in str(compiled)
+        assert "free_tier" in compiled.params.values()
 
 
 def test_catalog_sync_deactivates_retired_gemini_model_and_clears_free_flag():
