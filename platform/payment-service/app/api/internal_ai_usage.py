@@ -57,7 +57,9 @@ async def debit_ai_usage(body: AIUsageDebit, s=Depends(db)):
     if existing:
         meta = existing.meta or {}
         if (
-            existing.currency != currency
+            (existing.meta or {}).get("source") != "ai-usage"
+            or existing.status != TxStatus.completed
+            or existing.currency != currency
             or Decimal(existing.amount) != body.amount
             or existing.reference != body.reference
             or meta.get("model") != body.model
@@ -150,7 +152,9 @@ async def debit_ai_usage(body: AIUsageDebit, s=Depends(db)):
         if existing:
             meta = existing.meta or {}
             if (
-                existing.currency == currency
+                (existing.meta or {}).get("source") == "ai-usage"
+                and existing.status == TxStatus.completed
+                and existing.currency == currency
                 and Decimal(existing.amount) == body.amount
                 and existing.reference == body.reference
                 and meta.get("model") == body.model
