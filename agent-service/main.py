@@ -4,9 +4,9 @@ UI  --(WS /ws/ui, first message = auth)--> agent loop --(LiteLLM, OpenAI-compati
                          |-- sandbox tools (files, plan; shell only if explicitly enabled)
                          `-- browser tools --> isolated Browserless Chromium via Playwright (extension fallback)
 
-Provider API keys live only in LiteLLM. This service holds ONE LiteLLM *virtual* key
-(restricted models + budget), not the master key. Set it in the secret that is already
-mounted as LITELLM_MASTER_KEY (or provide LITELLM_KEY).
+Provider API keys and the LiteLLM master key stay in the gateway. This service must
+receive only a dedicated LiteLLM virtual key (restricted model allowlist + budget)
+through the LITELLM_KEY environment variable. There is deliberately no master-key fallback.
 
 UI protocol (server -> client):
   {"type":"text","text"}  {"type":"plan","steps":[{"title","status"}]}
@@ -37,7 +37,7 @@ from auth_deadline import calculate_socket_deadline
 from extension_grants import issue_extension_grant, consume_extension_grant
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "").strip().rstrip("/")
-LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "").strip()
+LITELLM_KEY = os.environ.get("LITELLM_KEY", "").strip()
 ALLOWED_MODELS = [m.strip() for m in os.environ.get("ALLOWED_MODELS", "").split(",") if m.strip()]
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "auto")
 AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "").strip()
