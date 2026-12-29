@@ -53,7 +53,9 @@ async def charge_inference(user: dict, model_name: str, tokens: int, request_id:
     )
     if amount == 0:
         return {"charged": False, "amount": "0", "currency": "BDT", "tokens": tokens}
-    identity = str(user.get("sub") or email)\n    stable_id = uuid5(NAMESPACE_URL, f"shopnoltd-ai:{identity}:{request_id}") if request_id else uuid4()\n    reference = f"ai_usage_{stable_id.hex}"
+    identity = str(user.get("sub") or email)
+    stable_id = uuid5(NAMESPACE_URL, f"shopnoltd-ai:{identity}:{request_id}") if request_id else uuid4()
+    reference = f"ai_usage_{stable_id.hex}"
     payload = {
         "email": email,
         "amount": float(amount),
