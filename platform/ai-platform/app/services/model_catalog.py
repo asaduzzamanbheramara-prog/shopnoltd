@@ -12,6 +12,13 @@ from app.db.models import AIModel, AIProvider
 from app.services.model_router import _build_adapter
 
 
+# Provider-confirmed retired model IDs must be disabled in the persisted catalog,
+# not merely omitted from the LiteLLM routing file.
+RETIRED_MODELS = {
+    ("Google Gemini", "gemini-2.5-flash-lite"),
+}
+
+
 def _display_name(model: dict[str, Any]) -> str:
     return str(model.get("display_name") or model.get("name") or model.get("id") or "Unknown model")
 
@@ -54,11 +61,34 @@ async def sync_provider_models(
 
     now = datetime.now(timezone.utc).isoformat()
     created = updated = 0
+    retired = 0
     discovered_ids: set[str] = set()
+
+    for retired_provider, retired_name in RETIRED_MODELS:
+        if provider.name != retired_provider:
+            continue
+        result = await db.execute(
+            select(AIModel).where(
+                AIModel.provider_id == provider.id,
+                AIModel.model_name == retired_name,
+            )
+        )
+        retired_model = result.scalar_one_or_none()
+        if retired_model is not None:
+            retired_model.is_active = False
+            retired_model.is_default = False
+            capabilities = dict(retired_model.capabilities or {})
+            capabilities["free_tier"] = False
+            capabilities["retired"] = True
+            capabilities["retirement_reason"] = "Provider-confirmed retired model ID"
+            retired_model.capabilities = capabilities
+            retired += 1
 
     for raw in discovered:
         model_name = _model_id(raw)
         if not model_name:
+            continue
+        if (provider.name, model_name) in RETIRED_MODELS:
             continue
         discovered_ids.add(model_name)
         result = await db.execute(
@@ -115,6 +145,7 @@ async def sync_provider_models(
         "discovered": len(discovered_ids),
         "created": created,
         "updated": updated,
+        "retired": retired,
     }
 
 
