@@ -12,7 +12,8 @@ export default function CheckoutComplete() {
     async function verifyPayment() {
       let pending
       try { pending = JSON.parse(sessionStorage.getItem('shopno_pending_checkout') || 'null') } catch { pending = null }
-      if (!pending?.transaction_id) {
+      const transactionId = pending?.transaction_id || ref
+      if (!transactionId) {
         if (!cancelled) setPaymentStatus('unverified')
         return
       }
@@ -20,7 +21,7 @@ export default function CheckoutComplete() {
         let transaction = null
         let status = 'pending'
         for (let attempt = 0; attempt < 5; attempt += 1) {
-          transaction = await getDeposit(pending.transaction_id)
+          transaction = await getDeposit(transactionId)
           if (cancelled) return
           status = String(transaction?.status || '').toLowerCase()
           if (status === 'completed' || status === 'failed' || status === 'cancelled') break
@@ -30,10 +31,10 @@ export default function CheckoutComplete() {
         setPaymentStatus(status || 'unverified')
         if (status === 'completed') {
           trackEvent('add_funds', {
-            transaction_id: String(transaction.id || pending.transaction_id),
-            currency: String(transaction.currency || pending.currency || 'USD').toUpperCase(),
-            value: Number(transaction.amount ?? pending.value),
-            method: String(transaction.method || pending.gateway || 'unknown'),
+            transaction_id: String(transaction.id || transactionId),
+            currency: String(transaction.currency || pending?.currency || 'USD').toUpperCase(),
+            value: Number(transaction.amount ?? pending?.value),
+            method: String(transaction.method || pending?.gateway || 'unknown'),
           }, { dedupeKey: String(transaction.id || pending.transaction_id) })
           sessionStorage.removeItem('shopno_pending_checkout')
         }
