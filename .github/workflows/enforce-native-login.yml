@@ -20,7 +20,6 @@ jobs:
     timeout-minutes: 10
     env:
       KEYCLOAK_BASE_URL: https://shopnoltd-keycloak-cloud.onrender.com
-      KEYCLOAK_PUBLIC_URL: https://auth.shopnoltd.dpdns.org
       KEYCLOAK_REALM: shopnoltd
       KEYCLOAK_ADMIN_USER: admin
       KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
@@ -144,7 +143,7 @@ jobs:
               "code_challenge_method": "S256",
               "prompt": "login",
           })
-          login_url = f"{public}/realms/{realm}/protocol/openid-connect/auth?{params}"
+          login_url = f"{base}/realms/{realm}/protocol/openid-connect/auth?{params}"
           page = None
           for attempt in range(1, 13):
               try:
