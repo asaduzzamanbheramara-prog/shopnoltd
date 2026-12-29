@@ -10,6 +10,7 @@ available only when the caller did not explicitly select a model.
 
 import httpx
 from uuid import UUID
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +22,7 @@ from app.services.adapters.base import BaseAdapter, InferenceResult
 from app.services.adapters.google_adapter import GoogleAdapter
 from app.services.adapters.ollama_adapter import OllamaAdapter
 from app.services.adapters.openai_adapter import OpenAIAdapter
+from app.services.billing_client import validate_model_billing
 
 ADAPTER_MAP: dict[ProviderType, type[BaseAdapter]] = {
     ProviderType.openai: OpenAIAdapter,
@@ -75,6 +77,11 @@ async def _resolve_model(
                 AIModel.is_active,
                 AIProvider.is_active,
                 AIModel.is_default,
+                *(
+                    (AIModel.capabilities["free_tier"].as_boolean().is_(True),)
+                    if not settings.ai_billing_enabled
+                    else ()
+                ),
             )
             .order_by(AIModel.priority.asc())
         )
@@ -96,7 +103,15 @@ async def _resolve_model(
         stmt = (
             select(AIModel)
             .join(AIProvider)
-            .where(AIModel.is_active, AIProvider.is_active)
+            .where(
+                AIModel.is_active,
+                AIProvider.is_active,
+                *(
+                    (AIModel.capabilities["free_tier"].as_boolean().is_(True),)
+                    if not settings.ai_billing_enabled
+                    else ()
+                ),
+            )
             .order_by(AIModel.priority.asc())
         )
         result = await db.execute(stmt)
@@ -209,21 +224,53 @@ def _provider_error(model: AIModel, provider: AIProvider, exc: Exception) -> Pro
     )
 
 
+def _not_billed(exc: BaseException) -> bool:
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return True
+    return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {
+        400, 401, 402, 403, 404, 413, 422, 429,
+    }
+
+
 async def _generate(
     model: AIModel,
     provider: AIProvider,
     adapter: BaseAdapter,
     prompt: str,
     attachments: list[dict],
+    max_tokens: int = 512,
+    meter=None,
 ) -> InferenceResult:
+    model_limit = (model.capabilities or {}).get("output_token_limit")
+    try:
+        if model_limit is not None and int(model_limit) > 0:
+            max_tokens = min(max_tokens, int(model_limit))
+    except (TypeError, ValueError):
+        pass
+    if meter is not None:
+        await meter.reserve(model.model_name, model.capabilities, prompt, attachments, max_tokens)
+        try:
+            await meter.start()
+        except BaseException:
+            await meter.release(provider_not_billed=True)
+            raise
     try:
         return await adapter.generate(
             model.model_name,
             prompt,
             timeout=settings.inference_timeout_seconds,
             attachments=attachments,
+            max_tokens=max_tokens,
         )
-    except Exception as exc:
+    except BaseException as exc:
+        # Timeouts and disconnects may still be billed, so the hold stays.
+        if meter is not None and _not_billed(exc):
+            await meter.release(provider_not_billed=True)
+        if not isinstance(exc, Exception):
+            raise
+        if meter is not None and meter.held:
+            # HTTPException also stops the fallback model from being tried.
+            raise HTTPException(502, f"{_provider_error(model, provider, exc)} Funds stay held for review.") from exc
         raise _provider_error(model, provider, exc) from exc
 
 
@@ -234,6 +281,8 @@ async def run_inference(
     model_id: UUID | None = None,
     attachments: list[dict] | None = None,
     history: list[dict] | None = None,
+    max_tokens: int = 512,
+    meter=None,
 ) -> tuple[InferenceResult, AIModel]:
     # Pydantic request models arrive here as InferAttachment objects. Adapters
     # intentionally consume plain mappings, so normalize once at the service boundary
@@ -254,10 +303,14 @@ async def run_inference(
             "Enable capabilities.supports_vision for a compatible model."
         )
 
+    # Never spend provider credits on an unpriced or unbillable paid model.
+    validate_model_billing(model.model_name, model.capabilities)
     adapter = _build_adapter(provider)
 
     try:
-        result = await _generate(model, provider, adapter, prompt, attachments)
+        result = await _generate(
+            model, provider, adapter, prompt, attachments, max_tokens=max_tokens, meter=meter
+        )
         return result, model
     except ProviderInferenceError as first_error:
         if explicit_selection:
@@ -270,6 +323,11 @@ async def run_inference(
                 AIModel.is_active,
                 AIProvider.is_active,
                 AIModel.id != model.id,
+                *(
+                    (AIModel.capabilities["free_tier"].as_boolean().is_(True),)
+                    if not settings.ai_billing_enabled
+                    else ()
+                ),
             )
         )
         if needs_vision:
@@ -290,6 +348,7 @@ async def run_inference(
             select(AIProvider).where(AIProvider.id == fallback_model.provider_id)
         )
         fallback_provider = provider_result.scalar_one()
+        validate_model_billing(fallback_model.model_name, fallback_model.capabilities)
         fallback_adapter = _build_adapter(fallback_provider)
 
         try:
@@ -299,6 +358,8 @@ async def run_inference(
                 fallback_adapter,
                 prompt,
                 attachments,
+                max_tokens=max_tokens,
+                meter=meter,
             )
             return result, fallback_model
         except ProviderInferenceError as fallback_error:

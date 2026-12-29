@@ -10,6 +10,7 @@ class OllamaAdapter(BaseAdapter):
         prompt: str,
         timeout: int,
         attachments: list[dict] | None = None,
+        max_tokens: int = 512,
     ) -> InferenceResult:
         base = self.base_url or "http://ollama.shopno-apps.svc.cluster.local:11434"
 
@@ -29,6 +30,7 @@ class OllamaAdapter(BaseAdapter):
             "model": model_name,
             "prompt": prompt,
             "stream": False,
+            "options": {"num_predict": max_tokens},
         }
         if images:
             payload["images"] = images
@@ -37,10 +39,21 @@ class OllamaAdapter(BaseAdapter):
             r = await client.post(f"{base}/api/generate", json=payload)
             r.raise_for_status()
             data = r.json()
+        # Ollama reports prompt and generated token counts separately. Meter
+        # both; charging eval_count alone silently omitted prompt usage.
+        prompt_tokens = data.get("prompt_eval_count")
+        completion_tokens = data.get("eval_count")
+        total_tokens = (
+            int(prompt_tokens) + int(completion_tokens)
+            if prompt_tokens is not None and completion_tokens is not None
+            else 0
+        )
         return InferenceResult(
             text=data.get("response", ""),
-            tokens_used=data.get("eval_count", 0),
+            tokens_used=total_tokens,
             raw=data,
+            prompt_tokens=int(prompt_tokens) if prompt_tokens is not None else None,
+            completion_tokens=int(completion_tokens) if completion_tokens is not None else None,
         )
 
 

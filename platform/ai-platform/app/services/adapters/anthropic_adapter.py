@@ -13,6 +13,7 @@ class AnthropicAdapter(BaseAdapter):
         prompt: str,
         timeout: int,
         attachments: list[dict] | None = None,
+        max_tokens: int = 512,
     ) -> InferenceResult:
         api_key = self.require_api_key("Anthropic")
         base = self.base_url or DEFAULT_BASE_URL
@@ -43,7 +44,7 @@ class AnthropicAdapter(BaseAdapter):
 
         payload = {
             "model": model_name,
-            "max_tokens": self.extra_config.get("max_tokens", 1024),
+            "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": content}],
         }
 
@@ -56,10 +57,21 @@ class AnthropicAdapter(BaseAdapter):
             for block in data.get("content", [])
             if block.get("type") == "text"
         )
-        tokens = data.get("usage", {}).get("output_tokens", 0) + data.get("usage", {}).get(
-            "input_tokens", 0
+        usage = data.get("usage") or {}
+        prompt_tokens = usage.get("input_tokens")
+        completion_tokens = usage.get("output_tokens")
+        total_tokens = (
+            int(prompt_tokens) + int(completion_tokens)
+            if prompt_tokens is not None and completion_tokens is not None
+            else 0
         )
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
+        return InferenceResult(
+            text=text,
+            tokens_used=total_tokens,
+            raw=data,
+            prompt_tokens=int(prompt_tokens) if prompt_tokens is not None else None,
+            completion_tokens=int(completion_tokens) if completion_tokens is not None else None,
+        )
 
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:

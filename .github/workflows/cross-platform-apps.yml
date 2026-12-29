@@ -228,8 +228,8 @@ jobs:
 
   mobile-ios:
     name: Mobile (iPhone/iPad)
-    # Use the standard Intel macOS pool to avoid the congested ARM64 macos-latest queue.
-    runs-on: macos-15-intel
+    # Use the supported current-generation Intel macOS image for the iOS simulator build.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: apps/mobile-shell

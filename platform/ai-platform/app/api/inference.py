@@ -7,10 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import current_user
+from app.core.config import settings
 from app.db.models import AIModel, AIProvider
 from app.db.session import AsyncSessionLocal, get_db
 from app.schemas.schemas import InferIn, InferOut
 from app.services.model_router import ModelNotAvailableError, ProviderInferenceError, run_inference
+from app.services.billing_client import UsageMeter
 
 router = APIRouter()
 
@@ -20,10 +22,15 @@ async def list_active_models(
     _user=Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    filters = [AIModel.is_active, AIProvider.is_active]
+    # Do not advertise paid models while wallet billing is disabled: they are
+    # deliberately rejected by inference validation and cannot be used yet.
+    if not settings.ai_billing_enabled:
+        filters.append(AIModel.capabilities["free_tier"].as_boolean().is_(True))
     result = await db.execute(
         select(AIModel, AIProvider)
         .join(AIProvider)
-        .where(AIModel.is_active, AIProvider.is_active)
+        .where(*filters)
         .order_by(AIModel.is_default.desc(), AIModel.priority.asc(), AIModel.display_name.asc())
     )
     return [
@@ -41,7 +48,8 @@ async def list_active_models(
     ]
 
 
-async def _stream_result(body: InferIn):
+async def _stream_result(body: InferIn, user: dict):
+    meter = UsageMeter(user, body.request_id)
     async with AsyncSessionLocal() as db:
         task = asyncio.create_task(
             run_inference(
@@ -51,6 +59,8 @@ async def _stream_result(body: InferIn):
                 model_id=body.model_id,
                 attachments=body.attachments,
                 history=body.history,
+                max_tokens=body.max_tokens,
+                meter=meter,
             )
         )
         try:
@@ -61,12 +71,19 @@ async def _stream_result(body: InferIn):
                     yield ": keep-alive\n\n"
             try:
                 result, resolved_model = await task
+                billing = await meter.settle(
+                    result.tokens_used, result.prompt_tokens, result.completion_tokens
+                )
                 payload = InferOut(
                     response=result.text,
                     model=resolved_model.model_name,
                     tokens=result.tokens_used,
+                    billing=billing,
                 ).model_dump(mode="json")
                 yield f"event: result\ndata: {json.dumps(payload)}\n\n"
+            except HTTPException as exc:
+                error_payload = {'status': exc.status_code, 'detail': exc.detail}
+                yield f"event: error\ndata: {json.dumps(error_payload)}\n\n"
             except ProviderInferenceError as exc:
                 yield f"event: error\ndata: {json.dumps({'status': exc.status_code, 'detail': str(exc)})}\n\n"
             except ModelNotAvailableError as exc:
@@ -82,10 +99,10 @@ async def _stream_result(body: InferIn):
 @router.post("/stream")
 async def infer_stream(
     body: InferIn,
-    _user=Depends(current_user),
+    user=Depends(current_user),
 ):
     return StreamingResponse(
-        _stream_result(body),
+        _stream_result(body, user),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -97,6 +114,7 @@ async def infer(
     user=Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    meter = UsageMeter(user, body.request_id)
     try:
         result, resolved_model = await run_inference(
             db=db,
@@ -105,12 +123,20 @@ async def infer(
             model_id=body.model_id,
             attachments=body.attachments,
             history=body.history,
+            max_tokens=body.max_tokens,
+            meter=meter,
+        )
+        billing = await meter.settle(
+            result.tokens_used, result.prompt_tokens, result.completion_tokens
         )
         return InferOut(
             response=result.text,
             model=resolved_model.model_name,
             tokens=result.tokens_used,
+            billing=billing,
         )
+    except HTTPException:
+        raise
     except ProviderInferenceError as exc:
         code = exc.status_code if 400 <= exc.status_code < 500 else status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=code, detail=str(exc)) from exc

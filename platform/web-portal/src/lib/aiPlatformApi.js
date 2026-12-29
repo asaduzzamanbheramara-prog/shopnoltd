@@ -44,7 +44,21 @@ async function fetchAuthenticated(path, options, token) {
   return fetch(`${AI_PLATFORM_BASE}${path}`, { ...options, headers })
 }
 
+function withInferenceRequestId(path, options = {}) {
+  const meteredEndpoint = /^\/api\/v1\/(?:inference(?:\/stream)?|ai\/corrections\/(?:propose|fix))$/.test(path)
+  if (!meteredEndpoint || typeof options.body !== 'string') return options
+  try {
+    const body = JSON.parse(options.body)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return options
+    if (!body.request_id) body.request_id = crypto.randomUUID()
+    return { ...options, body: JSON.stringify(body) }
+  } catch {
+    return options
+  }
+}
+
 export async function aiPlatformRequest(path, options = {}) {
+  options = withInferenceRequestId(path, options)
   let jwt = await currentToken()
   let response = await fetchAuthenticated(path, options, jwt)
 
@@ -71,6 +85,7 @@ export async function aiPlatformRequest(path, options = {}) {
 }
 
 export async function aiPlatformStreamRequest(path, options = {}) {
+  options = withInferenceRequestId(path, options)
   let jwt = await currentToken()
   const makeRequest = (token) => fetch(`${AI_PLATFORM_BASE}${path}`, {
     ...options,

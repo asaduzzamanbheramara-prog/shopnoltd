@@ -1,12 +1,13 @@
 """Shopnoltd Payment Service."""
 
+import asyncio
 import time
 from contextlib import asynccontextmanager
 
 import structlog
-from app.api import admin, admin_tables, admin_reports, admin_backups, deposits, direct_mfs_feed, direct_payments, exchanges, internal_ads, internal_affiliate, methods, payment_accounts, transactions, transfers, wallets, webhooks, withdrawals, work_escrow
+from app.api import admin, admin_tables, admin_reports, admin_backups, deposits, direct_mfs_feed, direct_payments, exchanges, internal_ads, internal_affiliate, internal_ai_usage, methods, payment_accounts, transactions, transfers, wallets, webhooks, withdrawals, work_escrow
 from app.core.config import settings
-from app.core.db import engine
+from app.core.db import SessionLocal, engine
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -14,6 +15,7 @@ from prometheus_client import Counter, Histogram, generate_latest
 from shopno_core.database.redis import redis_client
 from shopno_core.database.dependencies import wait_for_dependencies
 from sqlalchemy import text
+from app.api.internal_ai_usage import expire_stale_ai_usage_reservations
 from starlette.responses import Response
 
 log = structlog.get_logger()
@@ -29,9 +31,34 @@ async def lifespan(app: FastAPI):
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
     await wait_for_dependencies("payment-service", _check_database, redis_client)
+
+    async def _ai_usage_reservation_sweeper():
+        # A short initial delay avoids adding startup load. The DB row locks
+        # and SKIP LOCKED make this safe across multiple service replicas.
+        while True:
+            await asyncio.sleep(60)
+            try:
+                async with SessionLocal() as session:
+                    released = await expire_stale_ai_usage_reservations(session, batch_size=100)
+                if released:
+                    log.info("payment-service.ai_usage_reservations_expired", wallets=released)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("payment-service.ai_usage_reservation_sweeper_failed")
+                await asyncio.sleep(30)
+
+    sweeper_task = asyncio.create_task(_ai_usage_reservation_sweeper())
     log.info("payment-service.started", env=settings.env, version=settings.version)
-    yield
-    await engine.dispose()
+    try:
+        yield
+    finally:
+        sweeper_task.cancel()
+        try:
+            await sweeper_task
+        except asyncio.CancelledError:
+            pass
+        await engine.dispose()
     await redis_client.aclose()
 
 
@@ -71,6 +98,7 @@ app.include_router(admin_reports.router, prefix="/api/v1/admin", tags=["admin-da
 app.include_router(admin_backups.router, prefix="/api/v1/admin", tags=["admin-backups"])
 app.include_router(internal_ads.router, prefix="/api/v1/internal/ad-network", tags=["internal-ad-network"])
 app.include_router(internal_affiliate.router, prefix="/api/v1/internal/affiliate", tags=["internal-affiliate-settlement"])
+app.include_router(internal_ai_usage.router, prefix="/api/v1/internal/ai-usage", tags=["internal-ai-usage"])
 app.include_router(work_escrow.router, prefix="/api/v1/internal/work-escrow", tags=["internal-work-escrow"])
 
 

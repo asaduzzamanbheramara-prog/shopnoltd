@@ -51,6 +51,9 @@ spec:
             - secretRef:
                 name: ai-platform-provider-keys
                 optional: true
+            - secretRef:
+                name: payment-ai-usage-bridge
+                optional: true
           env:
             - name: AI_KEY_ENCRYPTION_KEY
               valueFrom:

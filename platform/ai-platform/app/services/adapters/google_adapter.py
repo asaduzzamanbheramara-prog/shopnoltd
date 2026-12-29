@@ -18,6 +18,7 @@ class GoogleAdapter(BaseAdapter):
         prompt: str,
         timeout: int,
         attachments: list[dict] | None = None,
+        max_tokens: int = 512,
     ) -> InferenceResult:
         if not self.api_key:
             raise RuntimeError("Google/Gemini provider has no API key configured")
@@ -39,7 +40,10 @@ class GoogleAdapter(BaseAdapter):
                 }
             })
 
-        payload = {"contents": [{"role": "user", "parts": parts}]}
+        payload = {
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"maxOutputTokens": max_tokens},
+        }
 
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, params={"key": self.api_key}, json=payload)
@@ -51,8 +55,26 @@ class GoogleAdapter(BaseAdapter):
         parts = candidates[0].get("content", {}).get("parts", [])
         text = "".join(str(part.get("text", "")) for part in parts)
         usage = data.get("usageMetadata") or {}
-        tokens = int(usage.get("totalTokenCount") or 0)
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
+        # Gemini may report auxiliary tool-use prompt and reasoning/thought
+        # tokens separately; include these in the billable input/output buckets.
+        prompt_raw = usage.get("promptTokenCount")
+        candidates_raw = usage.get("candidatesTokenCount")
+        if prompt_raw is None or candidates_raw is None:
+            prompt_tokens = None
+            completion_tokens = None
+        else:
+            prompt_tokens = int(prompt_raw) + int(usage.get("toolUsePromptTokenCount") or 0)
+            completion_tokens = int(candidates_raw) + int(usage.get("thoughtsTokenCount") or 0)
+        total_tokens = usage.get("totalTokenCount")
+        if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
+            total_tokens = int(prompt_tokens) + int(completion_tokens)
+        return InferenceResult(
+            text=text,
+            tokens_used=int(total_tokens or 0),
+            raw=data,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
 
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:

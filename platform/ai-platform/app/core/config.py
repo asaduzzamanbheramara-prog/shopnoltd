@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     media_service_timeout_seconds: int = 120
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_audience: str = "ai-platform"
+    # Billing remains off until operators set explicit prices and service credentials.
+    ai_billing_enabled: bool = False
+    payment_service_url: str = "http://payment-service.shopno-payments.svc.cluster.local:80"
+    payment_ai_usage_internal_api_key: str | None = None
+    ai_model_prices_bdt_per_1k: str = "{}"
+    # Preferred map: {"model-id":{"input":"BDT per 1M","output":"BDT per 1M"}}.
+    ai_model_pricing_bdt_per_1m: str = "{}"
 
     @property
     def cors_origins_list(self) -> list[str]:
