@@ -445,7 +445,7 @@ test('checkout return verifies the transaction reference when session storage is
   })
 
   await page.goto(`${baseURL}/checkout/complete?ref=${transactionId}`, { waitUntil: 'domcontentloaded' })
-  await expect(page.getByText('Payment confirmed. Funds have been added to your wallet.')).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Payment confirmed. Funds have been added to your wallet.')
   expect(depositRequests).toHaveLength(1)
   expect(depositRequests[0]).toContain(encodeURIComponent(transactionId))
 })
