@@ -62,7 +62,7 @@ async def _stream_result(body: InferIn, user: dict):
                     yield ": keep-alive\n\n"
             try:
                 result, resolved_model = await task
-                await charge_inference(user, resolved_model.model_name, result.tokens_used)
+                await charge_inference(user, resolved_model.model_name, result.tokens_used, body.request_id)
                 payload = InferOut(
                     response=result.text,
                     model=resolved_model.model_name,
