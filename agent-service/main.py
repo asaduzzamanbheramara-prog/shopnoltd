@@ -845,7 +845,7 @@ async def get_model_catalog(claims: dict) -> tuple[list[dict], str | None]:
 def is_retryable_model_error(exc: Exception) -> bool:
     """Retry only provider availability/quota failures, not malformed requests or auth errors."""
     if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in {402, 408, 425, 429, 500, 502, 503, 504}
+        return exc.response.status_code in {404, 402, 408, 425, 429, 500, 502, 503, 504}
     return isinstance(exc, (httpx.TimeoutException, httpx.NetworkError))
 
 
