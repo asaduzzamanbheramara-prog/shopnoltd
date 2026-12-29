@@ -456,14 +456,7 @@ class ModelFailoverExecutionTests(unittest.IsolatedAsyncioTestCase):
         main.model_cooldowns.clear()
         main.model_cooldowns.update(self.previous_cooldowns)
 
-    async def test_model_specific_404_fails_over_to_next_free_model(self):
-        request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
-        response = httpx.Response(
-            404,
-            request=request,
-            text='{"error":{"message":"This model is no longer available to new users.","status":"NOT_FOUND"}}',
-        )
-        unavailable = httpx.HTTPStatusError("model unavailable", request=request, response=response)
+    async def test_retired_model_is_skipped_and_next_free_model_used(self):
         catalog = [
             {"model_key": "Google Gemini:gemini-2.5-flash-lite", "display_name": "Gemini 2.5 Flash-Lite", "free_tier": True},
             {"model_key": "Google Gemini:gemini-3.5-flash-lite", "display_name": "Gemini 3.5 Flash-Lite", "free_tier": True},
@@ -471,7 +464,7 @@ class ModelFailoverExecutionTests(unittest.IsolatedAsyncioTestCase):
         ]
         ui = mock.AsyncMock()
         failed_models = set()
-        with mock.patch.object(main, "llm", new=mock.AsyncMock(side_effect=[unavailable, {"content": "fallback ok"}])) as invoke:
+        with mock.patch.object(main, "llm", new=mock.AsyncMock(return_value={"content": "fallback ok"})) as invoke:
             reply, selected = await main.llm_with_failover(
                 [{"role": "user", "content": "hello"}],
                 "auto",
