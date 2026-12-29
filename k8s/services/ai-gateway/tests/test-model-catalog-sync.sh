@@ -43,7 +43,7 @@ AUTO_BLOCK="$TMP/auto.yaml"
 awk "/model_name: 'auto'/{inside=1} inside && /router_settings:/{inside=0} inside" "$CONFIG" > "$AUTO_BLOCK"
 
 grep -Fq "model: 'gemini/gemini-3.5-flash-lite'" "$AUTO_BLOCK"
-if grep -Eq "gemini-3.5-flash|llama-3.3-70b" "$AUTO_BLOCK"; then
+if grep -Eq "gemini-3.5-flash'|llama-3.3-70b" "$AUTO_BLOCK"; then
   echo "FAIL: unapproved Gemini or third-party free model entered Auto" >&2
   exit 1
 fi
