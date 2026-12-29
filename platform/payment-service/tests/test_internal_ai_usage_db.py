@@ -114,3 +114,46 @@ async def test_missing_wallet_is_created_and_refused(sessions):
     user = uuid.uuid4().hex
     assert await call(sessions, reserve_ai_usage, reserve(user, "request-new", "1")) == 402
     assert await wallet(sessions, user) == (Decimal("0"), Decimal("0"))
+
+@pytest.mark.asyncio
+async def test_sweeper_expires_old_reservations_and_releases_frozen_balance(sessions):
+    from datetime import datetime, timedelta
+    from app.api.internal_ai_usage import expire_stale_ai_usage_reservations
+    from app.models.models import Transaction, TxStatus, TxType
+
+    user = await funded(sessions, "8")
+    await call(sessions, reserve_ai_usage, reserve(user, "request-stale", "5"))
+    async with sessions() as s:
+        tx = await s.scalar(select(Transaction).where(Transaction.user_id == user))
+        tx.created_at = datetime.utcnow() - timedelta(minutes=31)
+        await s.commit()
+
+    async with sessions() as s:
+        count = await expire_stale_ai_usage_reservations(s, batch_size=100)
+        assert count == 1
+        tx = await s.scalar(select(Transaction).where(Transaction.user_id == user))
+        assert tx.status == TxStatus.cancelled
+        assert tx.type == TxType.withdrawal
+
+    assert await wallet(sessions, user) == (Decimal("8"), Decimal("0"))
+
+
+@pytest.mark.asyncio
+async def test_sweeper_is_idempotent(sessions):
+    from datetime import datetime, timedelta
+    from app.api.internal_ai_usage import expire_stale_ai_usage_reservations
+    from app.models.models import Transaction
+
+    user = await funded(sessions, "8")
+    await call(sessions, reserve_ai_usage, reserve(user, "request-stale-twice", "5"))
+    async with sessions() as s:
+        tx = await s.scalar(select(Transaction).where(Transaction.user_id == user))
+        tx.created_at = datetime.utcnow() - timedelta(minutes=31)
+        await s.commit()
+
+    async with sessions() as s:
+        assert await expire_stale_ai_usage_reservations(s, batch_size=100) == 1
+    async with sessions() as s:
+        assert await expire_stale_ai_usage_reservations(s, batch_size=100) == 0
+    assert await wallet(sessions, user) == (Decimal("8"), Decimal("0"))
+
