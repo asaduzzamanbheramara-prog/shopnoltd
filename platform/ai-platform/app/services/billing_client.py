@@ -1,13 +1,12 @@
-"""Fail-closed bridge from AI inference to the authoritative Billing Engine.
+"""Fail-closed bridge from AI inference to Shopnoltd's canonical Payment Service.
 
-Enable only after BILLING_ENGINE_URL, BILLING_INTERNAL_API_KEY and explicit
-per-model BDT rates are configured in the AI Platform runtime environment.
-Rates are BDT per 1,000 provider-reported total tokens.
+Rates are BDT per 1,000 provider-reported total tokens. A caller-supplied
+request_id is mandatory while billing is enabled so retries cannot double debit.
 """
 import json
 import logging
 from decimal import Decimal, ROUND_HALF_UP
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 from fastapi import HTTPException
@@ -23,7 +22,7 @@ def _rates() -> dict[str, Decimal]:
         raw = json.loads(settings.ai_model_prices_bdt_per_1k or "{}")
         if not isinstance(raw, dict):
             raise ValueError("price map must be an object")
-        rates = {}
+        rates: dict[str, Decimal] = {}
         for name, value in raw.items():
             rate = Decimal(str(value))
             if not rate.is_finite() or rate < 0:
@@ -34,17 +33,24 @@ def _rates() -> dict[str, Decimal]:
         raise HTTPException(503, "AI billing pricing configuration is invalid") from exc
 
 
-async def charge_inference(user: dict, model_name: str, tokens: int, request_id: str | None = None) -> dict | None:
-    """Deduct once after a successful generation; no charge when billing is disabled."""
+async def charge_inference(
+    user: dict,
+    model_name: str,
+    tokens: int,
+    request_id: str | None = None,
+) -> dict | None:
     if not settings.ai_billing_enabled:
         return None
-    if not settings.billing_engine_url or not settings.billing_internal_api_key:
-        raise HTTPException(503, "AI billing is enabled but Billing Engine credentials are not configured")
-    email = str(user.get("email") or "").strip().lower()
-    if not email:
-        raise HTTPException(403, "A verified account email is required for paid AI usage")
+    if not settings.payment_ai_usage_internal_api_key:
+        raise HTTPException(503, "AI billing is enabled but Payment Service credentials are not configured")
+    subject = str(user.get("sub") or "").strip()
+    if not subject:
+        raise HTTPException(403, "A verified account identity is required for paid AI usage")
+    if not request_id:
+        raise HTTPException(422, "request_id is required for safely metered AI usage")
     if tokens < 0:
         raise HTTPException(502, "Provider returned an invalid token count")
+
     rates = _rates()
     if model_name not in rates:
         raise HTTPException(503, f"No approved AI price is configured for model '{model_name}'")
@@ -53,25 +59,31 @@ async def charge_inference(user: dict, model_name: str, tokens: int, request_id:
     )
     if amount == 0:
         return {"charged": False, "amount": "0", "currency": "BDT", "tokens": tokens}
-    identity = str(user.get("sub") or email)
-    stable_id = uuid5(NAMESPACE_URL, f"shopnoltd-ai:{identity}:{request_id}") if request_id else uuid4()
-    reference = f"ai_usage_{stable_id.hex}"
+
+    tenant_id = str(user.get("tenant_id") or "default")
+    stable_id = uuid5(NAMESPACE_URL, f"shopnoltd-ai:{tenant_id}:{subject}:{request_id}")
+    reference = f"ai-usage:{stable_id.hex}"
     payload = {
-        "email": email,
-        "amount": float(amount),
+        "tenant_id": tenant_id,
+        "user_id": subject,
         "currency": "BDT",
-        "reason": f"AI usage: {model_name}; total_tokens={tokens}",
+        "amount": str(amount),
+        "idempotency_key": f"ai_usage_{stable_id.hex}",
         "reference": reference,
+        "model": model_name,
+        "total_tokens": tokens,
     }
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=15.0) as client:
             response = await client.post(
-                f"{settings.billing_engine_url.rstrip('/')}/wallet/deduct",
+                f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ai-usage/debit",
                 json=payload,
-                headers={"X-Internal-API-Key": settings.billing_internal_api_key},
+                headers={"X-Internal-Api-Key": settings.payment_ai_usage_internal_api_key},
             )
         if response.status_code == 402:
             raise HTTPException(402, "Insufficient wallet balance for this AI request")
+        if response.status_code == 409:
+            raise HTTPException(409, "AI usage request conflicts with an existing billing record")
         response.raise_for_status()
         data = response.json()
         return {
@@ -79,12 +91,13 @@ async def charge_inference(user: dict, model_name: str, tokens: int, request_id:
             "amount": str(amount),
             "currency": "BDT",
             "tokens": tokens,
-            "ledger_entry_id": data.get("ledger_entry_id"),
-            "balance_after": data.get("balance_after"),
+            "transaction_id": data.get("transaction_id"),
+            "balance_after": data.get("balance"),
+            "duplicate": bool(data.get("duplicate", False)),
             "reference": reference,
         }
     except HTTPException:
         raise
-    except Exception as exc:
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
         logger.exception("AI usage billing failed for model %s", model_name)
         raise HTTPException(503, "AI usage could not be billed; request was not completed") from exc
