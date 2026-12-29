@@ -5,6 +5,7 @@ from app.auth import require_user
 from app.models.db import Profile, get_db
 from app.models.schemas import SessionLaunchRequest, SessionLaunchResponse
 from app.services.session_pool import pool
+from app.url_policy import is_allowed_session_target_url
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,8 @@ STORAGE_ROOT = Path(os.getenv("PROFILE_STORAGE_ROOT", "/data"))
 
 @router.post("/launch", response_model=SessionLaunchResponse)
 async def launch_session(payload: SessionLaunchRequest, user=Depends(require_user), db: Session = Depends(get_db)):
+    if not is_allowed_session_target_url(payload.target_url):
+        raise HTTPException(400, "URL not allowed")
     profile = db.query(Profile).filter(Profile.id == payload.profile_id, Profile.owner == user["sub"]).first()
     if not profile:
         raise HTTPException(404, "Profile not found")
