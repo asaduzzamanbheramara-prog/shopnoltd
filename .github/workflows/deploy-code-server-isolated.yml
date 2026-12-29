@@ -45,16 +45,16 @@ jobs:
           grep -q 'name: code-server-isolated' /tmp/code-server-isolated.yaml
           grep -q 'code-server-isolated-continue-config' /tmp/code-server-isolated.yaml
 
-      - name: Provision isolated code-server LiteLLM key
+      - name: Verify dedicated code-server virtual key exists
         shell: bash
         run: |
           set -euo pipefail
-          master_key="$(kubectl -n shopno-ai get secret litellm-provider-keys -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d)"
-          test -n "$master_key"
-          kubectl -n shopno-apps create secret generic code-server-litellm-key \
-            --from-literal=LITELLM_MASTER_KEY="$master_key" \
-            --dry-run=client -o yaml | kubectl -n shopno-apps apply -f -
-          unset master_key
+          kubectl -n shopno-apps get secret code-server-litellm-key -o json | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin).get("data", {})
+          assert d.get("LITELLM_KEY"), "code-server-litellm-key/LITELLM_KEY is missing; provision a restricted virtual key first"
+          print("PASS: dedicated code-server virtual-key Secret exists (value not displayed)")
+          '
 
       - name: Apply isolated code-server resources only
         shell: bash
