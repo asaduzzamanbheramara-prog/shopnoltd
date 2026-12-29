@@ -74,7 +74,9 @@ async def webhook(provider: str, request: Request):
         )
         metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
         order_reference = data.get("order_id") or event.get("order_id")
-        local_transaction_id = metadata.get("shopnoltd_transaction_id")
+        local_transaction_id = metadata.get("shopnoltd_transaction_id") if method == PaymentMethod.shopnoltd_pay else None
+        if method == PaymentMethod.shopnoltd_pay and not local_transaction_id:
+            return {"received": True, "warning": "missing Shopnoltd transaction metadata"}
         if not external and not order_reference and not local_transaction_id:
             return {"received": True, "warning": "missing transaction identity"}
 
@@ -83,9 +85,9 @@ async def webhook(provider: str, request: Request):
             identity_filters.append(Transaction.external_id == str(external))
         if order_reference:
             identity_filters.append(Transaction.reference == str(order_reference))
-        # Profess0rPay echoes this Shopnoltd-owned transaction UUID in its
-        # server-verified metadata. It lets a callback correlate safely even
-        # if it arrives before create_deposit has persisted the provider ID.
+        # Profess0rPay must echo the Shopnoltd-owned transaction UUID from the
+        # server-verified metadata. This is the authoritative correlation key,
+        # including callbacks that arrive before external_id is persisted.
         if local_transaction_id:
             try:
                 identity_filters.append(Transaction.id == UUID(str(local_transaction_id)))
@@ -109,14 +111,15 @@ async def webhook(provider: str, request: Request):
         if len(matches) != 1:
             return {"received": True, "warning": "ambiguous transaction identity"}
         tx = matches[0]
-        if local_transaction_id:
-            # The adapter sends these ownership fields with the local UUID.
-            # Require all three to agree before associating a provider payment
-            # with a Shopnoltd ledger row.
+        if method == PaymentMethod.shopnoltd_pay:
+            # Shopnoltd Pay is deposit-only. Require the exact tenant/user
+            # ownership metadata on every callback, even when an external ID
+            # happens to match a row, so an ID collision cannot credit another
+            # ledger operation or tenant.
             if (
-                str(metadata.get("shopnoltd_tenant_id") or "") != str(tx.tenant_id)
+                tx.type != TxType.deposit
+                or str(metadata.get("shopnoltd_tenant_id") or "") != str(tx.tenant_id)
                 or str(metadata.get("shopnoltd_user_id") or "") != str(tx.user_id)
-                or tx.type != TxType.deposit
             ):
                 return {"received": True, "warning": "Shopnoltd transaction ownership metadata mismatch"}
         if external:
