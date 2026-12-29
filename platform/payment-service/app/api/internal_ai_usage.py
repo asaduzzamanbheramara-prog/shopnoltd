@@ -4,6 +4,7 @@ A dedicated service credential is required. The caller supplies the verified
 Keycloak subject, never an email address. All debits become normal payment
 transactions and are visible in the user's wallet history.
 """
+from datetime import datetime
 from decimal import Decimal
 
 from app.core.db import SessionLocal
@@ -31,10 +32,15 @@ class AIUsageDebit(BaseModel):
     reference: str = Field(min_length=1, max_length=128)
     model: str = Field(min_length=1, max_length=128)
     total_tokens: int = Field(ge=0, le=100_000_000)
+    prompt_tokens: int | None = Field(default=None, ge=0, le=100_000_000)
+    completion_tokens: int | None = Field(default=None, ge=0, le=100_000_000)
 
 
 @router.post("/debit")
 async def debit_ai_usage(body: AIUsageDebit, s=Depends(db)):
+    if body.prompt_tokens is not None and body.completion_tokens is not None:
+        if body.prompt_tokens + body.completion_tokens != body.total_tokens:
+            raise HTTPException(422, "Input and output token counts must sum to total_tokens")
     currency = body.currency.upper()
     existing = await s.scalar(
         select(Transaction).where(
@@ -52,6 +58,8 @@ async def debit_ai_usage(body: AIUsageDebit, s=Depends(db)):
             or existing.reference != body.reference
             or meta.get("model") != body.model
             or int(meta.get("total_tokens", -1)) != body.total_tokens
+            or meta.get("prompt_tokens") != body.prompt_tokens
+            or meta.get("completion_tokens") != body.completion_tokens
         ):
             raise HTTPException(409, "AI usage idempotency key conflicts with a different charge")
         wallet = await s.scalar(select(Wallet).where(Wallet.id == existing.wallet_id))
@@ -112,10 +120,13 @@ async def debit_ai_usage(body: AIUsageDebit, s=Depends(db)):
         external_id=body.reference,
         reference=body.reference,
         idempotency_key=body.idempotency_key,
+        completed_at=datetime.utcnow(),
         meta={
             "source": "ai-usage",
             "model": body.model,
             "total_tokens": body.total_tokens,
+            "prompt_tokens": body.prompt_tokens,
+            "completion_tokens": body.completion_tokens,
             "reference": body.reference,
         },
     )
