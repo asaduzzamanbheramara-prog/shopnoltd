@@ -650,6 +650,42 @@ function ModelRow({ model, onChange, onEdit, onDelete }) {
         {model.capabilities?.free_tier === true && <span style={{ color: '#64748b' }}>Provider quota and account eligibility still apply</span>}
       </div>
 
+      {(() => {
+        const billing = model.capabilities?.billing
+        const enabled = billing?.enabled === true
+        const inputRate = Number(billing?.input_bdt_per_1m)
+        const outputRate = Number(billing?.output_bdt_per_1m)
+        const configured = billing?.input_bdt_per_1m !== undefined
+          && billing?.input_bdt_per_1m !== null
+          && billing?.input_bdt_per_1m !== ''
+          && billing?.output_bdt_per_1m !== undefined
+          && billing?.output_bdt_per_1m !== null
+          && billing?.output_bdt_per_1m !== ''
+          && Number.isFinite(inputRate)
+          && Number.isFinite(outputRate)
+          && inputRate >= 0
+          && outputRate >= 0
+        const formatRate = value => value.toLocaleString(undefined, { maximumFractionDigits: 8 })
+        return (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center', fontSize: 12 }}>
+            <span style={{
+              border: '1px solid #cbd5e1',
+              borderRadius: 999,
+              padding: '3px 8px',
+              color: enabled && configured ? '#166534' : '#475569',
+              background: enabled && configured ? '#f0fdf4' : '#f8fafc',
+            }}>
+              {enabled ? (configured ? 'Paid metering configured' : 'Paid metering · rates incomplete') : 'Paid metering off'}
+            </span>
+            {enabled && configured && (
+              <span style={{ color: '#475569' }}>
+                Input ৳{formatRate(inputRate)} / 1M · Output ৳{formatRate(outputRate)} / 1M
+              </span>
+            )}
+          </div>
+        )
+      })()}
+
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
         <button disabled={busy} onClick={() => action(model.is_active ? 'deactivate' : 'activate')} style={buttonStyle}>
           {model.is_active ? 'Deactivate' : 'Activate'}
