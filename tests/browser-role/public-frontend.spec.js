@@ -57,7 +57,7 @@ test('privacy choices gate optional tags and can be reopened', async ({ page }) 
 })
 
 
-test('primary login action starts Keycloak OIDC with PKCE and does not force an account switch', async ({ page }) => {
+test('primary login action forces Shopnoltd credentials without selecting a social identity provider', async ({ page }) => {
   const authorizationRequests = []
   await page.context().route('https://auth.shopnoltd.dpdns.org/realms/shopnoltd/protocol/openid-connect/auth**', async route => {
     authorizationRequests.push(route.request().url())
@@ -73,7 +73,8 @@ test('primary login action starts Keycloak OIDC with PKCE and does not force an 
   await page.getByRole('button', { name: 'Continue with Shopnoltd' }).click()
   await expect.poll(() => authorizationRequests.length).toBe(1)
   const login = new URL(authorizationRequests[0])
-  expect(login.searchParams.has('prompt')).toBe(false)
+  expect(login.searchParams.get('prompt')).toBe('login')
+  expect(login.searchParams.has('kc_idp_hint')).toBe(false)
   expect(login.searchParams.get('client_id')).toBe('shopnoltd-web')
   expect(login.searchParams.get('code_challenge_method')).toBe('S256')
 })
