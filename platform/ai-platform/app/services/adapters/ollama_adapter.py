@@ -37,9 +37,14 @@ class OllamaAdapter(BaseAdapter):
             r = await client.post(f"{base}/api/generate", json=payload)
             r.raise_for_status()
             data = r.json()
+        # Ollama reports prompt and generated token counts separately. Meter
+        # both; charging eval_count alone silently omitted prompt usage.
+        prompt_tokens = data.get("prompt_eval_count")
+        completion_tokens = data.get("eval_count")
+        total_tokens = int(prompt_tokens or 0) + int(completion_tokens or 0)
         return InferenceResult(
             text=data.get("response", ""),
-            tokens_used=data.get("eval_count", 0),
+            tokens_used=total_tokens,
             raw=data,
         )
 
