@@ -29,8 +29,8 @@ class Settings(BaseSettings):
     keycloak_audience: str = "ai-platform"
     # Billing remains off until operators set explicit prices and service credentials.
     ai_billing_enabled: bool = False
-    billing_engine_url: str | None = None
-    billing_internal_api_key: str | None = None
+    payment_service_url: str = "http://payment-service.shopno-payments.svc.cluster.local:80"
+    payment_ai_usage_internal_api_key: str | None = None
     ai_model_prices_bdt_per_1k: str = "{}"
 
     @property
