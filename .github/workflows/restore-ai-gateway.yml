@@ -83,13 +83,15 @@ jobs:
           }
           echo "PASS: existing LiteLLM secret has required runtime and provider key names ($provider_count provider entries)"
 
-      - name: Verify dedicated code-server virtual key exists
+      - name: Verify dedicated workload virtual keys exist
         shell: bash
         run: |
           set -euo pipefail
           kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
-          kubectl -n shopno-apps get secret code-server-litellm-key -o json | jq -e '.data.LITELLM_KEY | strings | length > 0' >/dev/null
-          echo 'PASS: dedicated code-server virtual-key Secret exists (value not displayed)'
+          for secret in agent-service-litellm-virtual-key code-server-litellm-key; do
+            kubectl -n shopno-apps get secret "$secret" -o json | jq -e '.data.LITELLM_KEY | strings | length > 0' >/dev/null
+            echo "PASS: $secret contains a dedicated virtual key (value not displayed)"
+          done
 
       - name: Restore LiteLLM deployment
         shell: bash
