@@ -126,11 +126,7 @@ jobs:
           # Pin every workflow step to the local Shopnoltd cluster explicitly.
           kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
           kubectl apply -k k8s/services/code-server >/dev/null
-          kubectl -n shopno-ai get secret litellm-provider-keys \
-            -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d | \
-            kubectl -n shopno-apps create secret generic code-server-litellm-key \
-              --from-file=LITELLM_MASTER_KEY=/dev/stdin \
-              --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+          kubectl -n shopno-apps get secret code-server-litellm-key -o jsonpath='{.data.LITELLM_KEY}' | grep -q .
           kubectl -n shopno-apps rollout restart deployment/code-server
           kubectl -n shopno-apps rollout status deployment/code-server --timeout=8m
           echo 'PASS: code-server AI configuration is mounted and the workspace restarted'
