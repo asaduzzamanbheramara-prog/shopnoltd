@@ -1,6 +1,6 @@
 import uuid
 from decimal import Decimal
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from app.core.config import settings
 from app.core.db import SessionLocal
@@ -45,6 +45,17 @@ async def recover_stripe_client_secret(tx: Transaction, s: AsyncSession) -> None
     except Exception:
         # A later owner retry can attempt recovery again; never expose provider errors.
         return
+
+
+
+def transaction_return_url(return_url: str | None, transaction_id) -> str | None:
+    """Bind the provider return URL to the persisted Shopnoltd transaction UUID."""
+    if not return_url:
+        return None
+    parsed = urlparse(return_url)
+    query = [(key, value) for key, value in parse_qsl(parsed.query, keep_blank_values=True) if key != "ref"]
+    query.append(("ref", str(transaction_id)))
+    return urlunparse(parsed._replace(query=urlencode(query)))
 
 
 def tx_out(tx: Transaction) -> TxOut:
@@ -182,7 +193,7 @@ async def create_deposit(body: DepositIn, user=Depends(current_user), s: AsyncSe
         metadata = body.metadata or {}
         out = await provider.create_deposit(
             tx,
-            return_url=body.return_url,
+            return_url=transaction_return_url(body.return_url, tx.id),
             idempotency_key=body.idempotency_key,
             customer_name=metadata.get("customer_name") or user.get("name") or user.get("preferred_username") or "Shopnoltd Customer",
             customer_email=metadata.get("customer_email") or user.get("email"),
