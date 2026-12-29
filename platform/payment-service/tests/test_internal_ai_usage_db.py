@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.internal_ai_usage import (
     AIUsageKey, AIUsageReserve, AIUsageSettle,
-    release_ai_usage, reserve_ai_usage, settle_ai_usage,
+    release_ai_usage, reserve_ai_usage, settle_ai_usage, start_ai_usage,
 )
 from app.core.db import Base
 from app.models.models import Wallet
@@ -81,6 +81,7 @@ async def test_same_request_is_reserved_and_charged_once(sessions):
     user = await funded(sessions, "10")
     out = await asyncio.gather(*[call(sessions, reserve_ai_usage, reserve(user, "request-same", "3")) for _ in range(10)])
     assert out.count(409) == 9
+    await call(sessions, start_ai_usage, AIUsageKey(**key(user, "request-same")))
     out = await asyncio.gather(*[call(sessions, settle_ai_usage, settle(user, "request-same", "1")) for _ in range(10)])
     assert [o["duplicate"] for o in out].count(False) == 1
     assert await wallet(sessions, user) == (Decimal("9"), Decimal("0"))
@@ -103,6 +104,8 @@ async def test_overage_never_takes_other_held_funds(sessions):
     user = await funded(sessions, "10")
     await call(sessions, reserve_ai_usage, reserve(user, "request-one", "4"))
     await call(sessions, reserve_ai_usage, reserve(user, "request-two", "4"))
+    await call(sessions, start_ai_usage, AIUsageKey(**key(user, "request-one")))
+    await call(sessions, start_ai_usage, AIUsageKey(**key(user, "request-two")))
     out = await call(sessions, settle_ai_usage, settle(user, "request-one", "9"))
     assert Decimal(out["amount"]) == Decimal("6")
     assert Decimal(out["shortfall"]) == Decimal("3")
@@ -180,3 +183,11 @@ async def test_started_hold_is_never_released_automatically(sessions):
     rejected = AIUsageRelease(**key(user, "request-started"), provider_not_billed=True)
     assert isinstance(await call(sessions, release_ai_usage, rejected), dict)
     assert await wallet(sessions, user) == (Decimal("8"), Decimal("0"))
+
+
+@pytest.mark.asyncio
+async def test_settlement_requires_provider_start(sessions):
+    user = await funded(sessions, "5")
+    await call(sessions, reserve_ai_usage, reserve(user, "request-not-started", "3"))
+    assert await call(sessions, settle_ai_usage, settle(user, "request-not-started", "1")) == 409
+    assert await wallet(sessions, user) == (Decimal("5"), Decimal("3"))

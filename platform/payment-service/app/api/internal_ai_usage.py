@@ -221,6 +221,8 @@ async def settle_ai_usage(body: AIUsageSettle, s=Depends(db)):
         return _result(tx, wallet, True)
     if tx.status != TxStatus.processing:
         raise HTTPException(409, "AI usage reservation is no longer active")
+    if not meta.get("provider_started"):
+        raise HTTPException(409, "Provider call has not been marked as started")
 
     _close(wallet, tx, TxStatus.completed)
     # Actual usage can exceed the estimate; never take funds held for something else.
