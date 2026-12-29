@@ -83,7 +83,15 @@ def _amount_for_usage(
             raw = rate * Decimal(total_tokens) / _THOUSAND
         except Exception as exc:
             raise HTTPException(503, "AI total-token pricing configuration is invalid") from exc
-    return raw.quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+    rounded = raw.quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+    # Never silently turn a positive configured price into a free request due
+    # to currency precision. Explicit zero-rate models remain intentionally free.
+    if raw > 0 and rounded == 0:
+        raise HTTPException(
+            503,
+            "Configured AI price is below the minimum billable BDT precision",
+        )
+    return rounded
 
 
 async def charge_inference(
