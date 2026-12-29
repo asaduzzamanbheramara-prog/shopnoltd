@@ -37,6 +37,11 @@ from extension_grants import issue_extension_grant, consume_extension_grant, ext
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "")
 ALLOWED_MODELS = [m.strip() for m in os.environ.get("ALLOWED_MODELS", "").split(",") if m.strip()]
+# Provider-confirmed retired aliases stay blocked even if a LiteLLM virtual key
+# or upstream AI catalog still advertises them. Extend through env without exposing secrets.
+BLOCKED_MODEL_ALIASES = {"Google Gemini:gemini-2.5-flash-lite"} | {
+    item.strip() for item in os.environ.get("BLOCKED_MODEL_ALIASES", "").split(",") if item.strip()
+}
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "auto")
 AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models")
 MODEL_COOLDOWN_SECONDS = max(15, int(os.environ.get("MODEL_COOLDOWN_SECONDS", "90")))
@@ -843,6 +848,12 @@ async def get_model_catalog(claims: dict) -> list[dict]:
             else:
                 continue
 
+            # A virtual key can retain stale model ACL entries after a model is
+            # removed from the live gateway config. Hard-block provider-confirmed
+            # retired aliases before exposing them to the UI or Auto routing.
+            if model_key in BLOCKED_MODEL_ALIASES:
+                continue
+
             # The gateway's authenticated /models response is authoritative. An
             # environment allow-list may further restrict models, but must never
             # resurrect a stale/retired model that the gateway no longer serves.
@@ -918,7 +929,7 @@ def model_is_available(model: str, catalog: list[dict], allowed_models: list[str
         if isinstance(item, dict) and item.get("model_key")
     }
     allowed = ALLOWED_MODELS if allowed_models is None else allowed_models
-    return model in available and (not allowed or model in set(allowed))
+    return model not in BLOCKED_MODEL_ALIASES and model in available and (not allowed or model in set(allowed))
 
 
 def eligible_free_models(catalog: list[dict], failed_models: set[str], now: float | None = None) -> list[str]:
