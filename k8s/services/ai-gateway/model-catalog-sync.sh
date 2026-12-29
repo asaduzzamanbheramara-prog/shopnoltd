@@ -1,8 +1,9 @@
 #!/bin/sh
 # Generates the LiteLLM config from the ai_providers / ai_models tables.
 # - Anthropic: one deployment per API key (ANTHROPIC_API_KEY + _1.._N) => key rotation
-# - "auto" group: only explicitly free-tier models, excluding known retired model IDs
+# - "auto" group: a hard-coded, first-party-reviewed free-model allowlist AND DB free_tier=true
 # - Auto never falls back to paid models; agent-level failover must honor catalog eligibility.
+# - Project/account quota eligibility is an operational prerequisite, not inferable from this catalog.
 # - Unknown providers are skipped with a warning instead of failing the pod
 set -eu
 
