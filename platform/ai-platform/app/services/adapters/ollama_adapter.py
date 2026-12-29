@@ -41,7 +41,11 @@ class OllamaAdapter(BaseAdapter):
         # both; charging eval_count alone silently omitted prompt usage.
         prompt_tokens = data.get("prompt_eval_count")
         completion_tokens = data.get("eval_count")
-        total_tokens = int(prompt_tokens or 0) + int(completion_tokens or 0)
+        total_tokens = (
+            int(prompt_tokens) + int(completion_tokens)
+            if prompt_tokens is not None and completion_tokens is not None
+            else 0
+        )
         return InferenceResult(
             text=data.get("response", ""),
             tokens_used=total_tokens,
