@@ -19,6 +19,47 @@ fi
 command -v kubectl >/dev/null || { echo "ERROR: kubectl is required" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "ERROR: python3 is required" >&2; exit 1; }
 
+# Validate every required input and target before the first mutation. This keeps
+# a missing workload key/database URL from leaving a partially updated cluster.
+readarray -t VIRTUAL_KEY_B64 < <(python3 - "$ENV_FILE" <<'PY'
+import base64, sys
+values = {}
+for raw in open(sys.argv[1], encoding="utf-8"):
+    line = raw.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    name, value = line.split("=", 1)
+    values[name.strip()] = value.strip()
+master = values.get("LITELLM_MASTER_KEY", "")
+agent = values.get("AGENT_LITELLM_VIRTUAL_KEY", "")
+code = values.get("CODE_SERVER_LITELLM_API_KEY", "")
+if not agent or not code:
+    raise SystemExit("ERROR: AGENT_LITELLM_VIRTUAL_KEY and CODE_SERVER_LITELLM_API_KEY are both required")
+if agent == code or agent == master or code == master:
+    raise SystemExit("ERROR: workload virtual keys must be distinct from each other and from LITELLM_MASTER_KEY")
+print(base64.b64encode(agent.encode()).decode())
+print(base64.b64encode(code.encode()).decode())
+PY
+)
+if [[ "${#VIRTUAL_KEY_B64[@]}" -ne 2 ]]; then
+  echo "ERROR: expected two distinct workload virtual keys" >&2
+  exit 1
+fi
+kubectl -n shopno-platform get secret ai-platform-secret >/dev/null 2>&1 || {
+  echo "ERROR: shopno-platform/ai-platform-secret is missing; refusing partial provisioning." >&2; exit 1;
+}
+AI_DATABASE_URL_B64="$(kubectl -n shopno-platform get secret ai-platform-secret -o jsonpath='{.data.DATABASE_URL}')"
+if [[ -z "$AI_DATABASE_URL_B64" ]]; then
+  echo "ERROR: shopno-platform/ai-platform-secret has no DATABASE_URL; refusing partial provisioning." >&2
+  exit 1
+fi
+kubectl -n shopno-ai get secret litellm-provider-keys >/dev/null 2>&1 || {
+  echo "ERROR: shopno-ai/litellm-provider-keys is missing; refusing to create a broad Secret from the local env file." >&2; exit 1;
+}
+kubectl -n shopno-apps get namespace >/dev/null 2>&1 || {
+  echo "ERROR: shopno-apps namespace is missing; refusing partial provisioning." >&2; exit 1;
+}
+
 PATCH_JSON="$(python3 - "$ENV_FILE" <<'PY'
 import base64
 import json
@@ -67,8 +108,8 @@ fi
 if kubectl -n shopno-ai get secret litellm-provider-keys >/dev/null 2>&1; then
   kubectl -n shopno-ai patch secret litellm-provider-keys --type merge -p "$PATCH_JSON" >/dev/null
 else
-  kubectl -n shopno-ai create secret generic litellm-provider-keys \
-    --from-env-file="$ENV_FILE" >/dev/null
+  echo "ERROR: shopno-ai/litellm-provider-keys disappeared after preflight; refusing unsafe creation." >&2
+  exit 1
 fi
 
 # The catalog sync init container also needs the AI Platform database URL.
@@ -110,30 +151,6 @@ echo "PASS: synchronized normalized LiteLLM DATABASE_URL"
 
 # Agent and Code Server each receive a distinct, restricted LiteLLM virtual key.
 # Never copy LITELLM_MASTER_KEY into either workload.
-readarray -t VIRTUAL_KEY_B64 < <(python3 - "$ENV_FILE" <<'PY'
-import base64, sys
-values = {}
-for raw in open(sys.argv[1], encoding="utf-8"):
-    line = raw.strip()
-    if not line or line.startswith("#") or "=" not in line:
-        continue
-    name, value = line.split("=", 1)
-    values[name.strip()] = value.strip()
-master = values.get("LITELLM_MASTER_KEY", "")
-agent = values.get("AGENT_LITELLM_VIRTUAL_KEY", "")
-code = values.get("CODE_SERVER_LITELLM_API_KEY", "")
-if not agent or not code:
-    raise SystemExit("ERROR: AGENT_LITELLM_VIRTUAL_KEY and CODE_SERVER_LITELLM_API_KEY are both required")
-if agent == code or agent == master or code == master:
-    raise SystemExit("ERROR: workload virtual keys must be distinct from each other and from LITELLM_MASTER_KEY")
-print(base64.b64encode(agent.encode()).decode())
-print(base64.b64encode(code.encode()).decode())
-PY
-)
-if [[ "${#VIRTUAL_KEY_B64[@]}" -ne 2 ]]; then
-  echo "ERROR: expected two distinct workload virtual keys" >&2
-  exit 1
-fi
 AGENT_KEY_B64="${VIRTUAL_KEY_B64[0]}"
 CODE_SERVER_KEY_B64="${VIRTUAL_KEY_B64[1]}"
 if kubectl -n shopno-apps get secret agent-service-litellm-virtual-key >/dev/null 2>&1; then
