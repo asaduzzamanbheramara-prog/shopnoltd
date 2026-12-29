@@ -81,6 +81,7 @@ class BrowserProfileContractTests(unittest.TestCase):
         self.assertIn("const nextNative = [pc1, linux, pc2, android].find(d => d && !(d.executor_enabled && d.status === 'online'))", DEVICES_UI)
         self.assertIn("device.executor_enabled ? 'Reconnect Agent' : 'Auto Connect'", DEVICES_UI)
         self.assertIn("Remote Desktop</button>", DEVICES_UI)
+        self.assertIn("-ExecutionPolicy Bypass -File", DEVICES_UI)
         self.assertIn("One-time setup code prepared", DEVICES_UI)
         self.assertIn("Render: cloud service detected", DEVICES_UI)
         self.assertNotIn("request('/api/devices', { method: 'POST'", DEVICES_UI[DEVICES_UI.index("async function connectAllMyDevices()"):DEVICES_UI.index("async function addDevice(event)")])
