@@ -415,3 +415,37 @@ test('mobile navigation scrolls independently and privacy control stays outside 
   })
   expect(layers.drawerZ).toBeGreaterThan(layers.privacyZ)
 })
+
+
+test('checkout return verifies the transaction reference when session storage is unavailable', async ({ page }) => {
+  const transactionId = '00000000-0000-4000-8000-000000000099'
+  const depositRequests = []
+  await page.addInitScript(() => {
+    localStorage.setItem('shopno_token', 'e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig')
+    sessionStorage.removeItem('shopno_pending_checkout')
+  })
+  await page.route('**/api/v1/users/me', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 'checkout-return-test', email: 'checkout-return@example.invalid', roles: ['customer'] }),
+  }))
+  await page.route('**/api/v1/deposits/**', route => {
+    depositRequests.push(route.request().url())
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: transactionId,
+        status: 'completed',
+        amount: '25.00',
+        currency: 'BDT',
+        method: 'shopnoltd_pay',
+      }),
+    })
+  })
+
+  await page.goto(`${baseURL}/checkout/complete?ref=${transactionId}`, { waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('Payment confirmed. Funds have been added to your wallet.')).toBeVisible()
+  expect(depositRequests).toHaveLength(1)
+  expect(depositRequests[0]).toContain(encodeURIComponent(transactionId))
+})
