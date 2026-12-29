@@ -7,7 +7,7 @@ Rates are BDT per 1,000 provider-reported total tokens.
 import json
 import logging
 from decimal import Decimal, ROUND_HALF_UP
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import httpx
 from fastapi import HTTPException
@@ -34,7 +34,7 @@ def _rates() -> dict[str, Decimal]:
         raise HTTPException(503, "AI billing pricing configuration is invalid") from exc
 
 
-async def charge_inference(user: dict, model_name: str, tokens: int) -> dict | None:
+async def charge_inference(user: dict, model_name: str, tokens: int, request_id: str | None = None) -> dict | None:
     """Deduct once after a successful generation; no charge when billing is disabled."""
     if not settings.ai_billing_enabled:
         return None
@@ -53,7 +53,7 @@ async def charge_inference(user: dict, model_name: str, tokens: int) -> dict | N
     )
     if amount == 0:
         return {"charged": False, "amount": "0", "currency": "BDT", "tokens": tokens}
-    reference = f"ai_usage_{uuid4().hex}"
+    identity = str(user.get("sub") or email)\n    stable_id = uuid5(NAMESPACE_URL, f"shopnoltd-ai:{identity}:{request_id}") if request_id else uuid4()\n    reference = f"ai_usage_{stable_id.hex}"
     payload = {
         "email": email,
         "amount": float(amount),
