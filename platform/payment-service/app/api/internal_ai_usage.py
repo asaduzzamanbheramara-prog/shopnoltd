@@ -216,8 +216,13 @@ async def settle_ai_usage(body: AIUsageSettle, s=Depends(db)):
         raise HTTPException(404, "AI usage reservation not found")
     meta = dict(tx.meta or {})
     if tx.status == TxStatus.completed:
-        if meta.get("requested") != str(body.amount.normalize()) or meta.get("total_tokens") != body.total_tokens:
-            raise HTTPException(409, "AI usage was already settled with a different charge")
+        if (
+            meta.get("requested") != str(body.amount.normalize())
+            or meta.get("total_tokens") != body.total_tokens
+            or meta.get("prompt_tokens") != body.prompt_tokens
+            or meta.get("completion_tokens") != body.completion_tokens
+        ):
+            raise HTTPException(409, "AI usage was already settled with different usage or charge")
         return _result(tx, wallet, True)
     if tx.status != TxStatus.processing:
         raise HTTPException(409, "AI usage reservation is no longer active")
