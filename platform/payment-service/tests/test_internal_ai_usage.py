@@ -58,7 +58,7 @@ def test_ai_usage_rejects_inconsistent_token_totals():
             idempotency_key="ai_usage_1234567890123456",
             reference="ai-usage:1234567890123456",
             model="gemini-2.5-flash-lite",
-            total_tokens=1250,
+            total_tokens=1200,
             prompt_tokens=1000,
-            completion_tokens=200,
+            completion_tokens=250,
         )
