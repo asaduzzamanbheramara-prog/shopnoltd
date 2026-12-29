@@ -38,8 +38,8 @@ class AIUsageDebit(BaseModel):
     @model_validator(mode="after")
     def validate_token_sum(self):
         if self.prompt_tokens is not None and self.completion_tokens is not None:
-            if self.prompt_tokens + self.completion_tokens != self.total_tokens:
-                raise ValueError("prompt_tokens + completion_tokens must equal total_tokens")
+            if self.prompt_tokens + self.completion_tokens > self.total_tokens:
+                raise ValueError("split token counts cannot exceed total_tokens")
         return self
 
 
