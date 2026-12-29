@@ -183,7 +183,7 @@ class ModelFailoverTests(unittest.TestCase):
 
     def test_quota_and_provider_outages_are_retryable(self):
         request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
-        for status in (402, 408, 425, 429, 500, 502, 503, 504):
+        for status in (404, 402, 408, 425, 429, 500, 502, 503, 504):
             response = httpx.Response(status, request=request)
             error = httpx.HTTPStatusError("provider error", request=request, response=response)
             with self.subTest(status=status):
