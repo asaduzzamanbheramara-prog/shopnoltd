@@ -35,7 +35,11 @@ RUN git clone --filter=blob:none --no-checkout "${AEMU_REPO}" . \
     && test -f hardware/google/aemu/protos/services/webrtc/ice_config.proto \
     && sed -i 's/emulator_address = f"localhost:{emulator_port}"/emulator_address = os.getenv("EMULATOR_HOST", f"localhost:{emulator_port}")/' gateway/src/videobridge_gateway/gateway_server.py \
     && python -m pip install --upgrade pip setuptools wheel \
-    && pip install --no-cache-dir --no-build-isolation -e ./gateway
+    && pip install --no-cache-dir "grpcio-tools>=1.60.0" \
+    && pip install --no-cache-dir --no-build-isolation -e ./gateway \
+    && (cd gateway && python setup.py build_py) \
+    && grep -q 'os.getenv("EMULATOR_HOST"' gateway/src/videobridge_gateway/gateway_server.py \
+    && python -c 'import videobridge_gateway.gateway_server'
 
 COPY entrypoint.sh /usr/local/bin/android-cloud-gateway
 RUN chmod 0755 /usr/local/bin/android-cloud-gateway \
