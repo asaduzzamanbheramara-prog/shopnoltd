@@ -45,6 +45,7 @@ export default function Register() {
         <h1 id="register-title" style={{ margin: 0, fontSize: 'clamp(25px, 5vw, 30px)', lineHeight: 1.2, letterSpacing: '-0.04em', overflowWrap: 'anywhere' }}>Create your Shopnoltd account</h1>
         <p style={{ margin: '12px 0 24px', color: '#64748b', fontSize: 14, lineHeight: 1.65 }}>Create an account with Shopnoltd.</p>
         <button type="button" onClick={startLocalSignup} style={primary}><UserRoundPlus size={18} aria-hidden="true" /> Register with Shopnoltd</button>
+        <p style={{ margin: '14px 0 0', textAlign: 'center', fontSize: 13 }}><a href="/login" style={{ color: '#0369a1', fontWeight: 650 }}>Sign up with a social account</a></p>
         <p style={{ margin: '25px 0 0', paddingTop: 20, borderTop: '1px solid #f1f5f9', textAlign: 'center', color: '#64748b', fontSize: 13 }}>Already have an account? <a href="/login" style={{ color: '#0369a1', fontWeight: 650, textDecoration: 'none' }}>Sign in</a></p>
       </section>
       <p style={{ margin: '14px auto 0', maxWidth: 420, textAlign: 'center', color: '#94a3b8', fontSize: 11, lineHeight: 1.6 }}>By creating an account, you agree to Shopnoltd's <a href="/terms" style={{ color: '#64748b', textDecoration: 'underline' }}>Terms</a> and <a href="/privacy" style={{ color: '#64748b', textDecoration: 'underline' }}>Privacy Policy</a>.</p>
