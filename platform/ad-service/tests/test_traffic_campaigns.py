@@ -63,3 +63,11 @@ def test_automatic_settlement_serializes_publisher_threshold_check():
     auto_settlement = delivery.split("async def _auto_settle_publisher_earnings", 1)[1]
     assert "SELECT id FROM publishers WHERE id=:publisher FOR UPDATE" in auto_settlement
     assert "WHERE publisher_id=:publisher AND currency=:currency AND payout_id IS NULL" in auto_settlement
+
+
+def test_automatic_payout_uses_same_recovery_lease_and_larger_bounded_threshold_scan():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    auto_settlement = delivery.split("async def _auto_settle_publisher_earnings", 1)[1]
+    assert "processing_at < now() - interval '5 minutes'" in auto_settlement
+    assert "ORDER BY created_at LIMIT 5000 FOR UPDATE SKIP LOCKED" in auto_settlement
