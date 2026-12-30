@@ -521,12 +521,28 @@ async def destination_beacon():
     var visitorId;
     try {
       visitorId = localStorage.getItem(key);
-      if (!visitorId) {
-        visitorId = crypto.randomUUID();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId || "")) {
+        if (window.crypto && typeof window.crypto.randomUUID === "function") {
+          visitorId = window.crypto.randomUUID();
+        } else if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+          var bytes = new Uint8Array(16);
+          window.crypto.getRandomValues(bytes);
+          bytes[6] = (bytes[6] & 0x0f) | 0x40;
+          bytes[8] = (bytes[8] & 0x3f) | 0x80;
+          var hex = Array.prototype.map.call(bytes, function (value) {
+            return value.toString(16).padStart(2, "0");
+          }).join("");
+          visitorId = hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" +
+            hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+        } else {
+          return;
+        }
         localStorage.setItem(key, visitorId);
       }
     } catch (_) {
-      try { visitorId = crypto.randomUUID(); } catch (e) { return; }
+      // Do not bill an ephemeral visitor ID: without durable storage, repeat
+      // page loads could be counted as separate people.
+      return;
     }
     sending = true;
     fetch(api + encodeURIComponent(campaign) + "?zone=" + encodeURIComponent(zone) +
