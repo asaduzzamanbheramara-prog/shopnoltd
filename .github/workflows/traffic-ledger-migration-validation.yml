@@ -9,6 +9,8 @@ on:
       - "k8s/services/postgres/migration/034-traffic-targeting-currency.sql"
       - "k8s/services/postgres/migration/035-traffic-landing-visits.sql"
       - "k8s/services/postgres/migration/036-traffic-publisher-earnings.sql"
+      - "k8s/services/postgres/migration/kustomization.yaml"
+      - "k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml"
       - ".github/workflows/traffic-ledger-migration-validation.yml"
   push:
     branches:
@@ -21,6 +23,8 @@ on:
       - "k8s/services/postgres/migration/034-traffic-targeting-currency.sql"
       - "k8s/services/postgres/migration/035-traffic-landing-visits.sql"
       - "k8s/services/postgres/migration/036-traffic-publisher-earnings.sql"
+      - "k8s/services/postgres/migration/kustomization.yaml"
+      - "k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml"
       - ".github/workflows/traffic-ledger-migration-validation.yml"
 
 permissions:
@@ -52,6 +56,17 @@ jobs:
       PGDATABASE: postgres
     steps:
       - uses: actions/checkout@v4
+
+      - name: Verify production migration Job mounts and applies every traffic ledger migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'for migration in 018-ad-network.sql 019-ad-network-funding.sql 032-website-traffic-campaigns.sql 033-traffic-delivery.sql 034-traffic-targeting-currency.sql 035-traffic-landing-visits.sql 036-traffic-publisher-earnings.sql; do' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
+          grep -Fq '          - key: 035-traffic-landing-visits.sql' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
+          grep -Fq '          - key: 036-traffic-publisher-earnings.sql' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
+          grep -Fq '  - 035-traffic-landing-visits.sql' k8s/services/postgres/migration/kustomization.yaml
+          grep -Fq '  - 036-traffic-publisher-earnings.sql' k8s/services/postgres/migration/kustomization.yaml
+          echo 'Production migration Job mounts and executes both landing-visit and publisher-earnings migrations.'
 
       - name: Create disposable advertising schema
         run: |
