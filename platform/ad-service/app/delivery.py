@@ -195,9 +195,32 @@ async def tag(zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db
 
 
 @router.get("/go/{campaign_id}/{zone_id}")
-async def landing(campaign_id: UUID, zone_id: UUID, request: Request):
+async def landing(campaign_id: UUID, zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db)):
+    # Mint signed visit tokens only for a live campaign and a verified publisher
+    # placement whose registered domain is the page that actually referred here.
+    ip = client_ip(request)
+    ua = request.headers.get("user-agent", "")
+    country = request.headers.get("cf-ipcountry", "").upper()
+    referer_host = (urlsplit(request.headers.get("referer", "")).hostname or "").lower().rstrip(".")
+    if not ip or not ua or BOTS.search(ua) or not referer_host:
+        raise HTTPException(403, "A valid publisher-page referral is required")
+    campaign = (await db.execute(text(f"""SELECT c.destination_url, c.target_countries, s.domain
+        FROM website_traffic_campaigns c
+        JOIN traffic_orders o ON o.campaign_id=c.id
+        JOIN ad_zones z ON z.id=:zone
+        JOIN publisher_sites s ON s.id=z.site_id
+        JOIN publishers p ON p.id=s.publisher_id
+        WHERE c.id=:campaign AND o.status='running'
+          AND o.visits_delivered < o.visits_target AND {LIVE}
+          AND 'publisher_network'=ANY(c.requested_channels)
+          AND z.status='active' AND s.verification_status='verified' AND p.status='approved'
+          AND (COALESCE(cardinality(c.target_countries), 0)=0 OR :country=ANY(c.target_countries))"""),
+        {"campaign": campaign_id, "zone": zone_id, "country": country})).mappings().first()
+    registered_domain = str(campaign["domain"]).lower().rstrip(".") if campaign else ""
+    if not campaign or not (referer_host == registered_domain or referer_host.endswith("." + registered_domain)):
+        raise HTTPException(404, "Campaign placement is not available for this publisher page")
     ts = str(int(time.time()))
-    token = f"{ts}.{sign(f'{campaign_id}:{zone_id}:{ts}:{client_ip(request)}')}"
+    token = f"{ts}.{sign(f'{campaign_id}:{zone_id}:{ts}:{ip}')}"
     return HTMLResponse(
         "<!doctype html><meta name=viewport content='width=device-width'>"
         "<p>You are leaving for a sponsored website.</p>"
@@ -207,12 +230,23 @@ async def landing(campaign_id: UUID, zone_id: UUID, request: Request):
 
 @router.post("/go/{campaign_id}/{zone_id}")
 async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: AsyncSession = Depends(get_db)):
-    # Only paid, still-approved campaigns redirect, so this is not an open redirect.
-    url = await db.scalar(text(f"""SELECT c.destination_url FROM website_traffic_campaigns c
+    # Recheck campaign and placement eligibility after the confirmation page.
+    country = request.headers.get("cf-ipcountry", "").upper()
+    campaign = (await db.execute(text(f"""SELECT c.destination_url, c.target_countries
+        FROM website_traffic_campaigns c
         JOIN traffic_orders o ON o.campaign_id=c.id
-        WHERE c.id=:id AND o.status='running' AND o.visits_delivered < o.visits_target AND {LIVE}"""), {"id": campaign_id})
-    if not url:
-        raise HTTPException(404, "Campaign not available")
+        JOIN ad_zones z ON z.id=:zone
+        JOIN publisher_sites s ON s.id=z.site_id
+        JOIN publishers p ON p.id=s.publisher_id
+        WHERE c.id=:campaign AND o.status='running'
+          AND o.visits_delivered < o.visits_target AND {LIVE}
+          AND 'publisher_network'=ANY(c.requested_channels)
+          AND z.status='active' AND s.verification_status='verified' AND p.status='approved'
+          AND (COALESCE(cardinality(c.target_countries), 0)=0 OR :country=ANY(c.target_countries))"""),
+        {"campaign": campaign_id, "zone": zone_id, "country": country})).mappings().first()
+    if not campaign:
+        raise HTTPException(404, "Campaign placement is not available")
+    url = campaign["destination_url"]
     ts, _, mac = t.partition(".")
     ua = request.headers.get("user-agent", "")
     ip = client_ip(request)
