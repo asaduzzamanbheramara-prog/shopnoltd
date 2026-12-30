@@ -262,6 +262,7 @@ export default function Devices({ admin = false }) {
   }
 
   async function createPairing(device) {
+    setError(''); setNotice(''); setTokenResult(''); setWindowsBootstrap(null); setEnrollmentDevice(null)
     const platform = String(device.platform || '').toLowerCase()
     // The authenticated gateway binds pairing to the registered target platform.
     // Browser OS is advisory and must not block pairing from a different host (e.g. Windows Chrome -> WSL/Linux).
