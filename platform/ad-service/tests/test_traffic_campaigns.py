@@ -5,6 +5,7 @@ from pydantic import ValidationError
 import pytest
 
 from app.traffic import TrafficCampaignCreate
+from app.delivery import publisher_referrer_matches
 
 def payload(**overrides):
     data = {
@@ -46,3 +47,16 @@ def test_visit_target_cannot_exceed_budget_minor_units():
 def test_unsupported_currency_is_rejected():
     with pytest.raises(ValidationError):
         TrafficCampaignCreate(**payload(currency="JPY"))
+
+
+def test_publisher_referrer_accepts_registered_domain_and_subdomains():
+    assert publisher_referrer_matches("publisher.example", "publisher.example")
+    assert publisher_referrer_matches("www.publisher.example", "publisher.example")
+    assert publisher_referrer_matches("news.publisher.example.", "publisher.example")
+
+
+def test_publisher_referrer_rejects_lookalike_and_unrelated_domains():
+    assert not publisher_referrer_matches("publisher.example.attacker.test", "publisher.example")
+    assert not publisher_referrer_matches("notpublisher.example", "publisher.example")
+    assert not publisher_referrer_matches("", "publisher.example")
+    assert not publisher_referrer_matches("publisher.example", "")
