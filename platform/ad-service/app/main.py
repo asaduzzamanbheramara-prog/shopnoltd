@@ -10,7 +10,7 @@ from .db import get_db
 app = FastAPI(title="Shopnoltd Ad Service", version="0.4.1")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https://shopnoltd.dpdns.org"],
+    allow_origins=["*"],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Accept", "Authorization", "Content-Type"],
