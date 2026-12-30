@@ -39,10 +39,10 @@ export default function TrafficProgress({ campaign }) {
   }
 
   const live = ['approved_for_planning', 'awaiting_supply'].includes(campaign.status)
-  const payable = live && campaign.objective !== 'website_visits' && (campaign.requested_channels || []).length === 1 && campaign.requested_channels[0] === 'publisher_network'
+  const payable = live && (campaign.requested_channels || []).length === 1 && campaign.requested_channels[0] === 'publisher_network'
   return <div style={{ marginTop: 14 }}>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error} {error.toLowerCase().includes('wallet balance') && <a href="/wallet" style={{ color: '#0369a1', fontWeight: 700 }}>Add balance</a>}</p>}
-    {campaign.objective === 'website_visits' && !order && <p role="status" style={{ background: '#fff7ed', border: '1px solid #fdba74', borderRadius: 8, padding: 12, color: '#9a3412' }}>Visitor tracking is implemented, but funding is intentionally locked until publisher earnings settlement, sub-cent payout accounting, and target-country supply verification are ready. No wallet charge will occur from this campaign yet.</p>}
+    {campaign.objective === 'website_visits' && !order && <p role="status" style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 8, padding: 12, color: '#1e40af' }}>Before funding, the system checks recent verified publisher supply for every target country. Each selected country needs at least 20 unique supply signals in the last 7 days; worldwide campaigns need 100. Your wallet is charged only after you confirm Pay and the payment service accepts it.</p>}
     {((order === null && payable) || order?.status === 'paying') && <button type="button" onClick={pay} disabled={busy}>{busy ? 'Paying…' : 'Pay from wallet and start'}</button>}
     {order === null && campaign.objective === 'website_visits' && <section aria-label="Campaign visitor progress" style={{ marginTop: 12, padding: 14, border: '1px solid #cbd5e1', borderRadius: 10, background: '#fff' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><strong>Funding locked · settlement readiness pending</strong><span style={{ color: '#64748b', fontSize: 13 }}>0% complete</span></div>
