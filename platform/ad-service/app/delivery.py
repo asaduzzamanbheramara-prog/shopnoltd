@@ -59,24 +59,28 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
         for country_code in target_countries:
             if not re.fullmatch(r"[A-Z]{2}", country_code):
                 raise HTTPException(422, "Target countries must use ISO-3166-1 alpha-2 country codes")
-            supply = await db.scalar(text("""SELECT COALESCE(sum(v.request_count), 0) FROM traffic_publisher_supply v
+            supply = (await db.execute(text("""SELECT COALESCE(sum(v.request_count), 0) AS requests,
+                    count(DISTINCT s.id) AS sites, count(DISTINCT v.day) AS active_days
+                FROM traffic_publisher_supply v
                 JOIN ad_zones z ON z.id=v.zone_id
                 JOIN publisher_sites s ON s.id=z.site_id
                 JOIN publishers p ON p.id=s.publisher_id
                 WHERE v.country=:country AND v.day >= CURRENT_DATE - 6
                   AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""),
-                {"country": country_code})
-            if int(supply or 0) < 20:
-                raise HTTPException(409, f"Not enough recent verified publisher supply for {country_code}; at least 20 publisher ad-tag requests in the last 7 days are required")
+                {"country": country_code})).mappings().one()
+            if int(supply["requests"]) < 20 or int(supply["sites"]) < 3 or int(supply["active_days"]) < 3:
+                raise HTTPException(409, f"Not enough recent publisher supply for {country_code}; requires 20 tag requests from at least 3 verified sites across 3 days in the last week")
     else:
-        supply = await db.scalar(text("""SELECT COALESCE(sum(v.request_count), 0) FROM traffic_publisher_supply v
+        supply = (await db.execute(text("""SELECT COALESCE(sum(v.request_count), 0) AS requests,
+                count(DISTINCT s.id) AS sites, count(DISTINCT v.day) AS active_days
+            FROM traffic_publisher_supply v
             JOIN ad_zones z ON z.id=v.zone_id
             JOIN publisher_sites s ON s.id=z.site_id
             JOIN publishers p ON p.id=s.publisher_id
             WHERE v.day >= CURRENT_DATE - 6 AND v.country <> 'ZZ'
-              AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""))
-        if int(supply or 0) < 100:
-            raise HTTPException(409, "Not enough recent verified publisher supply; at least 100 publisher ad-tag requests in the last 7 days are required")
+              AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""))).mappings().one()
+        if int(supply["requests"]) < 100 or int(supply["sites"]) < 3 or int(supply["active_days"]) < 3:
+            raise HTTPException(409, "Not enough recent publisher supply; worldwide campaigns require 100 tag requests from at least 3 verified sites across 3 days in the last week")
     if (c["requested_channels"] or []) != ["publisher_network"]:
         raise HTTPException(422, "Wallet-funded delivery currently supports verified publisher websites only. Submit a publisher-only campaign to start.")
     exists = await db.scalar(text("SELECT 1 FROM traffic_orders WHERE campaign_id=:id"), {"id": campaign_id})
