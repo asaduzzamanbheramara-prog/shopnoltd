@@ -64,12 +64,14 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       <div><dt style={{ color: '#64748b' }}>Device ID</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.id}</dd></div>
       {admin && <div><dt style={{ color: '#64748b' }}>Owner subject</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.owner_id || 'Unavailable'}</dd></div>}
       <div><dt style={{ color: '#64748b' }}>Hostname</dt><dd style={{ margin: '3px 0' }}>{device.hostname || 'Not reported'}</dd></div>
-      <div><dt style={{ color: '#64748b' }}>Remote Desktop</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not available for browser profiles' : mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'MeshCentral agent linked' : 'Setup required'}</dd></div>
+      <div><dt style={{ color: '#64748b' }}>Remote Desktop</dt><dd style={{ margin: '3px 0' }}>{device.remote_capabilities?.screen_view === 'configured_via_meshcentral' ? 'Agent linked · live session checked on connect' : device.remote_capabilities?.screen_view === 'browser_tab_only' ? 'Authorized browser tab only' : device.remote_capabilities?.screen_view === 'not_available' ? 'Not available' : browserProfileOnly ? 'Not available for browser profiles' : mobile ? 'Native mobile control integration required' : device.meshcentral_node_id ? 'Linked · capability check pending' : 'Setup required'}</dd></div>
+      <div><dt style={{ color: '#64748b' }}>Input Control</dt><dd style={{ margin: '3px 0' }}>{device.remote_capabilities?.remote_input === 'configured_via_meshcentral' ? 'Configured · live session checked on connect' : device.remote_capabilities?.remote_input === 'browser_session_only' ? 'Authorized browser session only' : 'Not implemented for this device'}</dd></div>
     </dl>
+    {device.remote_capabilities?.requirements?.length > 0 && <p style={{ margin: '-4px 0 14px', color: '#64748b', fontSize: 12, lineHeight: 1.5 }}>{device.remote_capabilities.requirements.join(' ')}</p>}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {!admin && !device.shared_access && browserProfileOnly && <><label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#334155' }}>Session <select aria-label="Browser session duration" value={browserSessionMode} onChange={event => setBrowserSessionMode(event.target.value)} disabled={busy} style={{ ...input, padding: '8px 9px' }}><option value="renewable">Auto-renew while active</option><option value="fixed">12 hours</option></select></label><button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device, browserSessionMode) } finally { setBusy(false) } }}>{busy ? 'Creating code…' : 'Pair Browser Extension'}</button></>}
       {!admin && !device.shared_access && browserProfileOnly && device.browser_session_status !== 'not_paired' && <button type="button" style={{ ...button, background: '#b91c1c' }} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserRevoke(device) } finally { setBusy(false) } }}>Revoke Browser Session</button>}
-      {!admin && !device.shared_access && supported && (!device.executor_enabled || device.status !== 'online') && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>{device.executor_enabled ? 'Reconnect Agent' : 'Auto Connect'}</button>}
+      {!admin && !device.shared_access && supported && (!device.executor_enabled || device.status !== 'online') && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>{platform === 'android' || platform === 'termux' ? (device.executor_enabled ? 'Reconnect diagnostics agent' : 'Enroll diagnostics agent') : (device.executor_enabled ? 'Reconnect Agent' : 'Auto Connect')}</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles use a separate extension presence session; no host or tab control is granted.' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
       {!mobile && !browserProfileOnly && !device.meshcentral_node_id && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => setRemoteSetupOpen(value => !value)}><Monitor size={15}/> {remoteSetupOpen ? 'Hide Remote Desktop setup' : 'Set up Remote Desktop'}</button>}
@@ -115,7 +117,16 @@ export default function Devices({ admin = false }) {
     setError('')
     try {
       const result = await request('/api/devices')
-      setDevices(Array.isArray(result) ? result : [])
+      const rows = Array.isArray(result) ? result : []
+      // One owner-scoped capability request avoids an N+1 API burst on large device inventories.
+      let capabilityById = new Map()
+      try {
+        const response = await request('/api/devices/capabilities')
+        capabilityById = new Map((Array.isArray(response?.devices) ? response.devices : []).map(item => [item.device_id, item.capabilities]))
+      } catch {
+        // Keep inventory visible if the capability endpoint is temporarily unavailable.
+      }
+      setDevices(rows.map(device => ({ ...device, remote_capabilities: capabilityById.get(device.id) || null })))
     } catch (e) { setError(e.message) } finally { if (!quiet) setLoading(false) }
   }, [])
 
