@@ -130,7 +130,7 @@ export default function Devices({ admin = false }) {
   // Leave unrelated registrations and cloud services untouched.
   async function connectAllMyDevices() {
     if (adminView || connectAllBusy) return
-    setConnectAllBusy(true); setError(''); setNotice('Checking all registered devices…'); setTokenResult(''); setEnrollmentDevice(null)
+    setConnectAllBusy(true); setError(''); setNotice('Checking all registered devices…'); setTokenResult(''); setWindowsBootstrap(null); setEnrollmentDevice(null)
     try {
       const result = await request('/api/devices')
       const current = Array.isArray(result) ? result : []
@@ -166,9 +166,10 @@ export default function Devices({ admin = false }) {
         const paired = await request('/api/devices/' + encodeURIComponent(nextNative.id) + '/pairing', { method: 'POST', body: JSON.stringify({ platform: targetPlatform }) })
         if (!paired?.pairing_secret) throw new Error('The device service did not return a one-time pairing code. No installer was run.')
         setShowTokenResult(false)
-      setTokenResult(paired.pairing_secret)
+        if (targetPlatform === 'windows') setWindowsBootstrap({ id: nextNative.id, name: nextNative.name, secret: paired.pairing_secret })
+        else setTokenResult(paired.pairing_secret)
         setEnrollmentDevice({ id: nextNative.id, name: nextNative.name, platform: targetPlatform })
-        status.push('One-time setup code prepared for ' + (nextNative.name || targetPlatform) + '. Run the displayed setup command on that target device; after it reports online, press Connect All again for the next device.')
+        status.push((targetPlatform === 'windows' ? 'One-click Windows setup file ready for ' : 'One-time setup code prepared for ') + (nextNative.name || targetPlatform) + '. Complete setup on that target device, then press Connect All again for the next device.')
       } else {
         status.push('All registered native host profiles are already online. Unsupported profile-only devices still require their dedicated integrations.')
       }
@@ -179,7 +180,7 @@ export default function Devices({ admin = false }) {
   }
 
   async function addDevice(event) {
-    event.preventDefault(); setError(''); setNotice(''); setTokenResult(''); setEnrollmentDevice(null)
+    event.preventDefault(); setError(''); setNotice(''); setTokenResult(''); setWindowsBootstrap(null); setEnrollmentDevice(null)
     if (!name.trim()) return setError('Enter a name for this device.')
     try {
       await request('/api/devices', { method: 'POST', body: JSON.stringify({ name: name.trim(), platform }) })
@@ -280,7 +281,7 @@ export default function Devices({ admin = false }) {
       if (platform === 'windows') setWindowsBootstrap({ id: device.id, name: device.name, secret: result.pairing_secret || '' })
       else setTokenResult(result.pairing_secret || '')
       setEnrollmentDevice({ id: device.id, name: device.name, platform: device.platform })
-      setNotice('A one-time pairing code was created. It expires in 10 minutes and is consumed by the target device installer.')
+      setNotice(platform === 'windows' ? 'A one-time Windows setup grant was created. Download the setup file and open it on the target PC.' : 'A one-time pairing code was created. It expires in 10 minutes and is consumed by the target device installer.')
     } catch (e) { setError(e.message) }
   }
 
