@@ -26,6 +26,7 @@ async function request(path, options = {}) {
 export default function TrafficPublisher() {
   const [publisher, setPublisher] = useState(null)
   const [sites, setSites] = useState([])
+  const [earnings, setEarnings] = useState([])
   const [displayName, setDisplayName] = useState('')
   const [domain, setDomain] = useState('')
   const [site, setSite] = useState(null)
@@ -40,13 +41,29 @@ export default function TrafficPublisher() {
     request('/publishers/me').then(async profile => {
       setPublisher(profile)
       if (profile.status === 'approved') {
-        try { setSites(await request('/publishers/sites')) }
-        catch (e) { setError(e.message || 'Could not load registered websites') }
+        const [siteResult, earningsResult] = await Promise.allSettled([
+          request('/publishers/sites'),
+          request('/traffic/publishers/earnings'),
+        ])
+        if (siteResult.status === 'fulfilled') setSites(siteResult.value)
+        else setError(siteResult.reason?.message || 'Could not load registered websites')
+        if (earningsResult.status === 'fulfilled') setEarnings(earningsResult.value)
+        else setError(current => current || earningsResult.reason?.message || 'Could not load publisher earnings')
       }
     }).catch(e => {
       if (!(e.message || '').includes('Publisher account not found')) setError(e.message || 'Could not load publisher profile')
     }).finally(() => setLoading(false))
   }, [])
+
+  useEffect(() => {
+    if (publisher?.status !== 'approved') return
+    let cancelled = false
+    const refreshEarnings = () => request('/traffic/publishers/earnings')
+      .then(rows => { if (!cancelled) setEarnings(rows) })
+      .catch(() => {})
+    const timer = window.setInterval(refreshEarnings, 30000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [publisher?.status])
 
   async function run(action) {
     setBusy(true); setError(''); setMessage('')
@@ -101,7 +118,7 @@ export default function TrafficPublisher() {
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Publisher workspace is OPEN</strong>
-      <p style={{ color: '#475569', marginBottom: 0, lineHeight: 1.6 }}>You can apply, register websites, verify domain ownership and create placement zones here. After your site is verified, add the Shopnoltd tag to a suitable page to opt into approved, funded campaigns. Only unique verified outbound click-throughs are metered; impressions, conversions and page-load completion are not represented as visits.</p>
+      <p style={{ color: '#475569', marginBottom: 0, lineHeight: 1.6 }}>You can apply, register websites, verify domain ownership and create placement zones here. After your site is verified, add the Shopnoltd tag to a suitable page to opt into approved, funded campaigns. Only consented, signed destination-page loads count as verified visits. Publisher click-throughs, impressions and conversions are tracked separately.</p>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
@@ -112,6 +129,11 @@ export default function TrafficPublisher() {
         <button style={{ ...button, marginTop: 14 }} disabled={busy}>{busy ? 'Submitting…' : 'Submit publisher application'}</button>
       </form>
     </section> : <>
+      {publisher.status === 'approved' && <section style={{ ...card, marginBottom: 18 }}>
+        <h2 style={{ marginTop: 0 }}>Publisher earnings</h2>
+        <p style={{ color: '#475569' }}>Verified, consented landing visits accrue your approved revenue share. Earnings are automatically paid to your Shopnoltd wallet when the balance reaches 5 units in that currency; an administrator can settle smaller balances.</p>
+        {earnings.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Currency</th><th style={{ padding: 9 }}>Accrued</th><th style={{ padding: 9 }}>Payout pending</th><th style={{ padding: 9 }}>Settled</th></tr></thead><tbody>{earnings.map(row => <tr key={row.currency}><td style={{ padding: 9 }}>{row.currency}</td><td style={{ padding: 9 }}>{row.accrued}</td><td style={{ padding: 9 }}>{row.pending}</td><td style={{ padding: 9 }}>{row.settled}</td></tr>)}</tbody></table></div> : <p style={{ color: '#64748b' }}>No verified publisher earnings yet.</p>}
+      </section>}
       <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Publisher status: {publisher.status}</h2>
         <p style={{ color: '#475569' }}>Revenue share: {publisher.revenue_share_bps == null ? 'Set after approval' : (publisher.revenue_share_bps / 100) + '%'}</p>

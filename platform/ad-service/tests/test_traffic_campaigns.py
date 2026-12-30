@@ -1,4 +1,7 @@
-import os\nos.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost/test")\n\nfrom pydantic import ValidationError
+import os
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost/test")
+
+from pydantic import ValidationError
 import pytest
 
 from app.traffic import TrafficCampaignCreate
@@ -43,3 +46,74 @@ def test_visit_target_cannot_exceed_budget_minor_units():
 def test_unsupported_currency_is_rejected():
     with pytest.raises(ValidationError):
         TrafficCampaignCreate(**payload(currency="JPY"))
+
+
+
+def test_publisher_payout_workers_use_bounded_claims_and_recovery_lease():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    assert "LIMIT 10 FOR UPDATE SKIP LOCKED" in delivery
+    assert "processing_at < now() - interval '5 minutes'" in delivery
+    assert "SET status='processing', processing_at=now()" in delivery
+
+
+def test_automatic_settlement_serializes_publisher_threshold_check():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    auto_settlement = delivery.split("async def _auto_settle_publisher_earnings", 1)[1]
+    assert "SELECT id FROM publishers WHERE id=:publisher FOR UPDATE" in auto_settlement
+    assert "WHERE publisher_id=:publisher AND currency=:currency AND payout_id IS NULL" in auto_settlement
+
+
+def test_automatic_payout_uses_same_recovery_lease_and_larger_bounded_threshold_scan():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    auto_settlement = delivery.split("async def _auto_settle_publisher_earnings", 1)[1]
+    assert "processing_at < now() - interval '5 minutes'" in auto_settlement
+    assert "ORDER BY created_at LIMIT 5000 FOR UPDATE SKIP LOCKED" in auto_settlement
+
+
+def test_campaign_refund_freezes_delivery_before_external_wallet_credit():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    cancel = delivery.split("async def cancel_campaign", 1)[1].split("@router.get(\"/beacon.js\")", 1)[0]
+    freeze = cancel.index("UPDATE traffic_orders SET status='paused'")
+    freeze_commit = cancel.index("await db.commit()", freeze)
+    wallet_call = cancel.index("client.post(")
+    assert freeze < freeze_commit < wallet_call
+    assert 'idempotency_key": f"traffic-refund:{campaign_id}"' in cancel
+
+
+def test_landing_and_refund_serialize_on_the_same_order_row():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    landing = delivery.split("async def landing_visit", 1)[1].split("@router.get(\"/publishers/earnings\")", 1)[0]
+    cancel = delivery.split("async def cancel_campaign", 1)[1].split("@router.get(\"/beacon.js\")", 1)[0]
+    assert "FOR UPDATE OF o" in landing
+    assert "FOR UPDATE OF o" in cancel
+
+
+def test_publisher_earnings_counts_in_flight_wallet_credits_as_pending():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    earnings = delivery.split("async def publisher_earnings", 1)[1].split(
+        '@router.post("/admin/publisher-payouts/settle")', 1
+    )[0]
+    assert "p.status IN ('pending', 'processing')" in earnings
+
+
+
+def test_pending_payouts_have_bounded_background_retry_without_new_traffic():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    main = (Path(__file__).parents[1] / "app" / "main.py").read_text()
+    retry = delivery.split("async def _retry_pending_publisher_payouts", 1)[1].split(
+        "async def _auto_settle_publisher_earnings", 1
+    )[0]
+    assert "p.status='pending'" in retry
+    assert "p.status='processing'" in retry
+    assert "LIMIT :limit" in retry
+    assert "_auto_settle_publisher_earnings" in retry
+    assert "await asyncio.sleep(60)" in main
+    assert "asyncio.create_task(" in main
+    assert "retry_task.cancel()" in main

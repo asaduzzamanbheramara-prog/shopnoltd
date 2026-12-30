@@ -136,6 +136,8 @@ jobs:
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/032-website-traffic-campaigns.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/033-traffic-delivery.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/034-traffic-targeting-currency.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/035-traffic-landing-visits.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/036-traffic-publisher-earnings.sql
 
       - name: Verify traffic campaign schema and constraints
         env:
@@ -153,6 +155,33 @@ jobs:
           fk_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.website_traffic_campaigns'::regclass AND contype='f'")"
           test "$fk_count" = "1"
 
+          landing_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_landing_visits' AND column_name IN ('campaign_id','zone_id','visitor_hash','click_token_hash','day','country','created_at')")"
+          test "$landing_columns" = "7"
+
+          earnings_tables="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('traffic_publisher_earnings','traffic_publisher_payouts')")"
+          test "$earnings_tables" = "2"
+
+          payout_processing_column="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_publisher_payouts' AND column_name='processing_at'")"
+          test "$payout_processing_column" = "1"
+
+          payout_processing_status="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.traffic_publisher_payouts'::regclass AND conname='traffic_publisher_payouts_status_check' AND pg_get_constraintdef(oid) ILIKE '%processing%'")"
+          test "$payout_processing_status" = "1"
+
+          grep -Fq -- '  - 035-traffic-landing-visits.sql' k8s/services/postgres/migration/kustomization.yaml
+          grep -Fq -- '  - 036-traffic-publisher-earnings.sql' k8s/services/postgres/migration/kustomization.yaml
+
+          supply_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_publisher_supply' AND column_name IN ('zone_id','country','day','request_count','created_at')")"
+          test "$supply_columns" = "5"
+
+          refund_column="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_orders' AND column_name='refund_payment_id'")"
+          test "$refund_column" = "1"
+
+          cancelled_status="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.traffic_orders'::regclass AND conname='traffic_orders_status_check' AND pg_get_constraintdef(oid) ILIKE '%cancelled%'")"
+          test "$cancelled_status" = "1"
+
+          earnings_unique="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='traffic_publisher_earnings' AND indexdef ILIKE '%UNIQUE%campaign_id%visitor_hash%day%'")"
+          test "$earnings_unique" = "1"
+
           check_count="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.website_traffic_campaigns'::regclass AND contype='c'")"
           test "$check_count" = "6"
 
@@ -163,5 +192,7 @@ jobs:
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/032-website-traffic-campaigns.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/033-traffic-delivery.sql
           docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/034-traffic-targeting-currency.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/035-traffic-landing-visits.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/036-traffic-publisher-earnings.sql
           columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='website_traffic_campaigns'")"
           test "$columns" = "18"

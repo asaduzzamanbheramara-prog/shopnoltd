@@ -262,6 +262,17 @@ export default function TrafficCampaigns() {
     finally { setBusy(false) }
   }
 
+  async function settlePublisherEarnings() {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const result = await request('/traffic/admin/publisher-payouts/settle', { method: 'POST' })
+      const settled = (result.payouts || []).filter(x => x.status === 'settled').length
+      const pending = (result.payouts || []).filter(x => x.status === 'pending').length
+      setMessage('Publisher payout batches processed: ' + settled + ' settled, ' + pending + ' still pending. Safe to retry; wallet credits are idempotent.')
+    } catch (e) { setError(e.message || 'Could not settle publisher earnings') }
+    finally { setBusy(false) }
+  }
+
   async function reviewCampaign(id, status) {
     setBusy(true); setError(''); setMessage('')
     try {
@@ -315,7 +326,16 @@ export default function TrafficCampaigns() {
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Transparent delivery policy</strong>
-      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved publisher-website campaigns can be paid from your matching-currency Shopnoltd wallet on the traffic dashboard. Visits are counted as publishers send them. No bots, forced clicks, hidden frames or fabricated engagement.</p>
+      <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved publisher-website campaigns can be paid from your matching-currency Shopnoltd wallet on the traffic dashboard. Only consented destination-page loads confirmed by a signed first-party beacon count toward the visit target; publisher clicks are reported separately. No bots, forced clicks, hidden frames or fabricated engagement.</p>
+    </section>
+    <section style={{ ...card, marginBottom: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Destination-page measurement setup</h2>
+      <p style={{ color: '#475569', lineHeight: 1.6 }}>For an external destination website, install this beacon on the destination pages. It records a visit only after the visitor explicitly opts into advertising measurement. Shopnoltd destination pages already include the beacon.</p>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#0f172a', color: '#e2e8f0', borderRadius: 8, padding: 14 }}>{'<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/beacon.js"></script>'}</pre>
+      <button type="button" style={button} onClick={() => navigator.clipboard?.writeText('<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/beacon.js"></script>')}>Copy destination beacon</button>
+      <p style={{ color: '#475569', marginBottom: 5 }}>Connect your consent manager after an explicit advertising opt-in:</p>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#f1f5f9', borderRadius: 8, padding: 12 }}>{'window.ShopnoAdvertisingConsent = true;\nwindow.dispatchEvent(new Event("shopno:advertising-consent"));'}</pre>
+      <small style={{ color: '#64748b' }}>For a rejection, set ShopnoAdvertisingConsent to false and dispatch the same event. Do not set it to true before the visitor opts in.</small>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
@@ -388,6 +408,11 @@ export default function TrafficCampaigns() {
       <h2 style={{ marginTop: 0 }}>Publisher applications</h2>
       {adminPublishers.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Publisher</th><th style={{ padding: 9 }}>Owner</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Revenue share</th><th style={{ padding: 9 }}>Action</th></tr></thead><tbody>{adminPublishers.map(x => <tr key={x.id}><td style={{ padding: 9 }}>{x.display_name}</td><td style={{ padding: 9 }}>{x.owner_user_id}</td><td style={{ padding: 9 }}>{x.status}</td><td style={{ padding: 9 }}>{x.revenue_share_bps == null ? 'Pending' : (x.revenue_share_bps / 100) + '%'}</td><td style={{ padding: 9 }}>{x.status !== 'approved' && <button style={button} disabled={busy} onClick={() => approveAccount('publishers', x.id)}>Approve</button>}</td></tr>)}</tbody></table></div> : <p>No publisher applications.</p>}
       <p style={{ color: '#64748b', fontSize: 13 }}>Account approval does not activate ad serving, traffic delivery, billing or payouts.</p>
+    </section>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Publisher payout settlement</h2>
+      <p style={{ color: '#475569' }}>Accrued verified-visit earnings are grouped by publisher and currency, then credited to each publisher's Shopnoltd wallet. Every batch has a durable idempotency key.</p>
+      <button type="button" style={button} disabled={busy} onClick={settlePublisherEarnings}>{busy ? 'Processing…' : 'Settle pending publisher earnings'}</button>
     </section>}
   </main>
 }

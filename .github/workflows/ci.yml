@@ -223,3 +223,23 @@ jobs:
         run: python -m unittest discover -s tests -p "test_gemini_quota_test.py" -v
       - name: Compile Gemini quota probe
         run: python -m py_compile scripts/gemini_quota_test.py
+
+  test-ad-service-traffic:
+    name: Test Ad Service traffic security and campaign validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Ad Service dependencies
+        run: |
+          python -m pip install -r platform/ad-service/requirements.txt
+          python -m pip install pytest
+      - name: Compile Ad Service and run isolated security tests
+        env:
+          PYTHONPATH: platform/ad-service
+          DATABASE_URL: postgresql+asyncpg://shopnoltd:ci-only@127.0.0.1:5432/shopnoltd_test
+        run: |
+          python -m compileall -q platform/ad-service/app platform/ad-service/tests
+          python -m pytest -q platform/ad-service/tests

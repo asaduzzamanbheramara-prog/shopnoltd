@@ -32,6 +32,8 @@ configMapGenerator:
   - 032-website-traffic-campaigns.sql
   - 033-traffic-delivery.sql
   - 034-traffic-targeting-currency.sql
+  - 035-traffic-landing-visits.sql
+  - 036-traffic-publisher-earnings.sql
   options:
     disableNameSuffixHash: true
 

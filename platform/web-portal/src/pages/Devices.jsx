@@ -400,7 +400,7 @@ export default function Devices({ admin = false }) {
         <p style={{ margin: '6px 0 0', color: '#64748b' }}>{adminView ? 'Platform-wide device registry. Device actions are audited by the gateway.' : 'Connect and manage devices registered to your Shopnoltd account.'}</p>
       </div>
       <button type="button" style={button} onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button>
-      <button type="button" style={{ ...button, background: "#0369a1" }} onClick={() => { setError(''); setNotice(''); setConnectName(''); setShowConnectWizard(true) }} disabled={connectBusy || loading}><Plus size={15}/> Connect Device</button>}
+      <button type="button" style={{ ...button, background: "#0369a1" }} onClick={() => { setError(''); setNotice(''); setConnectName(''); setShowConnectWizard(true) }} disabled={connectBusy || loading}><Plus size={15}/> Connect Device</button>
       {!adminView && <button type="button" style={{ ...button, background: "#475569" }} onClick={connectAllMyDevices} disabled={connectAllBusy || loading}><ShieldCheck size={15}/>{connectAllBusy ? "Checking connections…" : "Connect All My Devices"}</button>}
       <Link to="/account">Account settings</Link>
     </div>

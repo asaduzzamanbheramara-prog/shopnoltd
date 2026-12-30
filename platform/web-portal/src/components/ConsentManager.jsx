@@ -22,6 +22,8 @@ export default function ConsentManager() {
   function save(next) {
     setConsentPreferences(next)
     setPreferences(next)
+    // Notify first-party measurement components after the visitor makes a choice.
+    window.dispatchEvent(new Event('shopno:consent-updated'))
     setHasSavedChoice(true)
     setOpen(false)
     setCustomizing(false)
