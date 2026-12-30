@@ -52,6 +52,16 @@ export default function TrafficPublisher() {
     }).finally(() => setLoading(false))
   }, [])
 
+  useEffect(() => {
+    if (publisher?.status !== 'approved') return
+    let cancelled = false
+    const refreshEarnings = () => request('/traffic/publishers/earnings')
+      .then(rows => { if (!cancelled) setEarnings(rows) })
+      .catch(() => {})
+    const timer = window.setInterval(refreshEarnings, 30000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [publisher?.status])
+
   async function run(action) {
     setBusy(true); setError(''); setMessage('')
     try { await action() } catch (e) { setError(e.message || 'Request failed') }
