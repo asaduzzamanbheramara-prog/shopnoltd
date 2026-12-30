@@ -6,6 +6,7 @@ import { isPlatformAdmin } from '../lib/jwt'
 import AdsterraBanner from '../components/AdsterraBanner'
 import AdsterraReferral from '../components/AdsterraReferral'
 import { AdsterraNativeBanner, AdsterraResponsiveBanner, AdsterraSmartlink, AdsterraTallBannerPair } from '../components/AdsterraAds'
+import AccountShare from '../components/AccountShare'
 
 const PAYMENT_API_BASE = import.meta.env.VITE_PAYMENT_API_URL || 'https://payment-service.shopnoltd.dpdns.org'
 
@@ -54,7 +55,7 @@ function PaymentAccounts() {
   }
 
   return <section style={{ marginTop: 52 }}>
-    <div style={{ marginBottom: 18 }}><h2 style={{ marginBottom: 6 }}>Payment options</h2><p style={{ color: '#64748b', margin: 0, lineHeight: 1.6 }}>Available payment methods for Shopnoltd services. Only public, masked payment details are displayed here.</p></div>
+    <div style={{ marginBottom: 18 }}><h2 style={{ marginBottom: 6 }}>Payment options</h2><p style={{ color: '#64748b', margin: 0, lineHeight: 1.6 }}>Available payment methods for Shopnoltd services. Scan or share the receiving details for each account.</p></div>
     {loading && <div style={{ padding: 18, background: '#f8fafc', borderRadius: 14, color: '#64748b' }}>Loading available payment accounts…</div>}
     {!loading && error && <div style={{ padding: 18, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 14, color: '#9a3412' }}>Payment accounts are temporarily unavailable.</div>}
     {!loading && !error && !accounts.length && <div style={{ padding: 18, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 14, color: '#64748b' }}>Online payment options are not configured yet. Please check back later.</div>}
@@ -69,7 +70,7 @@ function PaymentAccounts() {
           {account.public_identifier && <button type="button" onClick={() => copy(account.public_identifier, account.id)} style={{ border: '1px solid #cbd5e1', background: 'white', borderRadius: 8, padding: '8px 11px', cursor: 'pointer' }}>{copied === account.id ? 'Copied' : 'Copy identifier'}</button>}
           {account.payment_url && <a href={account.payment_url} target="_blank" rel="noopener noreferrer" style={{ border: '1px solid #0284c7', background: '#0284c7', color: 'white', borderRadius: 8, padding: '8px 11px', textDecoration: 'none', fontWeight: 700 }}>Pay</a>}
         </div>
-        {account.qr_url && <div style={{ marginTop: 16 }}><img src={account.qr_url} alt={`${account.account_label} payment QR`} loading="lazy" style={{ width: 128, height: 128, objectFit: 'contain', border: '1px solid #e2e8f0', borderRadius: 10 }} /></div>}
+        <AccountShare account={account} />
       </article>)}
     </div>}
   </section>
