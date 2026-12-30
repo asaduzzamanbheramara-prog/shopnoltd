@@ -295,19 +295,18 @@ export default function Devices({ admin = false }) {
       "try {",
       "  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()",
       "  $principal = [Security.Principal.WindowsPrincipal]::new($identity)",
-      "  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('\\\"' + $PSCommandPath + '\\\"')); exit }",
+      "  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + $PSCommandPath + '"')); exit }",
       "  Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -TimeoutSec 90 -OutFile $installerPath",
       "  & $installerPath -DeviceId $deviceId -GatewayUrl 'https://devices.shopnoltd.dpdns.org' -PairingSecret $pairingSecret",
       "  Write-Host 'Shopnoltd setup finished. Refresh My Devices in 30-90 seconds to verify heartbeat.' -ForegroundColor Green",
-      "} finally { $pairingSecret = $null; Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; if ($PSCommandPath) { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue } }
+      "} finally { $pairingSecret = $null; Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; if ($PSCommandPath) { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue } }"
     ]
-    const url = URL.createObjectURL(new Blob([lines.join('\\n')], { type: 'text/plain;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = 'Shopnoltd-Connect-' + windowsBootstrap.id + '.ps1'; document.body.appendChild(a); a.click(); a.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 1500)
     setWindowsBootstrap(null)
     setNotice('Setup file downloaded. Open it on the target Windows PC and approve the UAC prompt. The one-time pairing grant is kept in the local file and the file deletes itself after execution.')
   }
-
   async function createBrowserPairing(device, selectedMode = 'renewable') {
     // Native prompt dialogs may be suppressed by embedded browsers; use the inline selector instead.
     const sessionMode = selectedMode === 'fixed' ? 'fixed' : 'renewable'
