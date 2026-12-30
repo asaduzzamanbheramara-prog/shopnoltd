@@ -26,6 +26,10 @@ def test_click_tokens_are_unique_even_for_same_ip_and_second():
     assert first != second
     assert verify_click_token(campaign, zone, first, "203.0.113.10", "ci-test-secret", now=1_800_000_010)
     assert verify_click_token(campaign, zone, second, "203.0.113.10", "ci-test-secret", now=1_800_000_010)
+    # Landing forms are commonly submitted within the same second as minting.
+    assert verify_click_token(campaign, zone, first, "203.0.113.10", "ci-test-secret", now=1_800_000_000)
+    # A token from the future must not be accepted.
+    assert not verify_click_token(campaign, zone, first, "203.0.113.10", "ci-test-secret", now=1_799_999_999)
 
 
 def test_click_token_rejects_tampering_wrong_ip_and_expiry():
