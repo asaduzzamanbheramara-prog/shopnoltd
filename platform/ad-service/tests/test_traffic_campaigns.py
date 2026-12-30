@@ -91,3 +91,12 @@ def test_landing_and_refund_serialize_on_the_same_order_row():
     cancel = delivery.split("async def cancel_campaign", 1)[1].split("@router.get(\"/beacon.js\")", 1)[0]
     assert "FOR UPDATE OF o" in landing
     assert "FOR UPDATE OF o" in cancel
+
+
+def test_publisher_earnings_counts_in_flight_wallet_credits_as_pending():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    earnings = delivery.split("async def publisher_earnings", 1)[1].split(
+        '@router.post("/admin/publisher-payouts/settle")', 1
+    )[0]
+    assert "p.status IN ('pending', 'processing')" in earnings
