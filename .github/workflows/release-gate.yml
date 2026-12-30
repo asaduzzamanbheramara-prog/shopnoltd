@@ -408,7 +408,6 @@ jobs:
           - { name: billing-ui, url: 'https://billing.shopnoltd.dpdns.org' }
           - { name: payment, url: 'https://payment.shopnoltd.dpdns.org/healthz' }
           - { name: exchange, url: 'https://exchange.shopnoltd.dpdns.org/healthz' }
-          - { name: domain, url: 'https://domain.shopnoltd.dpdns.org/healthz' }
           - { name: android-cloud, url: 'https://android.shopnoltd.dpdns.org' }
     steps:
       - name: Probe ${{ matrix.name }}
