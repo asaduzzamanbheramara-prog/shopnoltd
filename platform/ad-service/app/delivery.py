@@ -139,10 +139,11 @@ async def progress(user=Depends(current_user), db: AsyncSession = Depends(get_db
         done, target = o["visits_delivered"], o["visits_target"]
         paid = 0 if o["status"] == "paying" else o["price_minor"]
         spent = paid * done // target if paid else 0
+        refunded = max(0, paid - spent) if o["status"] == "cancelled" else 0
         out[str(o["campaign_id"])] = {
             "status": ("paused" if o["status"] == "running" and o["campaign_status"] not in {"approved_for_planning", "awaiting_supply"} else o["status"]), "currency": o["currency"], "target": target, "delivered": done, "remaining": max(0, target - done),
             "percent": min(100, round(done * 100 / target, 1)), "paid_minor": paid,
-            "spent_minor": spent, "remaining_minor": max(0, paid - spent), "unit_price_minor": o["price_minor"] // target,
+            "spent_minor": spent, "remaining_minor": max(0, paid - spent - refunded), "refunded_minor": refunded, "unit_price_minor": o["price_minor"] // target,
             "verified_visits": done, "unique_click_throughs": click_counts.get(str(o["campaign_id"]), 0),
             "publisher_accrued": str(Decimal(earning_map.get(str(o["campaign_id"]), {}).get("total_micros", 0)) / Decimal("1000000")),
             "publisher_pending": str(Decimal(earning_map.get(str(o["campaign_id"]), {}).get("pending_micros", 0)) / Decimal("1000000")),
@@ -378,3 +379,55 @@ async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSessio
             await db.rollback()
             results.append({"payout_id": str(payout["id"]), "status": "pending", "error": str(exc)[:200]})
     return {"created_batches": len(grouped), "processed_batches": len(results), "payouts": results}
+
+
+@router.post("/{campaign_id}/cancel")
+async def cancel_campaign(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Stop an active campaign and idempotently refund its unspent prepaid balance."""
+    advertiser = await owned_advertiser(db, user)
+    order = (await db.execute(text("""SELECT o.visits_target, o.visits_delivered, o.price_minor,
+            o.currency, o.status, o.refund_payment_id
+        FROM traffic_orders o JOIN website_traffic_campaigns c ON c.id=o.campaign_id
+        WHERE o.campaign_id=:id AND c.advertiser_id=:advertiser
+        FOR UPDATE OF o"""), {"id": campaign_id, "advertiser": advertiser.id})).mappings().first()
+    if not order:
+        raise HTTPException(404, "Campaign order not found")
+    if order["status"] == "cancelled":
+        paid = int(order["price_minor"])
+        spent = paid * int(order["visits_delivered"]) // int(order["visits_target"])
+        return {"status": "cancelled", "refunded_minor": max(0, paid - spent),
+                "currency": order["currency"], "refund_payment_id": str(order["refund_payment_id"]) if order["refund_payment_id"] else None}
+    if order["status"] == "completed":
+        raise HTTPException(409, "Campaign already completed; there is no unused campaign balance")
+    if order["status"] == "paying":
+        raise HTTPException(409, "Campaign funding is still processing; retry cancellation after payment status updates")
+    if order["status"] not in {"running", "paused"}:
+        raise HTTPException(409, "Campaign cannot be cancelled from its current status")
+
+    paid = int(order["price_minor"])
+    spent = paid * int(order["visits_delivered"]) // int(order["visits_target"])
+    refund_minor = max(0, paid - spent)
+    payment_id = None
+    if refund_minor:
+        amount = (Decimal(refund_minor) / Decimal("100")).quantize(Decimal("0.01"))
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                response = await client.post(
+                    f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ad-network/wallet-operation",
+                    headers={"X-Internal-Api-Key": settings.internal_api_key},
+                    json={"tenant_id": "default", "user_id": subject(user), "currency": order["currency"],
+                          "amount": str(amount), "operation": "credit",
+                          "idempotency_key": f"traffic-refund:{campaign_id}",
+                          "reference": f"traffic-campaign-refund:{campaign_id}"},
+                )
+            response.raise_for_status()
+            payment_id = response.json()["transaction_id"]
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            raise HTTPException(503, "Refund is pending; safely retry cancellation to reconcile the same wallet credit") from exc
+
+    await db.execute(text("""UPDATE traffic_orders SET status='cancelled', refund_payment_id=:payment
+        WHERE campaign_id=:id AND status IN ('running','paused')"""),
+        {"payment": payment_id, "id": campaign_id})
+    await db.commit()
+    return {"status": "cancelled", "refunded_minor": refund_minor,
+            "currency": order["currency"], "refund_payment_id": payment_id}
