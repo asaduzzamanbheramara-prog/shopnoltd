@@ -85,7 +85,7 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
                   AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""))).mappings().one()
             if int(supply["requests"]) < 100 or int(supply["sites"]) < 3 or int(supply["active_days"]) < 3:
                 raise HTTPException(409, "Not enough recent publisher supply; worldwide campaigns require 100 tag requests from at least 3 verified sites across 3 days in the last week")
-            if not await db.scalar(text(ELIGIBLE_ZONES + " LIMIT 1")):
+        if not await db.scalar(text(ELIGIBLE_ZONES + " LIMIT 1")):
             raise HTTPException(409, "No verified publisher placement is available yet")
         await db.execute(text("""INSERT INTO traffic_orders (campaign_id, visits_target, price_minor, currency)
             VALUES (:id, :v, :p, :currency) ON CONFLICT DO NOTHING"""),
