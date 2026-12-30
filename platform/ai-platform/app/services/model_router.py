@@ -291,30 +291,30 @@ async def run_inference(
 
         fallback_stmt = fallback_stmt.order_by(AIModel.priority.asc())
         result = await db.execute(fallback_stmt)
-        fallback_model = result.scalars().first()
+        fallback_models = list(result.scalars().all())
 
-        if fallback_model is None:
-            raise ModelNotAvailableError(
-                f"Default model '{model.model_name}' failed: {first_error}"
-            ) from first_error
-
-        provider_result = await db.execute(
-            select(AIProvider).where(AIProvider.id == fallback_model.provider_id)
-        )
-        fallback_provider = provider_result.scalar_one()
-        fallback_adapter = _build_adapter(fallback_provider)
-
-        try:
-            result = await _generate(
-                fallback_model,
-                fallback_provider,
-                fallback_adapter,
-                prompt,
-                attachments,
+        failures = [f"default '{model.model_name}': {first_error}"]
+        for fallback_model in fallback_models:
+            provider_result = await db.execute(
+                select(AIProvider).where(AIProvider.id == fallback_model.provider_id)
             )
-            return result, fallback_model
-        except ProviderInferenceError as fallback_error:
-            raise ModelNotAvailableError(
-                f"Default model '{model.model_name}' failed: {first_error}; "
-                f"fallback '{fallback_model.model_name}' failed: {fallback_error}"
-            ) from fallback_error
+            fallback_provider = provider_result.scalar_one()
+            fallback_adapter = _build_adapter(fallback_provider)
+
+            try:
+                result = await _generate(
+                    fallback_model,
+                    fallback_provider,
+                    fallback_adapter,
+                    prompt,
+                    attachments,
+                )
+                return result, fallback_model
+            except ProviderInferenceError as fallback_error:
+                failures.append(
+                    f"fallback '{fallback_model.model_name}': {fallback_error}"
+                )
+
+        raise ModelNotAvailableError(
+            "All configured free-tier models failed. " + "; ".join(failures)
+        ) from first_error
