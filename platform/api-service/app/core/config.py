@@ -42,6 +42,7 @@ APPROVED_CLOUD_BRIDGE_HOSTS = frozenset({
     "payment-service.shopnoltd.dpdns.org",
     "social.shopnoltd.dpdns.org",
     "storage.shopnoltd.dpdns.org",
+    "storage-service.shopnoltd.dpdns.org",
 })
 
 
