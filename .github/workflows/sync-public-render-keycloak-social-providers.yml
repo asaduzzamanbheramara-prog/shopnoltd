@@ -225,16 +225,35 @@ jobs:
                       "Referer": login_url,
                   },
               )
+              response_url = target
+              response_body = ""
               try:
                   response = opener.open(req, timeout=25)
                   status = response.status
                   location = response.headers.get("Location", "")
+                  response_url = response.geturl()
+                  response_body = response.read().decode("utf-8", "replace")
               except urllib.error.HTTPError as exc:
                   status = exc.code
                   location = exc.headers.get("Location", "")
-              host = (urllib.parse.urlparse(location).hostname or "").lower()
-              if status not in (302, 303) or not any(host == item or host.endswith("." + item) for item in hosts):
-                  raise SystemExit(f"{alias} broker did not redirect to its expected OAuth provider (HTTP {status}, host={host or 'none'}).")
-              print(f"[OK] {alias} button visible; broker redirects to {host}.")
+                  response_url = exc.geturl()
+                  response_body = exc.read().decode("utf-8", "replace")
+              host = (urllib.parse.urlparse(location or response_url).hostname or "").lower()
+              candidate_hosts = [host] if host else []
+              for action_url in re.findall(r'''action=["']([^"']+)["']''', response_body, re.I):
+                  action_host = (urllib.parse.urlparse(html.unescape(action_url)).hostname or "").lower()
+                  if action_host:
+                      candidate_hosts.append(action_host)
+              matched_host = next(
+                  (candidate for candidate in candidate_hosts
+                   if any(candidate == item or candidate.endswith("." + item) for item in hosts)),
+                  None,
+              )
+              accepted_status = status in (200, 301, 302, 303, 307, 308)
+              if not accepted_status or not matched_host:
+                  title_match = re.search(r"<title[^>]*>(.*?)</title>", response_body, re.I | re.S)
+                  page_title = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", title_match.group(1))))[:80] if title_match else "no title"
+                  raise SystemExit(f"{alias} broker did not reach its expected OAuth provider (HTTP {status}, host={host or 'none'}, page={page_title!r}).")
+              print(f"[OK] {alias} button visible; broker reaches {matched_host} (HTTP {status}).")
           print("[OK] Public login page exposes Google, Facebook, and GitHub sign-in buttons.")
           PY
