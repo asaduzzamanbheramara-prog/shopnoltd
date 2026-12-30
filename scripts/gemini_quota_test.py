@@ -109,7 +109,8 @@ def calculate_retry_delay(attempt_index: int, headers: Mapping[str, Any]) -> flo
 
     base_delay = min(2.0**attempt_index, MAX_RETRY_DELAY_SECONDS)
     jitter_cap = min(1.0, MAX_RETRY_DELAY_SECONDS - base_delay)
-    return base_delay + random.uniform(0.0, max(0.0, jitter_cap))
+    jitter = random.uniform(0.0, max(0.0, jitter_cap))
+    return min(MAX_RETRY_DELAY_SECONDS, base_delay + jitter)
 
 
 def read_limited(stream: Any) -> tuple[bytes, bool]:
@@ -255,7 +256,8 @@ def main() -> int:
         for field in ("modelVersion", "responseId"):
             value = data.get(field)
             if value is not None:
-                print(f"{field.upper()}: {value}")
+                label = {"modelVersion": "MODEL_VERSION", "responseId": "RESPONSE_ID"}[field]
+                print(f"{label}: {value}")
         usage = data.get("usageMetadata")
         if isinstance(usage, dict):
             print("USAGE_METADATA: " + json.dumps(usage, separators=(",", ":")))
