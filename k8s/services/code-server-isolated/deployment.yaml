@@ -48,8 +48,8 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: code-server-litellm-key
-                  key: LITELLM_MASTER_KEY
-                  optional: true
+                  key: LITELLM_KEY
+                  optional: false
           securityContext:
             runAsNonRoot: false
             runAsUser: 0

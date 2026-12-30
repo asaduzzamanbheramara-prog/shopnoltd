@@ -1,8 +1,9 @@
 #!/bin/sh
 # Generates the LiteLLM config from the ai_providers / ai_models tables.
 # - Anthropic: one deployment per API key (ANTHROPIC_API_KEY + _1.._N) => key rotation
-# - "auto" group: only explicitly free-tier models, excluding known retired model IDs
+# - "auto" group: a hard-coded, first-party-reviewed free-model allowlist AND DB free_tier=true
 # - Auto never falls back to paid models; agent-level failover must honor catalog eligibility.
+# - Project/account quota eligibility is an operational prerequisite, not inferable from this catalog.
 # - Unknown providers are skipped with a warning instead of failing the pod
 set -eu
 
@@ -13,6 +14,9 @@ PSQL_DATABASE_URL="$(printf '%s' "$AI_DATABASE_URL" | sed 's/^postgresql+asyncpg
 ANTHROPIC_KEY_COUNT="${ANTHROPIC_KEY_COUNT:-5}"
 # Provider-qualified IDs confirmed retired by the provider. Override via env when needed.
 AUTO_EXCLUDED_MODELS="${AUTO_EXCLUDED_MODELS:-Google Gemini:gemini-2.5-flash-lite}"
+# Fail closed: only this exact Gemini Developer API model is approved for no-cost Auto.
+# DB free_tier metadata alone is never sufficient; do not make this list env-overridable.
+AUTO_ALLOWED_MODELS=" Google Gemini:gemini-3.5-flash-lite "
 
 generated_dir="${GENERATED_DIR:-/generated}"
 mkdir -p "$generated_dir"
@@ -97,9 +101,13 @@ while IFS='|' read -r provider ptype base_url model in_auto; do
   # separate deployment so it can rotate across the configured API keys.
   for k in $keys; do
     emit "$body" "$alias" "$upstream" "$k" "$base"
-    if [ "$in_auto" = "true" ]; then
-      emit "$auto" "auto" "$upstream" "$k" "$base"
-    fi
+    case " $AUTO_ALLOWED_MODELS " in
+      *" $alias "*)
+        if [ "$in_auto" = "true" ]; then
+          emit "$auto" "auto" "$upstream" "$k" "$base"
+        fi
+        ;;
+    esac
   done
 done < "$rows_file"
 
