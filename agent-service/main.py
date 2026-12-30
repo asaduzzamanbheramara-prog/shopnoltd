@@ -813,6 +813,33 @@ async def get_model_catalog(claims: dict) -> tuple[list[dict], str | None]:
     if not gateway_models:
         return [], "The Agent's restricted LiteLLM key currently has no permitted model aliases."
 
+    # A restricted virtual key may expose only the safe "auto" alias, not
+    # the provider-qualified catalog alias. Resolve that alias to its exact
+    # upstream model so only the matching DB-approved free model is surfaced.
+    auto_upstream_models: set[str] = set()
+    if "auto" in gateway_models:
+        gateway_base = LITELLM_URL.rstrip("/").rsplit("/v1", 1)[0]
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                info_response = await client.get(
+                    f"{gateway_base}/model/info",
+                    headers={"Authorization": f"Bearer {LITELLM_KEY}"},
+                )
+                info_response.raise_for_status()
+                info_payload = info_response.json()
+            info_data = info_payload.get("data", []) if isinstance(info_payload, dict) else []
+            for entry in info_data:
+                if not isinstance(entry, dict) or entry.get("model_name") != "auto":
+                    continue
+                params = entry.get("litellm_params") or {}
+                metadata = entry.get("model_info") or {}
+                upstream = str(params.get("model") or metadata.get("key") or "").strip()
+                if upstream:
+                    auto_upstream_models.add(upstream.lower())
+        except (httpx.HTTPError, ValueError):
+            # Fail closed: without exact upstream metadata, do not expose auto.
+            auto_upstream_models = set()
+
     models = []
     catalog_count = 0
     for item in payload:
@@ -823,9 +850,18 @@ async def get_model_catalog(claims: dict) -> tuple[list[dict], str | None]:
         provider_name = str(item.get("provider_name") or "")
         model_name = str(item["model_name"])
         model_key = f"{provider_name}:{model_name}"
-        # The virtual key must be allowed to use the alias in LiteLLM.
+        # Prefer the exact provider-qualified alias. If the key exposes only
+        # "auto", map it only to the exact upstream model configured for that
+        # alias; never make unrelated free-tier catalog rows selectable.
         if model_key not in gateway_models:
-            continue
+            upstream_suffix = "/" + model_name.lower()
+            auto_match = any(
+                upstream == model_name.lower() or upstream.endswith(upstream_suffix)
+                for upstream in auto_upstream_models
+            )
+            if not (auto_match and capabilities.get("free_tier") is True):
+                continue
+            model_key = "auto"
         models.append({
             "model_name": model_name,
             "model_key": model_key,
@@ -870,7 +906,9 @@ async def llm_with_failover(
 ) -> tuple[dict, str]:
     free_models = eligible_free_models(catalog, failed_models)
     candidates: list[str] = []
-    preferred = active_model or (requested_model if requested_model != "auto" else None)
+    # Auto is strictly free-tier only. Never reuse an earlier active model
+    # because that model may have been selected manually and may be billable.
+    preferred = None if requested_model == "auto" else (active_model or requested_model)
     if preferred and preferred not in failed_models:
         candidates.append(preferred)
     candidates.extend(name for name in free_models if name not in candidates)
