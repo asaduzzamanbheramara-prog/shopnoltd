@@ -57,4 +57,4 @@ def verify_click_token(
     current = int(time.time()) if now is None else int(now)
     age = current - int(ts)
     expected = hmac.new(secret.encode(), value.encode(), hashlib.sha256).hexdigest()
-    return 1 <= age <= 600 and hmac.compare_digest(mac, expected)
+    return 0 <= age <= 600 and hmac.compare_digest(mac, expected)
