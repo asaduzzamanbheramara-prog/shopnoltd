@@ -1475,19 +1475,18 @@ jobs:
         run: |
           set -euo pipefail
           files="$(git diff --name-only "${GITHUB_SHA}^" "${GITHUB_SHA}")"
-          runtime_files="$(grep -E '^(k8s|platform|services)/' <<<"$files" || true)"
+          candidate_runtime_files="$(grep -E '^(k8s|platform|services)/' <<<"$files" || true)"
+          # These changes are applied by their dedicated workflows, not Argo CD:
+          # Web Portal source is deployed by Cloudflare Pages/scoped image deploy;
+          # Keycloak client-sync.py is applied by sync-keycloak-clients.yml;
+          # APK redirect Ingress is applied by the scoped download workflow.
+          runtime_files="$(grep -Ev '^(platform/web-portal/|k8s/services/keycloak/(client-sync\.py|test_client_sync\.py)$|k8s/services/web-portal/download-redirects\.yaml$)' <<<"$candidate_runtime_files" || true)"
           if [ -z "$runtime_files" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo 'This push changes workflow or documentation files only; no live-cluster reconciliation is required.'
+            echo 'Only independently deployed Web Portal, Keycloak client-sync, APK redirect, or non-runtime files changed; no Argo CD reconciliation is required.'
           else
-            unexpected_runtime="$(grep -Ev '^k8s/services/web-portal/download-redirects\.yaml$' <<<"$runtime_files" || true)"
-            if [ -n "$runtime_files" ] && [ -z "$unexpected_runtime" ]; then
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              echo 'Only the APK redirect Ingress changed; the dedicated scoped Web Portal deployment owns this change. Skipping passive Argo wait to free the single self-hosted runner.'
-            else
-              echo "skip=false" >> "$GITHUB_OUTPUT"
-              echo 'Runtime resources changed outside the isolated APK redirect; normal Argo CD reconciliation remains required.'
-            fi
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo 'Kubernetes/runtime resources changed; normal Argo CD reconciliation remains required.'
           fi
 
       - name: Ensure kubectl is available on the self-hosted K3s runner
