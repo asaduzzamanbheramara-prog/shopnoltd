@@ -100,3 +100,20 @@ def test_publisher_earnings_counts_in_flight_wallet_credits_as_pending():
         '@router.post("/admin/publisher-payouts/settle")', 1
     )[0]
     assert "p.status IN ('pending', 'processing')" in earnings
+
+
+
+def test_pending_payouts_have_bounded_background_retry_without_new_traffic():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    main = (Path(__file__).parents[1] / "app" / "main.py").read_text()
+    retry = delivery.split("async def _retry_pending_publisher_payouts", 1)[1].split(
+        "async def _auto_settle_publisher_earnings", 1
+    )[0]
+    assert "p.status='pending'" in retry
+    assert "p.status='processing'" in retry
+    assert "LIMIT :limit" in retry
+    assert "_auto_settle_publisher_earnings" in retry
+    assert "await asyncio.sleep(60)" in main
+    assert "asyncio.create_task(" in main
+    assert "retry_task.cancel()" in main

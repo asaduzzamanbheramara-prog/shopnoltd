@@ -1,3 +1,7 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -76,5 +80,39 @@ async def serve(site_id: str, zone_id: str, db: AsyncSession = Depends(get_db)):
         return {"fill": False, "reason": "INVENTORY_NOT_ELIGIBLE"}
     return {"fill": False, "reason": "PAID_SERVING_NOT_ENABLED"}
 
-from .delivery import router as delivery_router
+from .delivery import (
+    _retry_pending_publisher_payouts,
+    router as delivery_router,
+)
 app.include_router(delivery_router)
+
+logger = logging.getLogger(__name__)
+
+
+async def _publisher_payout_retry_loop():
+    while True:
+        try:
+            await _retry_pending_publisher_payouts(max_publishers=5)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Publisher payout retry pass failed; it will retry")
+        await asyncio.sleep(60)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    retry_task = asyncio.create_task(
+        _publisher_payout_retry_loop(), name="publisher-payout-retry"
+    )
+    try:
+        yield
+    finally:
+        retry_task.cancel()
+        try:
+            await retry_task
+        except asyncio.CancelledError:
+            pass
+
+
+app.router.lifespan_context = lifespan

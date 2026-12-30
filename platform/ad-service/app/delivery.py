@@ -597,6 +597,23 @@ async def destination_beacon():
                     headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"})
 
 
+async def _retry_pending_publisher_payouts(max_publishers: int = 5):
+    """Retry durable publisher wallet credits even when no new traffic arrives."""
+    async with SessionLocal() as session:
+        rows = (await session.execute(text("""SELECT p.publisher_id, p.currency,
+                MIN(p.created_at) AS oldest
+            FROM traffic_publisher_payouts p
+            WHERE p.status='pending'
+               OR (p.status='processing'
+                   AND p.processing_at < now() - interval '5 minutes')
+            GROUP BY p.publisher_id, p.currency
+            ORDER BY oldest
+            LIMIT :limit"""), {"limit": max(1, min(int(max_publishers), 10))})).mappings().all()
+    for row in rows:
+        await _auto_settle_publisher_earnings(str(row["publisher_id"]), row["currency"])
+    return len(rows)
+
+
 async def _auto_settle_publisher_earnings(publisher_id: str, currency: str):
     """Automatically batch and settle earnings once a publisher reaches 5 currency units.
 
