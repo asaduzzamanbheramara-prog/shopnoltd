@@ -58,8 +58,8 @@ spec:
               value: null
               valueFrom:
                 secretKeyRef:
-                  name: keycloak-secret
-                  key: KC_BOOTSTRAP_ADMIN_PASSWORD
+                  name: keycloak-cloud-admin
+                  key: KEYCLOAK_ADMIN_PASSWORD
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: POD_NAMESPACE
