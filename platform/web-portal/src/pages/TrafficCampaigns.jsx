@@ -328,6 +328,15 @@ export default function TrafficCampaigns() {
       <strong>Transparent delivery policy</strong>
       <p style={{ marginBottom: 0, color: '#475569', lineHeight: 1.6 }}>Submitting a brief does not buy or guarantee visits. Approved publisher-website campaigns can be paid from your matching-currency Shopnoltd wallet on the traffic dashboard. Only consented destination-page loads confirmed by a signed first-party beacon count toward the visit target; publisher clicks are reported separately. No bots, forced clicks, hidden frames or fabricated engagement.</p>
     </section>
+    <section style={{ ...card, marginBottom: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Destination-page measurement setup</h2>
+      <p style={{ color: '#475569', lineHeight: 1.6 }}>For an external destination website, install this beacon on the destination pages. It records a visit only after the visitor explicitly opts into advertising measurement. Shopnoltd destination pages already include the beacon.</p>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#0f172a', color: '#e2e8f0', borderRadius: 8, padding: 14 }}>{'<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/beacon.js"></script>'}</pre>
+      <button type="button" style={button} onClick={() => navigator.clipboard?.writeText('<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/beacon.js"></script>')}>Copy destination beacon</button>
+      <p style={{ color: '#475569', marginBottom: 5 }}>Connect your consent manager after an explicit advertising opt-in:</p>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#f1f5f9', borderRadius: 8, padding: 12 }}>{'window.ShopnoAdvertisingConsent = true;\nwindow.dispatchEvent(new Event("shopno:advertising-consent"));'}</pre>
+      <small style={{ color: '#64748b' }}>For a rejection, set ShopnoAdvertisingConsent to false and dispatch the same event. Do not set it to true before the visitor opts in.</small>
+    </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
     {loading ? <p>Loading your campaign workspace…</p> : !advertiser ? <section style={card}>
