@@ -673,7 +673,7 @@ def ensure_login_first_broker_flow(token):
 
     print("[OK] social Login flow requires email verification and disables password re-authentication and automatic account creation")
 
-def sync_social_provider(token, alias, provider, first_broker_flow_alias="first broker login"):
+def sync_social_provider(token, alias, provider, first_broker_flow_alias="first broker login", *, hide_on_login=False):
     client_id = os.environ.get(provider["clientIdEnv"], "").strip()
     client_secret = os.environ.get(provider["clientSecretEnv"], "").strip()
     if not client_id or not client_secret:
@@ -682,9 +682,10 @@ def sync_social_provider(token, alias, provider, first_broker_flow_alias="first 
         "alias": alias,
         "providerId": provider["providerId"],
         "enabled": True,
-        # External providers remain configured for platform account linking,
-        # but Shopnoltd sign-in and registration screens are native-only.
-        "hideOnLogin": True,
+        # Show the primary provider on the login page. Keep the dedicated
+        # signup alias hidden to avoid duplicate buttons; it remains available
+        # only to the explicit signup flow.
+        "hideOnLogin": hide_on_login,
         "trustEmail": provider.get("trustEmail", True),
         "storeToken": False,
         "firstBrokerLoginFlowAlias": first_broker_flow_alias,
@@ -725,7 +726,7 @@ def sync_social_providers(token):
         if sync_social_provider(token, alias, provider, LOGIN_FIRST_BROKER_FLOW):
             synchronized.append(alias)
         signup_alias = "{}-signup".format(alias)
-        if sync_social_provider(token, signup_alias, provider):
+        if sync_social_provider(token, signup_alias, provider, hide_on_login=True):
             synchronized.append(signup_alias)
     print("[OK] social Login and direct Signup identity providers synchronized: " + ", ".join(synchronized))
 
