@@ -88,14 +88,14 @@ class LoginBrokerFlowTests(TestCase):
             ],
         )
 
-    def test_all_external_provider_aliases_are_hidden_from_login_page(self):
+    def test_primary_social_login_is_visible_and_signup_alias_is_hidden(self):
         provider = client_sync.SOCIAL_PROVIDERS["facebook"]
         environment = {
             provider["clientIdEnv"]: "facebook-id",
             provider["clientSecretEnv"]: "facebook-secret",
         }
 
-        for alias in ("facebook", "facebook-signup"):
+        for alias, hide_on_login in (("facebook", False), ("facebook-signup", True)):
             requests = []
 
             def fake_request(method, path, token=None, body=None, form=False):
@@ -109,11 +109,13 @@ class LoginBrokerFlowTests(TestCase):
             with patch.dict("os.environ", environment, clear=False):
                 with patch.object(client_sync, "request", side_effect=fake_request):
                     self.assertTrue(
-                        client_sync.sync_social_provider("test-token", alias, provider)
+                        client_sync.sync_social_provider(
+                            "test-token", alias, provider, hide_on_login=hide_on_login
+                        )
                     )
 
             created = next(body for method, path, body in requests if method == "POST")
-            self.assertTrue(created["hideOnLogin"], alias)
+            self.assertEqual(created["hideOnLogin"], hide_on_login, alias)
 
 
     def test_oauth_social_providers_do_not_trust_unverified_email_claims(self):
