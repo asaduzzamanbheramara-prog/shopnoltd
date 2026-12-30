@@ -49,6 +49,39 @@ def publisher_referrer_matches(referer_host: str, registered_domain: str) -> boo
     return bool(host and domain and (host == domain or host.endswith("." + domain)))
 
 
+def mint_click_token(campaign_id: UUID, zone_id: UUID, ip: str, timestamp: int | None = None) -> str:
+    """Mint a unique, short-lived, IP-bound publisher click token."""
+    ts = str(int(time.time()) if timestamp is None else int(timestamp))
+    nonce = uuid4().hex
+    mac = sign(f"{campaign_id}:{zone_id}:{ts}:{nonce}:{ip}")
+    return f"{ts}.{nonce}.{mac}"
+
+
+def verify_click_token(campaign_id: UUID, zone_id: UUID, token: str, ip: str,
+                       now: int | None = None) -> bool:
+    """Verify new nonce-bearing tokens and briefly accept unexpired legacy tokens."""
+    parts = token.split(".")
+    if len(parts) == 3:
+        ts, nonce, mac = parts
+        if not re.fullmatch(r"[0-9a-f]{32}", nonce):
+            return False
+        signed_value = f"{campaign_id}:{zone_id}:{ts}:{nonce}:{ip}"
+    elif len(parts) == 2:  # Compatibility for links issued before nonce tokens.
+        ts, mac = parts
+        signed_value = f"{campaign_id}:{zone_id}:{ts}:{ip}"
+    else:
+        return False
+    current = int(time.time()) if now is None else int(now)
+    if not ts.isdigit() or not mac:
+        return False
+    try:
+        age = current - int(ts)
+        expected = sign(signed_value)
+    except (ValueError, HTTPException):
+        return False
+    return 1 <= age <= 600 and hmac.compare_digest(mac.encode(), expected.encode())
+
+
 @router.post("/{campaign_id}/pay")
 async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
     advertiser = await owned_advertiser(db, user)
@@ -230,8 +263,7 @@ async def landing(campaign_id: UUID, zone_id: UUID, request: Request, db: AsyncS
     registered_domain = str(campaign["domain"]) if campaign else ""
     if not campaign or not publisher_referrer_matches(referer_host, registered_domain):
         raise HTTPException(404, "Campaign placement is not available for this publisher page")
-    ts = str(int(time.time()))
-    token = f"{ts}.{sign(f'{campaign_id}:{zone_id}:{ts}:{ip}')}"
+    token = mint_click_token(campaign_id, zone_id, ip)
     return HTMLResponse(
         "<!doctype html><meta name=viewport content='width=device-width'>"
         "<p>You are leaving for a sponsored website.</p>"
@@ -258,12 +290,10 @@ async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: 
     if not campaign:
         raise HTTPException(404, "Campaign placement is not available")
     url = campaign["destination_url"]
-    ts, _, mac = t.partition(".")
     ua = request.headers.get("user-agent", "")
     ip = client_ip(request)
     country = request.headers.get("cf-ipcountry", "").upper()
-    valid = (ts.isdigit() and hmac.compare_digest(mac.encode(), sign(f"{campaign_id}:{zone_id}:{ts}:{ip}").encode())
-             and 1 <= time.time() - int(ts) <= 600)
+    valid = verify_click_token(campaign_id, zone_id, t, ip)
     if not valid or not ip or not ua or BOTS.search(ua):
         raise HTTPException(403, "Publisher visit token is invalid or expired")
     if not await db.scalar(text(ZONE_OK), {"z": zone_id}):
@@ -294,10 +324,9 @@ async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: 
 async def landing_visit(campaign_id: UUID, t: str, request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
     """Redeem a signed publisher click only when the destination page actually loads."""
     origin = request.headers.get("origin", "").rstrip("/")
-    ts, sep, mac = t.partition(".")
     ip = client_ip(request)
     ua = request.headers.get("user-agent", "")
-    if not origin or not ts.isdigit() or not sep or not ip or not ua or BOTS.search(ua):
+    if not origin or not t or not ip or not ua or BOTS.search(ua):
         raise HTTPException(400, "Invalid visit beacon")
     campaign = (await db.execute(text("""SELECT c.destination_url, c.target_countries, c.status,
             o.status AS order_status, o.visits_delivered, o.visits_target, o.price_minor, o.currency
@@ -314,7 +343,7 @@ async def landing_visit(campaign_id: UUID, t: str, request: Request, background_
         zone = UUID(zone_id)
     except ValueError as exc:
         raise HTTPException(400, "Invalid publisher zone") from exc
-    valid = hmac.compare_digest(mac.encode(), sign(f"{campaign_id}:{zone}:{ts}:{ip}").encode()) and 1 <= time.time() - int(ts) <= 600
+    valid = verify_click_token(campaign_id, zone, t, ip)
     country = request.headers.get("cf-ipcountry", "").upper()
     if not re.fullmatch(r"[A-Z]{2}", country):
         country = "ZZ"
