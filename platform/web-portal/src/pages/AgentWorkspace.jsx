@@ -480,7 +480,16 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
   const isolatedBrowserReady = browserBackend === 'isolated' && Array.isArray(browserCatalog?.browser_engines) && browserCatalog.browser_engines.some((engine) => engine?.id === 'chromium' && engine?.available === true)
   const [browserConfig, setBrowserConfig] = useState(null)
   const [browserConfigStatus, setBrowserConfigStatus] = useState('')
-  const [goal, setGoal] = useState('')
+  const [goal, setGoal] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    const handoffPrompt = params.get('agent_prompt') || ''
+    if (handoffPrompt) {
+      params.delete('agent_prompt')
+      const query = params.toString()
+      window.history.replaceState({}, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash)
+    }
+    return handoffPrompt.slice(0, 4000)
+  })
   const [attachedFiles, setAttachedFiles] = useState([])
   const [imageAttachments, setImageAttachments] = useState([])
   const [composerNotice, setComposerNotice] = useState('')

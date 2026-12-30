@@ -7,20 +7,16 @@ function openWorkspace() {
 }
 document.getElementById("workspace").onclick = openWorkspace;
 
-document.getElementById("start").onclick = async () => {
+document.getElementById("start").onclick = () => {
   const prompt = document.getElementById("goal").value.trim();
   if (!prompt) { say("Write a task first. You can also open the workspace directly."); return; }
-  const field = document.getElementById("goal");
   try {
-    field.focus();
-    field.select();
-    const copied = document.execCommand("copy");
-    field.setSelectionRange(prompt.length, prompt.length);
-    if (!copied) throw new Error("Clipboard copy was blocked by the browser.");
-    say("Prompt copied. Paste it into the Agent Workspace and press Enter to submit.");
-    openWorkspace();
+    const url = new URL(WORKSPACE);
+    url.searchParams.set("agent_prompt", prompt);
+    say("Opening Agent Workspace with your task prefilled. Review it there and press Send when ready.");
+    chrome.tabs.create({ url: url.toString() });
   } catch (error) {
-    say(error.message || "Could not copy the prompt. Open the workspace and paste it manually.");
+    say(error.message || "Could not open the Agent Workspace. Open it manually and paste your task.");
   }
 };
 
