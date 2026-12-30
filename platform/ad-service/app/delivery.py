@@ -42,6 +42,13 @@ def client_ip(request: Request) -> str:
     return request.headers.get("cf-connecting-ip", "")
 
 
+def publisher_referrer_matches(referer_host: str, registered_domain: str) -> bool:
+    """Match a publisher domain without accepting lookalike suffixes."""
+    host = (referer_host or "").lower().rstrip(".")
+    domain = (registered_domain or "").lower().rstrip(".")
+    return bool(host and domain and (host == domain or host.endswith("." + domain)))
+
+
 @router.post("/{campaign_id}/pay")
 async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
     advertiser = await owned_advertiser(db, user)
@@ -216,8 +223,8 @@ async def landing(campaign_id: UUID, zone_id: UUID, request: Request, db: AsyncS
           AND z.status='active' AND s.verification_status='verified' AND p.status='approved'
           AND (COALESCE(cardinality(c.target_countries), 0)=0 OR :country=ANY(c.target_countries))"""),
         {"campaign": campaign_id, "zone": zone_id, "country": country})).mappings().first()
-    registered_domain = str(campaign["domain"]).lower().rstrip(".") if campaign else ""
-    if not campaign or not (referer_host == registered_domain or referer_host.endswith("." + registered_domain)):
+    registered_domain = str(campaign["domain"]) if campaign else ""
+    if not campaign or not publisher_referrer_matches(referer_host, registered_domain):
         raise HTTPException(404, "Campaign placement is not available for this publisher page")
     ts = str(int(time.time()))
     token = f"{ts}.{sign(f'{campaign_id}:{zone_id}:{ts}:{ip}')}"
