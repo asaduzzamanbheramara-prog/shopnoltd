@@ -82,11 +82,11 @@ jobs:
               'traffic_publisher_payouts',
               'traffic_publisher_earnings'
             ];
-            table_name text;
+            required_table text;
           BEGIN
-            FOREACH table_name IN ARRAY required_tables LOOP
-              IF to_regclass('public.' || table_name) IS NULL THEN
-                RAISE EXCEPTION 'Required traffic ledger table missing: %', table_name;
+            FOREACH required_table IN ARRAY required_tables LOOP
+              IF to_regclass('public.' || required_table) IS NULL THEN
+                RAISE EXCEPTION 'Required traffic ledger table missing: %', required_table;
               END IF;
             END LOOP;
 
