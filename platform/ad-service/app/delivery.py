@@ -340,7 +340,7 @@ async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSessio
     """Create durable publisher payout batches and credit their Shopnoltd wallets."""
     rows = (await db.execute(text("""SELECT id, publisher_id, currency, amount_micros
         FROM traffic_publisher_earnings WHERE payout_id IS NULL
-        ORDER BY created_at FOR UPDATE SKIP LOCKED"""))).mappings().all()
+        ORDER BY created_at LIMIT 5000 FOR UPDATE SKIP LOCKED"""))).mappings().all()
     grouped = {}
     for row in rows:
         key = (str(row["publisher_id"]), row["currency"])
@@ -526,7 +526,7 @@ async def _auto_settle_publisher_earnings(publisher_id: str, currency: str):
         rows = (await session.execute(text("""SELECT id, amount_micros
             FROM traffic_publisher_earnings
             WHERE publisher_id=:publisher AND currency=:currency AND payout_id IS NULL
-            ORDER BY created_at FOR UPDATE SKIP LOCKED"""),
+            ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED"""),
             {"publisher": publisher_id, "currency": currency})).mappings().all()
         if sum(int(row["amount_micros"]) for row in rows) >= 5_000_000:
             payout_id = uuid4()
