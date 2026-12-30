@@ -483,6 +483,105 @@ async def browser_connect(device_id: str, request: Request):
 # Device management
 # ------------------------------------------------------------
 
+def normalized_device_capabilities(device: dict) -> dict:
+    """Return truthful, platform-specific capabilities for the common device UI."""
+    platform = str(device.get("platform") or "other").strip().lower()
+    mesh_linked = bool(device.get("meshcentral_node_id"))
+    # A historical timestamp or an enabled flag is not proof that an agent is
+    # currently reachable. Reuse the gateway's strict 120-second signed-heartbeat
+    # freshness rule so stale executors never appear diagnostically available.
+    executor_ready = executor_heartbeat_is_fresh(device)
+    has_executor_heartbeat = bool(device.get("executor_last_seen"))
+    browser_status = str(device.get("browser_session_status") or "not_paired").lower()
+
+    result = {
+        "platform": platform,
+        "inventory": "available" if device.get("system_profile") or device.get("platform_profile") else "unknown",
+        "heartbeat": "available" if executor_ready else ("stale" if has_executor_heartbeat else "unknown"),
+        "diagnostics": "available" if executor_ready else "not_available",
+        "screen_view": "not_implemented",
+        "remote_input": "not_implemented",
+        "session_engine": None,
+        "requirements": [],
+    }
+
+    if platform in {"windows", "linux", "macos"}:
+        if mesh_linked:
+            result.update({
+                "screen_view": "configured_via_meshcentral",
+                "remote_input": "configured_via_meshcentral",
+                "session_engine": "meshcentral",
+            })
+        else:
+            result["requirements"].append("Install and link the MeshCentral desktop agent.")
+    elif platform in {"android", "termux"}:
+        result["requirements"].append(
+            "Native Android companion APK with user-approved MediaProjection and Accessibility permissions is required for screen and input control."
+        )
+        if platform == "termux":
+            result["requirements"].append(
+                "Termux is diagnostics-only; it does not capture the screen or provide remote input."
+            )
+        if not executor_ready:
+            result["requirements"].append("Android diagnostics executor is not enrolled or its heartbeat is stale.")
+    elif platform in {"ios", "ipados"}:
+        result["requirements"].append(
+            "Apple-approved native support integration is required; unrestricted remote input is not available."
+        )
+    elif platform == "browser":
+        result["screen_view"] = "browser_tab_only" if browser_status == "connected" else "not_available"
+        result["remote_input"] = "browser_session_only" if browser_status == "connected" else "not_available"
+        result["session_engine"] = "browser_extension" if browser_status == "connected" else None
+        result["requirements"].append("Browser extension controls only the authorized browser session, not the host operating system.")
+    elif platform in {"android_tv", "tizen_tv", "webos_tv", "roku_tv"}:
+        result["requirements"].append("Vendor-approved TV app or remote-control API is not implemented.")
+    elif platform in {"render_service", "cloud_server", "server"}:
+        result["requirements"].append("Use a provider-supported console or separately configured SSH/RDP integration.")
+    else:
+        result["requirements"].append("Platform adapter is not implemented; only reported inventory is shown.")
+
+    return result
+
+
+@app.get("/api/devices/capabilities")
+async def list_device_capabilities(request: Request):
+    """Return capabilities for all devices visible to this user in one request."""
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    visible = []
+    for device in devices:
+        if not isinstance(device, dict):
+            continue
+        is_owner = device.get("owner_id") == identity["subject"]
+        is_shared = identity["subject"] in (device.get("shared_user_ids") or [])
+        if identity["is_platform_admin"] or is_owner or is_shared:
+            visible.append({
+                "device_id": device.get("id"),
+                "capabilities": normalized_device_capabilities(device),
+            })
+    return {"devices": visible}
+
+
+@app.get("/api/devices/{device_id}/capabilities")
+async def get_device_capabilities(device_id: str, request: Request):
+    identity = await verify_user(request)
+    devices = await registry_control_request("GET", "/api/devices", parse_json=True)
+    device = next(
+        (item for item in devices if isinstance(item, dict) and item.get("id") == device_id),
+        None,
+    )
+    if device is None or (
+        not identity["is_platform_admin"]
+        and device.get("owner_id") != identity["subject"]
+        and identity["subject"] not in (device.get("shared_user_ids") or [])
+    ):
+        raise HTTPException(status_code=404, detail="device not found")
+    return {
+        "device_id": device_id,
+        "capabilities": normalized_device_capabilities(device),
+    }
+
+
 @app.get("/api/devices")
 async def list_devices(request: Request):
     identity = await verify_user(request)
