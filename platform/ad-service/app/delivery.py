@@ -255,19 +255,21 @@ async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: 
              and 1 <= time.time() - int(ts) <= 600)
     if not valid or not ip or not ua or BOTS.search(ua):
         raise HTTPException(403, "Publisher visit token is invalid or expired")
-    if await db.scalar(text(ZONE_OK), {"z": zone_id}):
-        running = await db.scalar(text(f"""SELECT 1 FROM traffic_orders o
-            JOIN website_traffic_campaigns c ON c.id=o.campaign_id
-            WHERE o.campaign_id=:id AND o.status='running' AND o.visits_delivered < o.visits_target AND {LIVE}
-              AND (COALESCE(cardinality(c.target_countries), 0)=0 OR :cc = ANY(c.target_countries))
-            FOR UPDATE OF o"""), {"id": campaign_id, "cc": country})
-        if running:
-            day = datetime.now(timezone.utc).date()
-            await db.scalar(text("""INSERT INTO traffic_visits (campaign_id, zone_id, visitor_hash, day)
-                VALUES (:id, :z, :h, :d) ON CONFLICT DO NOTHING RETURNING 1"""),
-                {"id": campaign_id, "z": zone_id, "h": sign(f"{ip}|{day}"), "d": day})
-            # This row records a publisher click only; the landing beacon counts visits.
-        await db.commit()
+    if not await db.scalar(text(ZONE_OK), {"z": zone_id}):
+        raise HTTPException(404, "Publisher placement is no longer eligible")
+    running = await db.scalar(text(f"""SELECT 1 FROM traffic_orders o
+        JOIN website_traffic_campaigns c ON c.id=o.campaign_id
+        WHERE o.campaign_id=:id AND o.status='running' AND o.visits_delivered < o.visits_target AND {LIVE}
+          AND (COALESCE(cardinality(c.target_countries), 0)=0 OR :cc = ANY(c.target_countries))
+        FOR UPDATE OF o"""), {"id": campaign_id, "cc": country})
+    if not running:
+        raise HTTPException(409, "Campaign is no longer accepting publisher clicks")
+    day = datetime.now(timezone.utc).date()
+    await db.scalar(text("""INSERT INTO traffic_visits (campaign_id, zone_id, visitor_hash, day)
+        VALUES (:id, :z, :h, :d) ON CONFLICT DO NOTHING RETURNING 1"""),
+        {"id": campaign_id, "z": zone_id, "h": sign(f"{ip}|{day}"), "d": day})
+    # This row records a publisher click only; the landing beacon counts visits.
+    await db.commit()
     # Carry a short-lived, IP-bound signed click token to the destination.
     # The destination's first-party beacon redeems it only after the page loads.
     parts = urlsplit(url)
