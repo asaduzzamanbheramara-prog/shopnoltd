@@ -292,7 +292,7 @@ export default function Devices({ admin = false }) {
       "$ErrorActionPreference = 'Stop'",
       "$identity = [Security.Principal.WindowsIdentity]::GetCurrent()",
       "$principal = [Security.Principal.WindowsPrincipal]::new($identity)",
-      "if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + $PSCommandPath + '"')); exit }",
+      "if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File \"' + $PSCommandPath + '\"'); exit }",
       "$pairingSecret = '" + q(windowsBootstrap.secret) + "'",
       "$deviceId = '" + q(windowsBootstrap.id) + "'",
       "$installerUrl = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/16a26d7c50cf1841540a985bddbcaeb733d0a4ce/platform/remote-device/executor/install-windows.ps1'",
