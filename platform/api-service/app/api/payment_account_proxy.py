@@ -1,14 +1,14 @@
 """Unified-API facade for public and admin payment-account registry."""
 
-import os
 import httpx
 from app.core.security import verify_token
+from app.core.service_urls import service_url
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 router = APIRouter()
 bearer = HTTPBearer()
-PAYMENT = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
+PAYMENT = service_url("payment")
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)):
@@ -20,6 +20,8 @@ async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)):
 
 
 async def proxy(method: str, path: str, access_token: str | None = None, **kwargs):
+    if not PAYMENT:
+        raise HTTPException(503, "Payment service is not configured for this cloud runtime")
     headers = {"Authorization": f"Bearer {access_token}"} if access_token else {}
     try:
         async with httpx.AsyncClient(timeout=20) as client:

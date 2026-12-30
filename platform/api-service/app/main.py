@@ -67,6 +67,9 @@ async def lifespan(app: FastAPI):
             await conn.execute(text("ALTER TABLE shopnoltd_affiliate_conversions ADD COLUMN IF NOT EXISTS wallet_transaction_id VARCHAR(64)"))
             # Referral compatibility columns preserve existing direct/legacy mappings.
             await conn.execute(text("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS source VARCHAR(24) NOT NULL DEFAULT 'direct'"))
+            # Legacy production schema kept referred_user_id NOT NULL, while current writes use referred_id.
+            # Keep historical rows intact and allow new model inserts to omit the legacy field.
+            await conn.execute(text("ALTER TABLE referrals ALTER COLUMN referred_user_id DROP NOT NULL"))
             await conn.execute(text("ALTER TABLE referral_policies ADD COLUMN IF NOT EXISTS fallback_referrer_id VARCHAR(128) NOT NULL DEFAULT 'admin_office'"))
             await conn.execute(text("UPDATE referral_policies SET fallback_referrer_id = 'admin_office' WHERE fallback_referrer_id IS NULL OR fallback_referrer_id = ''"))
             await conn.execute(text("""

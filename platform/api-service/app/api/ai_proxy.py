@@ -15,12 +15,16 @@ from app.core.security import verify_token
 
 router = APIRouter()
 bearer = HTTPBearer()
-# Keep the existing in-cluster target as the default for backward compatibility.
-# Cloud deployments can point this proxy at a publicly reachable AI service.
-AI = os.getenv(
-    "AI_PLATFORM_URL",
-    "http://ai-platform.shopno-platform.svc.cluster.local:80",
-).rstrip("/")
+# Prefer the canonical cloud variable used by Render's environment sync.
+# Retain AI_PLATFORM_URL as a compatibility alias for older deployments.
+_configured_ai_url = (
+    os.getenv("SHOPNOLTD_AI_PLATFORM_URL")
+    or os.getenv("AI_PLATFORM_URL")
+    or ""
+).strip()
+if not _configured_ai_url and os.getenv("CLOUD_RUNTIME", "").strip().lower() not in {"1", "true", "yes", "on"}:
+    _configured_ai_url = "http://ai-platform.shopno-platform.svc.cluster.local:80"
+AI = _configured_ai_url.rstrip("/")
 
 
 async def raw_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -32,6 +36,8 @@ async def raw_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> st
 
 
 async def proxy(request: Request, upstream_path: str, token: str):
+    if not AI or not AI.startswith(("http://", "https://")):
+        raise HTTPException(503, "AI platform URL is not configured for this cloud runtime")
     headers = {"Accept": request.headers.get("accept", "application/json"), "Authorization": f"Bearer {token}"}
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]

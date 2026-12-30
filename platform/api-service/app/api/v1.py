@@ -10,20 +10,21 @@ from fastapi.responses import Response
 
 from app.core.financial_registry import GATEWAY_REGISTRY, PAYOUT_PROVIDERS
 from app.core.security import verify_token
+from app.core.service_urls import service_url
 from app.core.connections_overview import build_connections_overview
 
 router = APIRouter()
 bearer = HTTPBearer()
-SOCIAL = os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+SOCIAL = service_url("social")
 AUTOMATION_TOKEN = os.getenv("SHOPNOLTD_INTERNAL_AUTOMATION_TOKEN", "")
 N8N_ACTION_TOKEN = os.getenv("SHOPNOLTD_N8N_ACTION_TOKEN", "")
 N8N_BLOG_DRAFT_TOKEN = os.getenv("SHOPNOLTD_N8N_BLOG_DRAFT_TOKEN", "")
-MESSAGING = os.getenv("MESSAGING_SERVICE_URL", "http://messaging-service.shopno-platform.svc.cluster.local:80").rstrip("/")
-MEET = os.getenv("MEET_SERVICE_URL", "http://meet-service.shopno-platform.svc.cluster.local:80").rstrip("/")
-LIVE = os.getenv("LIVE_SERVICE_URL", "http://live-service.shopno-platform.svc.cluster.local:80").rstrip("/")
-EXCHANGE = os.getenv("EXCHANGE_SERVICE_URL", "http://exchange-service.shopno-payments.svc.cluster.local:80").rstrip("/")
-PAYMENT = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
-OAUTH = os.getenv("OAUTH_SERVICE_URL", "http://oauth-service.shopno-identity.svc.cluster.local:80").rstrip("/")
+MESSAGING = service_url("messaging")
+MEET = service_url("meet")
+LIVE = service_url("live")
+EXCHANGE = service_url("exchange")
+PAYMENT = service_url("payment")
+OAUTH = service_url("auth")
 
 
 async def omnichannel_user_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -67,12 +68,40 @@ async def user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
         raise HTTPException(status_code=401, detail="Invalid authentication token") from e
 
 
+async def _request_upstream(method: str, url: str, timeout: float, headers: dict | None = None, **kw):
+    """Retry only safe reads when an upstream gateway is briefly unavailable.
+
+    Never replay POST/PATCH/PUT/DELETE requests: callers may be performing
+    financial or other state-changing operations. Authentication and ordinary
+    application errors are returned immediately without retry.
+    """
+    retryable = method.upper() in {"GET", "HEAD", "OPTIONS"}
+    attempts = 3 if retryable else 1
+    for attempt in range(attempts):
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.request(method, url, headers=headers, **kw)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.RemoteProtocolError):
+            if not retryable or attempt + 1 >= attempts:
+                raise
+            await asyncio.sleep(0.5 * (2 ** attempt))
+            continue
+        if response.status_code not in {502, 503, 504} or attempt + 1 >= attempts:
+            return response
+        await asyncio.sleep(0.5 * (2 ** attempt))
+    raise RuntimeError("Upstream request retry loop ended unexpectedly")
+
+
 async def call(method: str, url: str, user_token: str, **kw):
+    # Fail closed for missing or malformed upstream URLs before calling httpx.
+    if not url or not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Required upstream service URL is missing or invalid for this runtime")
+    if ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
+        raise HTTPException(status_code=503, detail="Required upstream service is not configured for this cloud runtime")
     headers = {"Authorization": f"Bearer {user_token}"}
     try:
-        async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.request(method, url, headers=headers, **kw)
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as e:
+        r = await _request_upstream(method, url, timeout=20, headers=headers, **kw)
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError) as e:
         raise HTTPException(status_code=503, detail="Downstream service unavailable") from e
     if r.status_code >= 400:
         detail = r.text
@@ -85,10 +114,14 @@ async def call(method: str, url: str, user_token: str, **kw):
 
 
 async def public_call(method: str, url: str, **kw):
+    # Public downstream requests must fail closed before httpx sees a malformed URL.
+    if not url or not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Required upstream service URL is missing or invalid for this runtime")
+    if ".svc.cluster.local" in url and not os.getenv("KUBERNETES_SERVICE_HOST"):
+        raise HTTPException(status_code=503, detail="Required upstream service is not configured for this runtime")
     try:
-        async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.request(method, url, **kw)
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as e:
+        r = await _request_upstream(method, url, timeout=10, **kw)
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError) as e:
         raise HTTPException(status_code=503, detail="Downstream service unavailable") from e
     if r.status_code >= 400:
         detail = r.text
@@ -100,14 +133,37 @@ async def public_call(method: str, url: str, **kw):
     return r.json() if r.text else None
 
 
+def _verified_profile(claims: dict) -> dict:
+    """Return the signed-in identity from verified OIDC claims.
+
+    The cloud API has no separately deployed OAuth profile service yet, so
+    identity bootstrap must not depend on an empty OAUTH_SERVICE_URL.
+    This deliberately returns only claims signed by the configured issuer;
+    it does not fabricate database-backed profile or financial data.
+    """
+    raw_roles = set(claims.get("roles", []) or [])
+    raw_roles.update((claims.get("realm_access") or {}).get("roles", []) or [])
+    raw_roles.update((claims.get("realm_roles") or []))
+    return {
+        "id": claims.get("sub"),
+        "sub": claims.get("sub"),
+        "email": claims.get("email"),
+        "username": claims.get("preferred_username"),
+        "name": claims.get("name"),
+        "tenant_id": claims.get("tenant_id") or claims.get("tenantId") or "default",
+        "roles": sorted(raw_roles),
+        "email_verified": bool(claims.get("email_verified", False)),
+    }
+
+
 @router.get("/me")
 async def me(creds: HTTPAuthorizationCredentials = Depends(bearer)):
-    return await call("GET", f"{OAUTH}/api/v1/users/me", creds.credentials)
+    return _verified_profile(await verify_token(creds.credentials))
 
 
 @router.get("/users/me")
 async def users_me(creds: HTTPAuthorizationCredentials = Depends(bearer)):
-    return await call("GET", f"{OAUTH}/api/v1/users/me", creds.credentials)
+    return _verified_profile(await verify_token(creds.credentials))
 
 
 @router.get("/wallets")
@@ -287,6 +343,8 @@ async def omnichannel_oauth_authorize_url(provider: str, platform: str, creds: H
 @router.get("/omnichannel/oauth/start/{provider}/{platform}")
 async def omnichannel_oauth_start(provider: str, platform: str, creds: HTTPAuthorizationCredentials = Depends(bearer)):
     token = await omnichannel_user_token(creds)
+    if not SOCIAL or not SOCIAL.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Social service URL is missing or invalid for this runtime")
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
             r = await client.get(
@@ -310,6 +368,8 @@ async def omnichannel_oauth_start(provider: str, platform: str, creds: HTTPAutho
 
 @router.get("/omnichannel/oauth/callback")
 async def omnichannel_oauth_callback(code: str | None = None, state: str | None = None, error: str | None = None):
+    if not SOCIAL or not SOCIAL.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Social service URL is missing or invalid for this runtime")
     params = {"code": code, "state": state, "error": error}
     params = {k: v for k, v in params.items() if v is not None}
     try:
@@ -428,6 +488,8 @@ async def blog_delete(post_id: str, creds: HTTPAuthorizationCredentials = Depend
 
 @router.post("/webhook/moneybag/ipn")
 async def moneybag_webhook(request: Request):
+    if not PAYMENT or not PAYMENT.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Payment service URL is missing or invalid for this runtime")
     body = await request.body()
     headers = {key: value for key, value in request.headers.items() if key.lower().startswith("x-webhook-")}
     try:
@@ -530,7 +592,7 @@ async def remove_post_reaction(post_id: str, reaction: str, creds: HTTPAuthoriza
 
 
 @router.get("/notifications")
-async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", f"{os.getenv('NOTIFICATION_SERVICE_URL', 'http://notification-service.shopno-platform.svc.cluster.local:80').rstrip('/')}/api/v1/notifications/me", creds.credentials)
+async def notifications(creds: HTTPAuthorizationCredentials = Depends(bearer)): return await call("GET", f"{service_url('notification')}/api/v1/notifications/me", creds.credentials)
 
 
 @router.post("/billing/checkout")

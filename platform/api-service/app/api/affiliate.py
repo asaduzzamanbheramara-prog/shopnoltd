@@ -231,6 +231,29 @@ def public_offer_dict(offer: AffiliateOffer):
     }
 
 
+@router.get("/offers/public")
+async def list_public_offers(request: Request, session: AsyncSession = Depends(db)):
+    """Public, read-only discovery of approved incentive-eligible tasks.
+
+    Starting a task and receiving attribution still requires a Shopnoltd account.
+    Only active offers explicitly marked incentive-eligible are exposed.
+    """
+    country = _country(request)
+    platform = _client_platform(request)
+    result = await session.execute(
+        select(AffiliateOffer).where(
+            AffiliateOffer.status == "active",
+            AffiliateOffer.incentive_allowed.is_(True),
+        ).order_by(AffiliateOffer.id.desc())
+    )
+    offers = []
+    for offer in result.scalars().all():
+        if not _geo_ok(offer.countries, country) or not _platform_ok(offer.allowed_platform, platform):
+            continue
+        offers.append(public_offer_dict(offer))
+    return offers
+
+
 @router.get("/offers")
 async def list_offers(request: Request, _user=Depends(current_user), session: AsyncSession = Depends(db)):
     country = _country(request)

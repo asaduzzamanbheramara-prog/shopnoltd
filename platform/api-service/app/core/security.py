@@ -44,14 +44,28 @@ async def verify_token(token: str) -> dict:
             key = next((k for k in keys["keys"] if k["kid"] == h["kid"]), None)
         if key is None:
             raise JWTError("Signing key not found")
+        # Verify the signature, issuer and expiry before enforcing the exact
+        # API audience allow-list. Keycloak may encode aud as a string or array.
         claims = jwt.decode(
             token,
             key,
             algorithms=[key["alg"]],
-            audience=settings.keycloak_audience,
+            audience=None,
             issuer=settings.keycloak_issuer,
-            options={"verify_aud": True, "verify_iss": True},
+            options={"verify_aud": False, "verify_iss": True},
         )
+        raw_aud = claims.get("aud", [])
+        if isinstance(raw_aud, str):
+            token_audiences = {raw_aud}
+        elif isinstance(raw_aud, list) and all(isinstance(item, str) for item in raw_aud):
+            token_audiences = set(raw_aud)
+        else:
+            raise JWTError("malformed token audience")
+        if settings.keycloak_audience not in token_audiences and not (
+            "account" in token_audiences
+            and claims.get("azp") in {"shopnoltd-web", "web-portal"}
+        ):
+            raise JWTError("token is not intended for this API")
         # Keep authoritative Keycloak realm roles separate from client roles.
         # Some API consumers need the combined list for ordinary permissions,
         # but tenant/platform administration must never be granted by a client role.

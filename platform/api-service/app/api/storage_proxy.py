@@ -1,16 +1,15 @@
 """Unified browser facade for authenticated storage mutations and reads."""
 
-import os
-
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.service_urls import service_url
 
 router = APIRouter()
 bearer = HTTPBearer()
-STORAGE = os.getenv("STORAGE_SERVICE_URL", "http://storage-service.shopno-platform.svc.cluster.local:80").rstrip("/")
+STORAGE = service_url("storage")
 
 
 async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -23,6 +22,8 @@ async def token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
 
 @router.api_route("/storage/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def storage(request: Request, path: str, raw_token: str = Depends(token)):
+    if not STORAGE:
+        raise HTTPException(503, "Storage service is not configured for this cloud runtime")
     headers = {"Accept": request.headers.get("accept", "application/json"), "Authorization": f"Bearer {raw_token}"}
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]

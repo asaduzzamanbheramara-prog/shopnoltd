@@ -42,6 +42,14 @@ async def ads_proxy(
     if path not in {"serve", "config"} and token is None:
         raise HTTPException(401, "Authentication required")
 
+    # A cloud deployment must not fall back to Kubernetes DNS or build a relative
+    # URL when AD_SERVICE_URL is empty. Return a controlled 503 until configured.
+    configured_url = (os.getenv("AD_SERVICE_URL") or "").strip().rstrip("/")
+    if not configured_url.startswith(("http://", "https://")):
+        raise HTTPException(503, "Advertising service is not configured for this cloud runtime")
+    if ".svc.cluster.local" in configured_url and not os.getenv("KUBERNETES_SERVICE_HOST"):
+        raise HTTPException(503, "Advertising service is not configured for this cloud runtime")
+
     headers = {
         "Accept": request.headers.get("accept", "application/json"),
     }
@@ -50,7 +58,7 @@ async def ads_proxy(
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
 
-    upstream_url = f"{os.getenv('AD_SERVICE_URL', 'http://ad-service.shopno-platform.svc.cluster.local:8080').rstrip('/')}/v1/ads/{path}"
+    upstream_url = f"{configured_url}/v1/ads/{path}"
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             upstream = await client.request(
@@ -63,7 +71,7 @@ async def ads_proxy(
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
         raise HTTPException(503, "Advertising service unavailable") from exc
 
-    media_type = upstream.headers.get("content-type", "application/json").split(";", 1)[0]
+    media_type = upstream.headers.get("content-type", "application/json").split(";")[0]
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,

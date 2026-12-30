@@ -121,6 +121,7 @@ def test_conversion_model_keeps_network_payment_and_fx_snapshots():
 def test_affiliate_router_exposes_user_and_admin_automation_endpoints():
     paths = {route.path for route in router.routes}
     assert "/affiliate/offers" in paths
+    assert "/affiliate/offers/public" in paths
     assert "/affiliate/offers/{offer_id}/start" in paths
     assert "/affiliate/me/summary" in paths
     assert "/affiliate/rates/usd-bdt" in paths

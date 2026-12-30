@@ -1,0 +1,65 @@
+# Separate Render Blueprint for the Shopnoltd Unified API.
+# This is intentionally NOT the root render.yaml used by the existing frontend.
+# All connection endpoints are operator-supplied; no PC-1/Kubernetes defaults.
+# First deployment must remain a reviewed staging deployment.
+services:
+  - type: web
+    name: shopnoltd-unified-api
+    runtime: docker
+    repo: https://github.com/asaduzzamanbheramara-prog/shopnoltd
+    branch: infra/unified-api-render-blueprint-20261219
+    region: singapore
+    plan: free
+    dockerfilePath: ./platform/api-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: CLOUD_RUNTIME
+        value: "true"
+      - key: AUTO_MIGRATE_DATABASE
+        value: "false"
+      - key: ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: KEYCLOAK_ISSUER
+        sync: false
+      - key: KEYCLOAK_AUDIENCE
+        sync: false
+      - key: KEYCLOAK_JWKS_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: AI_PLATFORM_URL
+        sync: false
+      - key: AD_SERVICE_URL
+        sync: false
+      - key: ANALYTICS_SERVICE_URL
+        sync: false
+      - key: BILLING_SERVICE_URL
+        sync: false
+      - key: DOMAIN_SERVICE_URL
+        sync: false
+      - key: EXCHANGE_SERVICE_URL
+        sync: false
+      - key: FREE_DOMAIN_SERVICE_URL
+        sync: false
+      - key: LIVE_SERVICE_URL
+        sync: false
+      - key: MEET_SERVICE_URL
+        sync: false
+      - key: MESSAGING_SERVICE_URL
+        sync: false
+      - key: NOTIFICATION_SERVICE_URL
+        sync: false
+      - key: OAUTH_SERVICE_URL
+        sync: false
+      - key: PAYMENT_SERVICE_URL
+        sync: false
+      - key: SOCIAL_SERVICE_URL
+        sync: false
+      - key: STORAGE_SERVICE_URL
+        sync: false

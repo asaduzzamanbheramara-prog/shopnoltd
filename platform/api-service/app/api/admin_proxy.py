@@ -11,12 +11,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.service_urls import service_url
 
 router = APIRouter()
 bearer = HTTPBearer()
-PAYMENT = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
-SOCIAL = os.getenv("SOCIAL_SERVICE_URL", "http://social-service.shopno-platform.svc.cluster.local:80").rstrip("/")
-OAUTH = os.getenv("OAUTH_SERVICE_URL", "http://oauth-service.shopno-identity.svc.cluster.local:80").rstrip("/")
+PAYMENT = service_url("payment")
+SOCIAL = service_url("social")
+OAUTH = service_url("auth")
 
 
 async def current_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:
@@ -34,6 +35,12 @@ async def current_token(creds: HTTPAuthorizationCredentials = Depends(bearer)) -
 
 
 async def proxy(request: Request, base: str, path: str, token: str, *, content: bytes | None = None):
+    # Resolve only explicitly configured cloud URLs or in-cluster defaults.
+    # Never let an empty URL become a relative request or leak K3s DNS in cloud.
+    if not base or not base.startswith(("http://", "https://")):
+        raise HTTPException(status_code=503, detail="Admin data service is not configured for this runtime")
+    if ".svc.cluster.local" in base and not os.getenv("KUBERNETES_SERVICE_HOST"):
+        raise HTTPException(status_code=503, detail="Admin data service is not configured for this cloud runtime")
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
