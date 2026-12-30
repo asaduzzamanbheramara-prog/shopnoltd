@@ -402,11 +402,11 @@ async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSessio
     # across a network request. Stable wallet idempotency keys protect retries.
     await db.execute(text("""UPDATE traffic_publisher_payouts
         SET status='pending', processing_at=NULL
-        WHERE status='processing' AND processing_at < now() - interval '2 minutes'"""))
+        WHERE status='processing' AND processing_at < now() - interval '5 minutes'"""))
     pending = (await db.execute(text("""WITH candidates AS (
             SELECT id FROM traffic_publisher_payouts
             WHERE status='pending' ORDER BY created_at
-            LIMIT 100 FOR UPDATE SKIP LOCKED
+            LIMIT 10 FOR UPDATE SKIP LOCKED
         )
         UPDATE traffic_publisher_payouts po
         SET status='processing', processing_at=now()
