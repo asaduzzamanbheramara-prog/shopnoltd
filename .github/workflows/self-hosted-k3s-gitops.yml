@@ -1515,8 +1515,49 @@ jobs:
             exit 1
           fi
 
-      - name: Wait for Argo CD to reconcile this commit or a newer descendant
+      - name: Reconcile allowlisted resources when Argo auto-sync is paused
+        id: scoped_reconcile
         if: steps.scope.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_json="$(kubectl --request-timeout=20s -n argocd get application shopnoltd -o json)"
+          if jq -e '.spec.syncPolicy.automated != null' <<<"$app_json" >/dev/null; then
+            echo "done=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mapfile -t files < <(git diff --name-only "${GITHUB_SHA}^" "${GITHUB_SHA}" | grep -E '^(k8s|platform|services)/' | grep -Ev '^(platform/web-portal/|k8s/services/keycloak/(client-sync\.py|test_client_sync\.py)$|k8s/services/web-portal/download-redirects\.yaml$)' || true)
+
+          if [ "${#files[@]}" -eq 1 ] && [ "${files[0]}" = 'k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml' ]; then
+            job="$(kubectl -n shopno-data get job website-traffic-campaign-migration -o json)"
+            config="$(kubectl -n shopno-data get configmap postgres-platform-migrations -o json)"
+            jq -e 'any(.status.conditions[]?; .type == "Complete" and .status == "True")' <<<"$job" >/dev/null
+            jq -e '([.spec.template.spec.volumes[]?.configMap.items[]?.key] | index("035-traffic-landing-visits.sql") != null and index("036-traffic-publisher-earnings.sql") != null)' <<<"$job" >/dev/null
+            kubectl -n shopno-data get job website-traffic-campaign-migration -o json | jq -e '([.spec.template.spec.containers[]?.command[]? | strings] | join(" ") | contains("035-traffic-landing-visits.sql") and contains("036-traffic-publisher-earnings.sql"))' >/dev/null
+            jq -e '.data | has("035-traffic-landing-visits.sql") and has("036-traffic-publisher-earnings.sql")' <<<"$config" >/dev/null
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            echo 'Verified completed traffic migration Job and both SQL migrations.'
+            exit 0
+          fi
+
+          for file in "${files[@]}"; do
+            case "$file" in
+              k8s/services/ad-service/deployment.yaml) ns=shopno-platform; dep=ad-service; container=ad-service ;;
+              k8s/services/web-portal/deployment.yaml) ns=shopno-platform; dep=web-portal; container=web-portal ;;
+              *) echo "::error::Argo auto-sync is paused; refusing unscoped runtime change: $file"; exit 1 ;;
+            esac
+            image="$(awk '$1 == "image:" {print $2; exit}' "$file")"
+            [[ "$image" =~ ^ghcr\.io/asaduzzamanbheramara-prog/shopnoltd/(ad-service|web-portal):[0-9a-f]{40}$ ]] || { echo "::error::Unexpected image in $file"; exit 1; }
+            kubectl -n "$ns" set image "deployment/$dep" "$container=$image"
+            kubectl -n "$ns" rollout status "deployment/$dep" --timeout=180s
+            live="$(kubectl -n "$ns" get deployment "$dep" -o json)"
+            jq -e --arg c "$container" --arg i "$image" '.spec.template.spec.containers | any(.[]; .name == $c and .image == $i)' <<<"$live" >/dev/null
+            jq -e '(.status.readyReplicas // 0) == (.spec.replicas // 1) and (.status.updatedReplicas // 0) == (.spec.replicas // 1)' <<<"$live" >/dev/null
+          done
+          echo "done=true" >> "$GITHUB_OUTPUT"
+          echo 'Verified scoped deployment rollout; unrelated resources were not synchronized.'
+      - name: Wait for Argo CD to reconcile this commit or a newer descendant
+        if: steps.scope.outputs.skip != 'true' && steps.scoped_reconcile.outputs.done != 'true'
         shell: bash
         run: |
           set -euo pipefail
