@@ -17,11 +17,11 @@ ALTER TABLE traffic_orders ADD CONSTRAINT traffic_orders_status_check
 -- eligible publisher tag requests. These are supply estimates, never billable visits.
 CREATE TABLE IF NOT EXISTS traffic_publisher_supply (
   zone_id uuid NOT NULL REFERENCES ad_zones(id) ON DELETE RESTRICT,
-  visitor_hash text NOT NULL,
   country char(2) NOT NULL,
   day date NOT NULL,
+  request_count bigint NOT NULL DEFAULT 0 CHECK (request_count >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (zone_id, visitor_hash, day)
+  PRIMARY KEY (zone_id, country, day)
 );
 CREATE INDEX IF NOT EXISTS idx_traffic_publisher_supply_country_day
   ON traffic_publisher_supply(country, day);
