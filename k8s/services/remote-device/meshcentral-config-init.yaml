@@ -6,44 +6,38 @@ metadata:
 data:
   patch-config.js: |
     const fs = require("fs");
-
     const file = "/opt/meshcentral/meshcentral-data/config.json";
-
     const config = fs.existsSync(file)
       ? JSON.parse(fs.readFileSync(file, "utf8"))
       : { settings: {}, domains: {} };
-
-    if (!config.settings) {
-      config.settings = {};
-    }
-
-    if (!config.domains) {
-      config.domains = {};
-    }
-
-    if (!config.domains[""]) {
-      config.domains[""] = {};
-    }
-
+    config.settings = config.settings || {};
+    config.domains = config.domains || {};
+    config.domains[""] = config.domains[""] || {};
     config.settings.cert = "remote.shopnoltd.dpdns.org";
     config.settings.tlsOffload = false;
-
-    // Permit authenticated desktop-view embedding only from the Shopnoltd portal.
     config.settings.allowFraming = true;
     config.settings.allowedFramingOrigins = [
       "https://devices.shopnoltd.dpdns.org"
     ];
+    config.domains[""].certUrl = "https://remote.shopnoltd.dpdns.org";
+    config.domains[""].allowedOrigin = "remote.shopnoltd.dpdns.org";
 
-    config.domains[""].certUrl =
-      "https://remote.shopnoltd.dpdns.org";
-
-    config.domains[""].allowedOrigin =
-      "remote.shopnoltd.dpdns.org";
-
-    fs.writeFileSync(
-      file,
-      JSON.stringify(config, null, 2) + "\n",
-      { mode: 0o644 }
-    );
-
+    // Enable OIDC only when a dedicated confidential-client secret is present.
+    const oidcIssuer = process.env.MESH_OIDC_ISSUER;
+    const oidcClientId = process.env.MESH_OIDC_CLIENT_ID;
+    const oidcClientSecret = process.env.MESH_OIDC_CLIENT_SECRET;
+    if (oidcIssuer && oidcClientId && oidcClientSecret) {
+      config.domains[""].authStrategies = config.domains[""].authStrategies || {};
+      config.domains[""].authStrategies.oidc = {
+        issuer: oidcIssuer,
+        clientid: oidcClientId,
+        clientsecret: oidcClientSecret,
+        newAccounts: false,
+        custom: { buttonText: "Continue with Shopnoltd" }
+      };
+      console.log("MeshCentral Keycloak OIDC configuration enabled.");
+    } else {
+      console.log("MeshCentral Keycloak OIDC is not configured; existing login remains unchanged.");
+    }
+    fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o644 });
     console.log("MeshCentral origin configuration normalized.");

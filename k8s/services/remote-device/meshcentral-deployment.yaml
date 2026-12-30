@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config-init: portal-framing-v2
+        checksum/config-init: portal-framing-v3-oidc
       labels:
         app: meshcentral
     spec:
@@ -22,20 +22,31 @@ spec:
           command:
             - node
             - /config-init/patch-config.js
+          env:
+            - name: MESH_OIDC_ISSUER
+              value: https://auth.shopnoltd.dpdns.org/realms/shopnoltd
+            - name: MESH_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: meshcentral-oidc-secret
+                  key: client-id
+                  optional: true
+            - name: MESH_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: meshcentral-oidc-secret
+                  key: client-secret
+                  optional: true
           volumeMounts:
             - name: data
               mountPath: /opt/meshcentral/meshcentral-data
             - name: config-init
               mountPath: /config-init
               readOnly: true
-
       containers:
         - name: meshcentral
           image: ghcr.io/ylianst/meshcentral:latest
           imagePullPolicy: IfNotPresent
-          # MeshCentral's agent update watcher can exceed the container
-          # runtime's default NOFILE soft limit. Raise it while preserving
-          # the vendor entrypoint and its config/child-process handling.
           command:
             - /bin/bash
             - -c
