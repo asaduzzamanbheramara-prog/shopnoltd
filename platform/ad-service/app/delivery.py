@@ -11,14 +11,14 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .api import owned_advertiser, owned_publisher, subject
 from .config import settings
-from .db import get_db
+from .db import SessionLocal, get_db
 from .security import current_user, require_admin
 
 router = APIRouter(prefix="/v1/ads/traffic", tags=["traffic-delivery"])
@@ -242,7 +242,7 @@ async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: 
 
 
 @router.post("/land/{campaign_id}")
-async def landing_visit(campaign_id: UUID, t: str, request: Request, db: AsyncSession = Depends(get_db)):
+async def landing_visit(campaign_id: UUID, t: str, request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
     """Redeem a signed publisher click only when the destination page actually loads."""
     origin = request.headers.get("origin", "").rstrip("/")
     ts, sep, mac = t.partition(".")
@@ -308,6 +308,8 @@ async def landing_visit(campaign_id: UUID, t: str, request: Request, db: AsyncSe
                 ON CONFLICT (campaign_id, visitor_hash, day) DO NOTHING"""),
                 {"campaign": campaign_id, "zone": zone, "publisher": zone_owner["publisher_id"],
                  "visitor": visitor_hash, "day": day, "currency": campaign["currency"], "amount": earning_micros})
+            background_tasks.add_task(_auto_settle_publisher_earnings,
+                                      str(zone_owner["publisher_id"]), campaign["currency"])
         await db.execute(text("""UPDATE traffic_orders SET visits_delivered=visits_delivered+1,
             status=CASE WHEN visits_delivered+1 >= visits_target THEN 'completed' ELSE status END
             WHERE campaign_id=:id AND status='running' AND visits_delivered < visits_target"""), {"id": campaign_id})
@@ -510,3 +512,64 @@ async def destination_beacon():
 """
     return Response(js, media_type="application/javascript",
                     headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"})
+
+
+async def _auto_settle_publisher_earnings(publisher_id: str, currency: str):
+    """Automatically batch and settle earnings once a publisher reaches 5 currency units.
+
+    Unassigned accruals are locked and attached to a durable payout before the
+    payment service is called. Failed or interrupted payouts remain retryable
+    with the same idempotency key; the admin settlement action can force smaller
+    balances or retry any pending batch.
+    """
+    async with SessionLocal() as session:
+        rows = (await session.execute(text("""SELECT id, amount_micros
+            FROM traffic_publisher_earnings
+            WHERE publisher_id=:publisher AND currency=:currency AND payout_id IS NULL
+            ORDER BY created_at FOR UPDATE SKIP LOCKED"""),
+            {"publisher": publisher_id, "currency": currency})).mappings().all()
+        if sum(int(row["amount_micros"]) for row in rows) >= 5_000_000:
+            payout_id = uuid4()
+            amount_micros = sum(int(row["amount_micros"]) for row in rows)
+            await session.execute(text("""INSERT INTO traffic_publisher_payouts
+                (id, publisher_id, currency, amount_micros, idempotency_key, status)
+                VALUES (:id, :publisher, :currency, :amount, :key, 'pending')"""),
+                {"id": payout_id, "publisher": publisher_id, "currency": currency,
+                 "amount": amount_micros, "key": f"traffic-publisher-payout:{payout_id}"})
+            for row in rows:
+                await session.execute(text("""UPDATE traffic_publisher_earnings
+                    SET payout_id=:payout WHERE id=:id AND payout_id IS NULL"""),
+                    {"payout": payout_id, "id": row["id"]})
+            await session.commit()
+        else:
+            await session.rollback()
+
+        pending = (await session.execute(text("""SELECT po.id, p.owner_user_id AS user_id,
+                po.currency, po.amount_micros, po.idempotency_key
+            FROM traffic_publisher_payouts po JOIN publishers p ON p.id=po.publisher_id
+            WHERE po.publisher_id=:publisher AND po.currency=:currency AND po.status='pending'
+            ORDER BY po.created_at LIMIT 10"""),
+            {"publisher": publisher_id, "currency": currency})).mappings().all()
+        for payout in pending:
+            amount = (Decimal(payout["amount_micros"]) / Decimal("1000000")).quantize(Decimal("0.00000001"))
+            try:
+                async with httpx.AsyncClient(timeout=15) as client:
+                    response = await client.post(
+                        f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ad-network/wallet-operation",
+                        headers={"X-Internal-Api-Key": settings.internal_api_key},
+                        json={"tenant_id": "default", "user_id": str(payout["user_id"]),
+                              "currency": payout["currency"], "amount": str(amount), "operation": "credit",
+                              "idempotency_key": payout["idempotency_key"],
+                              "reference": f"traffic-publisher-payout:{payout['id']}"},
+                    )
+                response.raise_for_status()
+                payment_id = response.json()["transaction_id"]
+                await session.execute(text("""UPDATE traffic_publisher_payouts
+                    SET status='settled', payment_id=:payment, settled_at=now()
+                    WHERE id=:id AND status='pending'"""),
+                    {"payment": payment_id, "id": payout["id"]})
+                await session.commit()
+            except (httpx.HTTPError, ValueError, KeyError):
+                await session.rollback()
+                # Durable pending batch remains available for the next event or admin retry.
+                continue
