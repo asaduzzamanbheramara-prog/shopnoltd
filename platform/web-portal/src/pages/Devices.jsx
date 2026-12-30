@@ -339,12 +339,12 @@ export default function Devices({ admin = false }) {
         <p style={{ margin: '6px 0 0', color: '#64748b' }}>{adminView ? 'Platform-wide device registry. Device actions are audited by the gateway.' : 'Connect and manage devices registered to your Shopnoltd account.'}</p>
       </div>
       <button type="button" style={button} onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button>
-      {!adminView && <button type="button" style={{ ...button, background: "#0369a1" }} onClick={() => { setError(''); setNotice(''); setConnectName(''); setShowConnectWizard(true) }} disabled={connectBusy || loading}><Plus size={15}/> Connect Device</button>}
+      <button type="button" style={{ ...button, background: "#0369a1" }} onClick={() => { setError(''); setNotice(''); setConnectName(''); setShowConnectWizard(true) }} disabled={connectBusy || loading}><Plus size={15}/> Connect Device</button>}
       {!adminView && <button type="button" style={{ ...button, background: "#475569" }} onClick={connectAllMyDevices} disabled={connectAllBusy || loading}><ShieldCheck size={15}/>{connectAllBusy ? "Checking connections…" : "Connect All My Devices"}</button>}
       <Link to="/account">Account settings</Link>
     </div>
 
-    {showConnectWizard && !adminView && <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,23,42,.55)', display: 'grid', placeItems: 'center', padding: 16 }} onMouseDown={event => { if (event.target === event.currentTarget && !connectBusy) setShowConnectWizard(false) }}>
+    {showConnectWizard && <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,23,42,.55)', display: 'grid', placeItems: 'center', padding: 16 }} onMouseDown={event => { if (event.target === event.currentTarget && !connectBusy) setShowConnectWizard(false) }}>
       <section role="dialog" aria-modal="true" aria-labelledby="universal-connect-title" style={{ ...card, width: 'min(560px, 100%)', maxHeight: '90vh', overflowY: 'auto', margin: 0, boxShadow: '0 24px 80px rgba(0,0,0,.25)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
           <h2 id="universal-connect-title" style={{ margin: 0 }}>Connect a device</h2>
