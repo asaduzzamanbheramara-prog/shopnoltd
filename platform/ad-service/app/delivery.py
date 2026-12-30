@@ -472,6 +472,16 @@ async def cancel_campaign(campaign_id: UUID, user=Depends(current_user), db: Asy
     paid = int(order["price_minor"])
     spent = paid * int(order["visits_delivered"]) // int(order["visits_target"])
     refund_minor = max(0, paid - spent)
+
+    # Freeze delivery durably before contacting the wallet. The row lock above
+    # serializes this transition with landing_visit; committing paused prevents
+    # new visits from changing the refund amount while the external credit is
+    # in flight. If the process crashes after wallet success, retry uses the
+    # same amount and idempotency key instead of refunding a changed balance.
+    await db.execute(text("""UPDATE traffic_orders SET status='paused'
+        WHERE campaign_id=:id AND status IN ('running','paused')"""), {"id": campaign_id})
+    await db.commit()
+
     payment_id = None
     if refund_minor:
         amount = (Decimal(refund_minor) / Decimal("100")).quantize(Decimal("0.01"))
