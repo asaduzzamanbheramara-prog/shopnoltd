@@ -26,3 +26,12 @@ test('does not infer an advertising placement for unrelated routes', () => {
   assert.equal(adPlacementForPath('/domain-registration'), null)
   assert.equal(adPlacementForPath('/ai'), null)
 })
+
+test('does not globally mount Google AdSense auto ads or Monetag vignette interstitials', async () => {
+  const fs = await import('node:fs/promises')
+  const main = await fs.readFile(new URL('../src/main.jsx', import.meta.url), 'utf8')
+  const monetag = await fs.readFile(new URL('../src/components/MonetagPublisherAds.jsx', import.meta.url), 'utf8')
+  assert.equal(main.includes('GoogleAdSenseLoader'), false)
+  assert.equal(monetag.includes('vignette.min.js'), false)
+  assert.equal(monetag.includes("format: 'vignette'"), false)
+})
