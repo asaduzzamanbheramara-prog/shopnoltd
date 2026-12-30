@@ -173,42 +173,43 @@ jobs:
           # challenge non-browser GitHub-hosted runners on the public auth hostname.
           base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
           realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
-          verifier = secrets.token_urlsafe(48)
-          challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
-          params = urllib.parse.urlencode({
-              "client_id": "shopnoltd-web",
-              "redirect_uri": "https://shopnoltd.dpdns.org/callback",
-              "response_type": "code",
-              "scope": "openid",
-              "state": secrets.token_urlsafe(18),
-              "code_challenge": challenge,
-              "code_challenge_method": "S256",
-          })
-          login_url = f"{base}/realms/{realm}/protocol/openid-connect/auth?{params}"
-          login_request = urllib.request.Request(
-              login_url,
-              headers={
-                  "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-              },
-          )
-          cookie_jar = http.cookiejar.CookieJar()
-          page_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
-          with page_opener.open(login_request, timeout=25) as response:
-              page = response.read().decode("utf-8", "replace")
-              if response.status != 200:
-                  raise SystemExit(f"Keycloak login page returned HTTP {response.status}.")
           expected_hosts = {
               "google": ("accounts.google.com",),
-              "facebook": ("www.facebook.com", "m.facebook.com"),
+              "facebook": ("www.facebook.com", "m.facebook.com", "web.facebook.com"),
               "github": ("github.com",),
           }
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
                   return None
-          # Keep the Keycloak login-session cookies when following the broker link.
-          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar), NoRedirect)
+
           for alias, hosts in expected_hosts.items():
+              # Each provider needs a fresh Keycloak authentication session:
+              # the previous broker attempt consumes its tab/session code.
+              verifier = secrets.token_urlsafe(48)
+              challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+              params = urllib.parse.urlencode({
+                  "client_id": "shopnoltd-web",
+                  "redirect_uri": "https://shopnoltd.dpdns.org/callback",
+                  "response_type": "code",
+                  "scope": "openid",
+                  "state": secrets.token_urlsafe(18),
+                  "code_challenge": challenge,
+                  "code_challenge_method": "S256",
+              })
+              login_url = f"{base}/realms/{realm}/protocol/openid-connect/auth?{params}"
+              login_request = urllib.request.Request(
+                  login_url,
+                  headers={
+                      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                  },
+              )
+              cookie_jar = http.cookiejar.CookieJar()
+              page_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
+              with page_opener.open(login_request, timeout=25) as response:
+                  page = response.read().decode("utf-8", "replace")
+                  if response.status != 200:
+                      raise SystemExit(f"Keycloak login page returned HTTP {response.status} for {alias}.")
               match = re.search(r'''href=["']([^"']*/broker/''' + re.escape(alias) + r'''/login[^"']*)["']''', page)
               if not match:
                   raise SystemExit(f"{alias} social login button is not visible in the public Keycloak login page.")
@@ -225,6 +226,8 @@ jobs:
                       "Referer": login_url,
                   },
               )
+              # Preserve the session cookies from this provider's fresh login page.
+              opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar), NoRedirect)
               response_url = target
               response_body = ""
               try:
