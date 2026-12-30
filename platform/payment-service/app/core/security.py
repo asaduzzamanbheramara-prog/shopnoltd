@@ -60,6 +60,10 @@ async def _jwks(force_refresh: bool = False):
     raise HTTPException(status_code=503, detail="Unable to reach identity provider; try again shortly") from last_exc
 
 
+class InvalidTokenError(ValueError):
+    """Bearer token is invalid or expired."""
+
+
 async def verify_token(token: str) -> dict:
     """Verify signed Keycloak tokens for API audiences and the Shopnoltd web client.
 
@@ -109,4 +113,4 @@ async def verify_token(token: str) -> dict:
         claims["roles"] = sorted(roles)
         return claims
     except (JWTError, StopIteration, KeyError, TypeError) as exc:
-        raise ValueError(f"invalid token: {exc}") from exc
+        raise InvalidTokenError(f"invalid token: {exc}") from exc
