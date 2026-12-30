@@ -1,0 +1,150 @@
+name: Traffic ledger migration validation
+
+on:
+  pull_request:
+    paths:
+      - "k8s/services/postgres/migration/018-ad-network.sql"
+      - "k8s/services/postgres/migration/032-website-traffic-campaigns.sql"
+      - "k8s/services/postgres/migration/033-traffic-delivery.sql"
+      - "k8s/services/postgres/migration/034-traffic-targeting-currency.sql"
+      - "k8s/services/postgres/migration/035-traffic-landing-visits.sql"
+      - "k8s/services/postgres/migration/036-traffic-publisher-earnings.sql"
+      - ".github/workflows/traffic-ledger-migration-validation.yml"
+  push:
+    branches:
+      - main
+      - "feat/traffic-publisher-earnings-ledger"
+    paths:
+      - "k8s/services/postgres/migration/018-ad-network.sql"
+      - "k8s/services/postgres/migration/032-website-traffic-campaigns.sql"
+      - "k8s/services/postgres/migration/033-traffic-delivery.sql"
+      - "k8s/services/postgres/migration/034-traffic-targeting-currency.sql"
+      - "k8s/services/postgres/migration/035-traffic-landing-visits.sql"
+      - "k8s/services/postgres/migration/036-traffic-publisher-earnings.sql"
+      - ".github/workflows/traffic-ledger-migration-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apply-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: ci-only-password
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create disposable advertising schema
+        run: |
+          psql -v ON_ERROR_STOP=1 -f k8s/services/postgres/migration/018-ad-network.sql
+
+      - name: Apply traffic ledger migrations
+        run: |
+          for migration in \
+            032-website-traffic-campaigns.sql \
+            033-traffic-delivery.sql \
+            034-traffic-targeting-currency.sql \
+            035-traffic-landing-visits.sql \
+            036-traffic-publisher-earnings.sql; do
+            psql -v ON_ERROR_STOP=1 -f "k8s/services/postgres/migration/$migration"
+          done
+
+      - name: Verify schema, constraints, indexes and idempotent re-application
+        run: |
+          psql -v ON_ERROR_STOP=1 -d ads <<'SQL'
+          DO $$
+          DECLARE
+            required_tables text[] := ARRAY[
+              'website_traffic_campaigns',
+              'traffic_orders',
+              'traffic_visits',
+              'traffic_landing_visits',
+              'traffic_publisher_supply',
+              'traffic_publisher_payouts',
+              'traffic_publisher_earnings'
+            ];
+            table_name text;
+          BEGIN
+            FOREACH table_name IN ARRAY required_tables LOOP
+              IF to_regclass('public.' || table_name) IS NULL THEN
+                RAISE EXCEPTION 'Required traffic ledger table missing: %', table_name;
+              END IF;
+            END LOOP;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema='public' AND table_name='traffic_landing_visits'
+                AND column_name='country' AND is_nullable='NO'
+            ) THEN
+              RAISE EXCEPTION 'traffic_landing_visits.country missing or nullable';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema='public' AND table_name='traffic_publisher_payouts'
+                AND column_name='processing_at'
+            ) THEN
+              RAISE EXCEPTION 'traffic_publisher_payouts.processing_at missing';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname='public' AND indexname='idx_traffic_publisher_earnings_unpaid'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname='public' AND indexname='idx_traffic_publisher_payouts_owner_status'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname='public' AND indexname='idx_traffic_landing_visits_campaign_day'
+            ) THEN
+              RAISE EXCEPTION 'One or more traffic ledger indexes are missing';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conrelid='public.traffic_publisher_payouts'::regclass
+                AND conname='traffic_publisher_payouts_status_check'
+            ) THEN
+              RAISE EXCEPTION 'Payout state constraint missing';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conrelid='public.traffic_orders'::regclass
+                AND conname='traffic_orders_status_check'
+            ) THEN
+              RAISE EXCEPTION 'Traffic order state constraint missing';
+            END IF;
+          END $$;
+          SQL
+
+          # Re-applying the migrations must remain safe and preserve the schema.
+          for migration in \
+            032-website-traffic-campaigns.sql \
+            033-traffic-delivery.sql \
+            034-traffic-targeting-currency.sql \
+            035-traffic-landing-visits.sql \
+            036-traffic-publisher-earnings.sql; do
+            psql -v ON_ERROR_STOP=1 -f "k8s/services/postgres/migration/$migration"
+          done
+
+          psql -v ON_ERROR_STOP=1 -d ads -c "SELECT 'traffic ledger schema verified' AS result"
