@@ -394,15 +394,15 @@ jobs:
           # AI Platform, KoBoToolbox, Enketo, and VPN are also intentionally paused
           # (replicas: 0) while PC-1 RAM is constrained; their HTTP 503 responses are
           # expected until these workloads are safely migrated/offloaded and re-enabled.
-          - { name: mail, url: 'https://mail-api.shopnoltd.dpdns.org/healthz' }
           # Chatwoot and its chat alias were retired and scaled to zero (commit 6ceffdfb4fc9276e7ef0636ba82e61b3d8491e64).
           # They are intentionally excluded from mandatory active-production endpoint checks.
           # The legacy remote hostname was retired; the active remote-device UI is checked at devices.shopnoltd.dpdns.org below.
-          - { name: webmail, url: 'https://webmail.shopnoltd.dpdns.org' }
-          - { name: admin-portal, url: 'https://admin-portal.shopnoltd.dpdns.org' }
+          # These workloads are intentionally scaled to 0/0 on PC-1 to protect host RAM:
+          # Argo CD, Roundcube/mail-server/mail-service, admin-portal/admin-infrastructure,
+          # and domain-service. Keep them out of mandatory production smoke checks until
+          # they are offloaded or explicitly re-enabled with a reviewed resource budget.
           - { name: admin, url: 'https://admin.shopnoltd.dpdns.org/healthz' }
           - { name: devices, url: 'https://devices.shopnoltd.dpdns.org' }
-          - { name: argocd, url: 'https://argocd.shopnoltd.dpdns.org' }
           # Billing is a web-portal frontend alias, not the retired billing-engine health API.
           # Check the UI root here; payment backend health is verified separately below.
           - { name: billing-ui, url: 'https://billing.shopnoltd.dpdns.org' }
@@ -420,11 +420,6 @@ jobs:
           attempts=5
           if [ '${{ matrix.name }}' = 'chat' ]; then
             attempts=12
-          elif [ '${{ matrix.name }}' = 'mail' ]; then
-            # The mail origin is intermittently returning gateway 502/503 while
-            # recovering. Give it a longer, bounded retry window without accepting
-            # an unhealthy response or weakening the HTTP success contract.
-            attempts=10
           fi
           for attempt in $(seq 1 "$attempts"); do
             code="$(curl -k -L -sS -o /tmp/body -w '%{http_code}' --connect-timeout 10 --max-time 30 "$url" || true)"
@@ -463,14 +458,7 @@ jobs:
             fi
             echo "${{ matrix.name }} attempt $attempt/$attempts returned HTTP ${code:-000} or an invalid response"
             if [ "$attempt" -lt "$attempts" ]; then
-              if [ '${{ matrix.name }}' = 'mail' ]; then
-                delay=$((attempt * 5))
-                [ "$delay" -gt 30 ] && delay=30
-                echo "mail retry backoff: ${delay}s"
-                sleep "$delay"
-              else
-                sleep 10
-              fi
+              sleep 10
             fi
           done
           test "$ok" -eq 1
