@@ -47,3 +47,19 @@ def test_unsupported_currency_is_rejected():
     with pytest.raises(ValidationError):
         TrafficCampaignCreate(**payload(currency="JPY"))
 
+
+
+def test_publisher_payout_workers_use_bounded_claims_and_recovery_lease():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    assert "LIMIT 10 FOR UPDATE SKIP LOCKED" in delivery
+    assert "processing_at < now() - interval '5 minutes'" in delivery
+    assert "SET status='processing', processing_at=now()" in delivery
+
+
+def test_automatic_settlement_serializes_publisher_threshold_check():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    auto_settlement = delivery.split("async def _auto_settle_publisher_earnings", 1)[1]
+    assert "SELECT id FROM publishers WHERE id=:publisher FOR UPDATE" in auto_settlement
+    assert "WHERE publisher_id=:publisher AND currency=:currency AND payout_id IS NULL" in auto_settlement
