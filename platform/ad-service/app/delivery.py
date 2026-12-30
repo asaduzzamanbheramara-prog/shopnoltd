@@ -108,6 +108,15 @@ async def progress(user=Depends(current_user), db: AsyncSession = Depends(get_db
         JOIN website_traffic_campaigns c ON c.id=v.campaign_id WHERE c.advertiser_id=:a
         GROUP BY v.campaign_id"""), params)).mappings().all()
     click_counts = {str(row["campaign_id"]): row["clicks"] for row in clicks}
+    earnings = (await db.execute(text("""SELECT e.campaign_id,
+        COALESCE(SUM(e.amount_micros), 0) AS total_micros,
+        COALESCE(SUM(e.amount_micros) FILTER (WHERE p.status='pending'), 0) AS pending_micros,
+        COALESCE(SUM(e.amount_micros) FILTER (WHERE p.status='settled'), 0) AS settled_micros
+        FROM traffic_publisher_earnings e
+        LEFT JOIN traffic_publisher_payouts p ON p.id=e.payout_id
+        JOIN website_traffic_campaigns c ON c.id=e.campaign_id
+        WHERE c.advertiser_id=:a GROUP BY e.campaign_id"""), params)).mappings().all()
+    earning_map = {str(row["campaign_id"]): row for row in earnings}
     out = {}
     for o in orders:
         done, target = o["visits_delivered"], o["visits_target"]
@@ -118,6 +127,9 @@ async def progress(user=Depends(current_user), db: AsyncSession = Depends(get_db
             "percent": min(100, round(done * 100 / target, 1)), "paid_minor": paid,
             "spent_minor": spent, "remaining_minor": max(0, paid - spent), "unit_price_minor": o["price_minor"] // target,
             "verified_visits": done, "unique_click_throughs": click_counts.get(str(o["campaign_id"]), 0),
+            "publisher_accrued": str(Decimal(earning_map.get(str(o["campaign_id"]), {}).get("total_micros", 0)) / Decimal("1000000")),
+            "publisher_pending": str(Decimal(earning_map.get(str(o["campaign_id"]), {}).get("pending_micros", 0)) / Decimal("1000000")),
+            "publisher_settled": str(Decimal(earning_map.get(str(o["campaign_id"]), {}).get("settled_micros", 0)) / Decimal("1000000")),
             "daily": [{"day": str(d["day"]), "visits": d["visits"]} for d in days if d["campaign_id"] == o["campaign_id"]],
         }
     return out
