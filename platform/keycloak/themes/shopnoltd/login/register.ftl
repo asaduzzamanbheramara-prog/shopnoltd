@@ -1,5 +1,5 @@
 <#import "template.ftl" as layout>
-<#import "social-providers.ftl" as identityProviders>
+<#import "register-social-providers.ftl" as identityProviders>
 <#import "field.ftl" as field>
 <#import "user-profile-commons.ftl" as userProfileCommons>
 <#import "register-commons.ftl" as registerCommons>
