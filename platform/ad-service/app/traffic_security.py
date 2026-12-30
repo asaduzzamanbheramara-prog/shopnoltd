@@ -41,6 +41,10 @@ def verify_click_token(
     """Verify nonce-bearing tokens and briefly accept unexpired legacy tokens."""
     if not secret:
         return False
+    # Bound attacker-controlled input before parsing integers or computing HMACs.
+    # Current Unix timestamps fit in 10 digits; allow headroom for clock/test fixtures.
+    if not isinstance(token, str) or len(token) > 128:
+        return False
     parts = token.split(".")
     if len(parts) == 3:
         ts, nonce, mac = parts
@@ -52,7 +56,7 @@ def verify_click_token(
         value = f"{campaign_id}:{zone_id}:{ts}:{ip}"
     else:
         return False
-    if not ts.isdigit() or not re.fullmatch(r"[0-9a-f]{64}", mac):
+    if not (1 <= len(ts) <= 12) or not ts.isascii() or not ts.isdigit() or not re.fullmatch(r"[0-9a-f]{64}", mac):
         return False
     current = int(time.time()) if now is None else int(now)
     age = current - int(ts)
