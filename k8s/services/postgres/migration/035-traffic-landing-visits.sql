@@ -1,4 +1,4 @@
-\\connect ads
+\connect ads
 -- Destination-side verified visits. Publisher click-throughs remain in traffic_visits.
 CREATE TABLE IF NOT EXISTS traffic_landing_visits (
   campaign_id uuid NOT NULL REFERENCES traffic_orders(campaign_id) ON DELETE RESTRICT,
