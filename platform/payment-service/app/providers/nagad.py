@@ -116,17 +116,30 @@ class NagadProvider(BaseProvider):
         )
 
     async def verify_webhook(self, request_body: bytes, headers: dict) -> dict:
-        # Nagad redirects to merchantCallbackURL with payment_ref_id & status query params;
-        # the caller must then call get_status() to confirm before trusting this.
+        # The redirect can be forged, so only Nagad's verify API decides the result.
         import json
 
-        return json.loads(request_body) if request_body else {}
+        payload = json.loads(request_body) if request_body else {}
+        ref = str(payload.get("payment_ref_id") or "").strip()
+        if not self.enabled or not ref.replace("-", "").replace("_", "").isalnum():
+            raise ValueError("invalid Nagad callback")
+        data = await self._verify(ref)
+        status = str(data.get("status") or "PENDING").upper()
+        if status == "SUCCESS" and data.get("amount") is None:
+            raise ValueError("Nagad verification returned no amount")
+        return {
+            "event_id": f"nagad:{ref}:{status}",
+            "external_id": ref,
+            "status": status,
+            "amount": data.get("amount"),
+            "currency": "BDT",
+        }
+
+    async def _verify(self, external_id: str) -> dict:
+        async with httpx.AsyncClient() as c:
+            r = await c.get(f"{self.base_url}/verify/payment/{external_id}", timeout=15)
+        r.raise_for_status()
+        return r.json()
 
     async def get_status(self, external_id: str) -> str:
-        async with httpx.AsyncClient() as c:
-            r = await c.get(
-                f"{self.base_url}/verify/payment/{external_id}",
-                timeout=15,
-            )
-        r.raise_for_status()
-        return r.json().get("status", "unknown")
+        return (await self._verify(external_id)).get("status", "unknown")

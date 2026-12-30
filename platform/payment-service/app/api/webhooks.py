@@ -175,7 +175,11 @@ async def webhook(provider: str, request: Request):
             tx.completed_at = datetime.utcnow()
             wr = await s.execute(select(Wallet).where(Wallet.id == tx.wallet_id).with_for_update())
             w = wr.scalar_one()
-            w.balance = Decimal(str(w.balance)) + Decimal(str(tx.amount)) - Decimal(str(tx.fee))
+            if tx.type.value == "withdrawal":
+                w.balance = Decimal(str(w.balance)) - Decimal(str(tx.amount))
+                w.frozen = Decimal(str(w.frozen)) - Decimal(str(tx.amount))
+            else:
+                w.balance = Decimal(str(w.balance)) + Decimal(str(tx.amount)) - Decimal(str(tx.fee))
         elif status in FAILED_STATUSES:
             tx.status = TxStatus.cancelled if status in {"CANCELED", "CANCELLED"} else TxStatus.failed
             tx.completed_at = datetime.utcnow()
