@@ -13,6 +13,7 @@ COPY --from=builder /opt/keycloak/ /opt/keycloak/
 # inside this build context and import it on first startup. Keycloak's import
 # is non-destructive for an already-existing realm.
 COPY realm-shopnoltd.json /opt/keycloak/data/import/realm-shopnoltd.json
+COPY themes/shopnoltd /opt/keycloak/themes/shopnoltd
 COPY --chmod=755 shopnoltd-entrypoint.sh /opt/keycloak/bin/shopnoltd-entrypoint.sh
 
 ENTRYPOINT ["/opt/keycloak/bin/shopnoltd-entrypoint.sh"]
