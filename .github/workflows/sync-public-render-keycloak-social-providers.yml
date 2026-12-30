@@ -1,0 +1,201 @@
+name: Sync public Render Keycloak social providers
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/sync-public-render-keycloak-social-providers.yml"
+      - "k8s/services/keycloak/client-sync.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-render-keycloak-social-providers
+  cancel-in-progress: false
+
+jobs:
+  sync-social-providers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      KEYCLOAK_BASE_URL: https://shopnoltd-keycloak-cloud.onrender.com
+      KEYCLOAK_PUBLIC_URL: https://auth.shopnoltd.dpdns.org
+      KEYCLOAK_REALM: shopnoltd
+      KEYCLOAK_ADMIN_USER: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID || '530228436303-2k8sl5mdjfotsvkcqgtcktcb7q2b78fn.apps.googleusercontent.com' }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      FACEBOOK_LOGIN_APP_ID: ${{ secrets.FACEBOOK_LOGIN_APP_ID || '1239063184913011' }}
+      FACEBOOK_LOGIN_APP_SECRET: ${{ secrets.FACEBOOK_LOGIN_APP_SECRET || secrets.FACEBOOK_APP_SECRET }}
+      GITHUB_CLIENT_ID: ${{ secrets.GITHUB_CLIENT_ID || secrets.SHOPNOLTD_GITHUB_CLIENT_ID }}
+      GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET || secrets.SHOPNOLTD_GITHUB_CLIENT_SECRET }}
+
+    steps:
+      - name: Preflight credentials and public Keycloak
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$KEYCLOAK_ADMIN_PASSWORD" || { echo "::error::Missing KEYCLOAK_ADMIN_PASSWORD; no Keycloak changes made."; exit 1; }
+          test -n "$GOOGLE_CLIENT_ID" && test -n "$GOOGLE_CLIENT_SECRET" || { echo "::error::Google OAuth credentials are incomplete; no Keycloak changes made."; exit 1; }
+          test -n "$FACEBOOK_LOGIN_APP_ID" && test -n "$FACEBOOK_LOGIN_APP_SECRET" || { echo "::error::Facebook OAuth credentials are incomplete; no Keycloak changes made."; exit 1; }
+          test -n "$GITHUB_CLIENT_ID" && test -n "$GITHUB_CLIENT_SECRET" || { echo "::error::GitHub OAuth credentials are incomplete; no Keycloak changes made."; exit 1; }
+          python - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
+          realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
+          with urllib.request.urlopen(base + "/realms/" + realm + "/.well-known/openid-configuration", timeout=25) as response:
+              if response.status != 200:
+                  raise SystemExit("Public Render Keycloak discovery is unhealthy; no changes made.")
+          print("[OK] Public Render Keycloak discovery is healthy; all required credential variables are present (values not printed).")
+          PY
+
+      - name: Sync visible primary providers and hidden signup aliases only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, urllib.error, urllib.parse, urllib.request
+
+          base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
+          realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
+
+          def request(method, path, token=None, data=None, form=False):
+              body = None
+              if data is not None:
+                  body = urllib.parse.urlencode(data).encode() if form else json.dumps(data).encode()
+              req = urllib.request.Request(base + path, data=body, method=method)
+              req.add_header("Accept", "application/json")
+              if body is not None:
+                  req.add_header("Content-Type", "application/x-www-form-urlencoded" if form else "application/json")
+              if token:
+                  req.add_header("Authorization", "Bearer " + token)
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as response:
+                      raw = response.read()
+                      return response.status, json.loads(raw) if raw else None
+              except urllib.error.HTTPError as exc:
+                  return exc.code, None
+
+          code, token_data = request(
+              "POST", "/realms/master/protocol/openid-connect/token",
+              data={
+                  "grant_type": "password",
+                  "client_id": "admin-cli",
+                  "username": os.environ["KEYCLOAK_ADMIN_USER"],
+                  "password": os.environ["KEYCLOAK_ADMIN_PASSWORD"],
+              },
+              form=True,
+          )
+          if code != 200 or not token_data or not token_data.get("access_token"):
+              raise SystemExit(f"Public Render Keycloak admin authentication failed (HTTP {code}); no provider settings changed.")
+          token = token_data["access_token"]
+
+          code, _ = request("GET", f"/admin/realms/{realm}/identity-provider/instances", token=token)
+          if code != 200:
+              raise SystemExit(f"Admin lacks identity-provider management access (HTTP {code}); no provider settings changed.")
+
+          providers = [
+              ("google", "google", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "openid profile email", True, "true"),
+              ("facebook", "facebook", "FACEBOOK_LOGIN_APP_ID", "FACEBOOK_LOGIN_APP_SECRET", "email public_profile", False, None),
+              ("github", "github", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "user:email read:user", False, None),
+          ]
+
+          for alias, provider_id, id_key, secret_key, scope, trust_email, jwks in providers:
+              config = {
+                  "clientId": os.environ[id_key],
+                  "clientSecret": os.environ[secret_key],
+                  "defaultScope": scope,
+              }
+              if jwks:
+                  config["useJwksUrl"] = jwks
+              for suffix, hide_on_login in (("", False), ("-signup", True)):
+                  provider_alias = alias + suffix
+                  payload = {
+                      "alias": provider_alias,
+                      "providerId": provider_id,
+                      "enabled": True,
+                      "hideOnLogin": hide_on_login,
+                      "trustEmail": trust_email,
+                      "storeToken": False,
+                      "firstBrokerLoginFlowAlias": "first broker login",
+                      "config": config,
+                  }
+                  path = f"/admin/realms/{realm}/identity-provider/instances/{provider_alias}"
+                  existing_code, _ = request("GET", path, token=token)
+                  if existing_code == 200:
+                      save_code, _ = request("PUT", path, token=token, data=payload)
+                      action = "updated"
+                      accepted = (200, 204)
+                  elif existing_code == 404:
+                      save_code, _ = request("POST", f"/admin/realms/{realm}/identity-provider/instances", token=token, data=payload)
+                      action = "created"
+                      accepted = (201,)
+                  else:
+                      raise SystemExit(f"Unable to inspect {provider_alias} provider (HTTP {existing_code}); stopping.")
+                  if save_code not in accepted:
+                      raise SystemExit(f"Unable to save {provider_alias} provider (HTTP {save_code}).")
+                  verify_code, saved = request("GET", path, token=token)
+                  if verify_code != 200 or not saved or not saved.get("enabled") or bool(saved.get("hideOnLogin")) != hide_on_login:
+                      raise SystemExit(f"{provider_alias} provider failed read-back verification.")
+                  print(f"[OK] {provider_alias}: {action}; enabled; hideOnLogin={str(hide_on_login).lower()}; credentials not printed.")
+
+          print("[OK] Only social identity-provider instances were changed. No admin passwords, users, roles, OAuth clients, redirect URIs, or sessions were modified.")
+          PY
+
+      - name: Verify visible login buttons and provider redirect targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, hashlib, html, os, re, secrets, urllib.error, urllib.parse, urllib.request
+
+          public = os.environ["KEYCLOAK_PUBLIC_URL"].rstrip("/")
+          realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
+          verifier = secrets.token_urlsafe(48)
+          challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+          params = urllib.parse.urlencode({
+              "client_id": "shopnoltd-web",
+              "redirect_uri": "https://shopnoltd.dpdns.org/callback",
+              "response_type": "code",
+              "scope": "openid",
+              "state": secrets.token_urlsafe(18),
+              "code_challenge": challenge,
+              "code_challenge_method": "S256",
+          })
+          login_url = f"{public}/realms/{realm}/protocol/openid-connect/auth?{params}"
+          with urllib.request.urlopen(login_url, timeout=25) as response:
+              page = response.read().decode("utf-8", "replace")
+              if response.status != 200:
+                  raise SystemExit(f"Keycloak login page returned HTTP {response.status}.")
+          expected_hosts = {
+              "google": ("accounts.google.com",),
+              "facebook": ("www.facebook.com", "m.facebook.com"),
+              "github": ("github.com",),
+          }
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect)
+          for alias, hosts in expected_hosts.items():
+              match = re.search(r'''href=["']([^"']*/broker/''' + re.escape(alias) + r'''/login[^"']*)["']''', page)
+              if not match:
+                  raise SystemExit(f"{alias} social login button is not visible in the public Keycloak login page.")
+              href = html.unescape(match.group(1))
+              target = urllib.parse.urljoin(public, href)
+              req = urllib.request.Request(target, headers={"User-Agent": "Shopnoltd-Keycloak-Smoke/1.0"})
+              try:
+                  response = opener.open(req, timeout=25)
+                  status = response.status
+                  location = response.headers.get("Location", "")
+              except urllib.error.HTTPError as exc:
+                  status = exc.code
+                  location = exc.headers.get("Location", "")
+              host = (urllib.parse.urlparse(location).hostname or "").lower()
+              if status not in (302, 303) or not any(host == item or host.endswith("." + item) for item in hosts):
+                  raise SystemExit(f"{alias} broker did not redirect to its expected OAuth provider (HTTP {status}, host={host or 'none'}).")
+              print(f"[OK] {alias} button visible; broker redirects to {host}.")
+          print("[OK] Public login page exposes Google, Facebook, and GitHub sign-in buttons.")
+          PY
