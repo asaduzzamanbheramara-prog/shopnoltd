@@ -608,7 +608,7 @@ async def _auto_settle_publisher_earnings(publisher_id: str, currency: str):
         rows = (await session.execute(text("""SELECT id, amount_micros
             FROM traffic_publisher_earnings
             WHERE publisher_id=:publisher AND currency=:currency AND payout_id IS NULL
-            ORDER BY created_at LIMIT 1000 FOR UPDATE SKIP LOCKED"""),
+            ORDER BY created_at LIMIT 5000 FOR UPDATE SKIP LOCKED"""),
             {"publisher": publisher_id, "currency": currency})).mappings().all()
         if sum(int(row["amount_micros"]) for row in rows) >= 5_000_000:
             payout_id = uuid4()
@@ -631,7 +631,7 @@ async def _auto_settle_publisher_earnings(publisher_id: str, currency: str):
         await session.execute(text("""UPDATE traffic_publisher_payouts
             SET status='pending', processing_at=NULL
             WHERE publisher_id=:publisher AND currency=:currency
-              AND status='processing' AND processing_at < now() - interval '2 minutes'"""),
+              AND status='processing' AND processing_at < now() - interval '5 minutes'"""),
             {"publisher": publisher_id, "currency": currency})
         pending = (await session.execute(text("""WITH candidates AS (
                 SELECT id FROM traffic_publisher_payouts
