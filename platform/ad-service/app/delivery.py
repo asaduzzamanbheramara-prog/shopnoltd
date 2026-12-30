@@ -1,4 +1,4 @@
-"""Paid website-visit delivery: wallet debit, sponsored tag, click counting."""
+"""Paid website-visit delivery: wallet debit, publisher click-throughs and verified landing visits."""
 import hashlib
 import hmac
 import json
@@ -7,7 +7,8 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from html import escape
-from uuid import UUID
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -15,10 +16,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .api import owned_advertiser, subject
+from .api import owned_advertiser, owned_publisher, subject
 from .config import settings
 from .db import get_db
-from .security import current_user
+from .security import current_user, require_admin
 
 router = APIRouter(prefix="/v1/ads/traffic", tags=["traffic-delivery"])
 PUBLIC = "https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic"
@@ -44,7 +45,7 @@ def client_ip(request: Request) -> str:
 @router.post("/{campaign_id}/pay")
 async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
     advertiser = await owned_advertiser(db, user)
-    c = (await db.execute(text("""SELECT status, budget_minor, requested_visits, currency, requested_channels
+    c = (await db.execute(text("""SELECT status, budget_minor, requested_visits, currency, requested_channels, objective
         FROM website_traffic_campaigns WHERE id=:id AND advertiser_id=:a FOR UPDATE"""),
         {"id": campaign_id, "a": advertiser.id})).mappings().first()
     if not c:
@@ -53,6 +54,12 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
         raise HTTPException(409, "Campaign must be approved before payment")
     if c["currency"] not in SUPPORTED_CURRENCIES:
         raise HTTPException(422, "Campaign currency is not enabled for wallet delivery")
+    if c["objective"] == "website_visits":
+        raise HTTPException(
+            409,
+            "Campaign funding is locked until publisher earnings settlement, sub-cent payout accounting, "
+            "and target-country supply verification are ready.",
+        )
     if (c["requested_channels"] or []) != ["publisher_network"]:
         raise HTTPException(422, "Wallet-funded delivery currently supports verified publisher websites only. Submit a publisher-only campaign to start.")
     exists = await db.scalar(text("SELECT 1 FROM traffic_orders WHERE campaign_id=:id"), {"id": campaign_id})
@@ -94,18 +101,23 @@ async def progress(user=Depends(current_user), db: AsyncSession = Depends(get_db
     params = {"a": advertiser.id}
     orders = (await db.execute(text("""SELECT o.*, c.status AS campaign_status FROM traffic_orders o
         JOIN website_traffic_campaigns c ON c.id=o.campaign_id WHERE c.advertiser_id=:a"""), params)).mappings().all()
-    days = (await db.execute(text("""SELECT v.campaign_id, v.day, count(*) AS visits FROM traffic_visits v
+    days = (await db.execute(text("""SELECT v.campaign_id, v.day, count(*) AS visits FROM traffic_landing_visits v
         JOIN website_traffic_campaigns c ON c.id=v.campaign_id WHERE c.advertiser_id=:a
         GROUP BY v.campaign_id, v.day ORDER BY v.day DESC"""), params)).mappings().all()
+    clicks = (await db.execute(text("""SELECT v.campaign_id, count(*) AS clicks FROM traffic_visits v
+        JOIN website_traffic_campaigns c ON c.id=v.campaign_id WHERE c.advertiser_id=:a
+        GROUP BY v.campaign_id"""), params)).mappings().all()
+    click_counts = {str(row["campaign_id"]): row["clicks"] for row in clicks}
     out = {}
     for o in orders:
         done, target = o["visits_delivered"], o["visits_target"]
         paid = 0 if o["status"] == "paying" else o["price_minor"]
         spent = paid * done // target if paid else 0
         out[str(o["campaign_id"])] = {
-            "status": ("paused" if o["status"] == "running" and o["campaign_status"] not in {"approved_for_planning", "awaiting_supply"} else o["status"]), "currency": o["currency"], "target": target, "delivered": done, "remaining": target - done,
-            "percent": round(done * 100 / target, 1), "paid_minor": paid,
+            "status": ("paused" if o["status"] == "running" and o["campaign_status"] not in {"approved_for_planning", "awaiting_supply"} else o["status"]), "currency": o["currency"], "target": target, "delivered": done, "remaining": max(0, target - done),
+            "percent": min(100, round(done * 100 / target, 1)), "paid_minor": paid,
             "spent_minor": spent, "remaining_minor": max(0, paid - spent), "unit_price_minor": o["price_minor"] // target,
+            "verified_visits": done, "unique_click_throughs": click_counts.get(str(o["campaign_id"]), 0),
             "daily": [{"day": str(d["day"]), "visits": d["visits"]} for d in days if d["campaign_id"] == o["campaign_id"]],
         }
     return out
@@ -160,12 +172,159 @@ async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: 
             FOR UPDATE OF o"""), {"id": campaign_id, "cc": country})
         if running:
             day = datetime.now(timezone.utc).date()
-            added = await db.scalar(text("""INSERT INTO traffic_visits (campaign_id, zone_id, visitor_hash, day)
+            await db.scalar(text("""INSERT INTO traffic_visits (campaign_id, zone_id, visitor_hash, day)
                 VALUES (:id, :z, :h, :d) ON CONFLICT DO NOTHING RETURNING 1"""),
                 {"id": campaign_id, "z": zone_id, "h": sign(f"{ip}|{day}"), "d": day})
-            if added:
-                await db.execute(text("""UPDATE traffic_orders SET visits_delivered=visits_delivered+1,
-                    status=CASE WHEN visits_delivered+1 >= visits_target THEN 'completed' ELSE status END
-                    WHERE campaign_id=:id"""), {"id": campaign_id})
+            # This row records a publisher click only; the landing beacon counts visits.
         await db.commit()
-    return RedirectResponse(url, status_code=303)
+    # Carry a short-lived, IP-bound signed click token to the destination.
+    # The destination's first-party beacon redeems it only after the page loads.
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query.update({"snt_campaign": str(campaign_id), "snt_zone": str(zone_id), "snt_visit": t})
+    tracked_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    return RedirectResponse(tracked_url, status_code=303)
+
+
+@router.post("/land/{campaign_id}")
+async def landing_visit(campaign_id: UUID, t: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Redeem a signed publisher click only when the destination page actually loads."""
+    origin = request.headers.get("origin", "").rstrip("/")
+    ts, sep, mac = t.partition(".")
+    ip = client_ip(request)
+    ua = request.headers.get("user-agent", "")
+    if not origin or not ts.isdigit() or not sep or not ip or not ua or BOTS.search(ua):
+        raise HTTPException(400, "Invalid visit beacon")
+    campaign = (await db.execute(text("""SELECT c.destination_url, c.target_countries, c.status,
+            o.status AS order_status, o.visits_delivered, o.visits_target, o.price_minor, o.currency
+        FROM website_traffic_campaigns c JOIN traffic_orders o ON o.campaign_id=c.id
+        WHERE c.id=:id FOR UPDATE OF o"""), {"id": campaign_id})).mappings().first()
+    if not campaign or campaign["order_status"] != "running" or campaign["visits_delivered"] >= campaign["visits_target"] or campaign["status"] not in {"approved_for_planning", "awaiting_supply"}:
+        raise HTTPException(409, "Campaign is not accepting verified visits")
+    destination = urlsplit(campaign["destination_url"])
+    expected_origin = f"{destination.scheme}://{destination.netloc}".rstrip("/")
+    if not hmac.compare_digest(origin.encode(), expected_origin.encode()):
+        raise HTTPException(403, "Visit beacon origin does not match the campaign destination")
+    zone_id = request.query_params.get("zone", "")
+    try:
+        zone = UUID(zone_id)
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid publisher zone") from exc
+    valid = hmac.compare_digest(mac.encode(), sign(f"{campaign_id}:{zone}:{ts}:{ip}").encode()) and 1 <= time.time() - int(ts) <= 600
+    country = request.headers.get("cf-ipcountry", "").upper()
+    if not re.fullmatch(r"[A-Z]{2}", country):
+        country = "ZZ"
+    allowed = campaign["target_countries"] or []
+    if not valid or (allowed and country not in allowed) or not await db.scalar(text(ZONE_OK), {"z": zone}):
+        raise HTTPException(403, "Visit verification failed")
+    try:
+        beacon_data = await request.json()
+        visitor_id = str(beacon_data.get("visitor_id", "")) if isinstance(beacon_data, dict) else ""
+        visitor_id = str(UUID(visitor_id))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "A valid consented first-party visitor ID is required")
+    day = datetime.now(timezone.utc).date()
+    # Use a consented first-party browser ID for daily deduplication. IP remains
+    # bound to the signed publisher token, but shared NATs no longer collapse
+    # unrelated visitors into one paid visit.
+    visitor_hash = sign(f"landing|{visitor_id}|{day}")
+    token_hash = sign(f"redeemed|{t}")
+    zone_owner = (await db.execute(text("""SELECT p.id AS publisher_id, p.revenue_share_bps
+        FROM ad_zones z JOIN publisher_sites s ON s.id=z.site_id
+        JOIN publishers p ON p.id=s.publisher_id
+        WHERE z.id=:z AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""),
+        {"z": zone})).mappings().first()
+    if not zone_owner:
+        raise HTTPException(403, "Publisher placement is no longer eligible")
+    added = await db.scalar(text("""INSERT INTO traffic_landing_visits
+        (campaign_id, zone_id, visitor_hash, click_token_hash, day, country)
+        VALUES (:id, :zone, :visitor, :token, :day, :country)
+        ON CONFLICT DO NOTHING RETURNING 1"""),
+        {"id": campaign_id, "zone": zone, "visitor": visitor_hash, "token": token_hash, "day": day, "country": country})
+    if added:
+        # Store revenue share as 1/10,000 of a minor unit to preserve fractions.
+        unit_price_minor = int(campaign["price_minor"]) // int(campaign["visits_target"])
+        revenue_share_bps = max(0, min(10000, int(zone_owner["revenue_share_bps"])))
+        earning_micros = unit_price_minor * revenue_share_bps
+        if earning_micros > 0:
+            await db.execute(text("""INSERT INTO traffic_publisher_earnings
+                (campaign_id, zone_id, publisher_id, visitor_hash, day, currency, amount_micros)
+                VALUES (:campaign, :zone, :publisher, :visitor, :day, :currency, :amount)
+                ON CONFLICT (campaign_id, visitor_hash, day) DO NOTHING"""),
+                {"campaign": campaign_id, "zone": zone, "publisher": zone_owner["publisher_id"],
+                 "visitor": visitor_hash, "day": day, "currency": campaign["currency"], "amount": earning_micros})
+        await db.execute(text("""UPDATE traffic_orders SET visits_delivered=visits_delivered+1,
+            status=CASE WHEN visits_delivered+1 >= visits_target THEN 'completed' ELSE status END
+            WHERE campaign_id=:id AND status='running' AND visits_delivered < visits_target"""), {"id": campaign_id})
+    await db.commit()
+    return {"accepted": bool(added), "verified_visits": int(campaign["visits_delivered"]) + (1 if added else 0)}
+
+
+@router.get("/publishers/earnings")
+async def publisher_earnings(user=Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Return accrued, pending and settled publisher revenue by currency."""
+    publisher = await owned_publisher(db, user)
+    rows = (await db.execute(text("""SELECT e.currency,
+        COALESCE(SUM(e.amount_micros) FILTER (WHERE e.payout_id IS NULL), 0) AS accrued_micros,
+        COALESCE(SUM(e.amount_micros) FILTER (WHERE p.status='pending'), 0) AS pending_micros,
+        COALESCE(SUM(e.amount_micros) FILTER (WHERE p.status='settled'), 0) AS settled_micros
+        FROM traffic_publisher_earnings e
+        LEFT JOIN traffic_publisher_payouts p ON p.id=e.payout_id
+        WHERE e.publisher_id=:publisher GROUP BY e.currency ORDER BY e.currency"""),
+        {"publisher": publisher.id})).mappings().all()
+    return [{"currency": r["currency"],
+             "accrued": str(Decimal(r["accrued_micros"]) / Decimal("1000000")),
+             "pending": str(Decimal(r["pending_micros"]) / Decimal("1000000")),
+             "settled": str(Decimal(r["settled_micros"]) / Decimal("1000000"))} for r in rows]
+
+
+@router.post("/admin/publisher-payouts/settle")
+async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Create durable publisher payout batches and credit their Shopnoltd wallets."""
+    rows = (await db.execute(text("""SELECT id, publisher_id, currency, amount_micros
+        FROM traffic_publisher_earnings WHERE payout_id IS NULL
+        ORDER BY created_at FOR UPDATE SKIP LOCKED"""))).mappings().all()
+    grouped = {}
+    for row in rows:
+        key = (str(row["publisher_id"]), row["currency"])
+        grouped.setdefault(key, []).append(row)
+    for (publisher_id, currency), earnings in grouped.items():
+        payout_id = uuid4()
+        amount_micros = sum(int(e["amount_micros"]) for e in earnings)
+        await db.execute(text("""INSERT INTO traffic_publisher_payouts
+            (id, publisher_id, currency, amount_micros, idempotency_key, status)
+            VALUES (:id, :publisher, :currency, :amount, :key, 'pending')"""),
+            {"id": payout_id, "publisher": publisher_id, "currency": currency,
+             "amount": amount_micros, "key": f"traffic-publisher-payout:{payout_id}"})
+        for earning in earnings:
+            await db.execute(text("UPDATE traffic_publisher_earnings SET payout_id=:p WHERE id=:id AND payout_id IS NULL"),
+                              {"p": payout_id, "id": earning["id"]})
+    await db.commit()
+
+    pending = (await db.execute(text("""SELECT id, publisher_id, currency, amount_micros, idempotency_key
+        FROM traffic_publisher_payouts WHERE status='pending' ORDER BY created_at LIMIT 100"""))).mappings().all()
+    results = []
+    for payout in pending:
+        amount = (Decimal(payout["amount_micros"]) / Decimal("1000000")).quantize(Decimal("0.00000001"))
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                response = await client.post(
+                    f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ad-network/wallet-operation",
+                    headers={"X-Internal-Api-Key": settings.internal_api_key},
+                    json={"tenant_id": "default", "user_id": str(payout["publisher_id"]),
+                          "currency": payout["currency"], "amount": str(amount), "operation": "credit",
+                          "idempotency_key": payout["idempotency_key"],
+                          "reference": f"traffic-publisher-payout:{payout['id']}"},
+                )
+            response.raise_for_status()
+            payment_id = response.json()["transaction_id"]
+            await db.execute(text("""UPDATE traffic_publisher_payouts
+                SET status='settled', payment_id=:payment, settled_at=now()
+                WHERE id=:id AND status='pending'"""),
+                {"payment": payment_id, "id": payout["id"]})
+            await db.commit()
+            results.append({"payout_id": str(payout["id"]), "status": "settled", "amount": str(amount), "currency": payout["currency"]})
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            await db.rollback()
+            results.append({"payout_id": str(payout["id"]), "status": "pending", "error": str(exc)[:200]})
+    return {"created_batches": len(grouped), "processed_batches": len(results), "payouts": results}
