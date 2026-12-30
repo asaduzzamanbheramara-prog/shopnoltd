@@ -45,7 +45,7 @@ def client_ip(request: Request) -> str:
 @router.post("/{campaign_id}/pay")
 async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
     advertiser = await owned_advertiser(db, user)
-    c = (await db.execute(text("""SELECT status, budget_minor, requested_visits, currency, requested_channels, objective
+    c = (await db.execute(text("""SELECT status, budget_minor, requested_visits, currency, requested_channels, objective, target_countries
         FROM website_traffic_campaigns WHERE id=:id AND advertiser_id=:a FOR UPDATE"""),
         {"id": campaign_id, "a": advertiser.id})).mappings().first()
     if not c:
@@ -54,12 +54,29 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
         raise HTTPException(409, "Campaign must be approved before payment")
     if c["currency"] not in SUPPORTED_CURRENCIES:
         raise HTTPException(422, "Campaign currency is not enabled for wallet delivery")
-    if c["objective"] == "website_visits":
-        raise HTTPException(
-            409,
-            "Campaign funding is locked until publisher earnings settlement, sub-cent payout accounting, "
-            "and target-country supply verification are ready.",
-        )
+    target_countries = [str(x).upper() for x in (c["target_countries"] or [])]
+    if target_countries:
+        for country_code in target_countries:
+            if not re.fullmatch(r"[A-Z]{2}", country_code):
+                raise HTTPException(422, "Target countries must use ISO-3166-1 alpha-2 country codes")
+            supply = await db.scalar(text("""SELECT count(*) FROM traffic_publisher_supply v
+                JOIN ad_zones z ON z.id=v.zone_id
+                JOIN publisher_sites s ON s.id=z.site_id
+                JOIN publishers p ON p.id=s.publisher_id
+                WHERE v.country=:country AND v.day >= CURRENT_DATE - 6
+                  AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""),
+                {"country": country_code})
+            if int(supply or 0) < 20:
+                raise HTTPException(409, f"Not enough recent verified publisher supply for {country_code}; at least 20 unique daily supply signals in the last 7 days are required")
+    else:
+        supply = await db.scalar(text("""SELECT count(*) FROM traffic_publisher_supply v
+            JOIN ad_zones z ON z.id=v.zone_id
+            JOIN publisher_sites s ON s.id=z.site_id
+            JOIN publishers p ON p.id=s.publisher_id
+            WHERE v.day >= CURRENT_DATE - 6
+              AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""))
+        if int(supply or 0) < 100:
+            raise HTTPException(409, "Not enough recent verified publisher supply; at least 100 unique daily supply signals in the last 7 days are required")
     if (c["requested_channels"] or []) != ["publisher_network"]:
         raise HTTPException(422, "Wallet-funded delivery currently supports verified publisher websites only. Submit a publisher-only campaign to start.")
     exists = await db.scalar(text("SELECT 1 FROM traffic_orders WHERE campaign_id=:id"), {"id": campaign_id})
@@ -139,7 +156,24 @@ async def progress(user=Depends(current_user), db: AsyncSession = Depends(get_db
 async def tag(zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db)):
     row = None
     country = request.headers.get("cf-ipcountry", "").upper()
-    if await db.scalar(text(ZONE_OK), {"z": zone_id}):
+    referer_host = (urlsplit(request.headers.get("referer", "")).hostname or "").lower()
+    inventory = (await db.execute(text("""SELECT s.domain FROM ad_zones z
+        JOIN publisher_sites s ON s.id=z.site_id JOIN publishers p ON p.id=s.publisher_id
+        WHERE z.id=:z AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""),
+        {"z": zone_id})).mappings().first()
+    host_matches = bool(inventory and referer_host and
+        (referer_host == inventory["domain"] or referer_host.endswith("." + inventory["domain"])))
+    ip = client_ip(request)
+    ua = request.headers.get("user-agent", "")
+    if host_matches and ip and ua and not BOTS.search(ua) and await db.scalar(text(ZONE_OK), {"z": zone_id}):
+        if not re.fullmatch(r"[A-Z]{2}", country):
+            country = "ZZ"
+        day = datetime.now(timezone.utc).date()
+        visitor_hash = sign(f"supply|{zone_id}|{ip}|{day}")
+        await db.execute(text("""INSERT INTO traffic_publisher_supply (zone_id, visitor_hash, country, day)
+            VALUES (:zone, :visitor, :country, :day) ON CONFLICT DO NOTHING"""),
+            {"zone": zone_id, "visitor": visitor_hash, "country": country, "day": day})
+        await db.commit()
         row = (await db.execute(text(f"""SELECT c.id, c.name FROM traffic_orders o
             JOIN website_traffic_campaigns c ON c.id=o.campaign_id
             WHERE o.status='running' AND {LIVE} AND 'publisher_network'=ANY(c.requested_channels) AND o.visits_delivered < o.visits_target AND (COALESCE(cardinality(c.target_countries), 0)=0 OR (:country <> '' AND :country=ANY(c.target_countries))) ORDER BY (o.visits_delivered::numeric / NULLIF(o.visits_target, 0)) ASC, o.created_at ASC LIMIT 1"""), {"country": country})).mappings().first()
