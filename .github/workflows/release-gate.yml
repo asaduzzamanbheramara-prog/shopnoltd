@@ -238,7 +238,16 @@ jobs:
 
           # The Web Portal is deployed independently by its dedicated workflow.
           # Do not hold its release gate on an unrelated K3s/Argo CD reconciliation.
-          deployment_files="$(awk '!/^platform\/web-portal\// && $0 != "k8s/services/web-portal/download-redirects.yaml"' <<<"$files")"
+          # These paths have their own deployment workflows and do not require Argo CD:
+          # Web Portal source is deployed by Cloudflare Pages/scoped image deployment.
+          # Keycloak client-sync.py is applied by the dedicated OIDC sync workflow.
+          # APK redirect Ingress is applied by the scoped download workflow.
+          deployment_files="$(awk '
+            !/^platform\/web-portal\// &&
+            $0 != "k8s/services/web-portal/download-redirects.yaml" &&
+            $0 != "k8s/services/keycloak/client-sync.py" &&
+            $0 != "k8s/services/keycloak/test_client_sync.py"
+          ' <<<"$files")"
           echo 'Files requiring image build or self-hosted GitOps:'
           printf '%s\n' "$deployment_files"
 
