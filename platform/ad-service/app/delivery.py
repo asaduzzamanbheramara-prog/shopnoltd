@@ -397,10 +397,24 @@ async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSessio
                               {"p": payout_id, "id": earning["id"]})
     await db.commit()
 
-    pending = (await db.execute(text("""SELECT po.id, po.publisher_id, p.owner_user_id AS user_id,
-        po.currency, po.amount_micros, po.idempotency_key
-        FROM traffic_publisher_payouts po JOIN publishers p ON p.id=po.publisher_id
-        WHERE po.status='pending' ORDER BY po.created_at LIMIT 100"""))).mappings().all()
+    # Recover abandoned claims, then atomically claim a bounded batch. The
+    # claim is committed before wallet I/O so no database row lock is held
+    # across a network request. Stable wallet idempotency keys protect retries.
+    await db.execute(text("""UPDATE traffic_publisher_payouts
+        SET status='pending', processing_at=NULL
+        WHERE status='processing' AND processing_at < now() - interval '2 minutes'"""))
+    pending = (await db.execute(text("""WITH candidates AS (
+            SELECT id FROM traffic_publisher_payouts
+            WHERE status='pending' ORDER BY created_at
+            LIMIT 100 FOR UPDATE SKIP LOCKED
+        )
+        UPDATE traffic_publisher_payouts po
+        SET status='processing', processing_at=now()
+        FROM candidates c, publishers p
+        WHERE po.id=c.id AND p.id=po.publisher_id
+        RETURNING po.id, po.publisher_id, p.owner_user_id AS user_id,
+                  po.currency, po.amount_micros, po.idempotency_key"""))).mappings().all()
+    await db.commit()
     results = []
     for payout in pending:
         amount = (Decimal(payout["amount_micros"]) / Decimal("1000000")).quantize(Decimal("0.00000001"))
@@ -417,13 +431,17 @@ async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSessio
             response.raise_for_status()
             payment_id = response.json()["transaction_id"]
             await db.execute(text("""UPDATE traffic_publisher_payouts
-                SET status='settled', payment_id=:payment, settled_at=now()
-                WHERE id=:id AND status='pending'"""),
+                SET status='settled', payment_id=:payment, settled_at=now(), processing_at=NULL
+                WHERE id=:id AND status='processing'"""),
                 {"payment": payment_id, "id": payout["id"]})
             await db.commit()
             results.append({"payout_id": str(payout["id"]), "status": "settled", "amount": str(amount), "currency": payout["currency"]})
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             await db.rollback()
+            await db.execute(text("""UPDATE traffic_publisher_payouts
+                SET status='pending', processing_at=NULL
+                WHERE id=:id AND status='processing'"""), {"id": payout["id"]})
+            await db.commit()
             results.append({"payout_id": str(payout["id"]), "status": "pending", "error": str(exc)[:200]})
     return {"created_batches": len(grouped), "processed_batches": len(results), "payouts": results}
 
@@ -599,12 +617,26 @@ async def _auto_settle_publisher_earnings(publisher_id: str, currency: str):
         else:
             await session.rollback()
 
-        pending = (await session.execute(text("""SELECT po.id, p.owner_user_id AS user_id,
-                po.currency, po.amount_micros, po.idempotency_key
-            FROM traffic_publisher_payouts po JOIN publishers p ON p.id=po.publisher_id
-            WHERE po.publisher_id=:publisher AND po.currency=:currency AND po.status='pending'
-            ORDER BY po.created_at LIMIT 10"""),
+        # Reclaim stale work and atomically claim this publisher's next
+        # bounded batch before calling the wallet service outside the DB lock.
+        await session.execute(text("""UPDATE traffic_publisher_payouts
+            SET status='pending', processing_at=NULL
+            WHERE publisher_id=:publisher AND currency=:currency
+              AND status='processing' AND processing_at < now() - interval '2 minutes'"""),
+            {"publisher": publisher_id, "currency": currency})
+        pending = (await session.execute(text("""WITH candidates AS (
+                SELECT id FROM traffic_publisher_payouts
+                WHERE publisher_id=:publisher AND currency=:currency AND status='pending'
+                ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED
+            )
+            UPDATE traffic_publisher_payouts po
+            SET status='processing', processing_at=now()
+            FROM candidates c, publishers p
+            WHERE po.id=c.id AND p.id=po.publisher_id
+            RETURNING po.id, p.owner_user_id AS user_id,
+                      po.currency, po.amount_micros, po.idempotency_key"""),
             {"publisher": publisher_id, "currency": currency})).mappings().all()
+        await session.commit()
         for payout in pending:
             amount = (Decimal(payout["amount_micros"]) / Decimal("1000000")).quantize(Decimal("0.00000001"))
             try:
@@ -620,11 +652,15 @@ async def _auto_settle_publisher_earnings(publisher_id: str, currency: str):
                 response.raise_for_status()
                 payment_id = response.json()["transaction_id"]
                 await session.execute(text("""UPDATE traffic_publisher_payouts
-                    SET status='settled', payment_id=:payment, settled_at=now()
-                    WHERE id=:id AND status='pending'"""),
+                    SET status='settled', payment_id=:payment, settled_at=now(), processing_at=NULL
+                    WHERE id=:id AND status='processing'"""),
                     {"payment": payment_id, "id": payout["id"]})
                 await session.commit()
             except (httpx.HTTPError, ValueError, KeyError):
                 await session.rollback()
+                await session.execute(text("""UPDATE traffic_publisher_payouts
+                    SET status='pending', processing_at=NULL
+                    WHERE id=:id AND status='processing'"""), {"id": payout["id"]})
+                await session.commit()
                 # Durable pending batch remains available for the next event or admin retry.
                 continue
