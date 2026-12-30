@@ -304,7 +304,7 @@ async def landing_visit(campaign_id: UUID, t: str, request: Request, background_
         zone = UUID(zone_id)
     except ValueError as exc:
         raise HTTPException(400, "Invalid publisher zone") from exc
-    valid = verify_click_token(campaign_id, zone, t, ip)
+    valid = verify_click_token(campaign_id, zone, t, ip, settings.internal_api_key)
     country = request.headers.get("cf-ipcountry", "").upper()
     if not re.fullmatch(r"[A-Z]{2}", country):
         country = "ZZ"
