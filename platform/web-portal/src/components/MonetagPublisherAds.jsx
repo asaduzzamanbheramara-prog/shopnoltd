@@ -4,11 +4,10 @@ import { useAdvertisingConsent } from '../lib/useAdvertisingConsent'
 import { useExternalAdPolicy } from '../lib/useExternalAdPolicy'
 
 // Monetag publisher zones supplied for the verified Shopnoltd apex domain.
-// Load each approved format at most once per document, and only after consent
-// and the exact-host/public-placement policy have both passed.
+// Load the approved non-interstitial format at most once per document, and only after consent
+// and the exact-host/public-placement policy have both passed. Full-screen vignette is intentionally disabled.
 const ZONES = [
   { id: '12129960', src: 'https://nap5k.com/tag.min.js', format: 'in-page-push' },
-  { id: '12288239', src: 'https://n6wxm.com/vignette.min.js', format: 'vignette' },
 ]
 
 const EXCLUDED = /^\/(admin|login|register|callback|checkout|wallet|payments|billing|transactions|invoices|subscriptions|exchange|connections|account|dashboard)(?:\/|$)/i
