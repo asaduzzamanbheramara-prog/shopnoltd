@@ -60,7 +60,7 @@ jobs:
           if 'name="username"' not in page or 'name="password"' not in page:
               raise SystemExit("Native username/password login form is unavailable.")
 
-          visible = sorted(set(re.findall(r'id=["\\']social-([^"\\']+)["\\']', page, re.I)))
+          visible = sorted(set(re.findall(r"""id=["']social-([^"']+)["']""", page, re.I)))
           expected = {"google", "facebook", "github"}
           visible_primary = expected.intersection(visible)
           if not visible_primary:
