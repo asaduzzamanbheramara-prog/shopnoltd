@@ -112,6 +112,9 @@ export default function Devices({ admin = false }) {
     const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS/iPadOS' : /Windows NT/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Unknown'
     const version = (ua.match(/Android ([0-9.]+)/) || ua.match(/Windows NT ([0-9.]+)/) || ua.match(/Mac OS X ([0-9_]+)/) || [])[1] || 'Not exposed by browser'
     setClientProfile({ os, osVersion: version.replace(/_/g, '.'), browser, browserVersion, architecture: 'Confirm with installed agent' })
+    const friendlyOs = os === 'Windows' ? 'Windows PC' : os === 'macOS' ? 'Mac' : os === 'Linux' ? 'Linux PC' : os === 'Android' ? 'Android device' : os === 'iOS/iPadOS' ? 'iPhone or iPad' : 'Device'
+    const suggestedName = `${friendlyOs} (${browser})`
+    setConnectName(current => current.trim() ? current : suggestedName)
     if (os === 'Android') { setPlatform('android'); setConnectPlatform('android') }
     else if (os === 'iOS/iPadOS') { setPlatform('ios'); setConnectPlatform('ios') }
     else if (os === 'Windows') { setPlatform('windows'); setConnectPlatform('windows') }
@@ -350,10 +353,10 @@ export default function Devices({ admin = false }) {
           <h2 id="universal-connect-title" style={{ margin: 0 }}>Connect a device</h2>
           <button type="button" style={{ ...button, background: '#475569' }} disabled={connectBusy} onClick={() => setShowConnectWizard(false)}>Close</button>
         </div>
-        <p style={{ color: '#64748b', fontSize: 13, lineHeight: 1.5 }}>Register the device and create its one-time pairing code in one step. Install and approve the agent on the target device; it can connect from another network using outbound HTTPS. Your account owns the new registration.</p>
+        <p style={{ color: '#64748b', fontSize: 13, lineHeight: 1.5 }}>Connect in a few steps: Shopnoltd suggests this device's name and OS, creates a secure one-time pairing, then guides you through the installer. Run and approve the installer on the target device; it connects over outbound HTTPS from any network. Your account owns the registration.</p>
         <form onSubmit={startUniversalConnect} style={{ display: 'grid', gap: 12 }}>
-          <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Device name
-            <input autoFocus required maxLength={80} style={input} value={connectName} onChange={event => setConnectName(event.target.value)} placeholder="e.g. My Windows PC"/>
+          <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Device name <span style={{ color: '#64748b', fontWeight: 400 }}>· suggested automatically</span>
+            <input autoFocus required maxLength={80} style={input} value={connectName} onChange={event => setConnectName(event.target.value)} placeholder="Detected device name"/>
           </label>
           <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Target operating system
             <select style={input} value={connectPlatform} onChange={event => setConnectPlatform(event.target.value)} disabled={connectBusy}>
@@ -367,7 +370,7 @@ export default function Devices({ admin = false }) {
             </select>
           </label>
           <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 9, padding: 11, color: '#475569', fontSize: 12 }}>
-            Detected on this browser: <b>{clientProfile.os}</b>. Detection is advisory; select the actual target device OS. The target device may be on any network.
+            This browser detected <b>{clientProfile.os}</b> and suggested a device name. The installed agent will report the real hostname and OS. If connecting another device, choose its OS below and edit the name.
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <button type="button" style={{ ...button, background: '#475569' }} disabled={connectBusy} onClick={() => setShowConnectWizard(false)}>Cancel</button>
