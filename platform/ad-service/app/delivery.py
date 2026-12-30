@@ -20,6 +20,7 @@ from .api import owned_advertiser, owned_publisher, subject
 from .config import settings
 from .db import SessionLocal, get_db
 from .security import current_user, require_admin
+from .traffic_security import mint_click_token, publisher_referrer_matches, verify_click_token
 
 router = APIRouter(prefix="/v1/ads/traffic", tags=["traffic-delivery"])
 PUBLIC = "https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic"
@@ -40,46 +41,6 @@ def sign(value: str) -> str:
 
 def client_ip(request: Request) -> str:
     return request.headers.get("cf-connecting-ip", "")
-
-
-def publisher_referrer_matches(referer_host: str, registered_domain: str) -> bool:
-    """Match a publisher domain without accepting lookalike suffixes."""
-    host = (referer_host or "").lower().rstrip(".")
-    domain = (registered_domain or "").lower().rstrip(".")
-    return bool(host and domain and (host == domain or host.endswith("." + domain)))
-
-
-def mint_click_token(campaign_id: UUID, zone_id: UUID, ip: str, timestamp: int | None = None) -> str:
-    """Mint a unique, short-lived, IP-bound publisher click token."""
-    ts = str(int(time.time()) if timestamp is None else int(timestamp))
-    nonce = uuid4().hex
-    mac = sign(f"{campaign_id}:{zone_id}:{ts}:{nonce}:{ip}")
-    return f"{ts}.{nonce}.{mac}"
-
-
-def verify_click_token(campaign_id: UUID, zone_id: UUID, token: str, ip: str,
-                       now: int | None = None) -> bool:
-    """Verify new nonce-bearing tokens and briefly accept unexpired legacy tokens."""
-    parts = token.split(".")
-    if len(parts) == 3:
-        ts, nonce, mac = parts
-        if not re.fullmatch(r"[0-9a-f]{32}", nonce):
-            return False
-        signed_value = f"{campaign_id}:{zone_id}:{ts}:{nonce}:{ip}"
-    elif len(parts) == 2:  # Compatibility for links issued before nonce tokens.
-        ts, mac = parts
-        signed_value = f"{campaign_id}:{zone_id}:{ts}:{ip}"
-    else:
-        return False
-    current = int(time.time()) if now is None else int(now)
-    if not ts.isdigit() or not mac:
-        return False
-    try:
-        age = current - int(ts)
-        expected = sign(signed_value)
-    except (ValueError, HTTPException):
-        return False
-    return 1 <= age <= 600 and hmac.compare_digest(mac.encode(), expected.encode())
 
 
 @router.post("/{campaign_id}/pay")
@@ -263,7 +224,7 @@ async def landing(campaign_id: UUID, zone_id: UUID, request: Request, db: AsyncS
     registered_domain = str(campaign["domain"]) if campaign else ""
     if not campaign or not publisher_referrer_matches(referer_host, registered_domain):
         raise HTTPException(404, "Campaign placement is not available for this publisher page")
-    token = mint_click_token(campaign_id, zone_id, ip)
+    token = mint_click_token(campaign_id, zone_id, ip, settings.internal_api_key)
     return HTMLResponse(
         "<!doctype html><meta name=viewport content='width=device-width'>"
         "<p>You are leaving for a sponsored website.</p>"
@@ -293,7 +254,7 @@ async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: 
     ua = request.headers.get("user-agent", "")
     ip = client_ip(request)
     country = request.headers.get("cf-ipcountry", "").upper()
-    valid = verify_click_token(campaign_id, zone_id, t, ip)
+    valid = verify_click_token(campaign_id, zone_id, t, ip, settings.internal_api_key)
     if not valid or not ip or not ua or BOTS.search(ua):
         raise HTTPException(403, "Publisher visit token is invalid or expired")
     if not await db.scalar(text(ZONE_OK), {"z": zone_id}):
