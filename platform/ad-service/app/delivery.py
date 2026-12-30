@@ -73,7 +73,7 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
             JOIN ad_zones z ON z.id=v.zone_id
             JOIN publisher_sites s ON s.id=z.site_id
             JOIN publishers p ON p.id=s.publisher_id
-            WHERE v.day >= CURRENT_DATE - 6
+            WHERE v.day >= CURRENT_DATE - 6 AND v.country <> 'ZZ'
               AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""))
         if int(supply or 0) < 100:
             raise HTTPException(409, "Not enough recent verified publisher supply; at least 100 unique daily supply signals in the last 7 days are required")
