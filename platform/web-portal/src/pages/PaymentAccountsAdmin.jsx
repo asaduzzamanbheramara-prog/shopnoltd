@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { authenticatedRequest } from '../lib/financialApi'
+import AccountShare from '../components/AccountShare'
 
 const PROVIDERS = ['binance', 'bkash', 'bank', 'manual', 'nagad', 'payeer', 'payoneer', 'paypal', 'rocket']
 const EMPTY = { provider: 'manual', account_label: '', account_type: 'manual', currency: 'BDT', display_name: '', masked_account: '', public_identifier: '', private_value: '', instructions: '', qr_url: '', payment_url: '', details: {}, status: 'active', sort_order: 0 }
@@ -76,42 +77,6 @@ export default function PaymentAccountsAdmin() {
     }
   }, [scannerOpen])
 
-  async function shareAccount(account) {
-    const details = Object.entries(account.details || {}).filter(([, value]) => value).map(([key, value]) => (DETAIL_LABELS[key] || key) + ': ' + value)
-    const text = [account.account_label, account.provider, ...details].join('\n')
-    const url = account.qr_url || account.payment_url || undefined
-    try {
-      if (!navigator.share) {
-        await navigator.clipboard.writeText(text + (url ? '\n' + url : ''))
-        setMessage('Sharing is unavailable; account details and QR link copied to clipboard.')
-        return
-      }
-
-      // Prefer sharing the actual QR image when the browser supports file sharing.
-      // If the image cannot be fetched/shared, fall back to URL/text sharing.
-      if (account.qr_url && navigator.canShare && typeof File !== 'undefined') {
-        try {
-          const response = await fetch(account.qr_url, { mode: 'cors' })
-          if (response.ok) {
-            const blob = await response.blob()
-            const extension = (blob.type && blob.type.split('/')[1]) || 'png'
-            const file = new File([blob], 'shopnoltd-' + (account.account_label || 'payment-qr') + '.' + extension, { type: blob.type || 'image/png' })
-            if (navigator.canShare({ files: [file] })) {
-              await navigator.share({ title: 'Shopnoltd ' + account.account_label, text, files: [file], url })
-              return
-            }
-          }
-        } catch {
-          // Fall through to URL/text sharing below.
-        }
-      }
-
-      await navigator.share({ title: 'Shopnoltd ' + account.account_label, text, url })
-    } catch (err) {
-      if (err?.name !== 'AbortError') setError('Sharing was cancelled or unavailable.')
-    }
-  }
-
   async function save(event) {
     event.preventDefault(); setLoading(true); setError(''); setMessage('')
     try {
@@ -161,7 +126,7 @@ export default function PaymentAccountsAdmin() {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}><Field label="Status"><select value={form.status} onChange={(e) => change('status', e.target.value)} style={{ padding: 9 }}><option value="active">active</option><option value="inactive">inactive</option></select></Field><Field label="Sort order"><input type="number" min="0" value={form.sort_order} onChange={(e) => change('sort_order', e.target.value)} style={{ padding: 9 }} /></Field></div>
         <div style={{ display: 'flex', gap: 8 }}><button disabled={loading} type="submit" style={{ padding: '9px 13px', border: 0, borderRadius: 8, background: '#0284c7', color: '#fff', fontWeight: 700 }}>{editing ? 'Save changes' : 'Create account'}</button>{editing && <button type="button" onClick={reset} style={{ padding: '9px 13px', border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }}>Cancel</button>}</div>
       </form>
-      <section style={{ display: 'grid', gap: 12 }}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><h2 style={{ margin: 0, fontSize: 18 }}>Configured accounts</h2><div style={{ display: 'flex', gap: 8 }}><button type="button" onClick={startScanner} disabled={loading} style={{ padding: '8px 11px' }}>Scan QR</button><button type="button" onClick={load} disabled={loading} style={{ padding: '8px 11px' }}>Refresh</button></div></div>{accounts.map((account) => <article key={account.id} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18 }}><div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'start' }}><div><strong style={{ fontSize: 20 }}>{account.account_label}</strong><div style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>{account.provider} · {account.currency} · {account.status}</div></div><span style={{ fontFamily: 'ui-monospace,monospace' }}>{account.masked_account || 'No masked value'}</span></div><div style={{ marginTop: 14, display: 'grid', gap: 10 }}>{Object.entries(account.details || {}).filter(([, value]) => value).map(([key, value]) => <div key={key} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 180px) 1fr auto', gap: 10, alignItems: 'center' }}><strong>{DETAIL_LABELS[key] || key}</strong><span style={{ overflowWrap: 'anywhere' }}>{value}</span><button type="button" onClick={() => copyValue(value)} style={{ padding: '5px 9px' }}>Copy</button></div>)}</div>{account.qr_url && <div style={{ marginTop: 16, padding: 14, border: '1px solid #e2e8f0', borderRadius: 12, display: 'grid', gap: 10, justifyItems: 'start' }}><strong>QR Code</strong><img src={account.qr_url} alt={account.account_label + ' QR code'} loading="lazy" style={{ width: 180, height: 180, objectFit: 'contain', border: '1px solid #e2e8f0', borderRadius: 8 }} /><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button type="button" onClick={() => copyValue(account.qr_url)} style={{ padding: '7px 10px' }}>Copy QR link</button><button type="button" onClick={() => shareAccount(account)} style={{ padding: '7px 10px' }}>Share</button><a href={account.qr_url} target="_blank" rel="noreferrer" style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: 6, textDecoration: 'none' }}>Open QR</a></div></div>}{account.private_value && <div style={{ marginTop: 10, fontSize: 12, color: '#64748b' }}>Private value configured · hidden by default</div>}<div style={{ display: 'flex', gap: 8, marginTop: 14 }}><button type="button" onClick={() => edit(account)} style={{ padding: '7px 10px' }}>Edit</button><button type="button" onClick={() => remove(account)} style={{ padding: '7px 10px', border: '1px solid #fecaca', color: '#b91c1c', background: '#fff' }}>Delete</button></div></article>)}{!accounts.length && !loading && <div style={{ padding: 18, border: '1px dashed #cbd5e1', borderRadius: 12, color: '#64748b' }}>No configured accounts yet.</div>}</section>
+      <section style={{ display: 'grid', gap: 12 }}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><h2 style={{ margin: 0, fontSize: 18 }}>Configured accounts</h2><div style={{ display: 'flex', gap: 8 }}><button type="button" onClick={startScanner} disabled={loading} style={{ padding: '8px 11px' }}>Scan QR</button><button type="button" onClick={load} disabled={loading} style={{ padding: '8px 11px' }}>Refresh</button></div></div>{accounts.map((account) => <article key={account.id} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 18 }}><div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'start' }}><div><strong style={{ fontSize: 20 }}>{account.account_label}</strong><div style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>{account.provider} · {account.currency} · {account.status}</div></div><span style={{ fontFamily: 'ui-monospace,monospace' }}>{account.masked_account || 'No masked value'}</span></div><div style={{ marginTop: 14, display: 'grid', gap: 10 }}>{Object.entries(account.details || {}).filter(([, value]) => value).map(([key, value]) => <div key={key} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 180px) 1fr auto', gap: 10, alignItems: 'center' }}><strong>{DETAIL_LABELS[key] || key}</strong><span style={{ overflowWrap: 'anywhere' }}>{value}</span><button type="button" onClick={() => copyValue(value)} style={{ padding: '5px 9px' }}>Copy</button></div>)}</div><AccountShare account={account} />{account.private_value && <div style={{ marginTop: 10, fontSize: 12, color: '#64748b' }}>Private value configured · hidden by default</div>}<div style={{ display: 'flex', gap: 8, marginTop: 14 }}><button type="button" onClick={() => edit(account)} style={{ padding: '7px 10px' }}>Edit</button><button type="button" onClick={() => remove(account)} style={{ padding: '7px 10px', border: '1px solid #fecaca', color: '#b91c1c', background: '#fff' }}>Delete</button></div></article>)}{!accounts.length && !loading && <div style={{ padding: 18, border: '1px dashed #cbd5e1', borderRadius: 12, color: '#64748b' }}>No configured accounts yet.</div>}</section>
     </section>
   </main>
   </>

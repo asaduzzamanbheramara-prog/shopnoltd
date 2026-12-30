@@ -66,6 +66,12 @@ def _tenant(user, requested=None):
     return requested or current
 
 
+PUBLIC_DETAILS = {
+    "name", "email_id", "mobile_number", "account_number", "account_name",
+    "branch_name", "routing_number", "swift_code",
+}
+
+
 def _public(row):
     return {
         "id": str(row.id),
@@ -80,6 +86,9 @@ def _public(row):
         "payment_url": row.payment_url,
         "status": row.status,
         "sort_order": row.sort_order,
+        "public_identifier": row.public_identifier,
+        # Receiving details shown to customers. Card numbers and private_value stay admin-only.
+        "details": {k: v for k, v in (row.details or {}).items() if k in PUBLIC_DETAILS},
     }
 
 
