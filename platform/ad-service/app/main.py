@@ -46,7 +46,7 @@ async def network_info():
         "publisher_earnings_accrual": "fractional_minor_unit_ledger",
         "publisher_payouts": "idempotent_shopnoltd_wallet_credit",
         "paid_website_visit_funding": "enabled_after_recent_country_supply_check",
-        "publisher_payout_settlement": "admin_triggered_idempotent_wallet_credit",
+        "publisher_payout_settlement": "automatic_threshold_plus_admin_retry_idempotent_wallet_credit",
         "traffic_promotion_currencies": ["USD", "BDT", "EUR", "GBP", "CAD", "AUD", "INR", "SGD", "HKD", "NZD", "CHF"],
     }
 
