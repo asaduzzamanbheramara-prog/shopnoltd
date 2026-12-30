@@ -43,12 +43,29 @@ jobs:
           test -n "$FACEBOOK_LOGIN_APP_ID" && test -n "$FACEBOOK_LOGIN_APP_SECRET" || { echo "::error::Facebook OAuth credentials are incomplete; no Keycloak changes made."; exit 1; }
           test -n "$GITHUB_CLIENT_ID" && test -n "$GITHUB_CLIENT_SECRET" || { echo "::error::GitHub OAuth credentials are incomplete; no Keycloak changes made."; exit 1; }
           python - <<'PY'
-          import json, os, urllib.parse, urllib.request
+          import json, os, time, urllib.error, urllib.parse, urllib.request
           base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
           realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
-          with urllib.request.urlopen(base + "/realms/" + realm + "/.well-known/openid-configuration", timeout=25) as response:
-              if response.status != 200:
-                  raise SystemExit("Public Render Keycloak discovery is unhealthy; no changes made.")
+          discovery_url = base + "/realms/" + realm + "/.well-known/openid-configuration"
+          last_error = "no response"
+          for attempt in range(15):
+              try:
+                  with urllib.request.urlopen(discovery_url, timeout=8) as response:
+                      if response.status == 200:
+                          break
+                      last_error = f"HTTP {response.status}"
+                      if response.status not in (502, 503, 504):
+                          raise SystemExit("Public Render Keycloak discovery failed; no changes made.")
+              except urllib.error.HTTPError as exc:
+                  last_error = f"HTTP {exc.code}"
+                  if exc.code not in (502, 503, 504):
+                      raise SystemExit("Public Render Keycloak discovery failed; no changes made.")
+              except urllib.error.URLError as exc:
+                  last_error = type(exc.reason).__name__
+              if attempt < 14:
+                  time.sleep(8)
+          else:
+              raise SystemExit(f"Public Render Keycloak did not become ready in time ({last_error}); no changes made.")
           print("[OK] Public Render Keycloak discovery is healthy; all required credential variables are present (values not printed).")
           PY
 
