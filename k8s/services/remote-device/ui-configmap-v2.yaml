@@ -89,6 +89,13 @@ data:
       if(!/^[A-Za-z0-9_-]{10,100}$/.test(deviceId)){alert('Device ID format is invalid.');return}
       if(!['windows','linux','macos','android'].includes(platform)){alert(platform==='ios'?'iPhone/iPad background agent is not supported.':'Browser and this profile do not support a native agent.');return}
       const panel=document.getElementById('enrollment-result');
+      // Smart App Control blocks downloaded script and command extensions, including .ps1 and .cmd.
+      // Do not mint a short-lived pairing secret until a signed native Windows installer is available.
+      if(platform==='windows'){
+        panel.innerHTML="<div class='card'><b>Windows installer temporarily unavailable</b><p>Windows Smart App Control blocks the current script-based setup package. Shopnoltd will not ask you to disable Windows security or run an untrusted script.</p><p>A signed Windows installer is required before one-click enrollment can resume. Your existing device registration and MeshCentral link are unchanged.</p><small>Keep this device ID. Do not remove or recreate PC-1.</small></div>";
+        panel.scrollIntoView({behavior:'smooth',block:'start'});
+        return;
+      }
       let pairingSecret='';
       try{
         const response=await api('/api/devices/'+encodeURIComponent(deviceId)+'/pairing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform})});
