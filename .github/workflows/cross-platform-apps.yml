@@ -38,7 +38,8 @@ jobs:
             target: linux
             artifact: linux-installers
             extra_args: ''
-          - os: macos-latest
+          # Use the standard Intel macOS pool to avoid the congested ARM64 macos-latest queue.
+          - os: macos-15-intel
             target: macos-installer
             artifact: macos-installer
             builder_target: mac
