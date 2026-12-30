@@ -255,7 +255,7 @@ jobs:
               accepted_status = status in (200, 301, 302, 303, 307, 308)
               if not accepted_status or not matched_host:
                   title_match = re.search(r"<title[^>]*>(.*?)</title>", response_body, re.I | re.S)
-                  page_title = html.unescape(re.sub(r"\\s+", " ", re.sub(r"<[^>]+>", " ", title_match.group(1))))[:80] if title_match else "no title"
+                  page_title = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", title_match.group(1))))[:80] if title_match else "no title"
                   raise SystemExit(f"{alias} broker did not reach its expected OAuth provider (HTTP {status}, host={host or 'none'}, page={page_title!r}).")
               print(f"[OK] {alias} button visible; broker reaches {matched_host} (HTTP {status}).")
           print("[OK] Public login page exposes Google, Facebook, and GitHub sign-in buttons.")
