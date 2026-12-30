@@ -161,7 +161,7 @@ jobs:
           earnings_tables="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('traffic_publisher_earnings','traffic_publisher_payouts')")"
           test "$earnings_tables" = "2"
 
-          supply_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_publisher_supply' AND column_name IN ('zone_id','visitor_hash','country','day','created_at')")"
+          supply_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_publisher_supply' AND column_name IN ('zone_id','country','day','request_count','created_at')")"
           test "$supply_columns" = "5"
 
           refund_column="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_orders' AND column_name='refund_payment_id'")"
