@@ -150,7 +150,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import base64, hashlib, html, os, re, secrets, urllib.error, urllib.parse, urllib.request
+          import base64, hashlib, html, http.cookiejar, os, re, secrets, urllib.error, urllib.parse, urllib.request
 
           # Use Render's origin for HTML and broker checks: Cloudflare can
           # challenge non-browser GitHub-hosted runners on the public auth hostname.
@@ -175,7 +175,9 @@ jobs:
                   "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
               },
           )
-          with urllib.request.urlopen(login_request, timeout=25) as response:
+          cookie_jar = http.cookiejar.CookieJar()
+          page_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
+          with page_opener.open(login_request, timeout=25) as response:
               page = response.read().decode("utf-8", "replace")
               if response.status != 200:
                   raise SystemExit(f"Keycloak login page returned HTTP {response.status}.")
@@ -187,7 +189,8 @@ jobs:
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
                   return None
-          opener = urllib.request.build_opener(NoRedirect)
+          # Keep the Keycloak login-session cookies when following the broker link.
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar), NoRedirect)
           for alias, hosts in expected_hosts.items():
               match = re.search(r'''href=["']([^"']*/broker/''' + re.escape(alias) + r'''/login[^"']*)["']''', page)
               if not match:
@@ -200,7 +203,10 @@ jobs:
                   target = urllib.parse.urljoin(base, href)
               req = urllib.request.Request(
                   target,
-                  headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
+                  headers={
+                      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                      "Referer": login_url,
+                  },
               )
               try:
                   response = opener.open(req, timeout=25)
