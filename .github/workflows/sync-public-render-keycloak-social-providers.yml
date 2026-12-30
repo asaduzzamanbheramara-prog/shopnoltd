@@ -152,7 +152,9 @@ jobs:
           python - <<'PY'
           import base64, hashlib, html, os, re, secrets, urllib.error, urllib.parse, urllib.request
 
-          public = os.environ["KEYCLOAK_PUBLIC_URL"].rstrip("/")
+          # Use Render's origin for HTML and broker checks: Cloudflare can
+          # challenge non-browser GitHub-hosted runners on the public auth hostname.
+          base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
           realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
           verifier = secrets.token_urlsafe(48)
           challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
@@ -165,8 +167,15 @@ jobs:
               "code_challenge": challenge,
               "code_challenge_method": "S256",
           })
-          login_url = f"{public}/realms/{realm}/protocol/openid-connect/auth?{params}"
-          with urllib.request.urlopen(login_url, timeout=25) as response:
+          login_url = f"{base}/realms/{realm}/protocol/openid-connect/auth?{params}"
+          login_request = urllib.request.Request(
+              login_url,
+              headers={
+                  "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+              },
+          )
+          with urllib.request.urlopen(login_request, timeout=25) as response:
               page = response.read().decode("utf-8", "replace")
               if response.status != 200:
                   raise SystemExit(f"Keycloak login page returned HTTP {response.status}.")
@@ -184,8 +193,15 @@ jobs:
               if not match:
                   raise SystemExit(f"{alias} social login button is not visible in the public Keycloak login page.")
               href = html.unescape(match.group(1))
-              target = urllib.parse.urljoin(public, href)
-              req = urllib.request.Request(target, headers={"User-Agent": "Shopnoltd-Keycloak-Smoke/1.0"})
+              parts = urllib.parse.urlparse(href)
+              if parts.scheme:
+                  target = base + parts.path + (("?" + parts.query) if parts.query else "")
+              else:
+                  target = urllib.parse.urljoin(base, href)
+              req = urllib.request.Request(
+                  target,
+                  headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
+              )
               try:
                   response = opener.open(req, timeout=25)
                   status = response.status
