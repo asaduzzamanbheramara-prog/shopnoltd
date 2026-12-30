@@ -289,14 +289,14 @@ export default function Devices({ admin = false }) {
     const q = value => String(value).replace(/'/g, "''")
     const lines = [
       "$ErrorActionPreference = 'Stop'",
+      "$identity = [Security.Principal.WindowsIdentity]::GetCurrent()",
+      "$principal = [Security.Principal.WindowsPrincipal]::new($identity)",
+      "if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('\\\"' + $PSCommandPath + '\\\"')); exit }",
       "$pairingSecret = '" + q(windowsBootstrap.secret) + "'",
       "$deviceId = '" + q(windowsBootstrap.id) + "'",
       "$installerUrl = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor/install-windows.ps1'",
       "$installerPath = Join-Path $env:TEMP ('shopnoltd-installer-' + [guid]::NewGuid().ToString('N') + '.ps1')",
       "try {",
-      "  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()",
-      "  $principal = [Security.Principal.WindowsPrincipal]::new($identity)",
-      "  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + $PSCommandPath + '"')); exit }",
       "  Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -TimeoutSec 90 -OutFile $installerPath",
       "  & $installerPath -DeviceId $deviceId -GatewayUrl 'https://devices.shopnoltd.dpdns.org' -PairingSecret $pairingSecret",
       "  Write-Host 'Shopnoltd setup finished. Refresh My Devices in 30-90 seconds to verify heartbeat.' -ForegroundColor Green",
