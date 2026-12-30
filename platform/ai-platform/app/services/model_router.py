@@ -51,6 +51,7 @@ async def _resolve_model(
     db: AsyncSession,
     model_name: str | None,
     model_id: UUID | None = None,
+    require_vision: bool = False,
 ) -> tuple[AIModel, AIProvider]:
     if model_id is not None:
         stmt = (
@@ -85,6 +86,11 @@ async def _resolve_model(
             .order_by(AIModel.priority.asc())
         )
 
+    if require_vision and model_id is None and model_name is None:
+        stmt = stmt.where(
+            AIModel.capabilities["supports_vision"].as_boolean().is_(True)
+        )
+
     result = await db.execute(stmt)
     model = result.scalars().first()
 
@@ -107,15 +113,23 @@ async def _resolve_model(
                 AIProvider.is_active,
                 _free_tier_filter(),
             )
-            .order_by(AIModel.priority.asc())
         )
+        if require_vision:
+            stmt = stmt.where(
+                AIModel.capabilities["supports_vision"].as_boolean().is_(True)
+            )
+        stmt = stmt.order_by(AIModel.priority.asc())
         result = await db.execute(stmt)
         model = result.scalars().first()
 
     if model is None:
         raise ModelNotAvailableError(
-            "No active free-tier AI model is configured for Auto mode. "
-            "Enable a verified free-tier model or explicitly select a Manual model; "
+            (
+                "No active free-tier AI model with vision support is configured for Auto mode. "
+                if require_vision
+                else "No active free-tier AI model is configured for Auto mode. "
+            )
+            + "Enable a verified free-tier model or explicitly select a Manual model; "
             "Auto will not fall back to potentially billable models."
         )
 
@@ -257,7 +271,9 @@ async def run_inference(
     needs_vision = _requires_vision(attachments)
     explicit_selection = model_id is not None or bool(model_name)
 
-    model, provider = await _resolve_model(db, model_name, model_id)
+    model, provider = await _resolve_model(
+        db, model_name, model_id, require_vision=needs_vision
+    )
 
     if needs_vision and not _supports_vision(model):
         raise ModelNotAvailableError(
@@ -291,30 +307,30 @@ async def run_inference(
 
         fallback_stmt = fallback_stmt.order_by(AIModel.priority.asc())
         result = await db.execute(fallback_stmt)
-        fallback_model = result.scalars().first()
+        fallback_models = list(result.scalars().all())
 
-        if fallback_model is None:
-            raise ModelNotAvailableError(
-                f"Default model '{model.model_name}' failed: {first_error}"
-            ) from first_error
-
-        provider_result = await db.execute(
-            select(AIProvider).where(AIProvider.id == fallback_model.provider_id)
-        )
-        fallback_provider = provider_result.scalar_one()
-        fallback_adapter = _build_adapter(fallback_provider)
-
-        try:
-            result = await _generate(
-                fallback_model,
-                fallback_provider,
-                fallback_adapter,
-                prompt,
-                attachments,
+        failures = [f"default '{model.model_name}': {first_error}"]
+        for fallback_model in fallback_models:
+            provider_result = await db.execute(
+                select(AIProvider).where(AIProvider.id == fallback_model.provider_id)
             )
-            return result, fallback_model
-        except ProviderInferenceError as fallback_error:
-            raise ModelNotAvailableError(
-                f"Default model '{model.model_name}' failed: {first_error}; "
-                f"fallback '{fallback_model.model_name}' failed: {fallback_error}"
-            ) from fallback_error
+            fallback_provider = provider_result.scalar_one()
+            fallback_adapter = _build_adapter(fallback_provider)
+
+            try:
+                result = await _generate(
+                    fallback_model,
+                    fallback_provider,
+                    fallback_adapter,
+                    prompt,
+                    attachments,
+                )
+                return result, fallback_model
+            except ProviderInferenceError as fallback_error:
+                failures.append(
+                    f"fallback '{fallback_model.model_name}': {fallback_error}"
+                )
+
+        raise ModelNotAvailableError(
+            "All configured free-tier models failed. " + "; ".join(failures)
+        ) from first_error
