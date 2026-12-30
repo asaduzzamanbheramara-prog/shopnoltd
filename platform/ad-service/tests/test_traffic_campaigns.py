@@ -5,7 +5,9 @@ from pydantic import ValidationError
 import pytest
 
 from app.traffic import TrafficCampaignCreate
-from app.delivery import publisher_referrer_matches
+from app.delivery import mint_click_token, publisher_referrer_matches, sign, verify_click_token
+from app.config import settings
+from uuid import UUID
 
 def payload(**overrides):
     data = {
@@ -60,3 +62,33 @@ def test_publisher_referrer_rejects_lookalike_and_unrelated_domains():
     assert not publisher_referrer_matches("notpublisher.example", "publisher.example")
     assert not publisher_referrer_matches("", "publisher.example")
     assert not publisher_referrer_matches("publisher.example", "")
+
+
+def test_click_tokens_are_unique_even_for_same_ip_and_second(monkeypatch):
+    monkeypatch.setattr(settings, "internal_api_key", "ci-test-secret")
+    campaign = UUID("11111111-1111-4111-8111-111111111111")
+    zone = UUID("22222222-2222-4222-8222-222222222222")
+    first = mint_click_token(campaign, zone, "203.0.113.10", timestamp=1_800_000_000)
+    second = mint_click_token(campaign, zone, "203.0.113.10", timestamp=1_800_000_000)
+    assert first != second
+    assert verify_click_token(campaign, zone, first, "203.0.113.10", now=1_800_000_010)
+    assert verify_click_token(campaign, zone, second, "203.0.113.10", now=1_800_000_010)
+
+
+def test_click_token_rejects_tampering_wrong_ip_and_expiry(monkeypatch):
+    monkeypatch.setattr(settings, "internal_api_key", "ci-test-secret")
+    campaign = UUID("11111111-1111-4111-8111-111111111111")
+    zone = UUID("22222222-2222-4222-8222-222222222222")
+    token = mint_click_token(campaign, zone, "203.0.113.10", timestamp=1_800_000_000)
+    assert not verify_click_token(campaign, zone, token + "x", "203.0.113.10", now=1_800_000_010)
+    assert not verify_click_token(campaign, zone, token, "203.0.113.11", now=1_800_000_010)
+    assert not verify_click_token(campaign, zone, token, "203.0.113.10", now=1_800_000_601)
+
+
+def test_legacy_click_tokens_remain_valid_during_short_compatibility_window(monkeypatch):
+    monkeypatch.setattr(settings, "internal_api_key", "ci-test-secret")
+    campaign = UUID("11111111-1111-4111-8111-111111111111")
+    zone = UUID("22222222-2222-4222-8222-222222222222")
+    ts = "1800000000"
+    token = f"{ts}.{sign(f'{campaign}:{zone}:{ts}:203.0.113.10')}"
+    assert verify_click_token(campaign, zone, token, "203.0.113.10", now=1_800_000_010)
