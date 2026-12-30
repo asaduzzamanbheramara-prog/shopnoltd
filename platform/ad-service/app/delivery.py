@@ -596,6 +596,15 @@ async def _auto_settle_publisher_earnings(publisher_id: str, currency: str):
     balances or retry any pending batch.
     """
     async with SessionLocal() as session:
+        # Serialize threshold evaluation per publisher. Without this lock,
+        # simultaneous background events can split one qualifying balance
+        # into sub-threshold SKIP LOCKED slices and leave it unpaid.
+        publisher_exists = await session.scalar(text(
+            "SELECT id FROM publishers WHERE id=:publisher FOR UPDATE"
+        ), {"publisher": publisher_id})
+        if not publisher_exists:
+            await session.rollback()
+            return
         rows = (await session.execute(text("""SELECT id, amount_micros
             FROM traffic_publisher_earnings
             WHERE publisher_id=:publisher AND currency=:currency AND payout_id IS NULL
