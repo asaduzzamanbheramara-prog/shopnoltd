@@ -7,6 +7,12 @@ ALTER TABLE traffic_landing_visits
 CREATE INDEX IF NOT EXISTS idx_traffic_landing_visits_country_created
   ON traffic_landing_visits(country, created_at DESC);
 
+ALTER TABLE traffic_orders
+  ADD COLUMN IF NOT EXISTS refund_payment_id uuid;
+ALTER TABLE traffic_orders DROP CONSTRAINT IF EXISTS traffic_orders_status_check;
+ALTER TABLE traffic_orders ADD CONSTRAINT traffic_orders_status_check
+  CHECK (status IN ('paying','running','paused','completed','cancelled'));
+
 -- Aggregate consent-free, privacy-minimized inventory supply signals from
 -- eligible publisher tag requests. These are supply estimates, never billable visits.
 CREATE TABLE IF NOT EXISTS traffic_publisher_supply (
