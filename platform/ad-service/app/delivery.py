@@ -59,7 +59,7 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
         for country_code in target_countries:
             if not re.fullmatch(r"[A-Z]{2}", country_code):
                 raise HTTPException(422, "Target countries must use ISO-3166-1 alpha-2 country codes")
-            supply = await db.scalar(text("""SELECT count(*) FROM traffic_publisher_supply v
+            supply = await db.scalar(text("""SELECT count(DISTINCT v.visitor_hash) FROM traffic_publisher_supply v
                 JOIN ad_zones z ON z.id=v.zone_id
                 JOIN publisher_sites s ON s.id=z.site_id
                 JOIN publishers p ON p.id=s.publisher_id
@@ -165,15 +165,17 @@ async def tag(zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db
         (referer_host == inventory["domain"] or referer_host.endswith("." + inventory["domain"])))
     ip = client_ip(request)
     ua = request.headers.get("user-agent", "")
-    if host_matches and ip and ua and not BOTS.search(ua) and await db.scalar(text(ZONE_OK), {"z": zone_id}):
-        if not re.fullmatch(r"[A-Z]{2}", country):
-            country = "ZZ"
-        day = datetime.now(timezone.utc).date()
-        visitor_hash = sign(f"supply|{zone_id}|{ip}|{day}")
-        await db.execute(text("""INSERT INTO traffic_publisher_supply (zone_id, visitor_hash, country, day)
-            VALUES (:zone, :visitor, :country, :day) ON CONFLICT DO NOTHING"""),
-            {"zone": zone_id, "visitor": visitor_hash, "country": country, "day": day})
-        await db.commit()
+    eligible = await db.scalar(text(ZONE_OK), {"z": zone_id})
+    if eligible:
+        if host_matches and ip and ua and not BOTS.search(ua):
+            if not re.fullmatch(r"[A-Z]{2}", country):
+                country = "ZZ"
+            day = datetime.now(timezone.utc).date()
+            visitor_hash = sign(f"supply|{ip}|{day}")
+            await db.execute(text("""INSERT INTO traffic_publisher_supply (zone_id, visitor_hash, country, day)
+                VALUES (:zone, :visitor, :country, :day) ON CONFLICT DO NOTHING"""),
+                {"zone": zone_id, "visitor": visitor_hash, "country": country, "day": day})
+            await db.commit()
         row = (await db.execute(text(f"""SELECT c.id, c.name FROM traffic_orders o
             JOIN website_traffic_campaigns c ON c.id=o.campaign_id
             WHERE o.status='running' AND {LIVE} AND 'publisher_network'=ANY(c.requested_channels) AND o.visits_delivered < o.visits_target AND (COALESCE(cardinality(c.target_countries), 0)=0 OR (:country <> '' AND :country=ANY(c.target_countries))) ORDER BY (o.visits_delivered::numeric / NULLIF(o.visits_target, 0)) ASC, o.created_at ASC LIMIT 1"""), {"country": country})).mappings().first()
