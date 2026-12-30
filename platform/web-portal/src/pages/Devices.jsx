@@ -46,6 +46,7 @@ async function request(path, options = {}) {
 function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowserPair, onBrowserRevoke, onConnect }) {
   const [busy, setBusy] = useState(false)
   const [browserSessionMode, setBrowserSessionMode] = useState('renewable')
+  const [remoteSetupOpen, setRemoteSetupOpen] = useState(false)
   const platform = String(device.platform || '').toLowerCase()
   const mobile = ['android', 'ios', 'termux'].includes(platform)
   const supported = ['windows', 'linux', 'macos', 'android', 'termux'].includes(platform)
@@ -63,7 +64,7 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       <div><dt style={{ color: '#64748b' }}>Device ID</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.id}</dd></div>
       {admin && <div><dt style={{ color: '#64748b' }}>Owner subject</dt><dd style={{ margin: '3px 0', overflowWrap: 'anywhere' }}>{device.owner_id || 'Unavailable'}</dd></div>}
       <div><dt style={{ color: '#64748b' }}>Hostname</dt><dd style={{ margin: '3px 0' }}>{device.hostname || 'Not reported'}</dd></div>
-      <div><dt style={{ color: '#64748b' }}>MeshCentral</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not available for browser profiles' : mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'Linked' : 'Not linked'}</dd></div>
+      <div><dt style={{ color: '#64748b' }}>Remote Desktop</dt><dd style={{ margin: '3px 0' }}>{browserProfileOnly ? 'Not available for browser profiles' : mobile ? 'Screen control unavailable on mobile' : device.meshcentral_node_id ? 'MeshCentral agent linked' : 'Setup required'}</dd></div>
     </dl>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {!admin && !device.shared_access && browserProfileOnly && <><label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#334155' }}>Session <select aria-label="Browser session duration" value={browserSessionMode} onChange={event => setBrowserSessionMode(event.target.value)} disabled={busy} style={{ ...input, padding: '8px 9px' }}><option value="renewable">Auto-renew while active</option><option value="fixed">12 hours</option></select></label><button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onBrowserPair(device, browserSessionMode) } finally { setBusy(false) } }}>{busy ? 'Creating code…' : 'Pair Browser Extension'}</button></>}
@@ -71,9 +72,21 @@ function DeviceCard({ device, admin, onDelete, onShare, onAutoConnect, onBrowser
       {!admin && !device.shared_access && supported && (!device.executor_enabled || device.status !== 'online') && <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); try { await onAutoConnect(device) } finally { setBusy(false) } }}>{device.executor_enabled ? 'Reconnect Agent' : 'Auto Connect'}</button>}
       {!admin && !device.shared_access && !device.executor_enabled && !supported && <span style={{ color: '#64748b', fontSize: 12, alignSelf: 'center' }}>{platform === 'ios' ? 'iOS background agent is not supported' : platform === 'browser' ? 'Browser profiles use a separate extension presence session; no host or tab control is granted.' : 'No native agent is available for this platform'}</span>}
       {!admin && !device.shared_access && <button type="button" style={{ ...button, background: '#334155' }} onClick={() => onShare(device)}>Share device</button>}
+      {!mobile && !browserProfileOnly && !device.meshcentral_node_id && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => setRemoteSetupOpen(value => !value)}><Monitor size={15}/> {remoteSetupOpen ? 'Hide Remote Desktop setup' : 'Set up Remote Desktop'}</button>}
       {device.meshcentral_node_id && !mobile && !browserProfileOnly && <button type="button" style={{ ...button, background: '#0369a1' }} onClick={() => onConnect(device)}><ExternalLink size={15}/> Remote Desktop</button>}
       {!device.shared_access && <button type="button" style={{ ...button, background: '#b91c1c' }} onClick={() => onDelete(device)}><Trash2 size={15}/> {admin ? 'Revoke device' : 'Remove device'}</button>}
     </div>
+    {remoteSetupOpen && !mobile && !browserProfileOnly && <section style={{ marginTop: 14, padding: 14, borderRadius: 10, border: '1px solid #bfdbfe', background: '#eff6ff' }} aria-label="Remote Desktop setup instructions">
+      <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Set up Remote Desktop for this PC</h3>
+      <ol style={{ margin: '0 0 12px', paddingLeft: 20, color: '#334155', fontSize: 13, lineHeight: 1.65 }}>
+        <li>Open the Shopnoltd Remote Desktop portal and sign in with the account authorized for this device.</li>
+        <li>Download the official MeshCentral agent for the correct device group and install it on this PC.</li>
+        <li>Wait until this PC appears online in the Remote Desktop portal.</li>
+        <li>Return to My Devices. The MeshCentral node must be verified and linked to this Shopnoltd device before Remote Desktop can be enabled.</li>
+      </ol>
+      <a href="https://remote.shopnoltd.dpdns.org/" target="_blank" rel="noopener noreferrer" style={{ ...button, background: '#1d4ed8', textDecoration: 'none' }}><ExternalLink size={15}/> Open Remote Desktop portal</a>
+      <p style={{ margin: '10px 0 0', color: '#475569', fontSize: 12, lineHeight: 1.5 }}>Security check: installing the agent alone does not grant access. Shopnoltd must verify that the MeshCentral node belongs to this device before linking it. Do not paste another device’s node ID.</p>
+    </section>}
   </article>
 }
 
