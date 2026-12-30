@@ -173,11 +173,15 @@ async def tag(zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db
         JOIN publisher_sites s ON s.id=z.site_id JOIN publishers p ON p.id=s.publisher_id
         WHERE z.id=:z AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""),
         {"z": zone_id})).mappings().first()
-    host_matches = bool(inventory and referer_host and
-        (referer_host == inventory["domain"] or referer_host.endswith("." + inventory["domain"])))
+    host_matches = bool(inventory and publisher_referrer_matches(referer_host, str(inventory["domain"])))
     ua = request.headers.get("user-agent", "")
-    if inventory and referer_host and not host_matches:
-        return Response("", media_type="application/javascript", headers={"Cache-Control": "no-store"})
+    # Never serve or count an ad request when the browser does not provide
+    # a verifiable registered-site referrer. This prevents empty-referrer
+    # traffic from bypassing the publisher-domain gate.
+    if not host_matches or not ua or BOTS.search(ua):
+        return Response("", media_type="application/javascript", headers={
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"
+        })
     eligible = await db.scalar(text(ZONE_OK), {"z": zone_id})
     if eligible:
         if host_matches and ua and not BOTS.search(ua):
