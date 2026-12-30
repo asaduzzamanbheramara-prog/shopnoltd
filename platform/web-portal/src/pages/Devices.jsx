@@ -88,6 +88,7 @@ export default function Devices({ admin = false }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [tokenResult, setTokenResult] = useState('')
+  const [windowsBootstrap, setWindowsBootstrap] = useState(null)
   const [showTokenResult, setShowTokenResult] = useState(false)
   const [enrollmentDevice, setEnrollmentDevice] = useState(null)
   const [connectAllBusy, setConnectAllBusy] = useState(false)
@@ -198,6 +199,7 @@ export default function Devices({ admin = false }) {
     setError('')
     setNotice('Registering this device securely…')
     setTokenResult('')
+    setWindowsBootstrap(null)
     setEnrollmentDevice(null)
     let created = null
     try {
@@ -219,7 +221,8 @@ export default function Devices({ admin = false }) {
           body: JSON.stringify({ platform: selectedPlatform }),
         })
         if (!paired?.pairing_secret) throw new Error('The device is registered, but the pairing service did not return a one-time code.')
-        setTokenResult(paired.pairing_secret)
+        if (selectedPlatform === 'windows') setWindowsBootstrap({ id: deviceId, name: selectedName, secret: paired.pairing_secret })
+        else setTokenResult(paired.pairing_secret)
         setEnrollmentDevice({ id: deviceId, name: selectedName, platform: selectedPlatform })
         setNotice('Device registered. Run the setup instructions on the target device to complete its secure connection.')
       } else if (selectedPlatform === 'browser') {
@@ -273,10 +276,36 @@ export default function Devices({ admin = false }) {
         body: JSON.stringify({ platform: String(device.platform || '').toLowerCase() }),
       })
       setShowTokenResult(false)
-      setTokenResult(result.pairing_secret || '')
+      if (platform === 'windows') setWindowsBootstrap({ id: device.id, name: device.name, secret: result.pairing_secret || '' })
+      else setTokenResult(result.pairing_secret || '')
       setEnrollmentDevice({ id: device.id, name: device.name, platform: device.platform })
       setNotice('A one-time pairing code was created. It expires in 10 minutes and is consumed by the target device installer.')
     } catch (e) { setError(e.message) }
+  }
+
+  function downloadWindowsBootstrap() {
+    if (!windowsBootstrap?.secret || !windowsBootstrap?.id) { setError('The one-time setup grant is unavailable. Create a fresh Auto Connect pairing.'); return }
+    const q = value => String(value).replace(/'/g, "''")
+    const lines = [
+      "$ErrorActionPreference = 'Stop'",
+      "$pairingSecret = '" + q(windowsBootstrap.secret) + "'",
+      "$deviceId = '" + q(windowsBootstrap.id) + "'",
+      "$installerUrl = 'https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/platform/remote-device/executor/install-windows.ps1'",
+      "$installerPath = Join-Path $env:TEMP ('shopnoltd-installer-' + [guid]::NewGuid().ToString('N') + '.ps1')",
+      "try {",
+      "  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()",
+      "  $principal = [Security.Principal.WindowsPrincipal]::new($identity)",
+      "  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('\\\"' + $PSCommandPath + '\\\"')); exit }",
+      "  Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -TimeoutSec 90 -OutFile $installerPath",
+      "  & $installerPath -DeviceId $deviceId -GatewayUrl 'https://devices.shopnoltd.dpdns.org' -PairingSecret $pairingSecret",
+      "  Write-Host 'Shopnoltd setup finished. Refresh My Devices in 30-90 seconds to verify heartbeat.' -ForegroundColor Green",
+      "} finally { $pairingSecret = $null; Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; if ($PSCommandPath) { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue } }
+    ]
+    const url = URL.createObjectURL(new Blob([lines.join('\\n')], { type: 'text/plain;charset=utf-8' }))
+    const a = document.createElement('a'); a.href = url; a.download = 'Shopnoltd-Connect-' + windowsBootstrap.id + '.ps1'; document.body.appendChild(a); a.click(); a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+    setWindowsBootstrap(null)
+    setNotice('Setup file downloaded. Open it on the target Windows PC and approve the UAC prompt. The one-time pairing grant is kept in the local file and the file deletes itself after execution.')
   }
 
   async function createBrowserPairing(device, selectedMode = 'renewable') {
@@ -285,6 +314,7 @@ export default function Devices({ admin = false }) {
     setError('')
     setNotice('Creating a one-time browser pairing code…')
     setTokenResult('')
+    setWindowsBootstrap(null)
     setEnrollmentDevice(null)
     try {
       const result = await request('/api/devices/' + encodeURIComponent(device.id) + '/browser-session/pairing', { method: 'POST', body: JSON.stringify({ session_mode: sessionMode }) })
@@ -382,6 +412,7 @@ export default function Devices({ admin = false }) {
     <section style={{ ...card, background: '#f8fafc' }} aria-label="Detected client compatibility"><b>Detected this browser</b><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 8, fontSize: 13 }}><span>OS: {clientProfile.os}</span><span>Browser: {clientProfile.browser} {clientProfile.browserVersion}</span><span>OS version: {clientProfile.osVersion}</span><span>Architecture: {clientProfile.architecture}</span></div><p style={{ margin: '8px 0 0', color: '#64748b', fontSize: 12 }}>Browser detection is advisory only. The installed agent reports the authoritative OS version and CPU architecture. TV, iOS, browser and Render profiles do not get native host installers until their dedicated integrations exist.</p></section>
     {error && <div role="alert" style={{ ...card, borderColor: '#fecaca', color: '#991b1b' }}>{error}</div>}
     {notice && <div role="status" style={{ ...card, borderColor: '#bbf7d0', color: '#166534' }}>{notice}</div>}
+    {windowsBootstrap && <div style={{ ...card, borderColor: '#93c5fd' }}><b>One-click Windows setup</b><p style={{ color: '#64748b', fontSize: 13 }}>Prepared for {windowsBootstrap.name || 'Windows PC'}. Download this one-time setup file, open it on the target PC, and approve Windows UAC. No pairing code or terminal command needs to be copied.</p><button type="button" style={button} onClick={downloadWindowsBootstrap}>Download Windows setup file</button><button type="button" style={{ ...button, marginLeft: 8, background: '#475569' }} onClick={() => setWindowsBootstrap(null)}>Dismiss</button></div>}
     {tokenResult && <div style={{ ...card, borderColor: '#93c5fd' }}>
       <b>{tokenResult.startsWith('http') ? 'Single-use device invitation' : enrollmentDevice?.platform === 'browser' ? 'One-time Browser Extension pairing code' : 'One-time device pairing code'}</b>
       {!tokenResult.startsWith('http') && enrollmentDevice && <p style={{ margin: '6px 0 0', color: '#334155', fontSize: 13 }}><strong>Target device:</strong> {enrollmentDevice.name || 'Unnamed device'} · {String(enrollmentDevice.platform || 'unknown').toUpperCase()} · ID: <code>{enrollmentDevice.id}</code></p>}
