@@ -174,7 +174,7 @@ async def tag(zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db
     eligible = await db.scalar(text(ZONE_OK), {"z": zone_id})
     if eligible:
         if host_matches and ua and not BOTS.search(ua):
-            if not re.fullmatch(r"[A-Z]{2}", country):
+            if not re.fullmatch(r"[A-Z]{2}", country) or country == "XX":
                 country = "ZZ"
             day = datetime.now(timezone.utc).date()
             await db.execute(text("""INSERT INTO traffic_publisher_supply (zone_id, country, day, request_count)
