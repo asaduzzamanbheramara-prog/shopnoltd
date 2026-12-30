@@ -169,6 +169,8 @@ async def tag(zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db
     host_matches = bool(inventory and referer_host and
         (referer_host == inventory["domain"] or referer_host.endswith("." + inventory["domain"])))
     ua = request.headers.get("user-agent", "")
+    if inventory and referer_host and not host_matches:
+        return Response("", media_type="application/javascript", headers={"Cache-Control": "no-store"})
     eligible = await db.scalar(text(ZONE_OK), {"z": zone_id})
     if eligible:
         if host_matches and ua and not BOTS.search(ua):
