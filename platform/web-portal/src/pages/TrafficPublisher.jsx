@@ -41,11 +41,14 @@ export default function TrafficPublisher() {
     request('/publishers/me').then(async profile => {
       setPublisher(profile)
       if (profile.status === 'approved') {
-        try {
-          const [registered, totals] = await Promise.all([request('/publishers/sites'), request('/traffic/publishers/earnings')])
-          setSites(registered)
-          setEarnings(totals)
-        } catch (e) { setError(e.message || 'Could not load publisher earnings and registered websites') }
+        const [siteResult, earningsResult] = await Promise.allSettled([
+          request('/publishers/sites'),
+          request('/traffic/publishers/earnings'),
+        ])
+        if (siteResult.status === 'fulfilled') setSites(siteResult.value)
+        else setError(siteResult.reason?.message || 'Could not load registered websites')
+        if (earningsResult.status === 'fulfilled') setEarnings(earningsResult.value)
+        else setError(current => current || earningsResult.reason?.message || 'Could not load publisher earnings')
       }
     }).catch(e => {
       if (!(e.message || '').includes('Publisher account not found')) setError(e.message || 'Could not load publisher profile')
