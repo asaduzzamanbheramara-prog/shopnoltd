@@ -301,8 +301,10 @@ async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSessio
                               {"p": payout_id, "id": earning["id"]})
     await db.commit()
 
-    pending = (await db.execute(text("""SELECT id, publisher_id, currency, amount_micros, idempotency_key
-        FROM traffic_publisher_payouts WHERE status='pending' ORDER BY created_at LIMIT 100"""))).mappings().all()
+    pending = (await db.execute(text("""SELECT po.id, po.publisher_id, p.owner_user_id AS user_id,
+        po.currency, po.amount_micros, po.idempotency_key
+        FROM traffic_publisher_payouts po JOIN publishers p ON p.id=po.publisher_id
+        WHERE po.status='pending' ORDER BY po.created_at LIMIT 100"""))).mappings().all()
     results = []
     for payout in pending:
         amount = (Decimal(payout["amount_micros"]) / Decimal("1000000")).quantize(Decimal("0.00000001"))
@@ -311,7 +313,7 @@ async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSessio
                 response = await client.post(
                     f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ad-network/wallet-operation",
                     headers={"X-Internal-Api-Key": settings.internal_api_key},
-                    json={"tenant_id": "default", "user_id": str(payout["publisher_id"]),
+                    json={"tenant_id": "default", "user_id": str(payout["user_id"]),
                           "currency": payout["currency"], "amount": str(amount), "operation": "credit",
                           "idempotency_key": payout["idempotency_key"],
                           "reference": f"traffic-publisher-payout:{payout['id']}"},
