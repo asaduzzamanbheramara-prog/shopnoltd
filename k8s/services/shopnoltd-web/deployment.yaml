@@ -26,7 +26,7 @@ spec:
       containers:
         - name: web
 
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/shopnoltd-web:6bd7ef64295c69597d900a6b89c4412a0d3a0dad
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/shopnoltd-web:e7fc7d74e56434dc69d363b31a26edd7af21c234
 
           imagePullPolicy: Always
 
