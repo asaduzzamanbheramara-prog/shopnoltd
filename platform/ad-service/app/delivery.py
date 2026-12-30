@@ -59,7 +59,7 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
         for country_code in target_countries:
             if not re.fullmatch(r"[A-Z]{2}", country_code):
                 raise HTTPException(422, "Target countries must use ISO-3166-1 alpha-2 country codes")
-            supply = await db.scalar(text("""SELECT count(DISTINCT v.visitor_hash) FROM traffic_publisher_supply v
+            supply = await db.scalar(text("""SELECT COALESCE(sum(v.request_count), 0) FROM traffic_publisher_supply v
                 JOIN ad_zones z ON z.id=v.zone_id
                 JOIN publisher_sites s ON s.id=z.site_id
                 JOIN publishers p ON p.id=s.publisher_id
@@ -67,16 +67,16 @@ async def pay(campaign_id: UUID, user=Depends(current_user), db: AsyncSession = 
                   AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""),
                 {"country": country_code})
             if int(supply or 0) < 20:
-                raise HTTPException(409, f"Not enough recent verified publisher supply for {country_code}; at least 20 unique daily supply signals in the last 7 days are required")
+                raise HTTPException(409, f"Not enough recent verified publisher supply for {country_code}; at least 20 publisher ad-tag requests in the last 7 days are required")
     else:
-        supply = await db.scalar(text("""SELECT count(*) FROM traffic_publisher_supply v
+        supply = await db.scalar(text("""SELECT COALESCE(sum(v.request_count), 0) FROM traffic_publisher_supply v
             JOIN ad_zones z ON z.id=v.zone_id
             JOIN publisher_sites s ON s.id=z.site_id
             JOIN publishers p ON p.id=s.publisher_id
             WHERE v.day >= CURRENT_DATE - 6 AND v.country <> 'ZZ'
               AND z.status='active' AND s.verification_status='verified' AND p.status='approved'"""))
         if int(supply or 0) < 100:
-            raise HTTPException(409, "Not enough recent verified publisher supply; at least 100 unique daily supply signals in the last 7 days are required")
+            raise HTTPException(409, "Not enough recent verified publisher supply; at least 100 publisher ad-tag requests in the last 7 days are required")
     if (c["requested_channels"] or []) != ["publisher_network"]:
         raise HTTPException(422, "Wallet-funded delivery currently supports verified publisher websites only. Submit a publisher-only campaign to start.")
     exists = await db.scalar(text("SELECT 1 FROM traffic_orders WHERE campaign_id=:id"), {"id": campaign_id})
@@ -164,18 +164,18 @@ async def tag(zone_id: UUID, request: Request, db: AsyncSession = Depends(get_db
         {"z": zone_id})).mappings().first()
     host_matches = bool(inventory and referer_host and
         (referer_host == inventory["domain"] or referer_host.endswith("." + inventory["domain"])))
-    ip = client_ip(request)
     ua = request.headers.get("user-agent", "")
     eligible = await db.scalar(text(ZONE_OK), {"z": zone_id})
     if eligible:
-        if host_matches and ip and ua and not BOTS.search(ua):
+        if host_matches and ua and not BOTS.search(ua):
             if not re.fullmatch(r"[A-Z]{2}", country):
                 country = "ZZ"
             day = datetime.now(timezone.utc).date()
-            visitor_hash = sign(f"supply|{ip}|{day}")
-            await db.execute(text("""INSERT INTO traffic_publisher_supply (zone_id, visitor_hash, country, day)
-                VALUES (:zone, :visitor, :country, :day) ON CONFLICT DO NOTHING"""),
-                {"zone": zone_id, "visitor": visitor_hash, "country": country, "day": day})
+            await db.execute(text("""INSERT INTO traffic_publisher_supply (zone_id, country, day, request_count)
+                VALUES (:zone, :country, :day, 1)
+                ON CONFLICT (zone_id, country, day)
+                DO UPDATE SET request_count=traffic_publisher_supply.request_count + 1"""),
+                {"zone": zone_id, "country": country, "day": day})
             await db.commit()
         row = (await db.execute(text(f"""SELECT c.id, c.name FROM traffic_orders o
             JOIN website_traffic_campaigns c ON c.id=o.campaign_id
