@@ -71,3 +71,15 @@ def test_all_delivery_token_verification_calls_supply_signing_secret():
     ]
     assert len(calls) >= 2
     assert all(len(call.args) == 5 for call in calls)
+
+
+def test_click_token_rejects_oversized_untrusted_input_without_raising():
+    campaign = "11111111-1111-4111-8111-111111111111"
+    zone = "22222222-2222-4222-8222-222222222222"
+    ip = "203.0.113.10"
+    secret = "ci-test-secret"
+
+    assert not verify_click_token(campaign, zone, "9" * 5000 + ".deadbeef", ip, secret)
+    assert not verify_click_token(campaign, zone, "9" * 13 + "." + "a" * 32 + "." + "b" * 64, ip, secret)
+    assert not verify_click_token(campaign, zone, "１２３４５６７８９０." + "a" * 32 + "." + "b" * 64, ip, secret)
+    assert not verify_click_token(campaign, zone, "x" * 129, ip, secret)
