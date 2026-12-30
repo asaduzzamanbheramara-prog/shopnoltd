@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS traffic_publisher_payouts (
   created_at timestamptz NOT NULL DEFAULT now(),
   settled_at timestamptz
 );
+ALTER TABLE traffic_publisher_payouts
+  ADD COLUMN IF NOT EXISTS processing_at timestamptz;
+ALTER TABLE traffic_publisher_payouts DROP CONSTRAINT IF EXISTS traffic_publisher_payouts_status_check;
+ALTER TABLE traffic_publisher_payouts ADD CONSTRAINT traffic_publisher_payouts_status_check
+  CHECK (status IN ('pending','processing','settled'));
 CREATE INDEX IF NOT EXISTS idx_traffic_publisher_payouts_owner_status
   ON traffic_publisher_payouts(publisher_id, status, created_at DESC);
 
