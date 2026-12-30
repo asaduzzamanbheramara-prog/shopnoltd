@@ -21,7 +21,6 @@ def require_internal_key(x_internal_api_key: str = Header(...)):
 
 
 def require_affiliate_payment_key(x_internal_api_key: str = Header(...)):
-    """Dedicated credit-only bridge; never reuse the broader ad-network key."""
     if not settings.affiliate_internal_api_key:
         raise HTTPException(500, "AFFILIATE_INTERNAL_API_KEY is not configured")
     if not secrets.compare_digest(x_internal_api_key, settings.affiliate_internal_api_key):
@@ -30,11 +29,18 @@ def require_affiliate_payment_key(x_internal_api_key: str = Header(...)):
 
 
 def require_work_escrow_key(x_work_escrow_api_key: str = Header(..., alias="X-Work-Escrow-API-Key")):
-    """Separate trusted bridge for reserved task debits and escrow releases."""
     if not settings.work_escrow_internal_api_key:
         raise HTTPException(500, "WORK_ESCROW_INTERNAL_API_KEY is not configured")
     if not secrets.compare_digest(x_work_escrow_api_key, settings.work_escrow_internal_api_key):
         raise HTTPException(403, "Invalid work escrow bridge key")
+    return True
+
+
+def require_ai_usage_key(x_ai_usage_api_key: str = Header(..., alias="X-AI-Usage-API-Key")):
+    if not settings.ai_usage_internal_api_key:
+        raise HTTPException(500, "AI_USAGE_INTERNAL_API_KEY is not configured; paid AI usage is disabled")
+    if not secrets.compare_digest(x_ai_usage_api_key, settings.ai_usage_internal_api_key):
+        raise HTTPException(403, "Invalid AI usage service key")
     return True
 
 
@@ -61,12 +67,7 @@ async def _jwks(force_refresh: bool = False):
 
 
 async def verify_token(token: str) -> dict:
-    """Verify signed Keycloak tokens for API audiences and the Shopnoltd web client.
-
-    Browser access tokens commonly contain aud="account" with azp="shopnoltd-web".
-    Accept that exact first-party client only after signature, issuer and expiry
-    verification; retain the configured service audience for service clients.
-    """
+    """Verify signed Keycloak tokens for API audiences and the Shopnoltd web client."""
     try:
         header = jwt.get_unverified_header(token)
         keys = await _jwks()
@@ -76,14 +77,8 @@ async def verify_token(token: str) -> dict:
             key = next((item for item in keys.get("keys", []) if item.get("kid") == header.get("kid")), None)
         if key is None:
             raise JWTError("Signing key not found in refreshed JWKS")
-
-        claims = jwt.decode(
-            token,
-            key,
-            algorithms=[key["alg"]],
-            issuer=settings.keycloak_issuer,
-            options={"verify_aud": False, "verify_iss": True},
-        )
+        claims = jwt.decode(token, key, algorithms=[key["alg"]], issuer=settings.keycloak_issuer,
+                            options={"verify_aud": False, "verify_iss": True})
         raw_audience = claims.get("aud")
         if isinstance(raw_audience, str):
             audiences = {raw_audience}
@@ -91,15 +86,10 @@ async def verify_token(token: str) -> dict:
             audiences = set(raw_audience)
         else:
             raise JWTError("Malformed token audience")
-
         accepted_audiences = {settings.keycloak_audience}
-        web_audience = getattr(settings, "keycloak_web_audience", None)
-        if web_audience:
-            accepted_audiences.add(web_audience)
-        web_user_token = (
-            "account" in audiences
-            and claims.get("azp") in {"shopnoltd-web", "web-portal"}
-        )
+        if settings.keycloak_web_audience:
+            accepted_audiences.add(settings.keycloak_web_audience)
+        web_user_token = "account" in audiences and claims.get("azp") in {"shopnoltd-web", "web-portal"}
         if not (audiences & accepted_audiences) and not web_user_token:
             raise JWTError("Token audience is not authorized for this service")
         roles = set(claims.get("roles", []) or [])

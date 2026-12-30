@@ -226,6 +226,7 @@ async def _generate(
     adapter: BaseAdapter,
     prompt: str,
     attachments: list[dict],
+    max_tokens: int | None = None,
 ) -> InferenceResult:
     try:
         return await adapter.generate(
@@ -233,6 +234,7 @@ async def _generate(
             prompt,
             timeout=settings.inference_timeout_seconds,
             attachments=attachments,
+            max_tokens=max_tokens,
         )
     except Exception as exc:
         raise _provider_error(model, provider, exc) from exc
@@ -245,6 +247,7 @@ async def run_inference(
     model_id: UUID | None = None,
     attachments: list[dict] | None = None,
     history: list[dict] | None = None,
+    max_tokens: int | None = None,
 ) -> tuple[InferenceResult, AIModel]:
     # Pydantic request models arrive here as InferAttachment objects. Adapters
     # intentionally consume plain mappings, so normalize once at the service boundary
@@ -268,7 +271,7 @@ async def run_inference(
     adapter = _build_adapter(provider)
 
     try:
-        result = await _generate(model, provider, adapter, prompt, attachments)
+        result = await _generate(model, provider, adapter, prompt, attachments, max_tokens)
         return result, model
     except ProviderInferenceError as first_error:
         if explicit_selection:
@@ -311,6 +314,7 @@ async def run_inference(
                 fallback_adapter,
                 prompt,
                 attachments,
+                max_tokens,
             )
             return result, fallback_model
         except ProviderInferenceError as fallback_error:

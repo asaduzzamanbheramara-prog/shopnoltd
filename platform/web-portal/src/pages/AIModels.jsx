@@ -15,9 +15,9 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { aiPlatformRequest } from '../lib/aiPlatformApi'
+import { authenticatedRequest } from '../lib/financialApi'
 
-const API = '/api/ai'
+const API = '/api/v1/ai'
 
 const PROVIDER_TYPES = [
   ['google', 'Google Gemini'],
@@ -29,8 +29,10 @@ const PROVIDER_TYPES = [
 ]
 
 async function request(path, options = {}) {
-  return aiPlatformRequest(`${API}${path}`, options)
+  return authenticatedRequest(`${API}${path}`, options)
 }
+
+async function billingRequest(path, options = {}) { return authenticatedRequest(`/api/v1/ai/billing${path}`, options) }
 
 function jsonHeaders() {
   return { 'Content-Type': 'application/json' }
@@ -531,7 +533,7 @@ function ProviderCard({ provider, onChange, onEdit, onDelete }) {
   )
 }
 
-function ModelRow({ model, onChange, onEdit, onDelete }) {
+function ModelRow({ model, onChange, onEdit, onDelete, onPricing }) {
   const [busy, setBusy] = useState(false)
 
   const action = async (operation) => {
@@ -602,6 +604,7 @@ function ModelRow({ model, onChange, onEdit, onDelete }) {
           </span>
         </button>
 
+        <button onClick={() => onPricing(model)} style={buttonStyle}>Pricing</button>
         <button onClick={() => onEdit(model)} style={buttonStyle}>
           <Pencil size={14} /> Edit
         </button>
@@ -609,6 +612,147 @@ function ModelRow({ model, onChange, onEdit, onDelete }) {
         <button disabled={busy} onClick={() => onDelete(model)} style={{ ...buttonStyle, color: '#991b1b' }}>
           <Trash2 size={14} /> Delete
         </button>
+      </div>
+    </div>
+  )
+}
+
+
+function PricingEditor({ model, onClose, onSaved }) {
+  const [form, setForm] = useState({
+    input_usd: '0', output_usd: '0', provider_input_usd: '0', provider_output_usd: '0',
+    is_free: false, is_active: false, max_input_tokens: '32768', max_output_tokens: '4096',
+  })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let live = true
+    billingRequest('/pricing').then(rows => {
+      if (!live) return
+      const item = (Array.isArray(rows) ? rows : []).find(row => row.model_id === model.id)
+      if (item?.pricing_configured) {
+        setForm({
+          input_usd: String((item.input_rate_microusd_per_million || 0) / 1000000),
+          output_usd: String((item.output_rate_microusd_per_million || 0) / 1000000),
+          provider_input_usd: String((item.provider_input_rate_microusd_per_million || 0) / 1000000),
+          provider_output_usd: String((item.provider_output_rate_microusd_per_million || 0) / 1000000),
+          is_free: Boolean(item.is_free), is_active: Boolean(item.is_active),
+          max_input_tokens: String(item.max_input_tokens || 32768),
+          max_output_tokens: String(item.max_output_tokens || 4096),
+        })
+      }
+    }).catch(err => { if (live) setError(err?.message || 'Unable to load model pricing.') })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [model.id])
+
+  const save = async event => {
+    event.preventDefault()
+    setSaving(true); setError('')
+    try {
+      const toMicros = value => Math.round(Number(value || 0) * 1000000)
+      await billingRequest('/pricing/' + encodeURIComponent(model.id), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input_rate_microusd_per_million: form.is_free ? 0 : toMicros(form.input_usd),
+          output_rate_microusd_per_million: form.is_free ? 0 : toMicros(form.output_usd),
+          provider_input_rate_microusd_per_million: toMicros(form.provider_input_usd),
+          provider_output_rate_microusd_per_million: toMicros(form.provider_output_usd),
+          is_free: form.is_free, is_active: form.is_active,
+          max_input_tokens: Number(form.max_input_tokens),
+          max_output_tokens: Number(form.max_output_tokens),
+        }),
+      })
+      onSaved()
+    } catch (err) { setError(err?.message || 'Unable to save model pricing.') }
+    finally { setSaving(false) }
+  }
+
+  const field = (label, key) => (
+    <label style={{ display: 'grid', gap: 5, marginBottom: 10 }}>
+      <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
+      <input type="number" min="0" step="0.000001" value={form[key]}
+        onChange={e => setForm(prev => ({ ...prev, [key]: e.target.value }))} style={inputStyle} />
+    </label>
+  )
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 30, background: 'rgba(0,0,0,.4)', display: 'grid', placeItems: 'center', padding: 16 }}>
+      <form onSubmit={save} style={{ width: 'min(620px, 100%)', maxHeight: '90vh', overflow: 'auto', background: '#fff', borderRadius: 12, padding: 22, boxShadow: '0 20px 60px rgba(0,0,0,.2)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
+          <div><h2 style={{ margin: 0 }}>Usage pricing</h2><div style={{ fontSize: 12, color: '#64748b' }}>{model.display_name || model.model_name} · USD per 1 million tokens</div></div>
+          <button type="button" onClick={onClose} style={buttonStyle}><X size={17} /></button>
+        </div>
+        <ErrorBox message={error} />
+        {loading ? <p>Loading pricing…</p> : <>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '16px 0' }}>
+            <input type="checkbox" checked={form.is_free} onChange={e => setForm(prev => ({ ...prev, is_free: e.target.checked, input_usd: '0', output_usd: '0' }))} />
+            Verified free model (customer rate is $0)
+          </label>
+          {field('Customer input rate (USD / 1M tokens)', 'input_usd')}
+          {field('Customer output rate (USD / 1M tokens)', 'output_usd')}
+          <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12, marginTop: 8 }}>
+            <strong style={{ fontSize: 13 }}>Provider cost rates (optional)</strong>
+            {field('Provider input cost (USD / 1M tokens)', 'provider_input_usd')}
+            {field('Provider output cost (USD / 1M tokens)', 'provider_output_usd')}
+          </div>
+          {field('Maximum input tokens per request', 'max_input_tokens')}
+          {field('Maximum output tokens per request', 'max_output_tokens')}
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '10px 0 18px' }}>
+            <input type="checkbox" checked={form.is_active} onChange={e => setForm(prev => ({ ...prev, is_active: e.target.checked }))} />
+            Activate this pricing record
+          </label>
+          <p style={{ fontSize: 12, color: '#64748b' }}>Paid requests reserve the configured maximum from the user's USD wallet before inference, then settle against provider-reported token usage. Unconfigured pricing and missing wallet billing credentials fail closed.</p>
+        </>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button type="button" onClick={onClose} style={buttonStyle}>Close</button>
+          <button type="submit" disabled={loading || saving} style={{ ...buttonStyle, background: '#111827', color: '#fff' }}>{saving ? 'Saving…' : 'Save pricing'}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function UsageReport({ onClose }) {
+  const [rows, setRows] = useState([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    billingRequest('/admin/usage?limit=200')
+      .then(data => setRows(Array.isArray(data) ? data : []))
+      .catch(err => setError(err?.message || 'Unable to load usage report.'))
+      .finally(() => setLoading(false))
+  }, [])
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 30, background: 'rgba(0,0,0,.4)', display: 'grid', placeItems: 'center', padding: 16 }}>
+      <div style={{ width: 'min(1000px, 100%)', maxHeight: '90vh', overflow: 'auto', background: '#fff', borderRadius: 12, padding: 22 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ margin: 0 }}>AI usage reconciliation</h2>
+          <button onClick={onClose} style={buttonStyle}><X size={17} /></button>
+        </div>
+        <ErrorBox message={error} />
+        {loading ? <p>Loading usage…</p> : (
+          <div style={{ overflowX: 'auto', marginTop: 12 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead><tr>{['User', 'Model', 'Input', 'Output', 'Provider cost', 'Customer charge', 'Status'].map(label => <th key={label} style={{ textAlign: 'left', padding: 8, borderBottom: '1px solid #e2e8f0' }}>{label}</th>)}</tr></thead>
+              <tbody>{rows.map(row => (
+                <tr key={row.request_id}>
+                  <td style={{ padding: 8 }}>{row.user_id}</td>
+                  <td style={{ padding: 8 }}>{row.model_name}</td>
+                  <td style={{ padding: 8 }}>{row.input_tokens}</td>
+                  <td style={{ padding: 8 }}>{row.output_tokens}</td>
+                  <td style={{ padding: 8 }}>{row.provider_cost_amount == null ? '—' : ('$' + row.provider_cost_amount)}</td>
+                  <td style={{ padding: 8 }}>{'$' + row.charged_amount}</td>
+                  <td style={{ padding: 8 }}>{row.status}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {!rows.length && <p>No AI usage events recorded yet.</p>}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -692,6 +836,7 @@ export default function AIModels() {
           </p>
         </div>
 
+        <button onClick={() => setUsageReportOpen(true)} style={buttonStyle}>Usage report</button>
         <button onClick={async () => { setSyncing(true); try { await request("/providers/sync-all?activation=recommended", { method: "POST" }); await load() } catch (err) { setError(err?.message || "Unable to sync provider models.") } finally { setSyncing(false) } }} disabled={syncing || loading} style={buttonStyle}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync models"}</button>
         <button onClick={load} disabled={loading} style={buttonStyle}>
           <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
@@ -793,6 +938,7 @@ export default function AIModels() {
                       load()
                     }}
                     onEdit={setModelForm}
+                    onPricing={setPricingModel}
                     onDelete={item => confirmDelete('model', item)}
                   />
                 ))}
@@ -809,6 +955,9 @@ export default function AIModels() {
           onSaved={replaceProvider}
         />
       )}
+
+      {pricingModel !== null && <PricingEditor model={pricingModel} onClose={() => setPricingModel(null)} onSaved={() => { setPricingModel(null); load() }} />}
+      {usageReportOpen && <UsageReport onClose={() => setUsageReportOpen(false)} />}
 
       {modelForm !== null && (
         <ModelForm

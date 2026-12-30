@@ -19,12 +19,14 @@ class InferIn(BaseModel):
     temperature: float = 0.7
     attachments: list[InferAttachment] = Field(default_factory=list)
     history: list[dict] = Field(default_factory=list, description="Prior chat messages for conversational continuity.")
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class InferOut(BaseModel):
     response: str
     model: str
     tokens: int
+    usage: dict | None = None
 
 
 class EmbedIn(BaseModel):

@@ -2,17 +2,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        case_sensitive=False,
-        extra="ignore",
-    )
+    model_config = SettingsConfigDict(case_sensitive=False, extra="ignore")
 
     env: str = "production"
     app_name: str = "shopnoltd-ai-platform"
-
-    database_url: str = (
-        "postgresql+asyncpg://shopno:shopno@postgres.shopno-data.svc.cluster.local:5432/ai"
-    )
+    database_url: str = "postgresql+asyncpg://shopno:shopno@postgres.shopno-data.svc.cluster.local:5432/ai"
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
     cors_origins: str = "https://*.shopnoltd.dpdns.org"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
@@ -27,6 +21,8 @@ class Settings(BaseSettings):
     media_service_timeout_seconds: int = 120
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_audience: str = "ai-platform"
+    payment_service_url: str = "https://payment-service.shopnoltd.dpdns.org"
+    ai_usage_internal_api_key: str = ""
 
     @property
     def cors_origins_list(self) -> list[str]:
