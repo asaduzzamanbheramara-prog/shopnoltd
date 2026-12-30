@@ -11,7 +11,9 @@ on:
       - 'tests/browser-role/registration-smoke.spec.js'
       - '.github/workflows/public-registration-health.yml'
   workflow_run:
-    workflows: ["Scoped Web Portal Download Deployment"]
+    # Run only after the main static-site release is published; APK redirect
+    # reconciliation does not deploy the public web application.
+    workflows: ["Deploy main web portal to Cloudflare Pages"]
     types: [completed]
     branches: [main]
 
