@@ -262,6 +262,17 @@ export default function TrafficCampaigns() {
     finally { setBusy(false) }
   }
 
+  async function settlePublisherEarnings() {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const result = await request('/traffic/admin/publisher-payouts/settle', { method: 'POST' })
+      const settled = (result.payouts || []).filter(x => x.status === 'settled').length
+      const pending = (result.payouts || []).filter(x => x.status === 'pending').length
+      setMessage('Publisher payout batches processed: ' + settled + ' settled, ' + pending + ' still pending. Safe to retry; wallet credits are idempotent.')
+    } catch (e) { setError(e.message || 'Could not settle publisher earnings') }
+    finally { setBusy(false) }
+  }
+
   async function reviewCampaign(id, status) {
     setBusy(true); setError(''); setMessage('')
     try {
@@ -388,6 +399,11 @@ export default function TrafficCampaigns() {
       <h2 style={{ marginTop: 0 }}>Publisher applications</h2>
       {adminPublishers.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Publisher</th><th style={{ padding: 9 }}>Owner</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Revenue share</th><th style={{ padding: 9 }}>Action</th></tr></thead><tbody>{adminPublishers.map(x => <tr key={x.id}><td style={{ padding: 9 }}>{x.display_name}</td><td style={{ padding: 9 }}>{x.owner_user_id}</td><td style={{ padding: 9 }}>{x.status}</td><td style={{ padding: 9 }}>{x.revenue_share_bps == null ? 'Pending' : (x.revenue_share_bps / 100) + '%'}</td><td style={{ padding: 9 }}>{x.status !== 'approved' && <button style={button} disabled={busy} onClick={() => approveAccount('publishers', x.id)}>Approve</button>}</td></tr>)}</tbody></table></div> : <p>No publisher applications.</p>}
       <p style={{ color: '#64748b', fontSize: 13 }}>Account approval does not activate ad serving, traffic delivery, billing or payouts.</p>
+    </section>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Publisher payout settlement</h2>
+      <p style={{ color: '#475569' }}>Accrued verified-visit earnings are grouped by publisher and currency, then credited to each publisher's Shopnoltd wallet. Every batch has a durable idempotency key.</p>
+      <button type="button" style={button} disabled={busy} onClick={settlePublisherEarnings}>{busy ? 'Processing…' : 'Settle pending publisher earnings'}</button>
     </section>}
   </main>
 }
