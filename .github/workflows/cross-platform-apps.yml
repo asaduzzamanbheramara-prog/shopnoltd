@@ -97,7 +97,7 @@ jobs:
           cp "$appimage" release-assets/Shopnoltd.AppImage
           cp "$deb" release-assets/Shopnoltd.deb
       - name: Normalize macOS installer
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-15-intel'
         shell: bash
         run: |
           set -euo pipefail
@@ -109,8 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd release-assets
-          sha256sum * > SHA256SUMS.txt
+          node -e "const fs=require('fs'),path=require('path'),crypto=require('crypto');const dir='release-assets';const files=fs.readdirSync(dir).filter(f=>f!=='SHA256SUMS.txt').sort();if(!files.length)throw new Error('No normalized installer artifacts found');const lines=files.map(f=>crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,f))).digest('hex')+'  '+f);fs.writeFileSync(path.join(dir,'SHA256SUMS.txt'),lines.join('\\n')+'\\n');"
       - name: Upload desktop installer
         uses: actions/upload-artifact@v4
         with:
