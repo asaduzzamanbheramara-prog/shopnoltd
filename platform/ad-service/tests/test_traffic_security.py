@@ -55,3 +55,19 @@ def test_legacy_click_tokens_remain_valid_during_short_compatibility_window():
 
 def test_click_tokens_fail_closed_without_signing_secret():
     assert not verify_click_token("campaign", "zone", "token", "203.0.113.10", "", now=1_800_000_010)
+
+
+def test_all_delivery_token_verification_calls_supply_signing_secret():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).parents[1] / "app" / "delivery.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "verify_click_token"
+    ]
+    assert len(calls) >= 2
+    assert all(len(call.args) == 5 for call in calls)
