@@ -164,6 +164,12 @@ jobs:
           supply_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_publisher_supply' AND column_name IN ('zone_id','visitor_hash','country','day','created_at')")"
           test "$supply_columns" = "5"
 
+          refund_column="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_orders' AND column_name='refund_payment_id'")"
+          test "$refund_column" = "1"
+
+          cancelled_status="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_constraint WHERE conrelid='public.traffic_orders'::regclass AND conname='traffic_orders_status_check' AND pg_get_constraintdef(oid) ILIKE '%cancelled%'")"
+          test "$cancelled_status" = "1"
+
           earnings_unique="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='traffic_publisher_earnings' AND indexdef ILIKE '%UNIQUE%campaign_id%visitor_hash%day%'")"
           test "$earnings_unique" = "1"
 
