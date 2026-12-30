@@ -7,6 +7,19 @@ ALTER TABLE traffic_landing_visits
 CREATE INDEX IF NOT EXISTS idx_traffic_landing_visits_country_created
   ON traffic_landing_visits(country, created_at DESC);
 
+-- Aggregate consent-free, privacy-minimized inventory supply signals from
+-- eligible publisher tag requests. These are supply estimates, never billable visits.
+CREATE TABLE IF NOT EXISTS traffic_publisher_supply (
+  zone_id uuid NOT NULL REFERENCES ad_zones(id) ON DELETE RESTRICT,
+  visitor_hash text NOT NULL,
+  country char(2) NOT NULL,
+  day date NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (zone_id, visitor_hash, day)
+);
+CREATE INDEX IF NOT EXISTS idx_traffic_publisher_supply_country_day
+  ON traffic_publisher_supply(country, day);
+
 CREATE TABLE IF NOT EXISTS traffic_publisher_payouts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   publisher_id uuid NOT NULL REFERENCES publishers(id) ON DELETE RESTRICT,
@@ -48,7 +61,7 @@ BEGIN
     WHERE table_schema='public' AND table_name='traffic_orders'
       AND privilege_type IN ('SELECT','INSERT','UPDATE') AND grantee <> current_user
   LOOP
-    EXECUTE format('GRANT %s ON traffic_publisher_payouts, traffic_publisher_earnings TO %s',
+    EXECUTE format('GRANT %s ON traffic_publisher_supply, traffic_publisher_payouts, traffic_publisher_earnings TO %s',
       r.privilege_type,
       CASE WHEN r.grantee='PUBLIC' THEN 'PUBLIC' ELSE quote_ident(r.grantee) END);
   END LOOP;
