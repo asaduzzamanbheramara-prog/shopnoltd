@@ -41,7 +41,11 @@ async def network_info():
         "inventory_requires_site_verification": True,
         "paid_serving_enabled": False,
         "traffic_promotion_enabled": True,
-        "traffic_promotion_measurement": "unique_verified_outbound_click",
+        "traffic_promotion_measurement": "consented_verified_destination_page_load",
+        "publisher_clicks_reported_separately": True,
+        "publisher_earnings_accrual": "fractional_minor_unit_ledger",
+        "publisher_payouts": "idempotent_shopnoltd_wallet_credit",
+        "paid_website_visit_funding_enabled": False,
         "traffic_promotion_currencies": ["USD", "BDT", "EUR", "GBP", "CAD", "AUD", "INR", "SGD", "HKD", "NZD", "CHF"],
     }
 
