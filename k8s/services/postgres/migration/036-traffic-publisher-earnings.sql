@@ -1,4 +1,4 @@
-\\connect ads
+\connect ads
 -- Publisher earnings use 1/10,000 of a minor currency unit. This preserves
 -- revenue-share fractions (for example 70% of a one-cent visit) without loss.
 ALTER TABLE traffic_landing_visits
