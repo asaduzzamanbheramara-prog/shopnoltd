@@ -72,21 +72,25 @@ class SSLCommerzProvider(BaseProvider):
         val_id = event.get("val_id")
         if not val_id:
             raise RuntimeError("SSLCommerz callback is missing val_id")
-        status = await self.get_status(val_id)
-        event["status"] = status
-        event["external_id"] = event.get("tran_id")
-        event["event_id"] = f"sslcommerz:{val_id}:{status}"
-        return event
+        data = await self._validate(val_id)
+        status = str(data.get("status") or "unknown")
+        tran_id = str(data.get("tran_id") or "")
+        if not tran_id or tran_id != event.get("tran_id"):
+            raise ValueError("SSLCommerz validation does not match this transaction")
+        return {
+            "event_id": f"sslcommerz:{val_id}:{status}",
+            "external_id": tran_id,
+            "status": status,
+            "amount": data.get("currency_amount") or data.get("amount"),
+            "currency": data.get("currency_type") or data.get("currency"),
+        }
 
-    async def get_status(self, external_id: str) -> str:
-        # NOTE: SSLCommerz validation actually keys off `val_id` (returned in the
-        # IPN/webhook), not `external_id`/tran_id. Pass val_id here when calling
-        # this for a real transaction lookup.
+    async def _validate(self, val_id: str) -> dict:
         async with httpx.AsyncClient() as c:
             r = await c.get(
                 VALIDATE_URLS[self.sandbox],
                 params={
-                    "val_id": external_id,
+                    "val_id": val_id,
                     "store_id": settings.sslcommerz_store_id,
                     "store_passwd": settings.sslcommerz_store_password,
                     "format": "json",
@@ -94,4 +98,8 @@ class SSLCommerzProvider(BaseProvider):
                 timeout=15,
             )
         r.raise_for_status()
-        return r.json().get("status", "unknown")
+        return r.json()
+
+    async def get_status(self, external_id: str) -> str:
+        # external_id here is SSLCommerz's val_id.
+        return (await self._validate(external_id)).get("status", "unknown")
