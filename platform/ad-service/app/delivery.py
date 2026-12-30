@@ -253,7 +253,9 @@ async def visit(campaign_id: UUID, zone_id: UUID, t: str, request: Request, db: 
     country = request.headers.get("cf-ipcountry", "").upper()
     valid = (ts.isdigit() and hmac.compare_digest(mac.encode(), sign(f"{campaign_id}:{zone_id}:{ts}:{ip}").encode())
              and 1 <= time.time() - int(ts) <= 600)
-    if valid and ip and ua and not BOTS.search(ua) and await db.scalar(text(ZONE_OK), {"z": zone_id}):
+    if not valid or not ip or not ua or BOTS.search(ua):
+        raise HTTPException(403, "Publisher visit token is invalid or expired")
+    if await db.scalar(text(ZONE_OK), {"z": zone_id}):
         running = await db.scalar(text(f"""SELECT 1 FROM traffic_orders o
             JOIN website_traffic_campaigns c ON c.id=o.campaign_id
             WHERE o.campaign_id=:id AND o.status='running' AND o.visits_delivered < o.visits_target AND {LIVE}
