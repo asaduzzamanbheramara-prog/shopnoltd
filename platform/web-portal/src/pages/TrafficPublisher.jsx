@@ -131,7 +131,7 @@ export default function TrafficPublisher() {
     </section> : <>
       {publisher.status === 'approved' && <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Publisher earnings</h2>
-        <p style={{ color: '#475569' }}>Verified, consented landing visits accrue your approved revenue share. Payouts are credited to your Shopnoltd wallet in the same currency.</p>
+        <p style={{ color: '#475569' }}>Verified, consented landing visits accrue your approved revenue share. Earnings are automatically paid to your Shopnoltd wallet when the balance reaches 5 units in that currency; an administrator can settle smaller balances.</p>
         {earnings.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Currency</th><th style={{ padding: 9 }}>Accrued</th><th style={{ padding: 9 }}>Payout pending</th><th style={{ padding: 9 }}>Settled</th></tr></thead><tbody>{earnings.map(row => <tr key={row.currency}><td style={{ padding: 9 }}>{row.currency}</td><td style={{ padding: 9 }}>{row.accrued}</td><td style={{ padding: 9 }}>{row.pending}</td><td style={{ padding: 9 }}>{row.settled}</td></tr>)}</tbody></table></div> : <p style={{ color: '#64748b' }}>No verified publisher earnings yet.</p>}
       </section>}
       <section style={{ ...card, marginBottom: 18 }}>
