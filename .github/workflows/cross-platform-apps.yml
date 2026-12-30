@@ -39,7 +39,7 @@ jobs:
             artifact: linux-installers
             extra_args: ''
           # Use the standard Intel macOS pool to avoid the congested ARM64 macos-latest queue.
-          - os: macos-15-intel
+          - os: macos-26-intel
             target: macos-installer
             artifact: macos-installer
             builder_target: mac
@@ -97,14 +97,14 @@ jobs:
           cp "$appimage" release-assets/Shopnoltd.AppImage
           cp "$deb" release-assets/Shopnoltd.deb
       - name: Normalize macOS installer
-        if: matrix.os == 'macos-15-intel'
+        if: matrix.os == 'macos-26-intel'
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          file="$(find release/web-portal -type f -name '*.dmg' -print -quit)"
+          file="$(find release/web-portal -type f -name '*.zip' -print -quit)"
           test -n "$file"
-          cp "$file" release-assets/Shopnoltd.dmg
+          cp "$file" release-assets/Shopnoltd-macOS-universal.zip
       - name: Generate installer checksums
         shell: bash
         run: |
@@ -156,7 +156,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Shopnoltd Desktop — Latest" --notes "Latest Shopnoltd desktop installers built from main. Windows NSIS, Linux AppImage/DEB, and macOS universal DMG. macOS signing/notarization status depends on Apple credentials configured in CI." --prerelease
+            gh release create "$TAG" --title "Shopnoltd Desktop — Latest" --notes "Latest Shopnoltd desktop installers built from main. Windows NSIS, Linux AppImage/DEB, and macOS universal ZIP (extract the app to Applications). macOS signing/notarization status depends on Apple credentials configured in CI." --prerelease
           fi
           for asset in \
             release-assets/windows/* \
@@ -228,8 +228,8 @@ jobs:
 
   mobile-ios:
     name: Mobile (iPhone/iPad)
-    # Use the standard Intel macOS pool to avoid the congested ARM64 macos-latest queue.
-    runs-on: macos-15-intel
+    # Use the current Intel macOS 26 runner image for desktop and iOS simulator builds.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: apps/mobile-shell
@@ -263,6 +263,23 @@ jobs:
       - name: Install CocoaPods dependencies
         working-directory: apps/mobile-shell/ios/App
         run: pod install
-      - name: Validate iOS project
+      - name: Build iOS simulator app
         working-directory: apps/mobile-shell/ios/App
-        run: xcodebuild -workspace App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+      - name: Package iOS simulator app
+        working-directory: apps/mobile-shell/ios/App
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="build/DerivedData/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$app"
+          mkdir -p release-assets
+          ditto -c -k --sequesterRsrc --keepParent "$app" release-assets/Shopnoltd-iOS-Simulator.zip
+      - name: Upload iOS simulator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shopnoltd-mobile-ios-simulator
+          path: apps/mobile-shell/ios/App/release-assets/Shopnoltd-iOS-Simulator.zip
+          if-no-files-found: error
