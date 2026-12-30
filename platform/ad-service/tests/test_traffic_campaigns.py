@@ -71,3 +71,23 @@ def test_automatic_payout_uses_same_recovery_lease_and_larger_bounded_threshold_
     auto_settlement = delivery.split("async def _auto_settle_publisher_earnings", 1)[1]
     assert "processing_at < now() - interval '5 minutes'" in auto_settlement
     assert "ORDER BY created_at LIMIT 5000 FOR UPDATE SKIP LOCKED" in auto_settlement
+
+
+def test_campaign_refund_freezes_delivery_before_external_wallet_credit():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    cancel = delivery.split("async def cancel_campaign", 1)[1].split("@router.get(\"/beacon.js\")", 1)[0]
+    freeze = cancel.index("UPDATE traffic_orders SET status='paused'")
+    freeze_commit = cancel.index("await db.commit()", freeze)
+    wallet_call = cancel.index("client.post(")
+    assert freeze < freeze_commit < wallet_call
+    assert 'idempotency_key": f"traffic-refund:{campaign_id}"' in cancel
+
+
+def test_landing_and_refund_serialize_on_the_same_order_row():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    landing = delivery.split("async def landing_visit", 1)[1].split("@router.get(\"/publishers/earnings\")", 1)[0]
+    cancel = delivery.split("async def cancel_campaign", 1)[1].split("@router.get(\"/beacon.js\")", 1)[0]
+    assert "FOR UPDATE OF o" in landing
+    assert "FOR UPDATE OF o" in cancel
