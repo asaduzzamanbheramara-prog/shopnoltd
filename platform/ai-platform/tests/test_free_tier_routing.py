@@ -26,6 +26,23 @@ def test_auto_model_resolution_filters_paid_models_from_default_and_fallback():
         assert "free_tier" in compiled.params.values()
 
 
+def test_auto_model_resolution_filters_non_vision_models_for_vision_requests():
+    db = MagicMock()
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = None
+    db.execute = AsyncMock(return_value=result)
+
+    with pytest.raises(ModelNotAvailableError, match="vision support"):
+        asyncio.run(_resolve_model(db, model_name=None, require_vision=True))
+
+    statements = [call.args[0] for call in db.execute.await_args_list]
+    assert len(statements) == 2
+    for statement in statements:
+        compiled = statement.compile(dialect=postgresql.dialect())
+        assert "supports_vision" in compiled.params.values()
+        assert "free_tier" in compiled.params.values()
+
+
 def test_auto_inference_tries_all_free_fallbacks_until_one_succeeds():
     from app.services.model_router import ProviderInferenceError, run_inference
 
