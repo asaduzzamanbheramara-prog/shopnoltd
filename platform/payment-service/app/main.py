@@ -90,3 +90,13 @@ async def readyz():
 @app.get("/metrics", include_in_schema=False)
 def metrics():
     return Response(generate_latest(), media_type="text/plain; version=0.0.4")
+
+
+from fastapi.responses import JSONResponse  # noqa: E402
+
+from app.core.security import InvalidTokenError  # noqa: E402
+
+
+@app.exception_handler(InvalidTokenError)
+async def invalid_token_handler(request, exc):
+    return JSONResponse({"detail": "invalid or expired authentication token"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
