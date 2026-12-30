@@ -57,6 +57,23 @@ jobs:
           assert 'git merge-base --is-ancestor "$GIT_REVISION" "$sync_revision"' in wait_script
           assert 'sync_revision_is_descendant' in wait_script
           assert 'git fetch --quiet --no-tags origin main' in wait_script
+          scoped_step = next(
+              step for job in jobs.values() for step in job.get('steps', [])
+              if step.get('name') == 'Reconcile allowlisted resources when Argo auto-sync is paused'
+          )
+          scoped_script = scoped_step['run']
+          subprocess.run(['bash', '-n'], input=scoped_script, text=True, check=True)
+          assert 'set image' in scoped_script
+          assert 'rollout status' in scoped_script
+          assert 'website-traffic-campaign-migration' in scoped_script
+          assert '035-traffic-landing-visits.sql' in scoped_script
+          assert '036-traffic-publisher-earnings.sql' in scoped_script
+          assert 'kubectl apply' not in scoped_script
+          passive_wait_step = next(
+              step for job in jobs.values() for step in job.get('steps', [])
+              if step.get('name') == 'Wait for Argo CD to reconcile this commit or a newer descendant'
+          )
+          assert "steps.scoped_reconcile.outputs.done != 'true'" in passive_wait_step.get('if', '')
           migration_jobs = [
               (Path("k8s/services/postgres/migration/migrate-job.yaml"), "postgres-platform-migration"),
               (Path("k8s/services/ai-gateway/01-litellm-proxy.yaml"), "litellm-migrations"),
