@@ -437,3 +437,76 @@ async def cancel_campaign(campaign_id: UUID, user=Depends(current_user), db: Asy
     await db.commit()
     return {"status": "cancelled", "refunded_minor": refund_minor,
             "currency": order["currency"], "refund_payment_id": payment_id}
+
+
+@router.get("/beacon.js")
+async def destination_beacon():
+    """Serve a standalone consent-aware beacon for external advertiser websites."""
+    js = r"""
+(function () {
+  if (window.__shopnoTrafficBeaconLoaded) return;
+  window.__shopnoTrafficBeaconLoaded = true;
+  var params = new URLSearchParams(window.location.search);
+  var campaign = params.get("snt_campaign");
+  var zone = params.get("snt_zone");
+  var token = params.get("snt_visit");
+  if (!campaign || !zone || !token) return;
+  var api = "https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/land/";
+  var key = "shopno_traffic_visitor_id_v1";
+  var sending = false;
+  var finished = false;
+
+  function readConsent() {
+    if (typeof window.ShopnoAdvertisingConsent === "boolean") return window.ShopnoAdvertisingConsent;
+    try {
+      var value = JSON.parse(localStorage.getItem("shopno_consent_preferences") || "null");
+      if (value && typeof value.advertising === "boolean") return value.advertising;
+    } catch (_) {}
+    return null;
+  }
+  function cleanUrl() {
+    params.delete("snt_campaign");
+    params.delete("snt_zone");
+    params.delete("snt_visit");
+    var query = params.toString();
+    window.history.replaceState(window.history.state, "", window.location.pathname +
+      (query ? "?" + query : "") + window.location.hash);
+  }
+  function attempt() {
+    if (sending || finished) return;
+    var consent = readConsent();
+    if (consent === false) { finished = true; cleanUrl(); return; }
+    if (consent !== true) return;
+    var visitorId;
+    try {
+      visitorId = localStorage.getItem(key);
+      if (!visitorId) {
+        visitorId = crypto.randomUUID();
+        localStorage.setItem(key, visitorId);
+      }
+    } catch (_) {
+      try { visitorId = crypto.randomUUID(); } catch (e) { return; }
+    }
+    sending = true;
+    fetch(api + encodeURIComponent(campaign) + "?zone=" + encodeURIComponent(zone) +
+      "&t=" + encodeURIComponent(token), {
+        method: "POST", mode: "cors", credentials: "omit", keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visitor_id: visitorId })
+      }).then(function (response) {
+        if (response.ok || [400, 403, 409].indexOf(response.status) !== -1) {
+          finished = true;
+          cleanUrl();
+        }
+      }).catch(function () {
+        // Keep the signed token for a safe retry after connectivity returns.
+      }).finally(function () { sending = false; });
+  }
+  window.addEventListener("shopno:advertising-consent", attempt);
+  window.addEventListener("shopno:consent-updated", attempt);
+  window.addEventListener("online", attempt);
+  attempt();
+})();
+"""
+    return Response(js, media_type="application/javascript",
+                    headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"})
