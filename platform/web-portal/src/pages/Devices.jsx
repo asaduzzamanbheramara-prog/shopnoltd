@@ -91,6 +91,10 @@ export default function Devices({ admin = false }) {
   const [showTokenResult, setShowTokenResult] = useState(false)
   const [enrollmentDevice, setEnrollmentDevice] = useState(null)
   const [connectAllBusy, setConnectAllBusy] = useState(false)
+  const [showConnectWizard, setShowConnectWizard] = useState(false)
+  const [connectName, setConnectName] = useState('')
+  const [connectPlatform, setConnectPlatform] = useState('windows')
+  const [connectBusy, setConnectBusy] = useState(false)
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true)
@@ -108,11 +112,11 @@ export default function Devices({ admin = false }) {
     const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS/iPadOS' : /Windows NT/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Unknown'
     const version = (ua.match(/Android ([0-9.]+)/) || ua.match(/Windows NT ([0-9.]+)/) || ua.match(/Mac OS X ([0-9_]+)/) || [])[1] || 'Not exposed by browser'
     setClientProfile({ os, osVersion: version.replace(/_/g, '.'), browser, browserVersion, architecture: 'Confirm with installed agent' })
-    if (os === 'Android') setPlatform('android')
-    else if (os === 'iOS/iPadOS') setPlatform('ios')
-    else if (os === 'Windows') setPlatform('windows')
-    else if (os === 'macOS') setPlatform('macos')
-    else if (os === 'Linux') setPlatform('linux')
+    if (os === 'Android') { setPlatform('android'); setConnectPlatform('android') }
+    else if (os === 'iOS/iPadOS') { setPlatform('ios'); setConnectPlatform('ios') }
+    else if (os === 'Windows') { setPlatform('windows'); setConnectPlatform('windows') }
+    else if (os === 'macOS') { setPlatform('macos'); setConnectPlatform('macos') }
+    else if (os === 'Linux') { setPlatform('linux'); setConnectPlatform('linux') }
     load()
     const refresh = window.setInterval(() => { load({ quiet: true }) }, 15000)
     return () => window.clearInterval(refresh)
@@ -179,6 +183,70 @@ export default function Devices({ admin = false }) {
       setName('')
       await load()
     } catch (e) { setError(e.message) }
+  }
+
+  async function startUniversalConnect(event) {
+    event.preventDefault()
+    if (connectBusy) return
+    const selectedPlatform = String(connectPlatform || '').toLowerCase()
+    const selectedName = connectName.trim()
+    if (!selectedName) { setError('Enter a name for this device.'); return }
+    setConnectBusy(true)
+    setError('')
+    setNotice('Registering this device securely…')
+    setTokenResult('')
+    setEnrollmentDevice(null)
+    let created = null
+    try {
+      created = await request('/api/devices', {
+        method: 'POST',
+        body: JSON.stringify({ name: selectedName, platform: selectedPlatform }),
+      })
+      const deviceId = created?.id || created?.device_id
+      if (!deviceId) {
+        setShowConnectWizard(false)
+        setError('The device was registered, but the gateway did not return its device ID. Refresh the list before trying again; do not register it a second time.')
+        await load()
+        return
+      }
+
+      if (['windows', 'linux', 'macos', 'android', 'termux'].includes(selectedPlatform)) {
+        const paired = await request('/api/devices/' + encodeURIComponent(deviceId) + '/pairing', {
+          method: 'POST',
+          body: JSON.stringify({ platform: selectedPlatform }),
+        })
+        if (!paired?.pairing_secret) throw new Error('The device is registered, but the pairing service did not return a one-time code.')
+        setTokenResult(paired.pairing_secret)
+        setEnrollmentDevice({ id: deviceId, name: selectedName, platform: selectedPlatform })
+        setNotice('Device registered. Run the setup instructions on the target device to complete its secure connection.')
+      } else if (selectedPlatform === 'browser') {
+        const paired = await request('/api/devices/' + encodeURIComponent(deviceId) + '/browser-session/pairing', {
+          method: 'POST',
+          body: JSON.stringify({ session_mode: 'renewable' }),
+        })
+        if (!paired?.pairing_secret) throw new Error('The browser profile is registered, but the extension pairing service did not return a one-time code.')
+        setTokenResult(paired.pairing_secret)
+        setEnrollmentDevice({ id: deviceId, name: selectedName, platform: 'browser', sessionMode: 'renewable' })
+        setNotice('Browser profile registered. Pair the Shopnoltd Browser Extension to establish presence; this does not grant tab control.')
+      } else {
+        setNotice(selectedPlatform === 'ios'
+          ? 'Device profile registered. iOS/iPadOS native background agent is not currently supported.'
+          : 'Device profile registered. A native Shopnoltd agent is not currently available for this platform.')
+      }
+      setShowConnectWizard(false)
+      setConnectName('')
+      await load()
+    } catch (e) {
+      if (created?.id || created?.device_id) {
+        setShowConnectWizard(false)
+        setError('Device registration succeeded, but pairing did not complete: ' + e.message + ' Use Reconnect Agent on the registered device card; do not add the device again.')
+        await load()
+      } else {
+        setError(e.message)
+      }
+    } finally {
+      setConnectBusy(false)
+    }
   }
 
   async function deleteDevice(device) {
@@ -271,10 +339,43 @@ export default function Devices({ admin = false }) {
         <p style={{ margin: '6px 0 0', color: '#64748b' }}>{adminView ? 'Platform-wide device registry. Device actions are audited by the gateway.' : 'Connect and manage devices registered to your Shopnoltd account.'}</p>
       </div>
       <button type="button" style={button} onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button>
-      {!adminView && <button type="button" style={{ ...button, background: "#0369a1" }} onClick={connectAllMyDevices} disabled={connectAllBusy || loading}><ShieldCheck size={15}/>{connectAllBusy ? "Checking connections…" : "Connect All My Devices"}</button>}
+      {!adminView && <button type="button" style={{ ...button, background: "#0369a1" }} onClick={() => { setError(''); setNotice(''); setConnectName(''); setShowConnectWizard(true) }} disabled={connectBusy || loading}><Plus size={15}/> Connect Device</button>}
+      {!adminView && <button type="button" style={{ ...button, background: "#475569" }} onClick={connectAllMyDevices} disabled={connectAllBusy || loading}><ShieldCheck size={15}/>{connectAllBusy ? "Checking connections…" : "Connect All My Devices"}</button>}
       <Link to="/account">Account settings</Link>
     </div>
 
+    {showConnectWizard && !adminView && <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,23,42,.55)', display: 'grid', placeItems: 'center', padding: 16 }} onMouseDown={event => { if (event.target === event.currentTarget && !connectBusy) setShowConnectWizard(false) }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="universal-connect-title" style={{ ...card, width: 'min(560px, 100%)', maxHeight: '90vh', overflowY: 'auto', margin: 0, boxShadow: '0 24px 80px rgba(0,0,0,.25)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
+          <h2 id="universal-connect-title" style={{ margin: 0 }}>Connect a device</h2>
+          <button type="button" style={{ ...button, background: '#475569' }} disabled={connectBusy} onClick={() => setShowConnectWizard(false)}>Close</button>
+        </div>
+        <p style={{ color: '#64748b', fontSize: 13, lineHeight: 1.5 }}>Register the device and create its one-time pairing code in one step. Install and approve the agent on the target device; it can connect from another network using outbound HTTPS. Your account owns the new registration.</p>
+        <form onSubmit={startUniversalConnect} style={{ display: 'grid', gap: 12 }}>
+          <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Device name
+            <input autoFocus required maxLength={80} style={input} value={connectName} onChange={event => setConnectName(event.target.value)} placeholder="e.g. My Windows PC"/>
+          </label>
+          <label style={{ display: 'grid', gap: 5, fontSize: 13 }}>Target operating system
+            <select style={input} value={connectPlatform} onChange={event => setConnectPlatform(event.target.value)} disabled={connectBusy}>
+              <option value="windows">Windows</option>
+              <option value="linux">Linux / WSL (systemd)</option>
+              <option value="macos">macOS</option>
+              <option value="android">Android / Termux (experimental)</option>
+              <option value="ios">iPhone / iPad (profile only)</option>
+              <option value="browser">Browser profile (extension presence)</option>
+              <option value="other">Other (profile only)</option>
+            </select>
+          </label>
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 9, padding: 11, color: '#475569', fontSize: 12 }}>
+            Detected on this browser: <b>{clientProfile.os}</b>. Detection is advisory; select the actual target device OS. The target device may be on any network.
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <button type="button" style={{ ...button, background: '#475569' }} disabled={connectBusy} onClick={() => setShowConnectWizard(false)}>Cancel</button>
+            <button type="submit" style={button} disabled={connectBusy || !connectName.trim()}>{connectBusy ? 'Creating secure connection…' : 'Register & Pair Device'}</button>
+          </div>
+        </form>
+      </section>
+    </div>}
     <section style={{ ...card, background: '#f8fafc' }} aria-label="Detected client compatibility"><b>Detected this browser</b><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 8, fontSize: 13 }}><span>OS: {clientProfile.os}</span><span>Browser: {clientProfile.browser} {clientProfile.browserVersion}</span><span>OS version: {clientProfile.osVersion}</span><span>Architecture: {clientProfile.architecture}</span></div><p style={{ margin: '8px 0 0', color: '#64748b', fontSize: 12 }}>Browser detection is advisory only. The installed agent reports the authoritative OS version and CPU architecture. TV, iOS, browser and Render profiles do not get native host installers until their dedicated integrations exist.</p></section>
     {error && <div role="alert" style={{ ...card, borderColor: '#fecaca', color: '#991b1b' }}>{error}</div>}
     {notice && <div role="status" style={{ ...card, borderColor: '#bbf7d0', color: '#166534' }}>{notice}</div>}
