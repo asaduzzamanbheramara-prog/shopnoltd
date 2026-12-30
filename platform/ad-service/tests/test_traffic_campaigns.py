@@ -1,4 +1,7 @@
-import os\nos.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost/test")\n\nfrom pydantic import ValidationError
+import os
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost/test")
+
+from pydantic import ValidationError
 import pytest
 
 from app.traffic import TrafficCampaignCreate
