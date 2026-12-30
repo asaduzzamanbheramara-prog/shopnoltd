@@ -43,12 +43,29 @@ jobs:
           test -n "$FACEBOOK_LOGIN_APP_ID" && test -n "$FACEBOOK_LOGIN_APP_SECRET" || { echo "::error::Facebook OAuth credentials are incomplete; no Keycloak changes made."; exit 1; }
           test -n "$GITHUB_CLIENT_ID" && test -n "$GITHUB_CLIENT_SECRET" || { echo "::error::GitHub OAuth credentials are incomplete; no Keycloak changes made."; exit 1; }
           python - <<'PY'
-          import json, os, urllib.parse, urllib.request
+          import json, os, time, urllib.error, urllib.parse, urllib.request
           base = os.environ["KEYCLOAK_BASE_URL"].rstrip("/")
           realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
-          with urllib.request.urlopen(base + "/realms/" + realm + "/.well-known/openid-configuration", timeout=25) as response:
-              if response.status != 200:
-                  raise SystemExit("Public Render Keycloak discovery is unhealthy; no changes made.")
+          discovery_url = base + "/realms/" + realm + "/.well-known/openid-configuration"
+          last_error = "no response"
+          for attempt in range(15):
+              try:
+                  with urllib.request.urlopen(discovery_url, timeout=8) as response:
+                      if response.status == 200:
+                          break
+                      last_error = f"HTTP {response.status}"
+                      if response.status not in (502, 503, 504):
+                          raise SystemExit("Public Render Keycloak discovery failed; no changes made.")
+              except urllib.error.HTTPError as exc:
+                  last_error = f"HTTP {exc.code}"
+                  if exc.code not in (502, 503, 504):
+                      raise SystemExit("Public Render Keycloak discovery failed; no changes made.")
+              except urllib.error.URLError as exc:
+                  last_error = type(exc.reason).__name__
+              if attempt < 14:
+                  time.sleep(8)
+          else:
+              raise SystemExit(f"Public Render Keycloak did not become ready in time ({last_error}); no changes made.")
           print("[OK] Public Render Keycloak discovery is healthy; all required credential variables are present (values not printed).")
           PY
 
@@ -150,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import base64, hashlib, html, os, re, secrets, urllib.error, urllib.parse, urllib.request
+          import base64, hashlib, html, http.cookiejar, os, re, secrets, urllib.error, urllib.parse, urllib.request
 
           # Use Render's origin for HTML and broker checks: Cloudflare can
           # challenge non-browser GitHub-hosted runners on the public auth hostname.
@@ -175,7 +192,9 @@ jobs:
                   "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
               },
           )
-          with urllib.request.urlopen(login_request, timeout=25) as response:
+          cookie_jar = http.cookiejar.CookieJar()
+          page_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
+          with page_opener.open(login_request, timeout=25) as response:
               page = response.read().decode("utf-8", "replace")
               if response.status != 200:
                   raise SystemExit(f"Keycloak login page returned HTTP {response.status}.")
@@ -187,7 +206,8 @@ jobs:
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
                   return None
-          opener = urllib.request.build_opener(NoRedirect)
+          # Keep the Keycloak login-session cookies when following the broker link.
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar), NoRedirect)
           for alias, hosts in expected_hosts.items():
               match = re.search(r'''href=["']([^"']*/broker/''' + re.escape(alias) + r'''/login[^"']*)["']''', page)
               if not match:
@@ -200,7 +220,10 @@ jobs:
                   target = urllib.parse.urljoin(base, href)
               req = urllib.request.Request(
                   target,
-                  headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
+                  headers={
+                      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                      "Referer": login_url,
+                  },
               )
               try:
                   response = opener.open(req, timeout=25)
