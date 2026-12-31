@@ -27,6 +27,8 @@ async def lifespan(app: FastAPI):
             # as unassigned until an administrator explicitly maps ownership.
             await conn.execute(text("ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR(128) NULL"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_mailboxes_owner_user_id ON mailboxes (owner_user_id)"))
+            await conn.execute(text("ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS is_free BOOLEAN NOT NULL DEFAULT FALSE"))
+            await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_mailboxes_one_free_per_user ON mailboxes (owner_user_id) WHERE owner_user_id IS NOT NULL AND is_free = TRUE"))
             # Additive ownership fields preserve existing domains as unassigned/paid-neutral.
             await conn.execute(text("ALTER TABLE domains ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR(128) NULL"))
             await conn.execute(text("ALTER TABLE domains ADD COLUMN IF NOT EXISTS is_free BOOLEAN NOT NULL DEFAULT FALSE"))
