@@ -53,17 +53,29 @@ def _require_mailcow_success(response: object) -> None:
 async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSession = Depends(db)):
     if settings.mail_provider.strip().lower() != "mailcow":
         raise HTTPException(503, "mailbox provisioning is not configured for the active mail provider")
-    d = (await s.execute(select(Domain).where(Domain.id == domain_id))).scalar_one_or_none()
+
+    tenant_id = str(user.get("tenant_id") or "default").strip()
+    d = (
+        await s.execute(
+            select(Domain).where(Domain.id == domain_id, Domain.tenant_id == tenant_id)
+        )
+    ).scalar_one_or_none()
     if not d:
+        # Do not reveal whether a domain belonging to another tenant exists.
         raise HTTPException(404, "domain not found")
 
     if body.quota_mb <= 0:
         raise HTTPException(422, "quota_mb must be positive")
 
+    # Owner assignment needs a trusted tenant-directory lookup. Until that
+    # integration exists, never accept a caller-supplied identity as verified.
+    if body.owner_user_id:
+        raise HTTPException(503, "verified tenant membership lookup is not configured")
+
     full = f"{body.local_part}@{d.name}"
     mailbox = Mailbox(
-        tenant_id=user.get("tenant_id", "default"),
-        owner_user_id=body.owner_user_id,
+        tenant_id=tenant_id,
+        owner_user_id=None,
         domain_id=d.id,
         local_part=body.local_part,
         full_address=full,
@@ -122,7 +134,17 @@ async def list_mb(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    res = await s.execute(select(Mailbox).where(Mailbox.domain_id == domain_id))
+    tenant_id = str(user.get("tenant_id") or "default").strip()
+    domain = (
+        await s.execute(
+            select(Domain).where(Domain.id == domain_id, Domain.tenant_id == tenant_id)
+        )
+    ).scalar_one_or_none()
+    if not domain:
+        raise HTTPException(404, "domain not found")
+    res = await s.execute(select(Mailbox).where(
+        Mailbox.domain_id == domain_id, Mailbox.tenant_id == tenant_id
+    ))
     return [
         {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
         for m in res.scalars().all()
