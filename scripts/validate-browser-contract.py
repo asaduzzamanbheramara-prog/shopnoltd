@@ -16,6 +16,18 @@ def read(path: str) -> str:
     return p.read_text(encoding="utf-8")
 
 
+mail_management = read("platform/web-portal/src/pages/MailManagement.jsx")
+for required in (
+    "/api/v1/mailboxes/mine",
+    "/api/v1/users/me/provisioning",
+    "mail-api.shopnoltd.dpdns.org",
+    "webmail.shopnoltd.dpdns.org",
+):
+    if required not in mail_management:
+        raise SystemExit(f"Mail management is missing required integration: {required}")
+if "MAILCOW_API_KEY" in mail_management or "password" in mail_management.lower():
+    raise SystemExit("Mail management must not expose provider credentials or mailbox passwords")
+
 main = read("platform/web-portal/src/main.jsx")
 required_routes = [
     "/discover", "/feed", "/post/:id", "/work", "/work/:id", "/create-work",
