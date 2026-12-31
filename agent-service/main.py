@@ -829,6 +829,34 @@ async def get_model_catalog(claims: dict) -> list[dict]:
             str(item.get("id")) for item in gateway_data
             if isinstance(item, dict) and item.get("id")
         }
+
+        # Restricted Render virtual keys may expose only the safe "auto" alias.
+        # Resolve it to the exact configured upstream model before matching the
+        # admin-approved free-tier catalog; never expose unrelated catalog rows.
+        auto_upstream_models: set[str] = set()
+        if "auto" in gateway_models:
+            gateway_base = LITELLM_URL.rstrip("/").rsplit("/v1", 1)[0]
+            try:
+                async with httpx.AsyncClient(timeout=10) as client:
+                    info_response = await client.get(
+                        f"{gateway_base}/model/info",
+                        headers={"Authorization": f"Bearer {LITELLM_KEY}"},
+                    )
+                    info_response.raise_for_status()
+                    info_payload = info_response.json()
+                info_data = info_payload.get("data", []) if isinstance(info_payload, dict) else []
+                for entry in info_data:
+                    if not isinstance(entry, dict) or entry.get("model_name") != "auto":
+                        continue
+                    params = entry.get("litellm_params") or {}
+                    metadata = entry.get("model_info") or {}
+                    upstream = str(params.get("model") or metadata.get("key") or "").strip()
+                    if upstream:
+                        auto_upstream_models.add(upstream.lower())
+            except (httpx.HTTPError, ValueError):
+                # Fail closed: do not guess the target behind the auto alias.
+                auto_upstream_models = set()
+
         models = []
         for item in payload:
             if not isinstance(item, dict) or not item.get("model_name"):
@@ -846,7 +874,14 @@ async def get_model_catalog(claims: dict) -> list[dict]:
             elif model_name in gateway_models:
                 model_key = model_name
             else:
-                continue
+                upstream_suffix = "/" + model_name.lower()
+                auto_match = any(
+                    upstream == model_name.lower() or upstream.endswith(upstream_suffix)
+                    for upstream in auto_upstream_models
+                )
+                if not (auto_match and capabilities.get("free_tier") is True):
+                    continue
+                model_key = "auto"
 
             # A virtual key can retain stale model ACL entries after a model is
             # removed from the live gateway config. Hard-block provider-confirmed

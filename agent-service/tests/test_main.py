@@ -280,6 +280,49 @@ class ModelCatalogGatewayRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(models[0]["free_tier"])
 
 
+    async def test_auto_virtual_key_maps_only_exact_free_upstream_model(self):
+        catalog_url = "https://catalog.example/api/v1/models"
+        gateway_url = "https://gateway.example/v1"
+        catalog_payload = [
+            {"model_name": "gemini-3.5-flash-lite", "provider_name": "Google Gemini",
+             "display_name": "Gemini 3.5 Flash-Lite", "capabilities": {"free_tier": True}, "priority": 10},
+            {"model_name": "gemini-3.5-flash", "provider_name": "Google Gemini",
+             "display_name": "Gemini 3.5 Flash", "capabilities": {"free_tier": True}, "priority": 20},
+            {"model_name": "gpt-paid", "provider_name": "OpenAI",
+             "display_name": "Paid model", "capabilities": {"free_tier": False}, "priority": 30},
+        ]
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return None
+            async def get(self, url, headers=None):
+                if url == catalog_url:
+                    return httpx.Response(200, json=catalog_payload, request=httpx.Request("GET", url))
+                if url == f"{gateway_url}/models":
+                    return httpx.Response(200, json={"data": [{"id": "auto"}]}, request=httpx.Request("GET", url))
+                if url == "https://gateway.example/model/info":
+                    return httpx.Response(200, json={"data": [{
+                        "model_name": "auto",
+                        "litellm_params": {"model": "gemini/gemini-3.5-flash-lite"},
+                    }]}, request=httpx.Request("GET", url))
+                raise AssertionError(f"unexpected URL: {url}")
+
+        with (
+            mock.patch.object(main, "AI_MODEL_CATALOG_URL", catalog_url),
+            mock.patch.object(main, "LITELLM_URL", gateway_url),
+            mock.patch.object(main, "LITELLM_KEY", "test-virtual-key"),
+            mock.patch.object(main.httpx, "AsyncClient", FakeAsyncClient),
+        ):
+            models = await main.get_model_catalog({"_access_token": "test-session-token"})
+
+        self.assertEqual([item["model_name"] for item in models], ["gemini-3.5-flash-lite"])
+        self.assertEqual(models[0]["model_key"], "auto")
+        self.assertTrue(models[0]["free_tier"])
+
     async def test_virtual_key_stale_alias_is_filtered_even_if_gateway_lists_it(self):
         catalog_url = "https://catalog.example/api/v1/models"
         gateway_url = "https://gateway.example/v1"
