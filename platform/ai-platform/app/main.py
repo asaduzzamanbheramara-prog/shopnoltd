@@ -56,6 +56,33 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Shopnoltd AI Platform", version="0.1.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def diagnose_agent_catalog_auth(request, call_next):
+    if request.url.path == "/api/v1/inference/models":
+        authorization = request.headers.get("authorization", "")
+        scheme = authorization.partition(" ")[0].lower()
+
+        log.info(
+            "ai-platform.catalog_auth_diagnostic",
+            authorization_present=bool(authorization),
+            bearer_scheme=scheme == "bearer",
+        )
+
+    response = await call_next(request)
+
+    if (
+        request.url.path == "/api/v1/inference/models"
+        and response.status_code in (401, 403)
+    ):
+        log.warning(
+            "ai-platform.catalog_auth_rejected",
+            status_code=response.status_code,
+        )
+
+    return response
+
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=settings.cors_origin_regex,
