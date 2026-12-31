@@ -16,6 +16,13 @@ if str(REPO_ROOT / "shared" / "libraries" / "python") not in sys.path:
 
 from app.api import domains
 
+@pytest.fixture(autouse=True)
+def use_mailcow_provider_for_existing_domain_tests(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+
+
 
 class FakeSession:
     def __init__(self):
@@ -252,3 +259,27 @@ def test_domain_model_has_database_unique_index_for_one_free_domain_per_user():
     assert index.unique is True
     assert "owner_user_id" in [column.name for column in index.columns]
     assert index.dialect_options["postgresql"]["where"] is not None
+
+
+def test_smtp_only_provider_cannot_create_mail_domain(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "mail_provider", "smtp")
+    session = FakeSession()
+    provider = AsyncMock()
+    monkeypatch.setattr(domains, "call_mailcow", provider)
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(
+            domains.add(
+                body=SimpleNamespace(name="example.test"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 503
+    assert session.domain is None
+    assert session.committed is False
+    assert session.rolled_back is False
+    provider.assert_not_awaited()
