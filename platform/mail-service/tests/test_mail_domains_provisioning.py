@@ -166,3 +166,34 @@ def test_domain_listing_is_scoped_to_authenticated_tenant():
     assert result == [{"id": "domain-1", "name": "one.test", "active": True}]
     assert "domains.tenant_id" in str(session.statement)
     assert "tenant-1" in session.statement.compile().params.values()
+
+
+def test_domain_creation_rejects_missing_tenant_claim(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    session = FakeSession()
+    provider = AsyncMock()
+    monkeypatch.setattr(domains, "call_mailcow", provider)
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(
+            domains.add(
+                body=SimpleNamespace(name="example.test"),
+                user={},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 401
+    provider.assert_not_awaited()
+    assert session.domain is None
+    assert not session.committed
+
+
+def test_domain_listing_rejects_missing_tenant_claim():
+    class ListingSession:
+        async def execute(self, _statement):
+            raise AssertionError("database must not be queried without tenant identity")
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(domains.list_(user={}, s=ListingSession()))
+    assert caught.value.status_code == 401
