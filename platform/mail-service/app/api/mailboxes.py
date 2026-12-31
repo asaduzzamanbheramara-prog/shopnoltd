@@ -31,9 +31,15 @@ async def current_user(token: str = Depends(oauth2_scheme)):
 @router.get("/mine")
 async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
     user_id = str(user.get("sub", "")).strip()
-    if not user_id:
+    tenant_id = str(user.get("tenant_id") or "").strip()
+    if not user_id or not tenant_id:
         raise HTTPException(401, "invalid user identity")
-    res = await s.execute(select(Mailbox).where(Mailbox.owner_user_id == user_id))
+    res = await s.execute(
+        select(Mailbox).where(
+            Mailbox.owner_user_id == user_id,
+            Mailbox.tenant_id == tenant_id,
+        )
+    )
     return [
         {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
         for m in res.scalars().all()
