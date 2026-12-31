@@ -33,7 +33,9 @@ admin_mail = read("platform/web-portal/src/pages/AdminMailManagement.jsx")
 for required in (
     "/api/v1/domains",
     "/api/v1/mailboxes/",
-    "/api/v1/users?limit=500",
+    "loadAllUsers()",
+    "const pageSize = 500",
+    "offset=${offset}",
 ):
     if required not in admin_mail:
         raise SystemExit(f"Admin mail management is missing required integration: {required}")
