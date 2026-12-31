@@ -1544,10 +1544,11 @@ jobs:
             case "$file" in
               k8s/services/ad-service/deployment.yaml) ns=shopno-platform; dep=ad-service; container=ad-service ;;
               k8s/services/web-portal/deployment.yaml) ns=shopno-platform; dep=web-portal; container=web-portal ;;
+              k8s/services/ai-platform/deployment.yaml) ns=shopno-platform; dep=ai-platform; container=ai-platform ;;
               *) echo "::error::Argo auto-sync is paused; refusing unscoped runtime change: $file"; exit 1 ;;
             esac
             image="$(awk '$1 == "image:" {print $2; exit}' "$file")"
-            [[ "$image" =~ ^ghcr\.io/asaduzzamanbheramara-prog/shopnoltd/(ad-service|web-portal):[0-9a-f]{40}$ ]] || { echo "::error::Unexpected image in $file"; exit 1; }
+            [[ "$image" =~ ^ghcr\.io/asaduzzamanbheramara-prog/shopnoltd/(ad-service|web-portal|ai-platform):[0-9a-f]{40}$ ]] || { echo "::error::Unexpected image in $file"; exit 1; }
             kubectl -n "$ns" set image "deployment/$dep" "$container=$image"
             kubectl -n "$ns" rollout status "deployment/$dep" --timeout=180s
             live="$(kubectl -n "$ns" get deployment "$dep" -o json)"
