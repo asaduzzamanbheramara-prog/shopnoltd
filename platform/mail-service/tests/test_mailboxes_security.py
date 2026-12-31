@@ -31,7 +31,15 @@ class FakeSession:
         self.rolled_back = False
         self.refreshed = False
 
-    async def execute(self, _statement):
+    async def execute(self, statement):
+        # Model the tenant/id predicates used by the SQLAlchemy query so the
+        # cross-tenant regression test cannot pass with an unrealistic fake.
+        for criterion in getattr(statement, "_where_criteria", ()):
+            column = getattr(criterion, "left", None)
+            value = getattr(getattr(criterion, "right", None), "value", None)
+            key = getattr(column, "key", None)
+            if key and value is not None and getattr(self.domain, key, None) != value:
+                return FakeResult(None)
         return FakeResult(self.domain)
 
     def add(self, value):
