@@ -87,7 +87,9 @@ def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatc
     assert len(password) >= 32
     assert captured["payload"]["password2"] == password
     assert "password" not in result
-    assert result["active"] is True
+    assert result["active"] is False
+    assert result["status"] == "pending_activation"
+    assert result["activation_required"] is True
     assert session.committed is True
     assert session.rolled_back is False
 
