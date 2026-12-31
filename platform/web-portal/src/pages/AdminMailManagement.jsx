@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-const API_ORIGIN = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'https://shopnoltd-unified-api-akda.onrender.com').replace(/\\/+$/, '').replace(/\\/api\\/v1$/, '')
-const MAIL_API_ORIGIN = (import.meta.env.VITE_MAIL_API_URL || 'https://mail-api.shopnoltd.dpdns.org').replace(/\\/+$/, '')
+const API_ORIGIN = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'https://shopnoltd-unified-api-akda.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
+const MAIL_API_ORIGIN = (import.meta.env.VITE_MAIL_API_URL || 'https://mail-api.shopnoltd.dpdns.org').replace(/\/+$/, '')
 const card = { border: '1px solid #334155', borderRadius: 12, padding: 16, background: '#111827', color: '#e5e7eb' }
 
 function authHeaders(json = false) {
