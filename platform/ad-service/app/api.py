@@ -494,9 +494,7 @@ def validate_ad_policy(hostname: str, body: ExternalAdPolicyUpdate) -> tuple[dic
         if hostname != "shopnoltd.dpdns.org":
             raise HTTPException(409, "Monetag is approved only for shopnoltd.dpdns.org")
         allowed_monetag_placements = {"home", "services", "blog", "downloads"}
-        if not any(placements[key] for key in allowed_monetag_placements) or any(
-            placements[key] for key in _ALLOWED_PLACEMENTS if key not in allowed_monetag_placements
-        ):
+        if not any(placements[key] for key in allowed_monetag_placements):
             raise HTTPException(409, "Monetag may run only on public home, services, blog or downloads placements")
     if networks["profiton"] and hostname != "shopnoltd.dpdns.org":
         raise HTTPException(409, "ProfitOn is currently approved only for shopnoltd.dpdns.org; verify the additional host with ProfitOn before enabling it")
