@@ -5,5 +5,6 @@ metadata:
   namespace: shopno-mail
 data:
   MAIL_PROVIDER: "smtp"
+  MAILBOX_ACTIVATION_ENABLED: "false"
   SMTP_HOST: "smtp-relay.brevo.com"
   SMTP_PORT: "587"

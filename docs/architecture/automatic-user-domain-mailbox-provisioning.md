@@ -16,7 +16,7 @@ This document records the source audit and implementation safety gates. It does 
 - `platform/freedomain-service/app/backfill_existing_users.py` exists for existing Keycloak users, but it is an operational backfill and must not run automatically during Argo sync. It now requires `BACKFILL_CONFIRM=true` before any schema or data operation; disabled users are excluded unless explicitly opted in. Run it only after a reviewed dry-run, verified backup, and explicit operator approval.
 - `platform/oauth-service/app/api/users.py` enqueues unique `subdomain` and `mailbox` outbox jobs for user mirrors and administrator-created accounts. The database model constrains resource/status values and non-negative attempt counts. The background worker processes only subdomain jobs; mailbox jobs remain pending until a safe activation/reset flow and verified mail provider are available. Enqueueing never proves that a provider resource exists.
 - `platform/mail-service/app/api/mailboxes.py` now generates a cryptographically random provider password, never returns it, checks Mailcow's application-level JSON result, rolls back the local session on provider errors, and only marks the local mailbox active after provider success. Focused mocked tests cover these paths. The endpoint still requires administrator authorization and is not a complete self-service activation flow.
-- `platform/mail-service/app/core/config.py` defaults to a Mailcow API URL and placeholder API key. The Kubernetes mail-service ConfigMap currently configures Brevo SMTP relay only.
+- `platform/mail-service/app/core/config.py` defaults the Mailcow API URL to an empty string and retains a non-usable placeholder API key. The Kubernetes mail-service ConfigMap configures `MAIL_PROVIDER=smtp` with the Brevo SMTP relay and explicitly disables mailbox activation; this does not provide hosted mailbox provisioning.
 - The checked-in mail-server manifest uses `mailu/postfix:2.0`, while Roundcube expects an IMAP server on 993 and SMTP submission on 587. The source manifest does not demonstrate a complete, correctly wired IMAP mailbox backend. The mail-server manifest is also in a separate legacy path/namespace from `k8s/services/mail`.
 - The current `k8s/services/mail/kustomization.yaml` includes the mail API and Roundcube resources, but no Mailu/Postfix/Dovecot mail-server workload or service. `roundcube-deployment.yaml` points to `mail-server.shopno-mail.svc.cluster.local:993` for IMAP and port 587 for SMTP, while `configmap.yaml` only declares Brevo SMTP relay settings for the mail API. Therefore the checked-in current mail stack does not prove that the Roundcube IMAP/SMTP endpoints exist or that messages can be received and persisted. This is a repository-manifest finding, not a claim about live cluster state.
 
@@ -77,3 +77,50 @@ This document records the source audit and implementation safety gates. It does 
 - The OAuth worker is **disabled by default** (`ACCOUNT_PROVISIONING_WORKER_ENABLED=false`). To enable domain jobs, operators must provision the same high-entropy `ACCOUNT_PROVISIONING_INTERNAL_KEY` into the OAuth service and FreeDomain service secrets in their respective namespaces, verify internal service DNS/network policy, then explicitly enable the worker. Do not commit the secret or reuse the DNS provider key.
 - Mailbox jobs are deliberately not consumed by this worker. The mailbox activation/reset and verified full mail-server gaps remain; leaving them pending is safer than creating a mailbox with an inaccessible random password or falsely marking it active.
 - Added focused tests for the worker's explicit provider-confirmation contract. This change has not been deployed, and live DNS/mail delivery has not been verified. Keep release status blocked until the secret configuration, service tests, CI, and mailbox activation path are complete.
+
+
+
+## Shopnoltd account email UI and current provider boundary (Dec 31, 2026)
+
+- The authenticated web portal route `/mail-management` now reads the caller's mailbox list from `GET /api/v1/mailboxes/mine` on the Mail Service and independently reads the caller's provisioning jobs from `GET /api/v1/users/me/provisioning` through the unified API.
+- The UI distinguishes an active mailbox from pending/failed provisioning and does not claim that an empty mailbox list means provisioning succeeded. It never displays mailbox passwords or provider credentials.
+- The Mail Service ingress hostname in the checked-in Kubernetes manifest is `mail-api.shopnoltd.dpdns.org`; the portal allows a build-time `VITE_MAIL_API_URL` override. The corresponding DNS/tunnel route must be verified before production rollout.
+- The Mailcow API URL now defaults to empty and the client fails closed unless both a valid explicit provider URL and a non-placeholder API key are configured. Brevo SMTP relay settings alone do not provide mailbox creation, IMAP, or inbox storage.
+- The checked-in mail-server workload is Docker Mailserver (not Mailu) and the current admin mailbox bootstrap is static. It does not expose a verified, authenticated per-user provisioning API. Do not enable mailbox jobs against it by guessing a CLI/HTTP contract. The previously preferred Mailu direction also requires a complete, tested deployment (Postfix, Dovecot, persistent storage, TLS, quotas, and administration) before it can be treated as a production mailbox provider.
+- Per-user email-domain DNS is a separate acceptance gate from subdomain allocation: a CNAME cannot coexist with MX/TXT records at the same owner name. Use a distinct mail namespace or explicit per-user DNS records with verified MX/SPF/DKIM/DMARC. Do not repurpose the existing free website CNAME or alter current email DNS as part of this UI change.
+- This PR remains code-only. No mailbox worker was enabled, no credentials or DNS were changed, no existing mailboxes were reassigned, no backfill was run, and no production deployment was performed.
+
+
+### Email-domain ownership work in PR #1346
+
+- The Mail Service domain model now has nullable `owner_user_id` and an `is_free` entitlement flag. An additive startup migration adds these fields to existing installations without assigning, renaming, or deleting existing domain rows.
+- A partial unique PostgreSQL index enforces at most one free email domain per user while allowing multiple paid domains.
+- Authenticated users can list only domains explicitly assigned to their Keycloak subject through `GET /api/v1/domains/mine`. Administrators can assign ownership and mark a domain free/paid through `PATCH /api/v1/domains/{domain_id}/owner`; the API rejects a second free domain for the same user.
+- The portal now displays assigned free/paid email domains alongside mailbox inventory and account provisioning status.
+- This implements ownership, entitlement representation, admin assignment, and visibility—not automatic domain purchase/registration, DNS/MX/TXT provisioning, mailbox activation, or a provider integration. Existing rows remain unassigned until a reviewed admin mapping is performed. The new free-domain index does not grant free entitlements automatically.
+
+
+### Admin allocation and mailbox entitlement UI (Dec 31, 2026)
+
+- The portal adds a platform-admin-only `/admin/mail` console to map already-existing mail domains and mailboxes to Keycloak user subjects. It uses the unified API for the user directory and the Mail Service for domain/mailbox inventory and assignment.
+- Domain and mailbox records each have a nullable owner and a free-entitlement flag. Partial unique indexes enforce at most one explicitly assigned free email domain and one explicitly assigned free mailbox per user. Paid entitlements can be assigned separately.
+- The admin console is intentionally an assignment tool, not a mailbox creation or DNS console. It does not register domains, alter MX/SPF/DKIM/DMARC, create provider accounts, or enable user credentials.
+- Mailbox creation now has an additional fail-closed gate: `MAILBOX_ACTIVATION_ENABLED` defaults to `false`, and Mailcow provisioning returns HTTP 503 before database/provider mutation until a verified owner password activation/reset workflow has actually been implemented and tested. Do not enable this flag merely because Mailcow API credentials exist. Newly created provider mailboxes are held inactive with `pending_activation` status. Provider creation is not equivalent to verified owner activation; the random initial credential is not exposed. A verified password activation/reset flow remains a release blocker.
+- Mailbox owner IDs are included in the admin inventory response so the console can show existing assignments. The admin role check recognizes the platform `platform_admin` realm role while rejecting an unrelated client's `admin` role.
+- Web UI API fallback now targets the existing unified Render API hostname rather than the unrelated legacy `shopnoltd.onrender.com` hostname. The mail API itself still uses the configured `VITE_MAIL_API_URL` or the existing tunnel hostname; moving this service off PC-1 requires a reachable cloud-hosted mail API and mail provider.
+
+
+## Provider capability safety gate (2026-12-31)
+
+The deployed mail-service ConfigMap currently declares `MAIL_PROVIDER=smtp` and
+uses the Brevo SMTP relay. SMTP relay is an outbound delivery transport; it
+does not provision IMAP mailboxes. The Mail Service therefore defaults
+`MAIL_PROVIDER` to `smtp` and rejects mailbox creation with HTTP 503 unless
+the operator explicitly configures `MAIL_PROVIDER=mailcow` and supplies a
+verified Mailcow HTTPS API endpoint and API key. The rejection occurs before
+a local mailbox row is added or a provider request is made. This prevents
+false-positive mailbox provisioning while the production mail host and API
+provider are being reconciled. The same capability gate applies to email-domain creation: SMTP-only configuration cannot register or activate a hosted mail domain. Both domain and mailbox creation return HTTP 503 before database writes or provider calls when the configured provider is SMTP-only. It does not change MX, DNS, existing mailbox
+records, or user sessions. Do not switch the provider mode until the target
+Mailcow service, API credentials, domain ownership, and mailbox activation
+workflow have been verified.

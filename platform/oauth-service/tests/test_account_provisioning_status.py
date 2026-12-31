@@ -74,6 +74,13 @@ def test_status_is_scoped_to_authenticated_subject_and_redacts_provider_errors(m
     assert failed["status"] == "failed"
     assert failed["attempts"] == 3
     assert failed["message"] == "Provisioning failed; contact support."
+    assert failed["entitlement_status"] == "setup_failed"
+    pending_domain = result["provisioning"][1]
+    assert pending_domain["resource_type"] == "subdomain"
+    assert pending_domain["message"] == (
+        "Your included free domain is awaiting provider confirmation; it will show as active only after provisioning is verified."
+    )
+    assert pending_domain["entitlement_status"] == "included_pending_setup"
     assert "internal-provider" not in str(result)
     assert "secret" not in str(result)
 
