@@ -83,7 +83,7 @@ export default function RegionalPreferences() {
           </select>
         </label>
         <small style={{ color: '#475569', lineHeight: 1.5 }}>
-          Shopnoltd starts with United States / USD / English / Eastern Time. Use “Detect my region again” only if you want to replace these defaults with your device region. Detection checks your device time zone first, then Cloudflare's country signal, then your browser language. Your choices are saved on this device.
+          Shopnoltd is a worldwide platform. United States / USD / English / Eastern Time are neutral initial defaults only; they do not identify or restrict your location. Choose any supported country, currency, time zone and language. Changing country selects that country's usual currency and time zone, which you can then override. These are local display preferences only: they do not change wallet balances, payment settlement currency, AI billing currency or convert money. Your choices are saved in this browser. Use “Detect my region again” only when you want to replace your saved country using device time zone, Cloudflare country signal and browser language.
         </small>
         <button type="button" onClick={() => detectAndApplyRegionalPreferences({ force: true })} style={{ ...selectStyle, cursor: 'pointer', fontWeight: 600, background: '#eff6ff', borderColor: '#93c5fd' }}>
           Detect my region again
