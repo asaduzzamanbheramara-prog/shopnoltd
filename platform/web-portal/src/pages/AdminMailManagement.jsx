@@ -67,7 +67,7 @@ export default function AdminMailManagement() {
     }
   }, [selectedDomain])
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load() }, [load])
   useEffect(() => { void loadMailboxes() }, [loadMailboxes])
 
   async function saveDomain(domain) {
