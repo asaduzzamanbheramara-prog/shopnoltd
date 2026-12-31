@@ -28,6 +28,13 @@ async def current_user(token: str = Depends(oauth2_scheme)):
     return await verify_token(token)
 
 
+def _tenant_id(user: dict) -> str:
+    tenant_id = _tenant_id(user)
+    if not tenant_id:
+        raise HTTPException(401, "authenticated tenant identity is required")
+    return tenant_id
+
+
 @router.get("/mine")
 async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
     user_id = str(user.get("sub", "")).strip()
@@ -60,7 +67,7 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
     if settings.mail_provider.strip().lower() != "mailcow":
         raise HTTPException(503, "mailbox provisioning is not configured for the active mail provider")
 
-    tenant_id = str(user.get("tenant_id") or "default").strip()
+    tenant_id = _tenant_id(user)
     d = (
         await s.execute(
             select(Domain).where(Domain.id == domain_id, Domain.tenant_id == tenant_id)
