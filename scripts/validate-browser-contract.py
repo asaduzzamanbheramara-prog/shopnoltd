@@ -29,6 +29,15 @@ for required in (
 if "MAILCOW_API_KEY" in mail_management or "password" in mail_management.lower():
     raise SystemExit("Mail management must not expose provider credentials or mailbox passwords")
 
+admin_mail = read("platform/web-portal/src/pages/AdminMailManagement.jsx")
+for required in (
+    "/api/v1/domains",
+    "/api/v1/mailboxes/",
+    "/api/v1/users?limit=500",
+):
+    if required not in admin_mail:
+        raise SystemExit(f"Admin mail management is missing required integration: {required}")
+
 main = read("platform/web-portal/src/main.jsx")
 required_routes = [
     "/discover", "/feed", "/post/:id", "/work", "/work/:id", "/create-work",
@@ -36,7 +45,7 @@ required_routes = [
     "/account", "/notifications", "/blog", "/blog/:slug", "/my-blog",
     "/domain-registration", "/domain-management", "/mail-management", "/ai", "/billing", "/payments",
     "/transactions", "/wallet", "/wallet/ledger", "/exchange", "/reports",
-    "/admin", "/admin/database", "/admin/blog", "/admin/infrastructure",
+    "/admin", "/admin/mail", "/admin/database", "/admin/blog", "/admin/infrastructure",
 ]
 missing = [r for r in required_routes if f'path="{r}"' not in main]
 if missing:
