@@ -192,8 +192,8 @@ function countryFromTimezone(zone) {
   }
   return byCity[city] || null
 }
-// Shopnoltd's platform-wide default market is Bangladesh. Visitors can
-// still choose another country, currency, time zone or language in settings.
+// Shopnoltd is a worldwide platform. US / USD / English / Eastern Time are
+// neutral initial display defaults; each visitor can choose local preferences.
 export const DEFAULT_REGIONAL_PREFERENCES = Object.freeze({
   country: 'US',
   timezone: 'America/New_York',
