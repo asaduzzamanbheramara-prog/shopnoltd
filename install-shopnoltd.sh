@@ -8,13 +8,26 @@ TMP_DIR="$(mktemp -d "$BASE_TMP/shopnoltd-setup.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required." >&2; exit 1; }
 command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; exit 1; }
-python3 - "$API" "$TMP_DIR/release.json" <<'PY'
+python3 - "$API" "$TMP_DIR/release.json" "$TMP_DIR/prerelease" <<'PY'
 import json,sys,urllib.request
 req=urllib.request.Request(sys.argv[1],headers={"Accept":"application/vnd.github+json","User-Agent":"Shopnoltd-Setup"})
 with urllib.request.urlopen(req,timeout=30) as r: release=json.load(r)
 if release.get("tag_name")!="shopnoltd-desktop-latest" or release.get("draft"): raise SystemExit("Official desktop release unavailable.")
 with open(sys.argv[2],"w",encoding="utf-8") as f: json.dump(release,f)
+with open(sys.argv[3],"w",encoding="utf-8") as f: f.write("yes" if release.get("prerelease") else "no")
 PY
+if [[ "$(cat "$TMP_DIR/prerelease")" == "yes" ]]; then
+  echo "WARNING: the current Shopnoltd desktop build is marked as a PRE-RELEASE."
+  if [[ "${SHOPNOLTD_ALLOW_PRERELEASE:-}" == "1" ]]; then
+    echo "Pre-release installation explicitly allowed by SHOPNOLTD_ALLOW_PRERELEASE=1."
+  elif [[ -t 0 ]]; then
+    read -r -p "Continue installing this pre-release? [y/N] " answer
+    [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]] || { echo "Cancelled; no changes made." >&2; exit 3; }
+  else
+    echo "Refusing non-interactive pre-release install. Review the release and set SHOPNOLTD_ALLOW_PRERELEASE=1 to explicitly opt in." >&2
+    exit 3
+  fi
+fi
 OS="$(uname -s)"
 case "$OS" in Linux) ASSET="Shopnoltd.AppImage";; Darwin) ASSET="Shopnoltd-macOS-universal.zip";; *) echo "Unsupported OS: $OS" >&2; exit 2;; esac
 python3 - "$TMP_DIR/release.json" "$ASSET" "$TMP_DIR/asset-url" "$TMP_DIR/checksum-url" <<'PY'
