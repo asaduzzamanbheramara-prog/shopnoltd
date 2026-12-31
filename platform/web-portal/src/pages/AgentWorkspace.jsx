@@ -516,7 +516,10 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
       case 'user': push({ kind: 'user', text: String(m.text || '') }); break
       case 'state':
         setRunning(m.running === true)
-        setItems((cur) => cur.map((it, i) => (it.kind === 'approval' && it.state === 'pending' && !(m.running === true && i === cur.length - 1) ? { ...it, state: 'expired' } : it)))
+        // A running/state update is not an approval result. Keep pending approvals visible
+        // until the user responds or the UI socket closes; tool/result/state messages may
+        // arrive after the approval card and must not silently expire it.
+        setItems((cur) => cur)
         if (m.status === 'interrupted') push({ kind: 'error', text: 'The previous task was interrupted by an Agent Service restart. Saved progress is shown above; no browser actions were automatically repeated.' })
         if (m.persistence_available === false) push({ kind: 'text', text: 'Durable task history is disabled or unavailable. This task is retained only in the current Agent session.' })
         break
