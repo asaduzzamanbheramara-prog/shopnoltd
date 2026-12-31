@@ -11,9 +11,10 @@ class DomainOwnerIn(BaseModel):
 
 
 class MailboxIn(BaseModel):
-    local_part: str
-    quota_mb: int = 1024
-    owner_user_id: str | None = None
+    local_part: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9._+-]*$")
+    quota_mb: int = Field(default=1024, gt=0)
+    owner_user_id: str | None = Field(default=None, max_length=128)
+    is_free: bool = False
 
 
 class MailboxOwnerIn(BaseModel):
