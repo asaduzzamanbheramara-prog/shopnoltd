@@ -171,17 +171,30 @@ function ToolCard({ item }) {
 }
 
 function ApprovalCard({ item, onRespond }) {
+  const [remaining, setRemaining] = useState(() => (
+    Number.isFinite(item.expiresAt) ? Math.max(0, item.expiresAt - Math.floor(Date.now() / 1000)) : null
+  ))
+  useEffect(() => {
+    if (!Number.isFinite(item.expiresAt) || item.state !== 'pending') return undefined
+    const update = () => setRemaining(Math.max(0, item.expiresAt - Math.floor(Date.now() / 1000)))
+    update()
+    const timer = setInterval(update, 1000)
+    return () => clearInterval(timer)
+  }, [item.expiresAt, item.state])
   const pending = item.state === 'pending'
+  const responding = item.state === 'responding'
   return (
     <div style={{ ...card, border: '2px solid #f59e0b', background: '#fffbeb' }} role="alertdialog" aria-label="Approval needed">
       <div style={{ fontWeight: 700, marginBottom: 6 }}>The agent wants your approval</div>
       <pre style={{ margin: '0 0 10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit', fontSize: 13 }}>{describeApproval(item.tool, item.args)}</pre>
       {pending ? (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="button" onClick={() => onRespond(item, true)} style={{ ...smallBtn, background: '#10a37f', color: '#fff', borderColor: '#10a37f' }}>Allow once</button>
           <button type="button" onClick={() => onRespond(item, false)} style={smallBtn}>Deny</button>
-          <span style={{ fontSize: 12, color: '#92400e' }}>Expires in 2 minutes</span>
+          <span style={{ fontSize: 12, color: '#92400e' }}>{remaining === null ? 'Waiting for approval' : remaining > 0 ? `Expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : 'Checking approval status…'}</span>
         </div>
+      ) : responding ? (
+        <div style={{ fontSize: 13, color: '#92400e' }}>Response sent · waiting for Agent confirmation…</div>
       ) : <div style={{ fontSize: 13, color: '#6b7280' }}>{item.state === 'allowed' ? 'Allowed' : item.state === 'denied' ? 'Denied' : 'Expired'}</div>}
     </div>
   )
@@ -591,7 +604,14 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
           })
         }
         break
-      case 'approval': push({ kind: 'approval', approvalId: m.id, tool: m.tool, args: m.args, state: 'pending' }); break
+      case 'approval': push({ kind: 'approval', approvalId: m.id, expiresAt: Number(m.expires_at) || null, tool: m.tool, args: m.args, state: 'pending' }); break
+      case 'approval_result':
+        setItems((current) => current.map((it) => (
+          it.kind === 'approval' && it.approvalId === m.id
+            ? { ...it, state: ['allowed', 'denied', 'expired'].includes(m.state) ? m.state : 'expired' }
+            : it
+        )))
+        break
       case 'error': push({ kind: 'error', text: String(m.text || 'Something went wrong.') }); break
       case 'done': setRunning(false); break
       default: break
@@ -717,9 +737,11 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
 
   function respond(item, approved) {
     const ws = wsRef.current
-    if (ws?.readyState !== 1) return
+    if (item.state !== 'pending' || ws?.readyState !== 1) return
+    setItems((current) => current.map((it) => (
+      it.id === item.id && it.state === 'pending' ? { ...it, state: 'responding' } : it
+    )))
     ws.send(JSON.stringify({ type: 'approval', id: item.approvalId, approved }))
-    setItems((current) => current.map((it) => (it.id === item.id ? { ...it, state: approved ? 'allowed' : 'denied' } : it)))
   }
 
   function updateBrowserConfig(key, value) {
