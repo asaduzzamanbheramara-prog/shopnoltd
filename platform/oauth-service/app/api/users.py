@@ -678,7 +678,11 @@ async def my_provisioning_status(
                     else (
                         "Mailbox setup is pending until a supported hosted-mail provider and verified owner activation are configured."
                         if job.resource_type == "mailbox" and job.status in ("pending", "processing")
-                        else None
+                        else (
+                            "Your included free domain is awaiting provider confirmation; it will show as active only after provisioning is verified."
+                            if job.resource_type == "subdomain" and job.status in ("pending", "processing")
+                            else None
+                        )
                     )
                 ),
                 "entitlement_status": (
