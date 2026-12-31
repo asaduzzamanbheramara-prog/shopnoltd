@@ -98,3 +98,13 @@ This document records the source audit and implementation safety gates. It does 
 - Authenticated users can list only domains explicitly assigned to their Keycloak subject through `GET /api/v1/domains/mine`. Administrators can assign ownership and mark a domain free/paid through `PATCH /api/v1/domains/{domain_id}/owner`; the API rejects a second free domain for the same user.
 - The portal now displays assigned free/paid email domains alongside mailbox inventory and account provisioning status.
 - This implements ownership, entitlement representation, admin assignment, and visibility—not automatic domain purchase/registration, DNS/MX/TXT provisioning, mailbox activation, or a provider integration. Existing rows remain unassigned until a reviewed admin mapping is performed. The new free-domain index does not grant free entitlements automatically.
+
+
+### Admin allocation and mailbox entitlement UI (Dec 31, 2026)
+
+- The portal adds a platform-admin-only `/admin/mail` console to map already-existing mail domains and mailboxes to Keycloak user subjects. It uses the unified API for the user directory and the Mail Service for domain/mailbox inventory and assignment.
+- Domain and mailbox records each have a nullable owner and a free-entitlement flag. Partial unique indexes enforce at most one explicitly assigned free email domain and one explicitly assigned free mailbox per user. Paid entitlements can be assigned separately.
+- The admin console is intentionally an assignment tool, not a mailbox creation or DNS console. It does not register domains, alter MX/SPF/DKIM/DMARC, create provider accounts, or enable user credentials.
+- Newly created provider mailboxes are held inactive with `pending_activation` status. Provider creation is not equivalent to verified owner activation; the random initial credential is not exposed. A verified password activation/reset flow remains a release blocker.
+- Mailbox owner IDs are included in the admin inventory response so the console can show existing assignments. The admin role check recognizes the platform `platform_admin` realm role while rejecting an unrelated client's `admin` role.
+- Web UI API fallback now targets the existing unified Render API hostname rather than the unrelated legacy `shopnoltd.onrender.com` hostname. The mail API itself still uses the configured `VITE_MAIL_API_URL` or the existing tunnel hostname; moving this service off PC-1 requires a reachable cloud-hosted mail API and mail provider.
