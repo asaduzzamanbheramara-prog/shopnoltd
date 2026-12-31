@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { authenticatedRequest, createDirectPaymentIntent, getDirectPaymentAccounts, submitDirectPayment } from '../lib/financialApi'
 
+import { badge, card, primary, statusName } from '../components/payUi'
+
 const box = { display: 'block', width: '100%', boxSizing: 'border-box', padding: 10, margin: '4px 0', border: '2px solid #64748b', borderRadius: 6, background: '#fff', color: '#111' }
 
 const shrink = file => new Promise((resolve, reject) => {
@@ -40,7 +42,9 @@ export default function DirectPay() {
   }
   useEffect(() => {
     load()
+    const timer = setInterval(load, 15000)
     fetch(`${import.meta.env.VITE_PAYMENT_API_URL || 'https://payment-service.shopnoltd.dpdns.org'}/api/v1/payment-accounts/public`).then(r => r.json()).then(d => Array.isArray(d) && setRegistry(d)).catch(() => {})
+    return () => clearInterval(timer)
   }, [])
 
   const run = async fn => {
@@ -57,33 +61,38 @@ export default function DirectPay() {
     setIntent(null); setTxid(''); setShot(''); setMessage('Submitted. Status: pending review.'); await load()
   })
 
-  return <main style={{ maxWidth: 640, margin: '0 auto', padding: 16, display: 'grid', gap: 12 }}>
+  return <main style={{ maxWidth: 640, margin: '0 auto', padding: 16, display: 'grid', gap: 14 }}>
     <h1>Send money</h1>
     <p role="status">{message}</p>
     <select style={box} value={accountId} onChange={e => { setAccountId(e.target.value); setIntent(null) }}>
       <option value="">Choose an account</option>
       {accounts.map(a => <option key={a.id} value={a.id}>{a.provider} {a.account_type} {a.account_number}</option>)}
     </select>
-    {account && <div>
-      <p><strong>{account.account_number}</strong> {account.display_name}</p>
+    {account && <div style={card}>
+      <p style={{ fontSize: 24, margin: 0 }}><strong>{account.account_number}</strong></p>
+      <p>{account.display_name}</p>
+      <button style={primary} onClick={() => navigator.clipboard.writeText(account.account_number).then(() => setMessage('Number copied')).catch(() => setMessage('Copy failed. Select the number instead.'))}>Copy number</button>
       <p>{account.instructions}</p>
       {qr && <img src={qr} alt={`${account.provider} QR`} style={{ maxWidth: 240 }} />}
     </div>}
     <input style={box} type="number" min="1" placeholder="Amount (BDT)" value={amount} onChange={e => { setAmount(e.target.value); setIntent(null) }} />
-    {!intent && <button disabled={busy || !account || !(Number(amount) > 0)} onClick={start}>Continue</button>}
+    {!intent && <button style={primary} disabled={busy || !account || !(Number(amount) > 0)} onClick={start}>Continue</button>}
     {intent && <>
       <p>Send ৳{intent.amount} to the number above, then enter the TxID. Reference: {intent.expected_reference}</p>
       <label>Transaction ID (TxID)<input style={box} placeholder="TxID from the SMS or app" value={txid} onChange={e => setTxid(e.target.value)} /></label>
       <label>Your sending number<input style={box} inputMode="tel" placeholder="01XXXXXXXXX" value={sender} onChange={e => setSender(e.target.value)} /></label>
       <label>Payment screenshot (optional)<input style={box} type="file" accept="image/*" onChange={e => { const f = e.target.files[0]; setShot(''); if (f) run(async () => setShot(await shrink(f))) }} /></label>
       {shot && <img src={shot} alt="Screenshot preview" style={{ maxWidth: 200 }} />}
-      <button disabled={busy || txid.trim().length < 4} onClick={send}>Submit proof</button>
+      <button style={primary} disabled={busy || txid.trim().length < 4} onClick={send}>Submit proof</button>
     </>}
     <h2>My payments</h2>
-    {history.map(h => <div key={h.id}>
-      ৳{h.amount} · {h.provider} · {h.txid || 'no TxID'} · <strong>{h.status === 'submitted' ? 'pending' : h.status}</strong>
+    {!history.length && <p>No payments yet.</p>}
+    {history.map(h => <div key={h.id} style={card}>
+      <strong>৳{h.amount} · {h.provider}</strong>
+      <div>TxID: {h.txid || 'not submitted'}</div>
+      <span style={badge(h.status)}>{statusName(h.status)}</span>
       {h.reason && <div>Reason: {h.reason}</div>}
-      {['awaiting_payment', 'rejected'].includes(h.status) && <button onClick={() => run(async () => { const i = await authenticatedRequest(`/api/v1/direct-payments/intents/${h.id}`); setIntent(i); setAccountId(i.account?.id || ''); setAmount(String(i.amount)) })}>Add TxID</button>}
+      {['awaiting_payment', 'rejected'].includes(h.status) && <button style={primary} onClick={() => run(async () => { const i = await authenticatedRequest(`/api/v1/direct-payments/intents/${h.id}`); setIntent(i); setAccountId(i.account?.id || ''); setAmount(String(i.amount)); window.scrollTo(0, 0) })}>Add TxID</button>}
     </div>)}
   </main>
 }
