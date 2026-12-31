@@ -406,7 +406,6 @@ def test_mailcow_http_endpoint_fails_closed_before_network_call(monkeypatch):
 def test_smtp_only_provider_cannot_create_imap_mailbox(monkeypatch):
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "mail_provider", "smtp")
     calls = []
 
     async def provider(action, payload):
@@ -414,6 +413,7 @@ def test_smtp_only_provider_cannot_create_imap_mailbox(monkeypatch):
         return [{"type": "success", "msg": "unexpected"}]
 
     session = setup(monkeypatch, provider)
+    monkeypatch.setattr(settings, "mail_provider", "smtp")
     with pytest.raises(HTTPException) as raised:
         run(
             mailboxes.add(
