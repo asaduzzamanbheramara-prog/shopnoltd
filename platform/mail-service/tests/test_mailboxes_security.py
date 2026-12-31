@@ -56,6 +56,7 @@ def run(coro):
 def setup(monkeypatch, provider):
     from app.core.config import settings
     monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    monkeypatch.setattr(settings, "mailbox_activation_enabled", True)
     domain = SimpleNamespace(id="domain-1", name="example.test", active=True)
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
@@ -425,6 +426,35 @@ def test_smtp_only_provider_cannot_create_imap_mailbox(monkeypatch):
         )
 
     assert raised.value.status_code == 503
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
+
+
+def test_mailcow_provider_still_cannot_create_mailbox_without_verified_activation(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    monkeypatch.setattr(settings, "mailbox_activation_enabled", False)
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "unexpected"}]
+
+    session = setup(monkeypatch, provider)
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert raised.value.status_code == 503
+    assert "verified owner activation" in raised.value.detail
     assert calls == []
     assert session.added == []
     assert session.committed is False
