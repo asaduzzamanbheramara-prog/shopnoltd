@@ -6,9 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
 from app.core.mailcow import call_mailcow
-from app.core.security import verify_token_admin
+from app.core.security import verify_token, verify_token_admin
 from app.models.models import Domain
-from app.schemas.schemas import DomainIn
+from app.schemas.schemas import DomainIn, DomainOwnerIn
 
 router = APIRouter()
 bearer = HTTPBearer()
@@ -21,6 +21,10 @@ async def db():
 
 async def admin(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     return await verify_token_admin(creds.credentials)
+
+
+async def current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)):
+    return await verify_token(creds.credentials)
 
 
 def _require_mailcow_success(response: object) -> None:
@@ -56,7 +60,68 @@ async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)
     return {"id": d.id, "name": d.name, "active": bool(d.active)}
 
 
+@router.get("/mine")
+async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
+    user_id = str(user.get("sub", "")).strip()
+    if not user_id:
+        raise HTTPException(401, "invalid user identity")
+    res = await s.execute(
+        select(Domain).where(Domain.owner_user_id == user_id).order_by(Domain.created_at.asc())
+    )
+    return [
+        {"id": d.id, "name": d.name, "active": bool(d.active), "is_free": bool(d.is_free)}
+        for d in res.scalars().all()
+    ]
+
+
+@router.patch("/{domain_id}/owner")
+async def assign_owner(
+    domain_id: str,
+    body: DomainOwnerIn,
+    user=Depends(admin),
+    s: AsyncSession = Depends(db),
+):
+    owner_user_id = body.owner_user_id.strip()
+    domain = (
+        await s.execute(select(Domain).where(Domain.id == domain_id))
+    ).scalar_one_or_none()
+    if domain is None:
+        raise HTTPException(404, "mail domain not found")
+    if body.is_free:
+        existing = (
+            await s.execute(
+                select(Domain).where(
+                    Domain.owner_user_id == owner_user_id,
+                    Domain.is_free.is_(True),
+                    Domain.id != domain_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            raise HTTPException(409, "user already has a free email domain")
+    domain.owner_user_id = owner_user_id
+    domain.is_free = body.is_free
+    await s.commit()
+    await s.refresh(domain)
+    return {
+        "id": domain.id,
+        "name": domain.name,
+        "owner_user_id": domain.owner_user_id,
+        "is_free": bool(domain.is_free),
+        "active": bool(domain.active),
+    }
+
+
 @router.get("")
 async def list_(user=Depends(admin), s: AsyncSession = Depends(db)):
     res = await s.execute(select(Domain))
-    return [{"id": d.id, "name": d.name, "active": d.active} for d in res.scalars().all()]
+    return [
+        {
+            "id": d.id,
+            "name": d.name,
+            "owner_user_id": d.owner_user_id,
+            "is_free": bool(d.is_free),
+            "active": bool(d.active),
+        }
+        for d in res.scalars().all()
+    ]
