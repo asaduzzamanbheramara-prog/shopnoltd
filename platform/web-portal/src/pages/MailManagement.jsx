@@ -116,9 +116,12 @@ export default function MailManagement() {
         <h2 style={{ marginTop: 0 }}>Account provisioning</h2>
         {provisioningError ? <p role="status" style={{ color: '#64748b' }}>{provisioningError}</p> :
           provisioning.length === 0 ? <p style={{ color: '#64748b' }}>No provisioning status has been recorded yet. Refresh after signing in if you recently created your account.</p> :
-          provisioning.map((item) => <div key={item.resource_type} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
-            <strong>{item.resource_type === 'subdomain' ? 'Free domain' : 'Free email mailbox'}</strong>
-            <span>{item.status === 'active' ? 'Active' : item.status === 'failed' ? 'Needs support' : item.status === 'processing' ? 'Processing' : 'Pending'}</span>
+          provisioning.map((item) => <div key={item.resource_type} style={{ padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+              <strong>{item.resource_type === 'subdomain' ? 'Free domain' : 'Included free email mailbox'}</strong>
+              <span>{item.status === 'active' ? 'Active' : item.status === 'failed' ? 'Needs support' : item.status === 'processing' ? 'Processing' : 'Pending setup'}</span>
+            </div>
+            {item.message && <p role="status" style={{ color: '#64748b', margin: '6px 0 0' }}>{item.message}</p>}
           </div>)}
       </section>
 
