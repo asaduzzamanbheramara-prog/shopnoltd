@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
 from app.core.mailcow import call_mailcow
+from app.core.config import settings
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
 from app.schemas.schemas import MailboxIn, MailboxOwnerIn
@@ -57,6 +58,20 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
     if body.quota_mb <= 0:
         raise HTTPException(422, "quota_mb must be positive")
 
+    # Fail closed: SMTP relay alone cannot create an IMAP inbox. Also refuse
+    # provider creation until a verified owner activation/reset flow is enabled.
+    # These checks happen before generating credentials or mutating the DB.
+    if settings.mail_provider.strip().lower() != "mailcow":
+        raise HTTPException(
+            503,
+            "mailbox provisioning unavailable: configured provider does not host IMAP mailboxes",
+        )
+    if not settings.mailbox_activation_enabled:
+        raise HTTPException(
+            503,
+            "mailbox provisioning unavailable: verified owner activation is not configured",
+        )
+
     full = f"{body.local_part}@{d.name}"
     mailbox = Mailbox(
         tenant_id=user.get("tenant_id", "default"),
@@ -70,8 +85,7 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
     s.add(mailbox)
 
     # Never use a shared/default password. This credential is deliberately not
-    # returned or logged; a separate verified activation/reset flow is required
-    # before this endpoint can be used for self-service signup.
+    # returned or logged; a separate verified activation/reset flow is required.
     password = secrets.token_urlsafe(32)
     try:
         await s.flush()
@@ -83,11 +97,13 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
                 "password": password,
                 "password2": password,
                 "quota": body.quota_mb,
-                "active": "1",
+                "active": "0",
             },
         )
         _require_mailcow_success(response)
-        mailbox.active = True
+        # Provider creation is not account activation. Keep the mailbox disabled
+        # until the owner completes a verified password/activation flow.
+        mailbox.active = False
         await s.commit()
         await s.refresh(mailbox)
     except IntegrityError as exc:
@@ -95,11 +111,16 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         raise HTTPException(409, "mailbox already exists") from exc
     except Exception as exc:
         await s.rollback()
-        # Do not expose provider errors or credentials to the caller. A failed
-        # provider request must never be reported as a successfully-created box.
+        # Do not expose provider errors or credentials to the caller.
         raise HTTPException(502, "mailbox provider provisioning failed") from exc
 
-    return {"id": mailbox.id, "address": full, "active": mailbox.active}
+    return {
+        "id": mailbox.id,
+        "address": full,
+        "active": False,
+        "status": "pending_activation",
+        "activation_required": True,
+    }
 
 
 @router.patch("/{mailbox_id}/owner")
