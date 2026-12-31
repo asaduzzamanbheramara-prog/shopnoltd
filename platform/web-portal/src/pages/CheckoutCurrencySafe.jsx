@@ -45,9 +45,10 @@ export default function CheckoutCurrencySafe() {
     if (!compatible.length) return
     // For BDT, prefer the hosted Moneybag checkout because it presents bKash,
     // Nagad, Rocket and cards in one customer-facing payment page.
-    const preferred = currency === 'BDT'
-      ? compatible.find(g => g.name === 'moneybag') || compatible[0]
-      : compatible.find(g => g.name === gateway) || compatible[0]
+    // Keep the customer's choice; default to Moneybag for BDT.
+    const preferred = compatible.find(g => g.name === gateway)
+      || (currency === 'BDT' && compatible.find(g => g.name === 'moneybag'))
+      || compatible[0]
     if (preferred && preferred.name !== gateway) setGateway(preferred.name)
   }, [currency, gateways, gateway])
 
@@ -103,7 +104,7 @@ export default function CheckoutCurrencySafe() {
       setError('Choose a live gateway that supports the selected currency')
       return
     }
-    if (selectedGateway.name === 'moneybag' && currency === 'BDT' && (!phone || !/^01[3-9]\\d{8}$/.test(phone.replace(/\\s+/g, '')))) {
+    if (selectedGateway.name === 'moneybag' && currency === 'BDT' && (!phone || !/^01[3-9]\d{8}$/.test(phone.replace(/\s+/g, '')))) {
       setError('Enter a valid Bangladesh mobile number for the hosted checkout')
       return
     }

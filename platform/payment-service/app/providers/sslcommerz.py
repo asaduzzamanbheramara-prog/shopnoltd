@@ -43,9 +43,11 @@ class SSLCommerzProvider(BaseProvider):
             "cancel_url": f"{settings.customer_return_url_base}/checkout/complete?ref={reference}&status=cancelled",
             "ipn_url": settings.sslcommerz_ipn_url,
             "cus_name": kwargs.get("customer_name", "Shopnoltd Customer"),
-            "cus_email": kwargs.get("customer_email", "customer@example.com"),
-            "cus_add1": kwargs.get("customer_address", "N/A"),
-            "cus_phone": kwargs.get("customer_phone", "01700000000"),
+            "cus_email": kwargs.get("customer_email") or "customer@example.com",
+            "cus_add1": kwargs.get("customer_address") or "N/A",
+            "cus_city": kwargs.get("customer_city") or "N/A",
+            "cus_country": kwargs.get("customer_country") or "Bangladesh",
+            "cus_phone": kwargs.get("customer_phone") or "01700000000",
             "shipping_method": "NO",
             "product_name": kwargs.get("product_name", "Shopnoltd Order"),
             "product_category": "General",
@@ -55,6 +57,8 @@ class SSLCommerzProvider(BaseProvider):
             resp = await c.post(API_URLS[self.sandbox], data=payload, timeout=15)
         resp.raise_for_status()
         data = resp.json()
+        if not data.get("GatewayPageURL"):
+            raise RuntimeError("SSLCommerz did not return a payment page")
         return {
             "external_id": reference,
             "redirect_url": data.get("GatewayPageURL"),
