@@ -16,7 +16,27 @@ try {
   if (-not $exe -or -not $sum) { throw 'Release is missing installer or checksum manifest.' }
   Invoke-WebRequest -Uri $exe.browser_download_url -OutFile $installer -UseBasicParsing -TimeoutSec 180
   Invoke-WebRequest -Uri $sum.browser_download_url -OutFile $checksums -UseBasicParsing -TimeoutSec 30
-  $line = Get-Content $checksums | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+\*?Shopnoltd-Setup\.exe$' } | Select-Object -First 1
+  $line = Get-Content $checksums | Where-Object { $_ -match '^[a-fA-F0-9]{64}\s+\*?.*/?Shopnoltd-Setup\.exe
+  if (-not $line) { throw 'Windows installer checksum entry is missing.' }
+  $expected = ($line -split '\s+')[0].ToLowerInvariant()
+  $actual = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($actual -ne $expected) { throw 'SHA-256 mismatch; refusing to execute installer.' }
+  Write-Host "Verified official installer ($actual)." -ForegroundColor Green
+  $p = Start-Process -FilePath $installer -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "Installer exited with code $($p.ExitCode)." }
+  Write-Host 'Shopnoltd desktop install/update completed.' -ForegroundColor Green
+  if ($OpenDeviceSetup) { Start-Process 'https://shopnoltd.dpdns.org/devices' }
+  else {
+    $choice = Read-Host 'Open My Devices to connect this PC agent? (y/N)'
+    if ($choice -match '^(y|yes)$') { Start-Process 'https://shopnoltd.dpdns.org/devices' }
+  }
+} catch {
+  Write-Error ("Shopnoltd Setup failed safely: " + $_.Exception.Message)
+  exit 1
+} finally {
+  Remove-Item $installer,$checksums -Force -ErrorAction SilentlyContinue
+}
+ } | Select-Object -First 1
   if (-not $line) { throw 'Windows installer checksum entry is missing.' }
   $expected = ($line -split '\s+')[0].ToLowerInvariant()
   $actual = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
