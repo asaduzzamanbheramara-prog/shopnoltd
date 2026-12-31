@@ -897,8 +897,12 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         <button type="button" onClick={connectAgentBrowser} disabled={status !== 'connected'} style={{ ...smallBtn, background: '#0f766e', color: '#fff', borderColor: '#0f766e' }} title="Create a short-lived, single-use grant and send it to the installed Shopno Agent extension">Connect Chrome / Edge</button>
         <label className="shopno-agent-model-label" style={{ fontSize: 13, color: '#4b5563', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>Model
           <select className="shopno-agent-model-select" value={model} onChange={(event) => setModel(event.target.value)} disabled={running} aria-label="Agent model" style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', fontWeight: 600, width: 'min(58vw, 280px)', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            <option value="auto">Auto · free models first</option>
-            {modelCatalog.map((item) => (
+            <option value="auto">
+              {modelCatalog.find((item) => item.model_key === 'auto')
+                ? `Auto · ${modelCatalog.find((item) => item.model_key === 'auto').display_name} · Free`
+                : 'Auto · free models first'}
+            </option>
+            {modelCatalog.filter((item) => item.model_key !== 'auto').map((item) => (
               <option key={item.model_key} value={item.model_key}>
                 {item.free_tier ? 'Free · ' : 'Manual · '}{item.display_name}{item.provider_name ? ` · ${item.provider_name}` : ''}
               </option>
