@@ -12,6 +12,7 @@ if str(SERVICE_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVICE_ROOT))
 
 from app.api import mailboxes
+from app.core.config import settings
 
 
 class FakeResult:
@@ -67,6 +68,7 @@ def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatc
         captured.update(action=action, payload=payload)
         return [{"type": "success", "msg": "mailbox added"}]
 
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = setup(monkeypatch, provider)
     result = run(
         mailboxes.add(
@@ -92,6 +94,9 @@ def test_provider_exception_rolls_back_and_never_reports_success(monkeypatch):
     async def provider(_action, _payload):
         raise RuntimeError("provider unavailable")
 
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = setup(monkeypatch, provider)
     with pytest.raises(HTTPException) as raised:
         run(
