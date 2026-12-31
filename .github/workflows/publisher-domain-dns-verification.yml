@@ -1,0 +1,117 @@
+name: Publisher domain DNS verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopnoltd-publisher-domain-dns-verification
+  cancel-in-progress: false
+
+jobs:
+  publish-verification-txt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
+      ZONE_NAME: shopnoltd.dpdns.org
+      RECORD_NAME: _shopnoltd-verify.shopnoltd.dpdns.org
+      RECORD_VALUE: AMBovcKxAvklfprEJljW3P9ICCLxlunmgf3DIMtby9w
+    steps:
+      - name: Validate Cloudflare credential without exposing it
+        shell: bash
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "Missing CLOUDFLARE_PAGES_API_TOKEN or CLOUDFLARE_API_TOKEN GitHub Actions secret."
+            exit 1
+          fi
+
+      - name: Create or confirm the publisher verification TXT record
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          api = "https://api.cloudflare.com/client/v4"
+          token = os.environ["CLOUDFLARE_API_TOKEN"]
+          zone_name = os.environ["ZONE_NAME"]
+          record_name = os.environ["RECORD_NAME"]
+          record_value = os.environ["RECORD_VALUE"]
+          headers = {
+              "Authorization": "Bearer " + token,
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+
+          def call(method, path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = Request(api + path, data=data, headers=headers, method=method)
+              with urlopen(req, timeout=30) as response:
+                  result = json.load(response)
+              if not result.get("success"):
+                  raise RuntimeError("Cloudflare API returned success=false.")
+              return result.get("result")
+
+          try:
+              zones = call("GET", "/zones?" + urlencode({"name": zone_name, "status": "active", "per_page": 10}))
+              exact = [z for z in zones if z.get("name") == zone_name]
+              if len(exact) != 1:
+                  raise RuntimeError("Expected exactly one active Cloudflare zone named " + zone_name + ".")
+              zone_id = exact[0]["id"]
+
+              records = call("GET", "/zones/" + zone_id + "/dns_records?" + urlencode({
+                  "type": "TXT", "name": record_name, "per_page": 100
+              }))
+              matching = [r for r in records if r.get("name") == record_name and r.get("type") == "TXT"]
+              if any(r.get("content", "").strip('"') == record_value for r in matching):
+                  print("Verification TXT already exists with the expected value; no change needed.")
+              elif matching:
+                  raise RuntimeError("A TXT record with this name exists but has a different value; refusing to overwrite it.")
+              else:
+                  created = call("POST", "/zones/" + zone_id + "/dns_records", {
+                      "type": "TXT", "name": record_name, "content": record_value,
+                      "ttl": 1, "comment": "Shopnoltd Growth Marketplace publisher ownership verification"
+                  })
+                  if not created or created.get("name") != record_name:
+                      raise RuntimeError("Cloudflare did not confirm creation of the expected TXT record.")
+                  print("Created the publisher verification TXT record in the active zone.")
+              print("DNS record name: " + record_name)
+              print("Record value is intentionally not printed.")
+          except (HTTPError, URLError, TimeoutError, RuntimeError, KeyError) as exc:
+              print("DNS verification record setup failed: " + str(exc))
+              sys.exit(1)
+          PY
+
+      - name: Confirm public DNS propagation
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, sys, time
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          name = os.environ["RECORD_NAME"]
+          expected = os.environ["RECORD_VALUE"]
+          url = "https://cloudflare-dns.com/dns-query?" + urlencode({"name": name, "type": "TXT"})
+          for attempt in range(12):
+              try:
+                  req = Request(url, headers={"Accept": "application/dns-json"})
+                  with urlopen(req, timeout=15) as response:
+                      payload = json.load(response)
+                  answers = payload.get("Answer") or []
+                  values = [a.get("data", "").strip('"') for a in answers if a.get("type") == 16]
+                  if expected in values:
+                      print("Public DNS confirms the publisher verification TXT record.")
+                      sys.exit(0)
+              except Exception:
+                  pass
+              time.sleep(10)
+          print("TXT record was accepted by Cloudflare but is not yet visible through public DNS.")
+          sys.exit(1)
+          PY
