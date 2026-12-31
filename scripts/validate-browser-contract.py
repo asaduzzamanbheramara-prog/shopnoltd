@@ -19,6 +19,7 @@ def read(path: str) -> str:
 mail_management = read("platform/web-portal/src/pages/MailManagement.jsx")
 for required in (
     "/api/v1/mailboxes/mine",
+    "/api/v1/domains/mine",
     "/api/v1/users/me/provisioning",
     "mail-api.shopnoltd.dpdns.org",
     "webmail.shopnoltd.dpdns.org",
