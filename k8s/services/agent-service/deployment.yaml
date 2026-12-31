@@ -38,6 +38,11 @@ spec:
           env:
             - name: LITELLM_URL
               value: http://litellm-proxy.shopno-ai.svc.cluster.local:4000/v1
+            - name: LITELLM_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: agent-service-litellm-virtual-key
+                  key: LITELLM_KEY
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef:
