@@ -65,6 +65,8 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         raise HTTPException(422, "quota_mb must be positive")
     if body.is_free and not body.owner_user_id:
         raise HTTPException(422, "a free mailbox must be assigned to a user")
+    if body.is_free and (d.owner_user_id != body.owner_user_id or not d.is_free):
+        raise HTTPException(409, "free mailbox must belong to the user's free email domain")
     if not d.active:
         raise HTTPException(409, "mail domain is inactive")
 
@@ -132,6 +134,11 @@ async def assign_owner(
     if not mailbox:
         raise HTTPException(404, "mailbox not found")
     if body.is_free:
+        domain = (
+            await s.execute(select(Domain).where(Domain.id == mailbox.domain_id))
+        ).scalar_one_or_none()
+        if domain is None or domain.owner_user_id != owner_user_id or not domain.is_free:
+            raise HTTPException(409, "free mailbox must belong to the user's free email domain")
         existing = (
             await s.execute(
                 select(Mailbox).where(
