@@ -77,3 +77,36 @@ This document records the source audit and implementation safety gates. It does 
 - The OAuth worker is **disabled by default** (`ACCOUNT_PROVISIONING_WORKER_ENABLED=false`). To enable domain jobs, operators must provision the same high-entropy `ACCOUNT_PROVISIONING_INTERNAL_KEY` into the OAuth service and FreeDomain service secrets in their respective namespaces, verify internal service DNS/network policy, then explicitly enable the worker. Do not commit the secret or reuse the DNS provider key.
 - Mailbox jobs are deliberately not consumed by this worker. The mailbox activation/reset and verified full mail-server gaps remain; leaving them pending is safer than creating a mailbox with an inaccessible random password or falsely marking it active.
 - Added focused tests for the worker's explicit provider-confirmation contract. This change has not been deployed, and live DNS/mail delivery has not been verified. Keep release status blocked until the secret configuration, service tests, CI, and mailbox activation path are complete.
+
+
+## Live PC-1 mail infrastructure verification (2026-12-31)
+
+The following is a point-in-time observation of the running Shopnoltd k3s cluster, not a guarantee of external mail delivery:
+
+- The live mail namespace is `shopno-mail`. Deployments `mail-server`, `mail-service`, and `roundcube` were each observed available at 1/1 replicas.
+- The live mail host is Docker Mailserver `ghcr.io/docker-mailserver/docker-mailserver:15.1.0`; it is not the legacy Mailu manifest described in older repository text. The live mail API and Roundcube are separate workloads.
+- The live DMS account list contained only the static `admin@shopnoltd.dpdns.org` mailbox during this inspection. No per-user mailbox creation or activation was verified.
+- The live DMS configuration reported `SSL_TYPE=self-signed`. Treat public SMTP/IMAP TLS as unverified until a publicly trusted certificate is installed and hostname validation succeeds.
+- Public HTTP checks returned 200 for `https://webmail.shopnoltd.dpdns.org`, `https://mail-api.shopnoltd.dpdns.org/healthz`, and `https://api.shopnoltd.dpdns.org/healthz`. These checks prove HTTP endpoint reachability only; they do not prove IMAP login, SMTP submission, inbound delivery, or inbox persistence.
+- The observed MX records for `shopnoltd.dpdns.org` still point to Cloudflare Email Routing, not the DMS host. Existing SPF includes Cloudflare and Brevo; DMARC is currently `p=none`. No DNS, MX, SPF, DKIM, or DMARC changes were made.
+- DMS has persistent mail storage claims, but the existence of storage and a running pod does not establish that user mailboxes are provisioned or externally reachable.
+- The current DMS setup CLI supports account management, but do not expose cluster-wide `pods/exec`, write the DMS account database directly, or pass plaintext passwords as command-line arguments to the web API. A narrowly scoped provisioning bridge must be designed and tested against DMS locking/change-detection behavior before it is used.
+
+### Release decision
+
+Keep per-user mailbox activation and mailbox outbox processing disabled. Preserve the current admin mailbox and existing DNS/routing. Before enabling user provisioning, implement a least-privilege DMS-local provisioning helper, secure one-time owner password activation/reset, public TLS, quota enforcement, retry/reconciliation, and audit logging. Then test a disposable mailbox end-to-end: IMAP authentication and persisted inbox, authenticated SMTP submission, inbound delivery through the intended MX, and deletion/rollback. Only after those checks should a reviewed DNS cutover and production rollout be considered.
+
+This verification did not change the cluster, credentials, mail data, DNS, user sessions, or production configuration.
+
+
+### DMS provisioning helper and concurrency inspection (2026-12-31)
+
+A read-only inspection inside the live DMS 15.1.0 container confirmed:
+
+- The supported setup email add path calls the bundled account-management helper, which validates the address, refuses an existing account, hashes the password with Dovecot's SHA512-CRYPT, and writes through DMS's database helper. The changedetector subsequently regenerates account configuration and reloads Postfix/Dovecot. Continue to use this supported CLI; do not implement a parallel hash format or edit the account file directly.
+- The account database helper performs in-place sedfile --strict -i updates. The inspected _create_lock helper is used by the changedetector while it handles/reloads configuration; the account write helper itself does not acquire that changedetector lock. Therefore do not allow concurrent mailbox mutations. A future bridge must serialize all create/update/delete/quota operations with its own durable single-flight lock and reconcile the account list after ambiguous timeouts before retrying.
+- The CLI can prompt for a password without placing it in argv. Never pass a mailbox password as a command argument, include it in process output, or log it. The existing static-admin init container currently expands its secret-backed password into the setup email add command argument; treat this as a separate hardening item and replace it with a non-argv secret input mechanism during a reviewed manifest change.
+- The live Deployment currently uses the Kubernetes default service account and the DMS main container runs as UID 0 with mail-server capabilities. No dedicated provisioning Role/RoleBinding was present in the namespace listing. Do not grant the mail API pods/exec access. Prefer a narrow in-pod helper boundary with strict address/domain validation, a bounded request protocol, no shell interpolation, and a queue/lock that serializes mutations.
+- The inspection was read-only. No account, password, pod, PVC, DNS, or production configuration was changed.
+
+Release gate: test concurrent requests, process crash during account-file update, delayed changedetector reconciliation, and timeout-after-write recovery using a disposable mailbox before enabling any mailbox outbox consumer.
