@@ -5,7 +5,7 @@ class DomainIn(BaseModel):
     name: str = Field(
         min_length=3,
         max_length=253,
-        pattern=r"^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+        pattern=r"^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
     )
 
     @field_validator("name", mode="before")
