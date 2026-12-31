@@ -167,6 +167,13 @@ async def list_mb(
 ):
     res = await s.execute(select(Mailbox).where(Mailbox.domain_id == domain_id))
     return [
-        {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active, "is_free": bool(m.is_free)}
+        {
+            "id": m.id,
+            "address": m.full_address,
+            "quota_mb": m.quota_mb,
+            "active": m.active,
+            "owner_user_id": m.owner_user_id,
+            "is_free": bool(m.is_free),
+        }
         for m in res.scalars().all()
     ]
