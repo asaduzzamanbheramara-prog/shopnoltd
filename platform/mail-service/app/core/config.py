@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
     cors_origins: str = "https://*.shopnoltd.dpdns.org"
     mail_provider: str = "smtp"
+    # No verified owner password activation/reset flow is deployed yet.
+    mailbox_activation_enabled: bool = False
     mailcow_api_url: str = ""
     mailcow_api_key: str = "CHANGE_ME_MAILCOW_KEY"
     smtp_host: str = ""
