@@ -57,6 +57,7 @@ async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)
 
 
 @router.get("")
-async def list_(s: AsyncSession = Depends(db)):
+async def list_(user=Depends(admin), s: AsyncSession = Depends(db)):
+    # Domain inventory is administrative data; never expose it anonymously.
     res = await s.execute(select(Domain))
     return [{"id": d.id, "name": d.name, "active": d.active} for d in res.scalars().all()]
