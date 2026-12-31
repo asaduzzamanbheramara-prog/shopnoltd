@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reconcileApprovalItems } from '../src/pages/agentApprovalState.js'
+import { applyApprovalResult, reconcileApprovalItems } from '../src/pages/agentApprovalState.js'
 
 test('ordinary state updates do not expire pending approvals', () => {
   const items = [
