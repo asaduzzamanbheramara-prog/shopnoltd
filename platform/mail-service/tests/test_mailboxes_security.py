@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 # Allow pytest to run from the repository root or this service directory.
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
