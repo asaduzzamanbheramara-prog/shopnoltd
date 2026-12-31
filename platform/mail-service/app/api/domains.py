@@ -36,7 +36,8 @@ def _require_mailcow_success(response: object) -> None:
 async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)):
     if settings.mail_provider.strip().lower() != "mailcow":
         raise HTTPException(503, "mail domain provisioning is not configured for the active mail provider")
-    d = Domain(tenant_id=user.get("tenant_id", "default"), name=body.name, active=False)
+    tenant_id = str(user.get("tenant_id") or "default").strip()
+    d = Domain(tenant_id=tenant_id, name=body.name, active=False)
     s.add(d)
     try:
         # Flush first to detect local uniqueness conflicts before mutating Mailcow.
@@ -60,6 +61,7 @@ async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)
 
 
 @router.get("")
-async def list_(s: AsyncSession = Depends(db)):
-    res = await s.execute(select(Domain))
+async def list_(user=Depends(admin), s: AsyncSession = Depends(db)):
+    tenant_id = str(user.get("tenant_id") or "default").strip()
+    res = await s.execute(select(Domain).where(Domain.tenant_id == tenant_id))
     return [{"id": d.id, "name": d.name, "active": d.active} for d in res.scalars().all()]
