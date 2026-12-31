@@ -341,3 +341,37 @@ def test_personal_mailbox_listing_is_scoped_to_user_and_tenant():
     params = session.statement.compile().params.values()
     assert "user-1" in params
     assert "tenant-1" in params
+
+
+def test_admin_mailbox_listing_rejects_missing_tenant_claim():
+    class ListingSession:
+        async def execute(self, _statement):
+            raise AssertionError("database must not be queried without tenant identity")
+
+    with pytest.raises(HTTPException) as caught:
+        run(mailboxes.list_mb("domain-1", user={}, s=ListingSession()))
+    assert caught.value.status_code == 401
+
+
+def test_mailbox_creation_rejects_missing_tenant_claim(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    session = setup(monkeypatch, provider)
+    with pytest.raises(HTTPException) as caught:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+                user={},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 401
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
