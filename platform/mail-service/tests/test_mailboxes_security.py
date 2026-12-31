@@ -435,7 +435,6 @@ def test_mailcow_provider_still_cannot_create_mailbox_without_verified_activatio
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "mail_provider", "mailcow")
-    monkeypatch.setattr(settings, "mailbox_activation_enabled", False)
     calls = []
 
     async def provider(action, payload):
@@ -443,6 +442,7 @@ def test_mailcow_provider_still_cannot_create_mailbox_without_verified_activatio
         return [{"type": "success", "msg": "unexpected"}]
 
     session = setup(monkeypatch, provider)
+    monkeypatch.setattr(settings, "mailbox_activation_enabled", False)
     with pytest.raises(HTTPException) as raised:
         run(
             mailboxes.add(
