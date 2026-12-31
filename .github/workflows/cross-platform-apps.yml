@@ -54,7 +54,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/desktop-shell/package-lock.json
       - name: Install dependencies
@@ -158,14 +158,41 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "Shopnoltd Desktop — Latest" --notes "Latest Shopnoltd desktop installers built from main. Windows NSIS, Linux AppImage/DEB, and macOS universal ZIP (extract the app to Applications). macOS signing/notarization status depends on Apple credentials configured in CI." --prerelease
           fi
+          # Publish only the five canonical release files. The per-platform
+          # checksum manifests are build artifacts; publish the combined one.
           for asset in \
-            release-assets/windows/* \
-            release-assets/linux/* \
-            release-assets/macos/* \
+            release-assets/windows/Shopnoltd-Setup.exe \
+            release-assets/linux/Shopnoltd.AppImage \
+            release-assets/linux/Shopnoltd.deb \
+            release-assets/macos/Shopnoltd-macOS-universal.zip \
             release-assets/SHA256SUMS.txt; do
-            name="$(basename "$asset")"
-            gh release delete-asset "$TAG" "$name" --yes >/dev/null 2>&1 || true
-            gh release upload "$TAG" "$asset"
+            test -s "$asset"
+            uploaded=false
+            for attempt in 1 2 3; do
+              if gh release upload "$TAG" "$asset" --clobber; then
+                uploaded=true
+                break
+              fi
+              echo "Upload of $(basename "$asset") failed on attempt $attempt."
+              if [ "$attempt" -lt 3 ]; then sleep 10; fi
+            done
+            if [ "$uploaded" != true ]; then
+              echo "Could not publish $(basename "$asset") after 3 attempts."
+              exit 1
+            fi
+          done
+          # Fail closed if GitHub did not persist every expected asset.
+          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          for required in \
+            Shopnoltd-Setup.exe \
+            Shopnoltd.AppImage \
+            Shopnoltd.deb \
+            Shopnoltd-macOS-universal.zip \
+            SHA256SUMS.txt; do
+            if ! grep -Fxq "$required" <<<"$assets"; then
+              echo "Release is missing required asset: $required"
+              exit 1
+            fi
           done
 
   mobile-android:
@@ -180,7 +207,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/mobile-shell/package-lock.json
       - name: Setup Java
@@ -239,7 +266,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/mobile-shell/package-lock.json
       - name: Install dependencies
