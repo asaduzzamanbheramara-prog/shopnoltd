@@ -21,7 +21,7 @@ required_routes = [
     "/discover", "/feed", "/post/:id", "/work", "/work/:id", "/create-work",
     "/my-created-work", "/my-active-work", "/my-submission", "/work-review",
     "/account", "/notifications", "/blog", "/blog/:slug", "/my-blog",
-    "/domain-registration", "/domain-management", "/ai", "/billing", "/payments",
+    "/domain-registration", "/domain-management", "/mail-management", "/ai", "/billing", "/payments",
     "/transactions", "/wallet", "/wallet/ledger", "/exchange", "/reports",
     "/admin", "/admin/database", "/admin/blog", "/admin/infrastructure",
 ]
