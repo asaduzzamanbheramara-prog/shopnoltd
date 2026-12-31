@@ -82,6 +82,8 @@ async def assign_owner(
     s: AsyncSession = Depends(db),
 ):
     owner_user_id = body.owner_user_id.strip()
+    if not owner_user_id:
+        raise HTTPException(422, "owner_user_id is required")
     domain = (
         await s.execute(select(Domain).where(Domain.id == domain_id))
     ).scalar_one_or_none()
