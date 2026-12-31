@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     def cors_origin_regex(self) -> str:
         # allow_origins does exact string matching in Starlette's CORSMiddleware,
         # so a literal "*" embedded in a domain string never matches a real Origin.
-        return r"^https://([a-z0-9-]+\\.)*shopnoltd\\.dpdns\\.org$"
+        return r"^https://([a-z0-9-]+\.)*shopnoltd\.dpdns\.org$"
 
 
 settings = Settings()
