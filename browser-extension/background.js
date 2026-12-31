@@ -162,8 +162,43 @@ async function waitVisible(tabId, selector, ms = 15000) {
 }
 
 async function run(cmd) {
+  if (cmd.action === "find_url") {
+    if (!isHttp(cmd.url)) throw new Error("only http(s) URLs");
+    const target = new URL(cmd.url).href;
+    const registry = await cleanupAgentTabs();
+    for (const id of registry.tabs) {
+      try {
+        const tab = await chrome.tabs.get(id);
+        if (isHttp(tab.url || "") && new URL(tab.url).href === target) {
+          await chrome.storage.session.set({ tabs: registry.tabs, last: id });
+          return { found: true, tabId: id, url: tab.url, title: tab.title || "" };
+        }
+      } catch {
+        // A tab may close between registry validation and lookup; skip it.
+      }
+    }
+    return { found: false };
+  }
+
   if (cmd.action === "open") {
     if (!isHttp(cmd.url)) throw new Error("only http(s) URLs");
+    // Re-check after approval too, closing the race between preflight and navigation.
+    const target = new URL(cmd.url).href;
+    const registry = await cleanupAgentTabs();
+    for (const id of registry.tabs) {
+      try {
+        const existing = await chrome.tabs.get(id);
+        if (isHttp(existing.url || "") && new URL(existing.url).href === target) {
+          await chrome.storage.session.set({ tabs: registry.tabs, last: id });
+          return {
+            tabId: id, url: existing.url, title: existing.title || "",
+            reused_existing_tab: true, note: "Target URL became available in an Agent tab after approval; reused without opening a duplicate.",
+          };
+        }
+      } catch {
+        // Closed during lookup; continue to a new tab only after the registry is revalidated.
+      }
+    }
     const t = await chrome.tabs.create({ url: cmd.url });
     if (!t || !Number.isInteger(t.id)) throw new Error("browser did not return a valid new tab");
     await addAgentTab(t.id);

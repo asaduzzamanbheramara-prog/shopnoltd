@@ -35,6 +35,8 @@ from jose import JWTError, jwt
 from extension_origin import is_allowed_extension_origin
 from auth_deadline import calculate_socket_deadline
 from extension_grants import issue_extension_grant, consume_extension_grant
+from approval_lifecycle import ask_approval
+from browser_url import canonical_http_url
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "").strip().rstrip("/")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "").strip()
@@ -305,21 +307,7 @@ async def run_shell(user: str, command: str) -> str:
     return out.decode(errors="replace")[-8000:]
 
 
-async def ask_approval(ui: WebSocket, tool: str, args: dict) -> bool:
-    """Ask the UI and accept ONLY a reply carrying the same id."""
-    aid = uuid.uuid4().hex
-    await ui.send_json({"type": "approval", "id": aid, "tool": tool, "args": args})
-    end = time.monotonic() + 120
-    while True:
-        left = end - time.monotonic()
-        if left <= 0:
-            return False
-        try:
-            reply = await asyncio.wait_for(ui.receive_json(), timeout=left)
-        except asyncio.TimeoutError:
-            return False
-        if isinstance(reply, dict) and reply.get("type") == "approval" and reply.get("id") == aid:
-            return reply.get("approved") is True
+
 
 
 def validate_public_http_url(raw: str) -> str:
@@ -581,8 +569,15 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
     action = args["action"]
     result = {}
     if action == "open":
-        response = await page.goto(args["url"], wait_until="domcontentloaded", timeout=45000)
-        result = {"url": page.url, "title": await page.title(), "status": response.status if response else None}
+        if canonical_http_url(page.url) == canonical_http_url(args["url"]):
+            result = {
+                "url": page.url, "title": await page.title(),
+                "reused_existing_tab": True,
+                "note": "The target URL is already open; no second navigation was performed.",
+            }
+        else:
+            response = await page.goto(args["url"], wait_until="domcontentloaded", timeout=45000)
+            result = {"url": page.url, "title": await page.title(), "status": response.status if response else None}
     elif action == "snapshot":
         result = {"url": page.url, "title": await page.title(),
                   "text": (await page.locator("body").inner_text(timeout=15000))[:16000],
@@ -778,6 +773,42 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
             return await affmine_admin_action(claims, ui, str(args.get("action", "")))
         if name == "browser_action":
             clean = clean_browser_args(args)
+            if clean["action"] == "open":
+                # Reusing an already-open Agent tab is a read-only lookup, not a navigation.
+                # Avoid creating duplicate tabs or asking for approval when no page change occurs.
+                extension = extensions.get(user)
+                extension_live = bool(
+                    extension and getattr(extension, "client_state", None) == WebSocketState.CONNECTED
+                )
+                if extension_live:
+                    lookup = await _extension_browser_action(
+                        user, ui, {"action": "find_url", "url": clean["url"]}
+                    )
+                    try:
+                        existing = json.loads(lookup)
+                    except (TypeError, ValueError):
+                        existing = {}
+                    if existing.get("found") is True:
+                        return json.dumps({
+                            "reused_existing_tab": True,
+                            "tab_id": existing.get("tabId"),
+                            "url": existing.get("url"),
+                            "title": existing.get("title", ""),
+                            "note": "The target URL was already open in a registered Shopno Agent tab; no navigation or new tab was performed.",
+                        })[:2000]
+                else:
+                    session = browser_sessions.get(user)
+                    page = session.get("page") if session else None
+                    try:
+                        if page and canonical_http_url(page.url) == canonical_http_url(clean["url"]):
+                            return json.dumps({
+                                "reused_existing_tab": True,
+                                "url": page.url,
+                                "title": await page.title(),
+                                "note": "The target URL is already open in the Agent browser; no navigation was performed.",
+                            })[:2000]
+                    except Exception:
+                        pass
             if clean["action"] in APPROVAL_BROWSER_ACTIONS:
                 if not await ask_approval(ui, name, clean):
                     return "user denied this action"
