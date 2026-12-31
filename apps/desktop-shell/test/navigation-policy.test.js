@@ -37,3 +37,7 @@ test('malformed input is rejected without throwing', () => {
   assert.equal(isTrustedPortalUrl('not a url', PORTAL), false);
   assert.equal(isSafeExternalUrl('not a url', PORTAL), false);
 });
+
+test('official desktop release page is allowed as an HTTPS external destination', () => {
+  assert.equal(isSafeExternalUrl('https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/tag/shopnoltd-desktop-latest', PORTAL), true);
+});

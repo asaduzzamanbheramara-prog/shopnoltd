@@ -7,6 +7,10 @@ const { isTrustedPortalUrl, isSafeExternalUrl } = require('./navigation-policy')
 // build time, not read from an env var at runtime.
 const config = require(path.join(__dirname, 'configs', 'active.json'));
 
+// Until signed, platform-native background updates are implemented and tested,
+// expose only the official manual download page. Never install an update silently.
+const DESKTOP_RELEASES_URL = 'https://github.com/asaduzzamanbheramara-prog/shopnoltd/releases/tag/shopnoltd-desktop-latest';
+
 let mainWindow;
 
 function openSafeExternalUrl(url) {
@@ -57,6 +61,8 @@ function buildMenu() {
     {
       label: config.title,
       submenu: [
+        { label: 'Get latest desktop installer', click: () => openSafeExternalUrl(DESKTOP_RELEASES_URL) },
+        { type: 'separator' },
         { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => mainWindow.reload() },
         { label: 'Toggle DevTools', accelerator: 'CmdOrCtrl+Shift+I', click: () => mainWindow.webContents.toggleDevTools() },
         { type: 'separator' },
