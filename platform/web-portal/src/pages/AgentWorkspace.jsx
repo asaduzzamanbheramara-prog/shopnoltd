@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bot, Check, FileText, RefreshCw, Send, X, Plus, Globe, Code2, Terminal, HardDrive, ArrowLeftRight, ShieldCheck, Monitor, Mic, Share2 } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
-import { reconcileApprovalItems } from './agentApprovalState'
+import { applyApprovalResult, reconcileApprovalItems } from './agentApprovalState'
 
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
@@ -605,13 +605,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
         }
         break
       case 'approval': push({ kind: 'approval', approvalId: m.id, expiresAt: Number(m.expires_at) || null, tool: m.tool, args: m.args, state: 'pending' }); break
-      case 'approval_result':
-        setItems((current) => current.map((it) => (
-          it.kind === 'approval' && it.approvalId === m.id
-            ? { ...it, state: ['allowed', 'denied', 'expired'].includes(m.state) ? m.state : 'expired' }
-            : it
-        )))
-        break
+      case 'approval_result': setItems((current) => applyApprovalResult(current, m)); break
       case 'error': push({ kind: 'error', text: String(m.text || 'Something went wrong.') }); break
       case 'done': setRunning(false); break
       default: break
