@@ -286,7 +286,8 @@ def test_admin_can_assign_exactly_one_free_mailbox_to_a_user():
         owner_user_id=None,
         is_free=False,
     )
-    session = SequenceSession([mailbox, None])
+    free_domain = SimpleNamespace(id="domain-1", owner_user_id="keycloak-user-1", is_free=True)
+    session = SequenceSession([mailbox, free_domain, None])
     result = run(
         mailboxes.assign_owner(
             "mailbox-free-1",
@@ -311,7 +312,8 @@ def test_second_free_mailbox_for_same_user_is_rejected():
         is_free=False,
     )
     existing = SimpleNamespace(id="mailbox-free-1")
-    session = SequenceSession([mailbox, existing])
+    free_domain = SimpleNamespace(id="domain-1", owner_user_id="keycloak-user-1", is_free=True)
+    session = SequenceSession([mailbox, free_domain, existing])
     with pytest.raises(HTTPException) as raised:
         run(
             mailboxes.assign_owner(
