@@ -69,6 +69,6 @@ async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)
 
 @router.get("")
 async def list_(user=Depends(admin), s: AsyncSession = Depends(db)):
-    tenant_id = str(user.get("tenant_id") or "default").strip()
+    tenant_id = _tenant_id(user)
     res = await s.execute(select(Domain).where(Domain.tenant_id == tenant_id))
     return [{"id": d.id, "name": d.name, "active": d.active} for d in res.scalars().all()]
