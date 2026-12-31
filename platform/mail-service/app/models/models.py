@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Index, Integer, String
 
 from app.core.db import Base
 
@@ -15,6 +15,14 @@ class Domain(Base):
     is_free = Column(Boolean, nullable=False, default=False)
     active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    __table_args__ = (
+        Index(
+            "uq_domains_one_free_per_user",
+            "owner_user_id",
+            unique=True,
+            postgresql_where=(owner_user_id.is_not(None) & is_free.is_(True)),
+        ),
+    )
 
 
 class Mailbox(Base):
