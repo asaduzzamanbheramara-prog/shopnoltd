@@ -384,3 +384,18 @@ def test_free_mailbox_creation_requires_owner_before_provider_call(monkeypatch):
         )
     assert raised.value.status_code == 422
     assert calls == []
+
+
+def test_mailcow_http_endpoint_fails_closed_before_network_call(monkeypatch):
+    from app.core import mailcow
+
+    monkeypatch.setattr(mailcow.settings, "mailcow_api_key", "configured-test-key")
+    monkeypatch.setattr(mailcow.settings, "mailcow_api_url", "http://mail.example.test/api/v1")
+
+    class NetworkMustNotBeUsed:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("API key must never be sent over plaintext HTTP")
+
+    monkeypatch.setattr(mailcow.httpx, "AsyncClient", NetworkMustNotBeUsed)
+    with pytest.raises(RuntimeError, match="must use HTTPS"):
+        run(mailcow.call_mailcow("add/mailbox", {"local_part": "alice"}))
