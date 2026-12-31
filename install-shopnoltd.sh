@@ -48,7 +48,7 @@ echo "Verified official Shopnoltd artifact ($ACTUAL)."
 if [[ "$OS" == Linux ]]; then
  APP_DIR="$HOME/.local/opt/shopnoltd"; DESKTOP_DIR="$HOME/.local/share/applications"
  mkdir -p "$APP_DIR" "$DESKTOP_DIR"
- STAGED_APP="$APP_DIR/.Shopnoltd.AppImage.new.$"
+ STAGED_APP="$APP_DIR/.Shopnoltd.AppImage.new.$$"
  trap 'rm -rf "$TMP_DIR"; rm -f "${STAGED_APP:-}"' EXIT
  install -m 0755 "$TMP_DIR/$ASSET" "$STAGED_APP"
  # Stage beside the destination so the final rename is atomic on this filesystem.
@@ -69,8 +69,8 @@ else
  ditto -x -k "$TMP_DIR/$ASSET" "$TMP_DIR/unpacked"
  APP_SOURCE="$(find "$TMP_DIR/unpacked" -maxdepth 3 -type d -name '*.app' -print -quit)"
  [[ -n "$APP_SOURCE" ]] || { echo "Verified archive contains no .app bundle." >&2; exit 1; }
- STAGED_APP="$APP_HOME/.Shopnoltd.app.new.$"
- BACKUP_APP="$APP_HOME/.Shopnoltd.app.backup.$"
+ STAGED_APP="$APP_HOME/.Shopnoltd.app.new.$$"
+ BACKUP_APP="$APP_HOME/.Shopnoltd.app.backup.$$"
  trap 'rm -rf "$TMP_DIR"; rm -rf "${STAGED_APP:-}"; if [[ -d "${BACKUP_APP:-}" && ! -e "$APP_HOME/Shopnoltd.app" ]]; then mv "$BACKUP_APP" "$APP_HOME/Shopnoltd.app"; fi' EXIT
  # Stage and swap beside the destination. Keep the previous app until the new
  # bundle is in place; restore it automatically if the replacement fails.
