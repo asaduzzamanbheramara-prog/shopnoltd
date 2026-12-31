@@ -59,11 +59,38 @@ jobs:
               return result.get("result")
 
           try:
+              # Prefer a dedicated child zone. If it is not present, a parent zone
+              # may be authoritative for this hostname (for example dpdns.org).
               zones = call("GET", "/zones?" + urlencode({"name": zone_name, "status": "active", "per_page": 10}))
               exact = [z for z in zones if z.get("name") == zone_name]
-              if len(exact) != 1:
-                  raise RuntimeError("Expected exactly one active Cloudflare zone named " + zone_name + ".")
-              zone_id = exact[0]["id"]
+              if len(exact) > 1:
+                  raise RuntimeError("Multiple active Cloudflare zones named " + zone_name + "; refusing an ambiguous write.")
+              if exact:
+                  zone_id = exact[0]["id"]
+                  selected_zone = zone_name
+              else:
+                  labels = zone_name.split(".")
+                  parent_name = ".".join(labels[1:])
+                  parents = call("GET", "/zones?" + urlencode({"name": parent_name, "status": "active", "per_page": 10}))
+                  parent_exact = [z for z in parents if z.get("name") == parent_name]
+                  if len(parent_exact) != 1:
+                      raise RuntimeError(
+                          "No active Cloudflare zone found for " + zone_name +
+                          " or its parent " + parent_name +
+                          ". Check the Cloudflare account, account ID, token Zone:Read permission, and authoritative DNS provider."
+                      )
+                  zone_id = parent_exact[0]["id"]
+                  selected_zone = parent_name
+                  # Never write into the parent if the child is explicitly delegated.
+                  delegations = call("GET", "/zones/" + zone_id + "/dns_records?" + urlencode({
+                      "type": "NS", "name": zone_name, "per_page": 100
+                  }))
+                  if any(r.get("type") == "NS" and r.get("name") == zone_name for r in delegations):
+                      raise RuntimeError(
+                          zone_name + " is delegated by NS records in " + parent_name +
+                          "; add/manage the child zone in Cloudflare or create the TXT at its authoritative DNS provider."
+                      )
+                  print("Using authoritative parent zone: " + selected_zone)
 
               records = call("GET", "/zones/" + zone_id + "/dns_records?" + urlencode({
                   "type": "TXT", "name": record_name, "per_page": 100
