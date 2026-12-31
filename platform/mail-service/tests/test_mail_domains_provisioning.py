@@ -116,3 +116,24 @@ def test_domain_inventory_requires_admin_authentication():
     parameter = inspect.signature(domains.list_).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is domains.admin
+
+
+def test_domain_inventory_is_scoped_to_admin_tenant(monkeypatch):
+    import asyncio
+
+    captured = {}
+
+    class Result:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return []
+
+    class Session:
+        async def execute(self, statement):
+            captured["sql"] = str(statement)
+            return Result()
+
+    asyncio.run(domains.list_(user={"tenant_id": "tenant-42"}, s=Session()))
+    assert "domains.tenant_id" in captured["sql"]
