@@ -101,7 +101,11 @@ async def assign_owner(
             raise HTTPException(409, "user already has a free email domain")
     domain.owner_user_id = owner_user_id
     domain.is_free = body.is_free
-    await s.commit()
+    try:
+        await s.commit()
+    except IntegrityError as exc:
+        await s.rollback()
+        raise HTTPException(409, "user already has a free email domain") from exc
     await s.refresh(domain)
     return {
         "id": domain.id,
