@@ -72,6 +72,25 @@ class TaskStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.redis.ttls[self.store._key("user-a") + ":history"], STATE_TTL_SECONDS)
         self.assertEqual(self.redis.ttls[self.store._key("user-a") + ":browser_config"], STATE_TTL_SECONDS)
 
+    async def test_history_checkpoints_keep_latest_partial_task_progress(self):
+        # Agent execution checkpoints history after each user, assistant, and
+        # tool message so a process restart does not depend on task completion.
+        await self.store.save_history("user-a", [{"role": "user", "content": "start"}])
+        await self.store.save_history("user-a", [
+            {"role": "user", "content": "start"},
+            {"role": "assistant", "content": "working"},
+            {"role": "tool", "content": "partial result"},
+        ])
+        self.assertEqual(
+            await self.store.load_history("user-a"),
+            [
+                {"role": "user", "content": "start"},
+                {"role": "assistant", "content": "working"},
+                {"role": "tool", "content": "partial result"},
+            ],
+        )
+        self.assertEqual(self.redis.ttls[self.store._key("user-a") + ":history"], STATE_TTL_SECONDS)
+
     async def test_task_events_restore_after_service_restart(self):
         sink = TaskSink("user-a", store=self.store)
         await sink.send_json({"type": "plan", "steps": [{"title": "Inspect", "status": "running"}]})
