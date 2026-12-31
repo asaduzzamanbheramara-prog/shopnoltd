@@ -1122,12 +1122,25 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
     failed_models: set[str] = set()
     active_model: str | None = None
     start = len(hist)
+
+    async def persist_history_checkpoint():
+        if not task_store:
+            return
+        try:
+            trim(hist)
+            await task_store.save_history(user, history_without_inline_images(hist))
+        except Exception:
+            # Keep the live task running, but surface that durable recovery may
+            # be incomplete instead of claiming the latest checkpoint was saved.
+            sink.persistence_error = True
+
     try:
         async def loop():
             nonlocal active_model
             user_content = [{"type": "text", "text": goal}]
             user_content.extend({"type": "image_url", "image_url": {"url": item["url"], "detail": "auto"}} for item in (images or []))
             hist.append({"role": "user", "content": user_content if images else goal})
+            await persist_history_checkpoint()
             await sink.send_json({"type": "user", "text": goal + (f"\\n[{len(images)} image attachment(s)]" if images else "" )})
             if is_affmine_inspection_request(goal):
                 args = {"action": "inspect"}
@@ -1137,11 +1150,13 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
                 final_text = format_affmine_inspection(result)
                 await sink.send_json({"type": "text", "text": final_text})
                 hist.append({"role": "assistant", "content": final_text})
+                await persist_history_checkpoint()
                 return
             for _ in range(MAX_STEPS):
                 reply, active_model = await llm_with_failover(
                     [{"role": "system", "content": SYSTEM}] + hist, model, active_model, catalog, failed_models, sink)
                 hist.append(reply)
+                await persist_history_checkpoint()
                 if reply.get("content"): await sink.send_json({"type": "text", "text": reply["content"]})
                 calls = reply.get("tool_calls") or []
                 if not calls: break
@@ -1157,6 +1172,7 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
                         result = await call_tool(claims, sink, tname, args)
                     await sink.send_json({"type": "result", "name": tname, "result": result[:2000]})
                     hist.append({"role": "tool", "tool_call_id": tc["id"], "content": result})
+                    await persist_history_checkpoint()
         await asyncio.wait_for(loop(), timeout=TASK_MAX_SECONDS)
     except asyncio.CancelledError:
         await sink.send_json({"type": "error", "text": "task cancelled"})
@@ -1170,11 +1186,7 @@ async def run_task(claims: dict, sink: TaskSink, goal: str, model: str, catalog:
         running.discard(user)
         await close_browser_session(user)
         trim(hist)
-        if task_store:
-            try:
-                await task_store.save_history(user, history_without_inline_images(hist))
-            except Exception:
-                sink.persistence_error = True
+        await persist_history_checkpoint()
         sink.status = "done"
         sink.finished_at = time.time()
         await sink.send_json({"type": "done"})
