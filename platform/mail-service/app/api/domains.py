@@ -33,7 +33,10 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("", status_code=201)
 async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)):
-    d = Domain(tenant_id=user.get("tenant_id", "default"), name=body.name, active=False)
+    # Match mailbox endpoints: missing or empty tenant claims resolve to the
+    # legacy default tenant, never SQL NULL on this non-nullable column.
+    tenant_id = str(user.get("tenant_id") or "default")
+    d = Domain(tenant_id=tenant_id, name=body.name, active=False)
     s.add(d)
     try:
         # Flush first to detect local uniqueness conflicts before mutating Mailcow.
