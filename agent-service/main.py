@@ -789,6 +789,42 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
             return await affmine_admin_action(claims, ui, str(args.get("action", "")))
         if name == "browser_action":
             clean = clean_browser_args(args)
+            if clean["action"] == "open":
+                # Reusing an already-open Agent tab is a read-only lookup, not a navigation.
+                # Avoid creating duplicate tabs or asking for approval when no page change occurs.
+                extension = extensions.get(user)
+                extension_live = bool(
+                    extension and getattr(extension, "client_state", None) == WebSocketState.CONNECTED
+                )
+                if extension_live:
+                    lookup = await _extension_browser_action(
+                        user, ui, {"action": "find_url", "url": clean["url"]}
+                    )
+                    try:
+                        existing = json.loads(lookup)
+                    except (TypeError, ValueError):
+                        existing = {}
+                    if existing.get("found") is True:
+                        return json.dumps({
+                            "reused_existing_tab": True,
+                            "tab_id": existing.get("tabId"),
+                            "url": existing.get("url"),
+                            "title": existing.get("title", ""),
+                            "note": "The target URL was already open in a registered Shopno Agent tab; no navigation or new tab was performed.",
+                        })[:2000]
+                else:
+                    session = browser_sessions.get(user)
+                    page = session.get("page") if session else None
+                    try:
+                        if page and urlparse(page.url).geturl() == clean["url"]:
+                            return json.dumps({
+                                "reused_existing_tab": True,
+                                "url": page.url,
+                                "title": await page.title(),
+                                "note": "The target URL is already open in the Agent browser; no navigation was performed.",
+                            })[:2000]
+                    except Exception:
+                        pass
             if clean["action"] in APPROVAL_BROWSER_ACTIONS:
                 if not await ask_approval(ui, name, clean):
                     return "user denied this action"
