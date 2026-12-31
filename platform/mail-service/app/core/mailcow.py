@@ -7,6 +7,8 @@ def _configured_api_url() -> str:
     url = settings.mailcow_api_url.strip().rstrip("/")
     # The API key is sent in a request header; never transmit it over
     # plaintext HTTP, including when a provider URL is accidentally misconfigured.
+    if not url:
+        raise RuntimeError("Mailcow API URL is not configured")
     if not url.startswith("https://") or url == "https://":
         raise RuntimeError("Mailcow API URL must use HTTPS")
     return url
