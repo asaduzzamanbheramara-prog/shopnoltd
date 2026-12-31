@@ -5,6 +5,8 @@ an independently authorized verification result or explicit authenticated
 admin review with an audit reason.
 """
 
+import base64
+import binascii
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -169,6 +171,7 @@ async def admin_submissions(user=Depends(require_admin), s: AsyncSession = Depen
                 "expected_amount": extra.get(x.intent_id, (None, None))[1],
                 "provider": x.provider,
                 "txid": x.txid,
+                "has_screenshot": bool((x.raw_evidence or {}).get("screenshot")),
                 "sender_number": x.sender_number,
                 "amount_claimed": float(x.amount_claimed),
                 "status": x.status,
@@ -284,6 +287,17 @@ async def submit_evidence(intent_id: str, body: dict, user=Depends(current_user)
         raise HTTPException(422, "txid is required")
     if await s.scalar(select(DirectPaymentSubmission).where(func.upper(DirectPaymentSubmission.txid) == txid)):
         raise HTTPException(409, "this TxID has already been submitted")
+    screenshot = body.get("screenshot") or None
+    if screenshot is not None:
+        prefix = "data:image/jpeg;base64,"
+        if not isinstance(screenshot, str) or len(screenshot) > 400_000 or not screenshot.startswith(prefix):
+            raise HTTPException(422, "screenshot must be a JPEG under 300 KB")
+        try:
+            image = base64.b64decode(screenshot[len(prefix):], validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(422, "screenshot is not valid") from exc
+        if not image.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(422, "screenshot is not a JPEG")
     claimed_amount = Decimal(str(body.get("amount", intent.amount)))
     if claimed_amount <= 0:
         raise HTTPException(422, "amount must be positive")
@@ -293,7 +307,7 @@ async def submit_evidence(intent_id: str, body: dict, user=Depends(current_user)
         txid=txid,
         sender_number=sender or None,
         amount_claimed=claimed_amount,
-        raw_evidence={"reference": body.get("reference"), "sender_number": sender or None},
+        raw_evidence={"reference": body.get("reference"), "sender_number": sender or None, "screenshot": screenshot},
         status="submitted",
     )
     s.add(submission)
@@ -495,3 +509,16 @@ async def my_intents(user=Depends(current_user), s: AsyncSession = Depends(db)):
         row["reason"] = (last.verification_data or {}).get("reason") if last and last.status == "rejected" else None
         out.append(row)
     return {"intents": out}
+
+
+@router.get("/submissions/{submission_id}/screenshot")
+async def submission_screenshot(submission_id: str, user=Depends(require_admin), s: AsyncSession = Depends(db)):
+    try:
+        sid = uuid.UUID(submission_id)
+    except ValueError as exc:
+        raise HTTPException(400, "invalid submission id") from exc
+    sub = await s.scalar(select(DirectPaymentSubmission).where(DirectPaymentSubmission.id == sid))
+    image = (sub.raw_evidence or {}).get("screenshot") if sub else None
+    if not image:
+        raise HTTPException(404, "no screenshot")
+    return {"screenshot": image}

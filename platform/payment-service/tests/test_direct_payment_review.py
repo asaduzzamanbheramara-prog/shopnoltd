@@ -81,3 +81,15 @@ def test_feed_needs_matching_txid_and_amount():
         assert (await sms(s, "DDDD4444"))["status"] == "duplicate"
         assert await balance(s) == 500
     asyncio.run(run())
+
+
+def test_screenshot_is_validated_and_stored():
+    async def run():
+        s = await setup()
+        i = await dp.create_intent({"provider": "bkash", "amount": 10}, USER, s)
+        with pytest.raises(HTTPException):
+            await dp.submit_evidence(i["id"], {"txid": "EEEE5555", "screenshot": "data:text/html;base64,PGI+"}, USER, s)
+        shot = "data:image/jpeg;base64,/9j/4AAQ"
+        r = await dp.submit_evidence(i["id"], {"txid": "EEEE5555", "screenshot": shot}, USER, s)
+        assert (await dp.submission_screenshot(r["id"], ADMIN, s))["screenshot"] == shot
+    asyncio.run(run())

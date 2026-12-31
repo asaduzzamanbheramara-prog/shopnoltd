@@ -254,10 +254,10 @@ export function createDirectPaymentIntent({ provider, amount, currency = 'BDT', 
   })
 }
 
-export function submitDirectPayment({ intent_id, txid, sender_number, amount, reference }) {
+export function submitDirectPayment({ intent_id, txid, sender_number, amount, reference, screenshot }) {
   return authenticatedRequest(`/api/v1/direct-payments/intents/${encodeURIComponent(intent_id)}/submit`, {
     method: 'POST',
-    body: JSON.stringify({ txid, sender_number, amount: amount == null ? undefined : Number(amount), reference }),
+    body: JSON.stringify({ txid, sender_number, amount: amount == null ? undefined : Number(amount), reference, screenshot }),
   })
 }
 
