@@ -35,6 +35,13 @@ async function loadAllUsers() {
     all.push(...rows)
     if (rows.length < pageSize) return all
   }
+
+  // Distinguish exactly maxUsers records from a directory that exceeds the cap.
+  // Without this one-record probe, an exact 10,000-user directory incorrectly
+  // fails even though every user was successfully loaded.
+  const overflow = await request(API_ORIGIN, `/api/v1/users?limit=1&offset=${maxUsers}`)
+  if (!Array.isArray(overflow)) throw new Error('User directory returned an unexpected response.')
+  if (overflow.length === 0) return all
   throw new Error(`User directory exceeded the safe ${maxUsers.toLocaleString()}-user loading limit. Narrow the directory before assigning entitlements.`)
 }
 
