@@ -11,6 +11,8 @@ class Domain(Base):
     id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     tenant_id = Column(String(64), nullable=False, index=True)
     name = Column(String(128), unique=True, nullable=False)
+    owner_user_id = Column(String(128), nullable=True, index=True)
+    is_free = Column(Boolean, nullable=False, default=False)
     active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
