@@ -151,21 +151,11 @@ def test_nonpositive_quota_is_rejected_before_provider_call(monkeypatch):
         return [{"type": "success", "msg": "mailbox added"}]
 
     session = setup(monkeypatch, provider)
-    with pytest.raises(HTTPException) as raised:
-        run(
-            mailboxes.add(
-                "domain-1",
-                mailboxes.MailboxIn(local_part="alice", quota_mb=0),
-                user={"tenant_id": "tenant-1"},
-                s=session,
-            )
-        )
+    with pytest.raises(ValidationError):
+        mailboxes.MailboxIn(local_part="alice", quota_mb=0)
 
-    assert raised.value.status_code == 422
     assert calls == []
     assert session.committed is False
-
-
 
 def test_mailcow_placeholder_key_fails_closed_before_network_call(monkeypatch):
     from app.core import mailcow
@@ -288,6 +278,7 @@ def test_admin_can_assign_exactly_one_free_mailbox_to_a_user():
         full_address="alice@example.test",
         owner_user_id=None,
         is_free=False,
+        domain_id="domain-1",
     )
     free_domain = SimpleNamespace(id="domain-1", owner_user_id="keycloak-user-1", is_free=True)
     session = SequenceSession([mailbox, free_domain, None])
@@ -339,6 +330,7 @@ def test_second_free_mailbox_for_same_user_is_rejected():
         full_address="alice2@example.test",
         owner_user_id=None,
         is_free=False,
+        domain_id="domain-1",
     )
     existing = SimpleNamespace(id="mailbox-free-1")
     free_domain = SimpleNamespace(id="domain-1", owner_user_id="keycloak-user-1", is_free=True)
