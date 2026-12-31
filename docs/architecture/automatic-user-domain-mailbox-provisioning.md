@@ -108,3 +108,19 @@ This document records the source audit and implementation safety gates. It does 
 - Newly created provider mailboxes are held inactive with `pending_activation` status. Provider creation is not equivalent to verified owner activation; the random initial credential is not exposed. A verified password activation/reset flow remains a release blocker.
 - Mailbox owner IDs are included in the admin inventory response so the console can show existing assignments. The admin role check recognizes the platform `platform_admin` realm role while rejecting an unrelated client's `admin` role.
 - Web UI API fallback now targets the existing unified Render API hostname rather than the unrelated legacy `shopnoltd.onrender.com` hostname. The mail API itself still uses the configured `VITE_MAIL_API_URL` or the existing tunnel hostname; moving this service off PC-1 requires a reachable cloud-hosted mail API and mail provider.
+
+
+## Provider capability safety gate (2026-12-31)
+
+The deployed mail-service ConfigMap currently declares `MAIL_PROVIDER=smtp` and
+uses the Brevo SMTP relay. SMTP relay is an outbound delivery transport; it
+does not provision IMAP mailboxes. The Mail Service therefore defaults
+`MAIL_PROVIDER` to `smtp` and rejects mailbox creation with HTTP 503 unless
+the operator explicitly configures `MAIL_PROVIDER=mailcow` and supplies a
+verified Mailcow HTTPS API endpoint and API key. The rejection occurs before
+a local mailbox row is added or a provider request is made. This prevents
+false-positive mailbox provisioning while the production mail host and API
+provider are being reconciled. It does not change MX, DNS, existing mailbox
+records, or user sessions. Do not switch the provider mode until the target
+Mailcow service, API credentials, domain ownership, and mailbox activation
+workflow have been verified.
