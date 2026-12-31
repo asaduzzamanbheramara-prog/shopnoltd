@@ -13,7 +13,7 @@ Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```
 
-The script retrieves the official rolling release, verifies the SHA-256 checksum of `Shopnoltd-Setup.exe`, and only then launches the installer. If GitHub marks the release as a pre-release, the script clearly warns and requires an explicit `y` confirmation before downloading or running it. It offers to open My Devices so the owner can separately enroll the host agent.
+The script retrieves the official rolling release, verifies the SHA-256 checksum of `Shopnoltd-Setup.exe`, and only then launches the installer. If GitHub marks the release as a pre-release, the script clearly warns and requires an explicit `y` confirmation before downloading or running it. For deliberate non-interactive use, set `$env:SHOPNOLTD_ALLOW_PRERELEASE='1'` in that PowerShell session; this is an explicit opt-in, not the default. Downloads are staged in a unique temporary directory and cleaned up afterward, so concurrent setup runs do not overwrite one another's files. It offers to open My Devices so the owner can separately enroll the host agent.
 
 ## Linux
 

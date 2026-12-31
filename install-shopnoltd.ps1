@@ -5,18 +5,26 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $tag = 'shopnoltd-desktop-latest'
 $api = "https://api.github.com/repos/asaduzzamanbheramara-prog/shopnoltd/releases/tags/$tag"
-$dir = Join-Path $env:LOCALAPPDATA 'Shopnoltd\Installer'
-New-Item -ItemType Directory -Path $dir -Force | Out-Null
-$installer = Join-Path $dir 'Shopnoltd-Setup.exe'
-$checksums = Join-Path $dir 'SHA256SUMS.txt'
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('Shopnoltd-Installer-' + [guid]::NewGuid().ToString('N'))
 
 try {
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $installer = Join-Path $dir 'Shopnoltd-Setup.exe'
+    $checksums = Join-Path $dir 'SHA256SUMS.txt'
+
     $release = Invoke-RestMethod -Uri $api -Headers @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'Shopnoltd-Setup' } -TimeoutSec 30
     if ($release.tag_name -ne $tag -or $release.draft) { throw 'Official desktop release is unavailable.' }
+
     if ($release.prerelease) {
         Write-Warning 'The current Shopnoltd desktop build is marked as a PRE-RELEASE.'
-        $consent = Read-Host 'Continue installing this pre-release? (y/N)'
-        if ($consent -notmatch '^(y|yes)$') { throw 'Cancelled; no changes made.' }
+        if ($env:SHOPNOLTD_ALLOW_PRERELEASE -eq '1') {
+            Write-Warning 'Pre-release installation explicitly allowed by SHOPNOLTD_ALLOW_PRERELEASE=1.'
+        } elseif ([Environment]::UserInteractive) {
+            $consent = Read-Host 'Continue installing this pre-release? (y/N)'
+            if ($consent -notmatch '^(y|yes)$') { throw 'Cancelled; no changes made.' }
+        } else {
+            throw 'Pre-release installation requires interactive consent or SHOPNOLTD_ALLOW_PRERELEASE=1.'
+        }
     }
 
     $exe = @($release.assets | Where-Object { $_.name -ceq 'Shopnoltd-Setup.exe' } | Select-Object -First 1)
@@ -46,7 +54,7 @@ try {
     Write-Host 'Shopnoltd desktop install/update completed.' -ForegroundColor Green
     if ($OpenDeviceSetup) {
         Start-Process 'https://shopnoltd.dpdns.org/devices'
-    } else {
+    } elseif ([Environment]::UserInteractive) {
         $choice = Read-Host 'Open My Devices to connect this PC agent? (y/N)'
         if ($choice -match '^(y|yes)$') { Start-Process 'https://shopnoltd.dpdns.org/devices' }
     }
@@ -54,5 +62,5 @@ try {
     Write-Error ("Shopnoltd Setup failed safely: " + $_.Exception.Message)
     exit 1
 } finally {
-    Remove-Item -LiteralPath $installer,$checksums -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
