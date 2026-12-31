@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { authenticatedRequest } from '../lib/financialApi'
 
+import { badge, card, primary, statusName } from '../components/payUi'
+
 const box = { padding: 8, margin: 4, border: '2px solid #64748b', borderRadius: 6, background: '#fff', color: '#111' }
 const BASE = '/api/v1/direct-payments'
 
@@ -13,7 +15,13 @@ export default function PaymentReview() {
   const [form, setForm] = useState({ provider: 'bkash', account_type: 'personal', account_number: '', verification_mode: 'manual' })
 
   const load = () => authenticatedRequest(`${BASE}/admin/submissions`).then(d => setRows(d.submissions)).catch(e => setMessage(e.message))
-  useEffect(() => { load() }, [])
+  const [onlyPending, setOnlyPending] = useState(true)
+  useEffect(() => {
+    load()
+    const timer = setInterval(load, 15000)
+    return () => clearInterval(timer)
+  }, [])
+  const pending = rows.filter(r => r.status === 'submitted').length
 
   const post = async (path, body, done) => {
     setBusy(true); setMessage('')
@@ -36,11 +44,14 @@ export default function PaymentReview() {
       <button disabled={busy} onClick={() => post('/accounts', form, 'Account added')}>Add</button>
     </details>
     <p>Check your own bKash, Nagad or Rocket statement before approving.</p>
-    {rows.map(r => {
+    <button style={primary} onClick={() => setOnlyPending(v => !v)}>{onlyPending ? `Pending (${pending}) · show all` : 'Showing all · show pending only'}</button>
+    {onlyPending && !pending && <p>Nothing is waiting for review.</p>}
+    {rows.filter(r => !onlyPending || r.status === 'submitted').map(r => {
       const i = inputs[r.id] || {}
-      return <section key={r.id} style={{ borderTop: '1px solid #ccc', paddingTop: 8 }}>
+      return <section key={r.id} style={card}>
         <div><strong>{r.txid}</strong> · {r.provider} · claimed ৳{r.amount_claimed} · expected ৳{r.expected_amount}</div>
-        <div>From {r.sender_number || 'unknown'} to {r.receiver_number} · {r.created_at} UTC · <strong>{r.status === 'submitted' ? 'pending' : r.status}</strong></div>
+        <div>From {r.sender_number || 'unknown'} to {r.receiver_number} · {r.created_at} UTC </div>
+        <span style={badge(r.status)}>{statusName(r.status)}</span>
         {r.has_screenshot && !shots[r.id] && <button onClick={() => authenticatedRequest(`${BASE}/submissions/${r.id}/screenshot`).then(d => setShots(v => ({ ...v, [r.id]: d.screenshot }))).catch(e => setMessage(e.message))}>View screenshot</button>}
         {shots[r.id] && <img src={shots[r.id]} alt={`Proof for ${r.txid}`} style={{ display: 'block', maxWidth: '100%' }} />}
         {r.status === 'submitted' && <>
