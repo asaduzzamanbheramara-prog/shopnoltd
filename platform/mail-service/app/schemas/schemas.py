@@ -13,7 +13,8 @@ class DomainIn(BaseModel):
     def normalize_domain_name(cls, value):
         if not isinstance(value, str):
             return value
-        return value.strip().rstrip(".").lower()
+        normalized = value.strip().lower()
+        return normalized[:-1] if normalized.endswith(".") else normalized
 
 
 class DomainOwnerIn(BaseModel):
