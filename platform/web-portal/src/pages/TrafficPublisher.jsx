@@ -91,10 +91,12 @@ export default function TrafficPublisher() {
     })
   }
 
-  function verifySite() {
+  function verifySite(siteToVerify = site) {
+    if (!siteToVerify?.id) return
     return run(async () => {
-      const result = await request('/publishers/sites/' + site.id + '/verify', { method: 'POST' })
-      setSite(current => ({ ...current, ...result }))
+      const result = await request('/publishers/sites/' + siteToVerify.id + '/verify', { method: 'POST' })
+      const updatedSite = { ...siteToVerify, ...result }
+      setSite(updatedSite)
       setSites(current => current.map(x => x.id === result.id ? { ...x, ...result } : x))
       setMessage('Domain ownership verified. You can now create an ad placement zone.')
     })
@@ -147,7 +149,7 @@ export default function TrafficPublisher() {
       </section>
       {sites.length > 0 && <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Your registered inventory</h2>
-        <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Website</th><th style={{ padding: 9 }}>Ownership</th><th style={{ padding: 9 }}>Placements and embed tags</th></tr></thead><tbody>{sites.map(item => <tr key={item.id}><td style={{ padding: 9 }}>{item.domain}</td><td style={{ padding: 9 }}>{item.verification_status}</td><td style={{ padding: 9 }}>{(item.zones || []).length ? item.zones.map(z => <div key={z.id} style={{ marginBottom: 10 }}><div>{z.name} ({z.width}x{z.height}, {z.status})</div><code style={{ display: 'block', maxWidth: 420, overflowWrap: 'anywhere', fontSize: 11 }}>{'<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + z.id + '.js"></script>'}</code><button type="button" style={{ ...button, padding: '6px 10px', minHeight: 30, marginTop: 4 }} onClick={() => navigator.clipboard?.writeText('<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + z.id + '.js"></script>')}>Copy tag</button></div>) : 'No placements yet'}</td></tr>)}</tbody></table></div>
+        <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Website</th><th style={{ padding: 9 }}>Ownership</th><th style={{ padding: 9 }}>Placements and embed tags</th><th style={{ padding: 9 }}>Actions</th></tr></thead><tbody>{sites.map(item => <tr key={item.id}><td style={{ padding: 9 }}>{item.domain}</td><td style={{ padding: 9 }}>{item.verification_status}</td><td style={{ padding: 9 }}>{(item.zones || []).length ? item.zones.map(z => <div key={z.id} style={{ marginBottom: 10 }}><div>{z.name} ({z.width}x{z.height}, {z.status})</div><code style={{ display: 'block', maxWidth: 420, overflowWrap: 'anywhere', fontSize: 11 }}>{'<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + z.id + '.js"></script>'}</code><button type="button" style={{ ...button, padding: '6px 10px', minHeight: 30, marginTop: 4 }} onClick={() => navigator.clipboard?.writeText('<script async src="https://ads-api.shopnoltd.dpdns.org/v1/ads/traffic/tag/' + z.id + '.js"></script>')}>Copy tag</button></div>) : 'No placements yet'}</td><td style={{ padding: 9, whiteSpace: 'nowrap' }}>{item.verification_status !== 'verified' ? <button type="button" style={button} disabled={busy} onClick={() => verifySite(item)}>{busy ? 'Verifying…' : 'Verify DNS'}</button> : <button type="button" style={button} onClick={() => { setSite(item); setCreatedZone(null); setError(''); setMessage('Manage placements for ' + item.domain + '.') }}>Manage placements</button>}</td></tr>)}</tbody></table></div>
       </section>}
       {site && <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Domain verification: {site.domain}</h2>
