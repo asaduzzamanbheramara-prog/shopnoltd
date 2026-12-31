@@ -48,7 +48,9 @@ export default function MailManagement() {
         const response = mailResult.status === 'fulfilled' ? mailResult.value : null
         setError(response?.status === 401
           ? 'Your session has expired. Please sign in again.'
-          : `Email service is temporarily unavailable${response ? ` (HTTP ${response.status})` : ''}. Provisioning status is shown separately when available.`)
+          : response?.status === 503
+            ? 'Mailbox hosting is not configured yet. Your account and existing email records are preserved; mailbox activation will be available after a supported hosting provider is connected.'
+            : `Email service is temporarily unavailable${response ? ` (HTTP ${response.status})` : ''}. Provisioning status is shown separately when available.`)
       }
 
       if (domainResult.status === 'fulfilled' && domainResult.value.ok) {
@@ -60,7 +62,9 @@ export default function MailManagement() {
         const response = domainResult.status === 'fulfilled' ? domainResult.value : null
         setDomainError(response?.status === 401
           ? 'Your session has expired. Please sign in again.'
-          : 'Email domain inventory is temporarily unavailable.')
+          : response?.status === 503
+            ? 'Email-domain hosting is not configured yet. No domain was created; existing domains and DNS settings are unchanged.'
+            : 'Email domain inventory is temporarily unavailable.')
       }
 
       if (provisioningResult.status === 'fulfilled' && provisioningResult.value.ok) {
