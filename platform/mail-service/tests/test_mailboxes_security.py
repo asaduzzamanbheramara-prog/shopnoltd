@@ -221,3 +221,19 @@ def test_mailbox_owner_assignment_requires_admin_dependency():
     parameter = inspect.signature(mailboxes.assign_owner).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is mailboxes.admin
+
+
+
+def test_mailcow_unconfigured_endpoint_fails_closed_before_network_call(monkeypatch):
+    from app.core import mailcow
+
+    monkeypatch.setattr(mailcow.settings, "mailcow_api_key", "configured-test-key")
+    monkeypatch.setattr(mailcow.settings, "mailcow_api_url", "")
+
+    class NetworkMustNotBeUsed:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("network client must not be created without a provider URL")
+
+    monkeypatch.setattr(mailcow.httpx, "AsyncClient", NetworkMustNotBeUsed)
+    with pytest.raises(RuntimeError, match="API URL is not configured"):
+        run(mailcow.call_mailcow("add/mailbox", {"local_part": "alice"}))
