@@ -120,7 +120,7 @@ the operator explicitly configures `MAIL_PROVIDER=mailcow` and supplies a
 verified Mailcow HTTPS API endpoint and API key. The rejection occurs before
 a local mailbox row is added or a provider request is made. This prevents
 false-positive mailbox provisioning while the production mail host and API
-provider are being reconciled. It does not change MX, DNS, existing mailbox
+provider are being reconciled. The same capability gate applies to email-domain creation: SMTP-only configuration cannot register or activate a hosted mail domain. Both domain and mailbox creation return HTTP 503 before database writes or provider calls when the configured provider is SMTP-only. It does not change MX, DNS, existing mailbox
 records, or user sessions. Do not switch the provider mode until the target
 Mailcow service, API credentials, domain ownership, and mailbox activation
 workflow have been verified.
