@@ -30,12 +30,21 @@ class Mailbox(Base):
     id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     tenant_id = Column(String(64), nullable=False, index=True)
     owner_user_id = Column(String(128), nullable=True, index=True)
+    is_free = Column(Boolean, nullable=False, default=False)
     domain_id = Column(String(64), nullable=False, index=True)
     local_part = Column(String(64), nullable=False)
     full_address = Column(String(256), unique=True, nullable=False)
     quota_mb = Column(Integer, default=1024)
     active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    __table_args__ = (
+        Index(
+            "uq_mailboxes_one_free_per_user",
+            "owner_user_id",
+            unique=True,
+            postgresql_where=(owner_user_id.is_not(None) & is_free.is_(True)),
+        ),
+    )
 
 
 class Message(Base):
