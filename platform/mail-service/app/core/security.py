@@ -40,7 +40,7 @@ async def verify_token_admin(token: str) -> dict:
     roles = u.get("realm_access", {}).get("roles", []) + u.get("resource_access", {}).get(
         settings.keycloak_audience, {}
     ).get("roles", [])
-    if "admin" not in roles:
+    if not roles.intersection({"admin", "platform_admin"}):
         raise HTTPException(status_code=403, detail="admin only")
     return u
 
