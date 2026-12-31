@@ -128,7 +128,7 @@ export default function MailManagement() {
           </div> :
           mailboxes.map((mailbox) => <div key={mailbox.id || mailbox.address} style={{ padding: 14, marginTop: 10, border: '1px solid #e2e8f0', borderRadius: 10 }}>
             <div style={{ fontSize: 18, fontWeight: 700, overflowWrap: 'anywhere' }}>{mailbox.address}</div>
-            <div style={{ color: '#64748b', marginTop: 6 }}>Status: {mailbox.active ? 'Active' : 'Inactive'} · Quota: {Number.isFinite(Number(mailbox.quota_mb)) ? `${mailbox.quota_mb} MB` : 'Not reported'}</div>
+            <div style={{ color: '#64748b', marginTop: 6 }}>Status: {mailbox.active ? 'Active' : 'Inactive'} · {mailbox.is_free ? 'Included free mailbox' : 'Paid mailbox'} · Quota: {Number.isFinite(Number(mailbox.quota_mb)) ? `${mailbox.quota_mb} MB` : 'Not reported'}</div>
             {mailbox.active && <p><a href="https://webmail.shopnoltd.dpdns.org" target="_blank" rel="noopener noreferrer">Open secure webmail inbox ↗</a></p>}
           </div>)}
       </section>
