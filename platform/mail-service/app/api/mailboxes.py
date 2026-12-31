@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
 from app.core.mailcow import call_mailcow
+from app.core.config import settings
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
 from app.schemas.schemas import MailboxIn, MailboxOwnerIn
@@ -69,6 +70,15 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         raise HTTPException(409, "free mailbox must belong to the user's free email domain")
     if not d.active:
         raise HTTPException(409, "mail domain is inactive")
+
+    # The currently deployed MAIL_PROVIDER=smtp (Brevo) supports outbound
+    # delivery only; it cannot provision IMAP mailboxes. Fail closed instead
+    # of creating a local mailbox record that has no real provider inbox.
+    if settings.mail_provider.strip().lower() != "mailcow":
+        raise HTTPException(
+            503,
+            "mailbox provisioning is unavailable: configured mail provider does not support mailbox hosting",
+        )
 
     full = f"{body.local_part}@{d.name}"
     mailbox = Mailbox(
