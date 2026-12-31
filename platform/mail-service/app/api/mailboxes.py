@@ -29,7 +29,7 @@ async def current_user(token: str = Depends(oauth2_scheme)):
 
 
 def _tenant_id(user: dict) -> str:
-    tenant_id = _tenant_id(user)
+    tenant_id = str(user.get("tenant_id") or "").strip()
     if not tenant_id:
         raise HTTPException(401, "authenticated tenant identity is required")
     return tenant_id
@@ -38,8 +38,8 @@ def _tenant_id(user: dict) -> str:
 @router.get("/mine")
 async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
     user_id = str(user.get("sub", "")).strip()
-    tenant_id = str(user.get("tenant_id") or "").strip()
-    if not user_id or not tenant_id:
+    tenant_id = _tenant_id(user)
+    if not user_id:
         raise HTTPException(401, "invalid user identity")
     res = await s.execute(
         select(Mailbox).where(
