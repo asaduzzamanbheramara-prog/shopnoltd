@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { platformApi } from '../lib/platformApi'
 import { AdsterraResponsiveBanner } from '../components/AdsterraAds'
+import TrafficPublisherPlacement from '../components/TrafficPublisherPlacement'
 import BlogFeedCard from '../components/BlogFeedCard'
 
 const shell = { width: '100%', maxWidth: 900, minWidth: 0, boxSizing: 'border-box', margin: '0 auto', padding: '28px clamp(12px,4vw,16px) 80px', overflowWrap: 'anywhere', fontFamily: 'system-ui, sans-serif' }
@@ -258,6 +259,7 @@ export default function SocialFeed() {
       <input type="url" value={mediaUrl} onChange={e => setMediaUrl(e.target.value)} placeholder="Optional public image/video URL (https://…)" aria-label="Image or video URL" style={{ width: '100%', boxSizing: 'border-box', padding: 10, marginTop: 10, borderRadius: 8, border: '1px solid #cbd5e1' }} />
       <button onClick={create} style={{ marginTop: 10, padding: '9px 15px', border: 0, borderRadius: 8, background: '#0ea5e9', color: '#fff', fontWeight: 700 }}>Publish</button>
     </section>
+    <TrafficPublisherPlacement />
     {loading && <p>Loading feed…</p>}
     {error && <div role="alert" style={{ ...card, color: '#b91c1c' }}>{error} <button onClick={load} style={{ marginLeft: 8 }}>Retry</button></div>}
     {feedNotice && <p role="status" style={{ color: '#64748b', fontSize: 13 }}>{feedNotice}</p>}
