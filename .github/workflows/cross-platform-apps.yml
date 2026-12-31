@@ -3,6 +3,7 @@ name: Shopnoltd Cross-Platform Apps
 on:
   push:
     branches: [main, master]
+    tags: ['desktop-v*']
     paths:
       - 'apps/desktop-shell/**'
       - 'apps/mobile-shell/**'
@@ -73,6 +74,13 @@ jobs:
           done
           echo "npm ci failed after 3 attempts"
           exit 1
+      - name: Set version from stable desktop tag
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#desktop-v}"
+          node -e "const fs=require('fs');const p=require('./package.json');const l=require('./package-lock.json');p.version=process.argv[1];l.version=process.argv[1];l.packages[''].version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n');fs.writeFileSync('package-lock.json',JSON.stringify(l,null,2)+'\\n');" "$version"
       - name: Package Shopnoltd desktop application
         run: npx electron-builder --config electron-builder.web.json --${{ matrix.builder_target || matrix.target }} ${{ matrix.extra_args }} --publish never
       - name: Normalize Windows installer
@@ -84,6 +92,11 @@ jobs:
           file="$(find release/web-portal -type f -iname '*.exe' -print -quit)"
           test -n "$file"
           cp "$file" release-assets/Shopnoltd-Setup.exe
+          test -s release/web-portal/latest.yml
+          cp release/web-portal/latest.yml release-assets/latest.yml
+          blockmap="$(find release/web-portal -maxdepth 1 -type f -name 'Shopnoltd-Setup.exe.blockmap' -print -quit)"
+          test -n "$blockmap"
+          cp "$blockmap" release-assets/Shopnoltd-Setup.exe.blockmap
       - name: Normalize Linux installers
         if: matrix.os == 'ubuntu-latest'
         shell: bash
@@ -96,6 +109,11 @@ jobs:
           test -n "$deb"
           cp "$appimage" release-assets/Shopnoltd.AppImage
           cp "$deb" release-assets/Shopnoltd.deb
+          test -s release/web-portal/latest-linux.yml
+          cp release/web-portal/latest-linux.yml release-assets/latest-linux.yml
+          blockmap="$(find release/web-portal -maxdepth 1 -type f -name 'Shopnoltd.AppImage.blockmap' -print -quit)"
+          test -n "$blockmap"
+          cp "$blockmap" release-assets/Shopnoltd.AppImage.blockmap
       - name: Normalize macOS installer
         if: matrix.os == 'macos-26-intel'
         shell: bash
@@ -123,7 +141,7 @@ jobs:
     concurrency:
       group: shopnoltd-desktop-release-${{ github.ref }}
       cancel-in-progress: false
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/desktop-v'))
     needs: desktop
     runs-on: ubuntu-latest
     permissions:
@@ -155,12 +173,16 @@ jobs:
       - name: Create or update desktop release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: shopnoltd-desktop-latest
+          TAG: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && github.ref_name || 'shopnoltd-desktop-latest' }}
         shell: bash
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Shopnoltd Desktop — Latest" --notes "Latest Shopnoltd desktop installers built from main. Windows NSIS, Linux AppImage/DEB, and macOS universal ZIP (extract the app to Applications). macOS signing/notarization status depends on Apple credentials configured in CI." --prerelease
+            if [[ "$TAG" == shopnoltd-desktop-latest ]]; then
+              gh release create "$TAG" --title "Shopnoltd Desktop — Latest (Preview)" --notes "Preview installers built from main. This prerelease is excluded from automatic stable updates. Use desktop-v* tags for stable update releases." --prerelease
+            else
+              gh release create "$TAG" --title "Shopnoltd Desktop ${TAG#desktop-v}" --notes "Stable Shopnoltd desktop release. Windows NSIS and Linux AppImage support user-confirmed updates. macOS and Linux DEB updates remain manual until platform signing/package support is verified."
+            fi
           fi
           # Publish only the five canonical release files. The per-platform
           # checksum manifests are build artifacts; publish the combined one.
@@ -169,6 +191,10 @@ jobs:
             release-assets/linux/Shopnoltd.AppImage \
             release-assets/linux/Shopnoltd.deb \
             release-assets/macos/Shopnoltd-macOS-universal.zip \
+            release-assets/windows/latest.yml \
+            release-assets/windows/Shopnoltd-Setup.exe.blockmap \
+            release-assets/linux/latest-linux.yml \
+            release-assets/linux/Shopnoltd.AppImage.blockmap \
             release-assets/SHA256SUMS.txt; do
             test -s "$asset"
             uploaded=false
@@ -192,6 +218,10 @@ jobs:
             Shopnoltd.AppImage \
             Shopnoltd.deb \
             Shopnoltd-macOS-universal.zip \
+            latest.yml \
+            Shopnoltd-Setup.exe.blockmap \
+            latest-linux.yml \
+            Shopnoltd.AppImage.blockmap \
             SHA256SUMS.txt; do
             if ! grep -Fxq "$required" <<<"$assets"; then
               echo "Release is missing required asset: $required"
