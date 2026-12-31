@@ -675,7 +675,16 @@ async def my_provisioning_status(
                 "message": (
                     "Provisioning failed; contact support."
                     if job.status == "failed"
-                    else None
+                    else (
+                        "Mailbox setup is pending until a supported hosted-mail provider and verified owner activation are configured."
+                        if job.resource_type == "mailbox" and job.status in ("pending", "processing")
+                        else None
+                    )
+                ),
+                "entitlement_status": (
+                    "included_pending_setup"
+                    if job.resource_type == "mailbox" and job.status != "active"
+                    else ("provisioned" if job.status == "active" else "pending")
                 ),
             }
             for job in jobs
