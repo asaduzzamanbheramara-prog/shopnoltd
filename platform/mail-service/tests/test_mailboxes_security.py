@@ -302,6 +302,32 @@ def test_admin_can_assign_exactly_one_free_mailbox_to_a_user():
     assert session.committed is True
 
 
+def test_admin_can_unassign_mailbox_and_clear_free_entitlement():
+    from app.schemas.schemas import MailboxOwnerIn
+
+    mailbox = SimpleNamespace(
+        id="mailbox-1",
+        full_address="alice@example.test",
+        owner_user_id="keycloak-user-1",
+        is_free=True,
+        domain_id="domain-1",
+    )
+    session = FakeSession(mailbox)
+    result = run(
+        mailboxes.assign_owner(
+            "mailbox-1",
+            MailboxOwnerIn(owner_user_id="", is_free=False),
+            user={"realm_access": {"roles": ["platform_admin"]}},
+            s=session,
+        )
+    )
+    assert mailbox.owner_user_id is None
+    assert mailbox.is_free is False
+    assert result["owner_user_id"] is None
+    assert result["is_free"] is False
+    assert session.committed is True
+
+
 def test_second_free_mailbox_for_same_user_is_rejected():
     from app.schemas.schemas import MailboxOwnerIn
 
