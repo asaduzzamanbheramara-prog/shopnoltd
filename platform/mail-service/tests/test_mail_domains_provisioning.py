@@ -298,6 +298,7 @@ def test_domain_input_is_normalized_before_provider_provisioning():
         "localhost",
         ".example.test",
         "example..test",
+        "example.test..",
         "-bad.example",
         "bad-.example",
         "example.test/path",
