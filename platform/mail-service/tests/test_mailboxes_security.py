@@ -301,3 +301,43 @@ def test_mailbox_owner_assignment_requires_admin_dependency():
     parameter = inspect.signature(mailboxes.assign_owner).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is mailboxes.admin
+
+
+
+def test_personal_mailbox_listing_requires_tenant_claim():
+    session = FakeSession(None)
+    with pytest.raises(HTTPException) as caught:
+        run(mailboxes.list_mine(user={"sub": "user-1"}, s=session))
+    assert caught.value.status_code == 401
+
+
+def test_personal_mailbox_listing_is_scoped_to_user_and_tenant():
+    class Scalars:
+        def all(self):
+            return []
+
+    class Result:
+        def scalars(self):
+            return Scalars()
+
+    class ListingSession:
+        statement = None
+
+        async def execute(self, statement):
+            self.statement = statement
+            return Result()
+
+    session = ListingSession()
+    result = run(
+        mailboxes.list_mine(
+            user={"sub": "user-1", "tenant_id": "tenant-1"},
+            s=session,
+        )
+    )
+
+    assert result == []
+    assert "mailboxes.owner_user_id" in str(session.statement)
+    assert "mailboxes.tenant_id" in str(session.statement)
+    params = session.statement.compile().params.values()
+    assert "user-1" in params
+    assert "tenant-1" in params
