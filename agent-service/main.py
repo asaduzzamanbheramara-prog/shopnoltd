@@ -306,20 +306,31 @@ async def run_shell(user: str, command: str) -> str:
 
 
 async def ask_approval(ui: WebSocket, tool: str, args: dict) -> bool:
-    """Ask the UI and accept ONLY a reply carrying the same id."""
+    """Ask the UI for one approval; acknowledge the server's authoritative outcome."""
     aid = uuid.uuid4().hex
-    await ui.send_json({"type": "approval", "id": aid, "tool": tool, "args": args})
-    end = time.monotonic() + 120
+    expires_at = int(time.time() + 120)
+    await ui.send_json({
+        "type": "approval", "id": aid, "tool": tool, "args": args,
+        "expires_at": expires_at,
+    })
+    deadline = time.monotonic() + 120
     while True:
-        left = end - time.monotonic()
+        left = deadline - time.monotonic()
         if left <= 0:
+            await ui.send_json({"type": "approval_result", "id": aid, "state": "expired"})
             return False
         try:
             reply = await asyncio.wait_for(ui.receive_json(), timeout=left)
         except asyncio.TimeoutError:
+            await ui.send_json({"type": "approval_result", "id": aid, "state": "expired"})
             return False
         if isinstance(reply, dict) and reply.get("type") == "approval" and reply.get("id") == aid:
-            return reply.get("approved") is True
+            approved = reply.get("approved") is True
+            await ui.send_json({
+                "type": "approval_result", "id": aid,
+                "state": "allowed" if approved else "denied",
+            })
+            return approved
 
 
 def validate_public_http_url(raw: str) -> str:
