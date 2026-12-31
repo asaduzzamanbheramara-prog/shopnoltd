@@ -109,8 +109,29 @@ jobs:
           test -n "$deb"
           cp "$appimage" release-assets/Shopnoltd.AppImage
           cp "$deb" release-assets/Shopnoltd.deb
-          test -s release/web-portal/latest-linux.yml
-          cp release/web-portal/latest-linux.yml release-assets/latest-linux.yml
+          # electron-builder does not emit update manifests with --publish never.
+          # Build the AppImage feed manifest locally so PR builds stay side-effect-free.
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const path = require('node:path');
+          const appImage = path.resolve('release-assets/Shopnoltd.AppImage');
+          const bytes = fs.readFileSync(appImage);
+          const sha512 = crypto.createHash('sha512').update(bytes).digest('base64');
+          const version = require('./package.json').version;
+          const yaml = [
+            `version: ${JSON.stringify(version)}`,
+            'files:',
+            '  - url: Shopnoltd.AppImage',
+            `    sha512: ${JSON.stringify(sha512)}`,
+            `    size: ${bytes.length}`,
+            'path: Shopnoltd.AppImage',
+            `sha512: ${JSON.stringify(sha512)}`,
+            `releaseDate: ${JSON.stringify(new Date().toISOString())}`,
+            ''
+          ].join('\\n');
+          fs.writeFileSync('release-assets/latest-linux.yml', yaml);
+          NODE
           blockmap="$(find release/web-portal -maxdepth 1 -type f -name 'Shopnoltd.AppImage.blockmap' -print -quit)"
           test -n "$blockmap"
           cp "$blockmap" release-assets/Shopnoltd.AppImage.blockmap
