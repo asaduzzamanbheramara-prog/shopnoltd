@@ -92,6 +92,8 @@ def _provider_api_key(spec: dict[str, str]) -> str:
 # Google's Free Tier and within its quotas to avoid charges.
 FREE_TIER_MODELS = {
     ("Google Gemini", "gemini-2.5-flash"),
+    # Confirmed on the configured Google AI Studio Free Tier project/quota.
+    ("Google Gemini", "gemini-3.5-flash-lite"),
 }
 
 
