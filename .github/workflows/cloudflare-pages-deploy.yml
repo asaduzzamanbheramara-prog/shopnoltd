@@ -49,8 +49,10 @@ jobs:
       - name: Validate Pages deploy credential
         run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "Set either CLOUDFLARE_PAGES_API_TOKEN or CLOUDFLARE_API_TOKEN in repository Actions secrets."; exit 1; }
       - name: Deploy production branch to Cloudflare Pages
+        # Wrangler picks up functions/ from the working directory.
+        working-directory: platform/web-portal
         run: >-
-          npx --yes wrangler@4 pages deploy platform/web-portal/dist
+          npx --yes wrangler@4 pages deploy dist
           --project-name shopnoltd-web-portal
           --branch main
           --commit-hash "$GITHUB_SHA"
