@@ -184,6 +184,26 @@ def test_admin_can_assign_one_free_email_domain_to_user():
     assert result["is_free"] is True
 
 
+def test_admin_can_unassign_email_domain_and_clear_free_entitlement():
+    domain = SimpleNamespace(
+        id="domain-1", name="alice.mail.example.test", owner_user_id="kc-user-1",
+        is_free=True, active=True,
+    )
+    session = DomainOwnershipSession([domain])
+    result = asyncio.run(
+        domains.assign_owner(
+            "domain-1",
+            domains.DomainOwnerIn(owner_user_id="", is_free=False),
+            user={"roles": ["admin"]},
+            s=session,
+        )
+    )
+    assert domain.owner_user_id is None
+    assert domain.is_free is False
+    assert result["owner_user_id"] is None
+    assert session.committed is True
+
+
 def test_admin_assignment_rejects_second_free_email_domain():
     domain = SimpleNamespace(
         id="domain-2", name="alice2.mail.example.test", owner_user_id=None,
