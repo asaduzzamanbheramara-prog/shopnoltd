@@ -54,8 +54,8 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def setup(monkeypatch, provider):
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+def setup(monkeypatch, provider, domain_tenant_id="tenant-1"):
+    domain = SimpleNamespace(id="domain-1", name="example.test", tenant_id=domain_tenant_id)
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
@@ -233,6 +233,58 @@ def test_mailbox_provisioning_fails_closed_for_smtp_provider(monkeypatch):
     assert session.added == []
     assert session.committed is False
 
+
+
+def test_mailbox_creation_rejects_domain_from_another_tenant(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "mailbox added"}]
+
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    session = setup(monkeypatch, provider, domain_tenant_id="tenant-2")
+    with pytest.raises(HTTPException) as caught:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 404
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
+
+
+def test_mailbox_creation_rejects_unverified_owner_identity(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "mailbox added"}]
+
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    session = setup(monkeypatch, provider)
+    with pytest.raises(HTTPException) as caught:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(
+                    local_part="alice", quota_mb=512, owner_user_id="unverified-user"
+                ),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 503
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
 
 def test_mailbox_owner_assignment_requires_admin_dependency():
     import inspect
