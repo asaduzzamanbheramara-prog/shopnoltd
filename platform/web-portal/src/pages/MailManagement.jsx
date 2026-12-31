@@ -11,6 +11,8 @@ export default function MailManagement() {
   const [lastLoaded, setLastLoaded] = useState(null)
   const [provisioning, setProvisioning] = useState([])
   const [provisioningError, setProvisioningError] = useState('')
+  const [emailDomains, setEmailDomains] = useState([])
+  const [domainError, setDomainError] = useState('')
 
   const load = useCallback(async () => {
     const token = localStorage.getItem('shopno_token')
@@ -22,8 +24,12 @@ export default function MailManagement() {
     setLoading(true)
     setError('')
     try {
-      const [mailResult, provisioningResult] = await Promise.allSettled([
+      const [mailResult, domainResult, provisioningResult] = await Promise.allSettled([
         fetch(`${MAIL_API_ORIGIN}/api/v1/mailboxes/mine`, {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch(`${MAIL_API_ORIGIN}/api/v1/domains/mine`, {
           headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
           cache: 'no-store',
         }),
@@ -43,6 +49,18 @@ export default function MailManagement() {
         setError(response?.status === 401
           ? 'Your session has expired. Please sign in again.'
           : `Email service is temporarily unavailable${response ? ` (HTTP ${response.status})` : ''}. Provisioning status is shown separately when available.`)
+      }
+
+      if (domainResult.status === 'fulfilled' && domainResult.value.ok) {
+        const data = await domainResult.value.json()
+        if (!Array.isArray(data)) throw new Error('Email service returned an unexpected domain response.')
+        setEmailDomains(data)
+        setDomainError('')
+      } else {
+        const response = domainResult.status === 'fulfilled' ? domainResult.value : null
+        setDomainError(response?.status === 401
+          ? 'Your session has expired. Please sign in again.'
+          : 'Email domain inventory is temporarily unavailable.')
       }
 
       if (provisioningResult.status === 'fulfilled' && provisioningResult.value.ok) {
@@ -79,6 +97,16 @@ export default function MailManagement() {
         <strong>Email service unavailable</strong><p>{error}</p>
         <button type="button" onClick={load} disabled={loading}>Retry</button>
       </section>}
+
+      <section style={{ padding: 18, marginTop: 16, border: '1px solid #e2e8f0', borderRadius: 14, background: '#fff' }}>
+        <h2 style={{ marginTop: 0 }}>Your email domain</h2>
+        {domainError ? <p role="status" style={{ color: '#64748b' }}>{domainError}</p> :
+          emailDomains.length === 0 ? <p style={{ color: '#64748b' }}>No email domain is assigned yet. Your account provisioning status is shown below.</p> :
+          emailDomains.map((domain) => <div key={domain.id} style={{ padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+            <strong style={{ overflowWrap: 'anywhere' }}>{domain.name}</strong>
+            <div style={{ color: '#64748b', marginTop: 4 }}>{domain.is_free ? 'Included free email domain' : 'Paid email domain'} · {domain.active ? 'Active' : 'Inactive'}</div>
+          </div>)}
+      </section>
 
       <section style={{ padding: 18, marginTop: 16, border: '1px solid #e2e8f0', borderRadius: 14, background: '#fff' }}>
         <h2 style={{ marginTop: 0 }}>Account provisioning</h2>
