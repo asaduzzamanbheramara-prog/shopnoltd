@@ -1,0 +1,59 @@
+name: Shopnoltd Installer Bootstrapper Validation
+
+on:
+  pull_request:
+    paths:
+      - 'install-shopnoltd.ps1'
+      - 'install-shopnoltd.sh'
+      - 'INSTALL.md'
+      - '.github/workflows/installer-bootstrapper.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'install-shopnoltd.ps1'
+      - 'install-shopnoltd.sh'
+      - 'INSTALL.md'
+      - '.github/workflows/installer-bootstrapper.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Bash syntax
+        run: bash -n install-shopnoltd.sh
+      - name: Validate Python heredoc syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("install-shopnoltd.sh").read_text()
+          blocks = source.split("<<'PY'")[1:]
+          assert len(blocks) == 2, "Expected two embedded Python blocks"
+          for block in blocks:
+              code = block.split("\nPY", 1)[0]
+              compile(code, "embedded-installer.py", "exec")
+          print("Both embedded Python blocks compile.")
+          PY
+
+  validate-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell bootstrapper
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'install-shopnoltd.ps1'),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host 'PowerShell syntax is valid.'
