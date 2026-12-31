@@ -15,6 +15,7 @@ The Agent Service persists bounded per-user task events, recent conversation his
 
 - A reconnect in the same process replays the in-memory event stream.
 - With persistence enabled, a reconnect after a process restart can restore the bounded event history, recent conversation, and browser preferences.
+- Conversation history is checkpointed to Redis after each user message, assistant response, and tool result (not only when a task finishes). This preserves the latest completed interaction steps if the Agent process stops mid-task; the existing 40-message bound and seven-day TTL still apply.
 - If a task was marked running when the process stopped, the restored task is marked **interrupted** and the UI receives an explanation. The Agent does not automatically repeat browser clicks, form submissions, or other side effects.
 - This is event/history recovery, not durable execution resumption. A user must review the saved progress and explicitly start a new task if needed.
 
