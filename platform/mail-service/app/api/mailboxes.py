@@ -125,15 +125,13 @@ async def assign_owner(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    owner_user_id = body.owner_user_id.strip()
-    if not owner_user_id:
-        raise HTTPException(422, "owner_user_id is required")
+    owner_user_id = (body.owner_user_id or "").strip() or None
     mailbox = (
         await s.execute(select(Mailbox).where(Mailbox.id == mailbox_id))
     ).scalar_one_or_none()
     if not mailbox:
         raise HTTPException(404, "mailbox not found")
-    if body.is_free:
+    if body.is_free and owner_user_id:
         domain = (
             await s.execute(select(Domain).where(Domain.id == mailbox.domain_id))
         ).scalar_one_or_none()
@@ -151,7 +149,8 @@ async def assign_owner(
         if existing is not None:
             raise HTTPException(409, "user already has a free mailbox")
     mailbox.owner_user_id = owner_user_id
-    mailbox.is_free = body.is_free
+    # An unassigned mailbox cannot retain a user free entitlement.
+    mailbox.is_free = bool(body.is_free and owner_user_id)
     try:
         await s.commit()
     except IntegrityError as exc:
