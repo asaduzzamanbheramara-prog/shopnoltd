@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const MAIL_API_ORIGIN = (import.meta.env.VITE_MAIL_API_URL || 'https://mail-api.shopnoltd.dpdns.org').replace(/\/+$/, '')
-const API_ORIGIN = (import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
+const API_ORIGIN = (import.meta.env.VITE_API_URL || 'https://shopnoltd-unified-api-akda.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
 
 export default function MailManagement() {
   const [mailboxes, setMailboxes] = useState([])
