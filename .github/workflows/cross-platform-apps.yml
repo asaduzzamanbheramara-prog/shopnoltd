@@ -129,12 +129,12 @@ jobs:
             `sha512: ${JSON.stringify(sha512)}`,
             `releaseDate: ${JSON.stringify(new Date().toISOString())}`,
             ''
-          ].join('\\n');
+          ].join('\n');
           fs.writeFileSync('release-assets/latest-linux.yml', yaml);
           NODE
-          blockmap="$(find release/web-portal -maxdepth 1 -type f -name 'Shopnoltd.AppImage.blockmap' -print -quit)"
-          test -n "$blockmap"
-          cp "$blockmap" release-assets/Shopnoltd.AppImage.blockmap
+          test -s release-assets/latest-linux.yml
+          grep -Fq 'url: Shopnoltd.AppImage' release-assets/latest-linux.yml
+          grep -Fq 'sha512:' release-assets/latest-linux.yml
       - name: Normalize macOS installer
         if: matrix.os == 'macos-26-intel'
         shell: bash
@@ -215,7 +215,6 @@ jobs:
             release-assets/windows/latest.yml \
             release-assets/windows/Shopnoltd-Setup.exe.blockmap \
             release-assets/linux/latest-linux.yml \
-            release-assets/linux/Shopnoltd.AppImage.blockmap \
             release-assets/SHA256SUMS.txt; do
             test -s "$asset"
             uploaded=false
@@ -242,7 +241,6 @@ jobs:
             latest.yml \
             Shopnoltd-Setup.exe.blockmap \
             latest-linux.yml \
-            Shopnoltd.AppImage.blockmap \
             SHA256SUMS.txt; do
             if ! grep -Fxq "$required" <<<"$assets"; then
               echo "Release is missing required asset: $required"
