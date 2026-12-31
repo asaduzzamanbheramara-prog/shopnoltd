@@ -77,3 +77,15 @@ This document records the source audit and implementation safety gates. It does 
 - The OAuth worker is **disabled by default** (`ACCOUNT_PROVISIONING_WORKER_ENABLED=false`). To enable domain jobs, operators must provision the same high-entropy `ACCOUNT_PROVISIONING_INTERNAL_KEY` into the OAuth service and FreeDomain service secrets in their respective namespaces, verify internal service DNS/network policy, then explicitly enable the worker. Do not commit the secret or reuse the DNS provider key.
 - Mailbox jobs are deliberately not consumed by this worker. The mailbox activation/reset and verified full mail-server gaps remain; leaving them pending is safer than creating a mailbox with an inaccessible random password or falsely marking it active.
 - Added focused tests for the worker's explicit provider-confirmation contract. This change has not been deployed, and live DNS/mail delivery has not been verified. Keep release status blocked until the secret configuration, service tests, CI, and mailbox activation path are complete.
+
+
+
+## Shopnoltd account email UI and current provider boundary (Dec 31, 2026)
+
+- The authenticated web portal route `/mail-management` now reads the caller's mailbox list from `GET /api/v1/mailboxes/mine` on the Mail Service and independently reads the caller's provisioning jobs from `GET /api/v1/users/me/provisioning` through the unified API.
+- The UI distinguishes an active mailbox from pending/failed provisioning and does not claim that an empty mailbox list means provisioning succeeded. It never displays mailbox passwords or provider credentials.
+- The Mail Service ingress hostname in the checked-in Kubernetes manifest is `mail-api.shopnoltd.dpdns.org`; the portal allows a build-time `VITE_MAIL_API_URL` override. The corresponding DNS/tunnel route must be verified before production rollout.
+- The Mailcow API URL now defaults to empty and the client fails closed unless both a valid explicit provider URL and a non-placeholder API key are configured. Brevo SMTP relay settings alone do not provide mailbox creation, IMAP, or inbox storage.
+- The checked-in mail-server workload is Docker Mailserver (not Mailu) and the current admin mailbox bootstrap is static. It does not expose a verified, authenticated per-user provisioning API. Do not enable mailbox jobs against it by guessing a CLI/HTTP contract. The previously preferred Mailu direction also requires a complete, tested deployment (Postfix, Dovecot, persistent storage, TLS, quotas, and administration) before it can be treated as a production mailbox provider.
+- Per-user email-domain DNS is a separate acceptance gate from subdomain allocation: a CNAME cannot coexist with MX/TXT records at the same owner name. Use a distinct mail namespace or explicit per-user DNS records with verified MX/SPF/DKIM/DMARC. Do not repurpose the existing free website CNAME or alter current email DNS as part of this UI change.
+- This PR remains code-only. No mailbox worker was enabled, no credentials or DNS were changed, no existing mailboxes were reassigned, no backfill was run, and no production deployment was performed.
