@@ -31,6 +31,7 @@ export default function AdminMailManagement() {
   const [owners, setOwners] = useState({})
   const [freeFlags, setFreeFlags] = useState({})
   const [mailboxOwners, setMailboxOwners] = useState({})
+  const [mailboxFreeFlags, setMailboxFreeFlags] = useState({})
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -62,6 +63,7 @@ export default function AdminMailManagement() {
       const rows = await request(MAIL_API_ORIGIN, `/api/v1/mailboxes/${encodeURIComponent(selectedDomain)}`)
       setMailboxes(Array.isArray(rows) ? rows : [])
       setMailboxOwners(Object.fromEntries((Array.isArray(rows) ? rows : []).map(m => [m.id, m.owner_user_id || ''])))
+      setMailboxFreeFlags(Object.fromEntries((Array.isArray(rows) ? rows : []).map(m => [m.id, Boolean(m.is_free)])))
     } catch (e) {
       setError(e.message || 'Unable to load mailboxes for this domain.')
     }
@@ -88,7 +90,7 @@ export default function AdminMailManagement() {
       if (!mailboxOwners[mailbox.id]) throw new Error('Choose a user before assigning this mailbox.')
       await request(MAIL_API_ORIGIN, `/api/v1/mailboxes/${encodeURIComponent(mailbox.id)}/owner`, {
         method: 'PATCH',
-        body: JSON.stringify({ owner_user_id: mailboxOwners[mailbox.id] }),
+        body: JSON.stringify({ owner_user_id: mailboxOwners[mailbox.id], is_free: Boolean(mailboxFreeFlags[mailbox.id]) }),
       })
       setMessage(`Assigned ${mailbox.address} to the selected user.`)
       await loadMailboxes()
@@ -135,6 +137,7 @@ export default function AdminMailManagement() {
             <option value="">Unassigned</option>
             {users.map(user => <option key={user.sub || user.id} value={user.sub || user.id}>{user.name || user.email} · {user.email}</option>)}
           </select>
+          <label><input type="checkbox" checked={Boolean(mailboxFreeFlags[mailbox.id])} onChange={e => setMailboxFreeFlags(prev => ({ ...prev, [mailbox.id]: e.target.checked }))} /> Included free mailbox</label>
           <button type="button" disabled={Boolean(busy)} onClick={() => saveMailbox(mailbox)}>{busy === mailbox.id ? 'Saving…' : 'Assign mailbox'}</button>
         </div>)}
     </section>
