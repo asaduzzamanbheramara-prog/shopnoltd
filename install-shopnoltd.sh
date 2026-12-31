@@ -35,7 +35,11 @@ echo "Verified official Shopnoltd artifact ($ACTUAL)."
 if [[ "$OS" == Linux ]]; then
  APP_DIR="$HOME/.local/opt/shopnoltd"; DESKTOP_DIR="$HOME/.local/share/applications"
  mkdir -p "$APP_DIR" "$DESKTOP_DIR"
- install -m 0755 "$TMP_DIR/$ASSET" "$APP_DIR/Shopnoltd.AppImage"
+ STAGED_APP="$APP_DIR/.Shopnoltd.AppImage.new.$"
+ trap 'rm -rf "$TMP_DIR"; rm -f "${STAGED_APP:-}"' EXIT
+ install -m 0755 "$TMP_DIR/$ASSET" "$STAGED_APP"
+ # Stage beside the destination so the final rename is atomic on this filesystem.
+ mv -f "$STAGED_APP" "$APP_DIR/Shopnoltd.AppImage"
  cat > "$DESKTOP_DIR/shopnoltd.desktop" <<EOF
 [Desktop Entry]
 Name=Shopnoltd
@@ -52,7 +56,19 @@ else
  ditto -x -k "$TMP_DIR/$ASSET" "$TMP_DIR/unpacked"
  APP_SOURCE="$(find "$TMP_DIR/unpacked" -maxdepth 3 -type d -name '*.app' -print -quit)"
  [[ -n "$APP_SOURCE" ]] || { echo "Verified archive contains no .app bundle." >&2; exit 1; }
- rm -rf "$APP_HOME/Shopnoltd.app"; ditto "$APP_SOURCE" "$APP_HOME/Shopnoltd.app"
+ STAGED_APP="$APP_HOME/.Shopnoltd.app.new.$"
+ BACKUP_APP="$APP_HOME/.Shopnoltd.app.backup.$"
+ trap 'rm -rf "$TMP_DIR"; rm -rf "${STAGED_APP:-}"; if [[ -d "${BACKUP_APP:-}" && ! -e "$APP_HOME/Shopnoltd.app" ]]; then mv "$BACKUP_APP" "$APP_HOME/Shopnoltd.app"; fi' EXIT
+ # Stage and swap beside the destination. Keep the previous app until the new
+ # bundle is in place; restore it automatically if the replacement fails.
+ ditto "$APP_SOURCE" "$STAGED_APP"
+ if [[ -e "$APP_HOME/Shopnoltd.app" ]]; then mv "$APP_HOME/Shopnoltd.app" "$BACKUP_APP"; fi
+ if ! mv "$STAGED_APP" "$APP_HOME/Shopnoltd.app"; then
+   if [[ -e "$BACKUP_APP" ]]; then mv "$BACKUP_APP" "$APP_HOME/Shopnoltd.app"; fi
+   echo "Could not activate the new app; previous installation was restored." >&2
+   exit 1
+ fi
+ rm -rf "$BACKUP_APP"
  echo "Installed/updated for current user: $APP_HOME/Shopnoltd.app"
 fi
 echo "Device enrollment remains an explicit owner-authorized step in My Devices."
