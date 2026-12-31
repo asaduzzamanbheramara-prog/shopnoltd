@@ -690,12 +690,8 @@ async def my_provisioning_status(
                     if job.status == "active"
                     else (
                         "setup_failed"
-                        if job.resource_type == "mailbox" and job.status == "failed"
-                        else (
-                            "included_pending_setup"
-                            if job.resource_type == "mailbox"
-                            else "pending"
-                        )
+                        if job.status == "failed"
+                        else "included_pending_setup"
                     )
                 ),
             }
