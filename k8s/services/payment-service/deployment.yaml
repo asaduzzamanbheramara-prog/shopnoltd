@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: payment-service
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/payment-service@sha256:b48f906efc6e50d48c309d329025cad447cb567cf9124370b0b0bb560464aac9
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/payment-service@sha256:7bdfa2f1d39bc298091706df3cc6b72397f3b3c9565a980492cc8e36effa354a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
