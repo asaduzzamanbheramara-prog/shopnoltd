@@ -13,6 +13,11 @@ $checksums = Join-Path $dir 'SHA256SUMS.txt'
 try {
     $release = Invoke-RestMethod -Uri $api -Headers @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'Shopnoltd-Setup' } -TimeoutSec 30
     if ($release.tag_name -ne $tag -or $release.draft) { throw 'Official desktop release is unavailable.' }
+    if ($release.prerelease) {
+        Write-Warning 'The current Shopnoltd desktop build is marked as a PRE-RELEASE.'
+        $consent = Read-Host 'Continue installing this pre-release? (y/N)'
+        if ($consent -notmatch '^(y|yes)$') { throw 'Cancelled; no changes made.' }
+    }
 
     $exe = @($release.assets | Where-Object { $_.name -ceq 'Shopnoltd-Setup.exe' } | Select-Object -First 1)
     $sum = @($release.assets | Where-Object { $_.name -ceq 'SHA256SUMS.txt' } | Select-Object -First 1)
