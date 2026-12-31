@@ -81,15 +81,13 @@ async def assign_owner(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    owner_user_id = body.owner_user_id.strip()
-    if not owner_user_id:
-        raise HTTPException(422, "owner_user_id is required")
+    owner_user_id = (body.owner_user_id or "").strip() or None
     domain = (
         await s.execute(select(Domain).where(Domain.id == domain_id))
     ).scalar_one_or_none()
     if domain is None:
         raise HTTPException(404, "mail domain not found")
-    if body.is_free:
+    if body.is_free and owner_user_id:
         existing = (
             await s.execute(
                 select(Domain).where(
@@ -102,7 +100,8 @@ async def assign_owner(
         if existing is not None:
             raise HTTPException(409, "user already has a free email domain")
     domain.owner_user_id = owner_user_id
-    domain.is_free = body.is_free
+    # An unassigned domain cannot retain a user free entitlement.
+    domain.is_free = bool(body.is_free and owner_user_id)
     try:
         await s.commit()
     except IntegrityError as exc:
