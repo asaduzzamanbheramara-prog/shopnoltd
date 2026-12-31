@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const MAIL_API_ORIGIN = (import.meta.env.VITE_MAIL_API_URL || 'https://mail-api.shopnoltd.dpdns.org').replace(/\/+$/, '')
+const API_ORIGIN = (import.meta.env.VITE_API_URL || 'https://shopnoltd.onrender.com').replace(/\/+$/, '').replace(/\/api\/v1$/, '')
 
 export default function MailManagement() {
   const [mailboxes, setMailboxes] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [lastLoaded, setLastLoaded] = useState(null)
+  const [provisioning, setProvisioning] = useState([])
+  const [provisioningError, setProvisioningError] = useState('')
 
   const load = useCallback(async () => {
     const token = localStorage.getItem('shopno_token')
@@ -19,17 +22,39 @@ export default function MailManagement() {
     setLoading(true)
     setError('')
     try {
-      const response = await fetch(`${MAIL_API_ORIGIN}/api/v1/mailboxes/mine`, {
-        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-      })
-      if (!response.ok) {
-        const detail = await response.text()
-        throw new Error(response.status === 401 ? 'Your session has expired. Please sign in again.' : `Email service returned HTTP ${response.status}.${detail ? ' Please retry later.' : ''}`)
+      const [mailResult, provisioningResult] = await Promise.allSettled([
+        fetch(`${MAIL_API_ORIGIN}/api/v1/mailboxes/mine`, {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+        fetch(`${API_ORIGIN}/api/v1/users/me/provisioning`, {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }),
+      ])
+
+      if (mailResult.status === 'fulfilled' && mailResult.value.ok) {
+        const data = await mailResult.value.json()
+        if (!Array.isArray(data)) throw new Error('Email service returned an unexpected mailbox response.')
+        setMailboxes(data)
+        setError('')
+      } else {
+        const response = mailResult.status === 'fulfilled' ? mailResult.value : null
+        setError(response?.status === 401
+          ? 'Your session has expired. Please sign in again.'
+          : `Email service is temporarily unavailable${response ? ` (HTTP ${response.status})` : ''}. Provisioning status is shown separately when available.`)
       }
-      const data = await response.json()
-      if (!Array.isArray(data)) throw new Error('Email service returned an unexpected mailbox response.')
-      setMailboxes(data)
+
+      if (provisioningResult.status === 'fulfilled' && provisioningResult.value.ok) {
+        const data = await provisioningResult.value.json()
+        setProvisioning(Array.isArray(data?.provisioning) ? data.provisioning : [])
+        setProvisioningError('')
+      } else {
+        const response = provisioningResult.status === 'fulfilled' ? provisioningResult.value : null
+        setProvisioningError(response?.status === 401
+          ? 'Your session has expired. Please sign in again.'
+          : 'Account provisioning status is temporarily unavailable.')
+      }
       setLastLoaded(new Date())
     } catch (err) {
       setError(err?.message || 'Unable to load your mailboxes. Please retry.')
@@ -56,11 +81,21 @@ export default function MailManagement() {
       </section>}
 
       <section style={{ padding: 18, marginTop: 16, border: '1px solid #e2e8f0', borderRadius: 14, background: '#fff' }}>
+        <h2 style={{ marginTop: 0 }}>Account provisioning</h2>
+        {provisioningError ? <p role="status" style={{ color: '#64748b' }}>{provisioningError}</p> :
+          provisioning.length === 0 ? <p style={{ color: '#64748b' }}>No provisioning status has been recorded yet. Refresh after signing in if you recently created your account.</p> :
+          provisioning.map((item) => <div key={item.resource_type} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+            <strong>{item.resource_type === 'subdomain' ? 'Free domain' : 'Free email mailbox'}</strong>
+            <span>{item.status === 'active' ? 'Active' : item.status === 'failed' ? 'Needs support' : item.status === 'processing' ? 'Processing' : 'Pending'}</span>
+          </div>)}
+      </section>
+
+      <section style={{ padding: 18, marginTop: 16, border: '1px solid #e2e8f0', borderRadius: 14, background: '#fff' }}>
         <h2 style={{ marginTop: 0 }}>Your assigned mailbox</h2>
         {loading ? <p role="status">Loading mailbox status…</p> :
           mailboxes.length === 0 ? <div>
-            <p>No active mailbox is currently assigned to this account.</p>
-            <p style={{ color: '#64748b' }}>This does not mean provisioning is complete. If you expected your included free mailbox, contact Shopnoltd support so the account's provisioning status can be checked.</p>
+            <p>No mailbox is currently assigned to this account.</p>
+            <p style={{ color: '#64748b' }}>Check the account provisioning status above. A pending or failed status means the mailbox is not ready yet; do not use an unconfirmed address for sign-in or delivery.</p>
             <Link to="/notifications">Open account support</Link>
           </div> :
           mailboxes.map((mailbox) => <div key={mailbox.id || mailbox.address} style={{ padding: 14, marginTop: 10, border: '1px solid #e2e8f0', borderRadius: 10 }}>
