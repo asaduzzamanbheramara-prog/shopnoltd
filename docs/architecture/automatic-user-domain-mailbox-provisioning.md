@@ -89,3 +89,12 @@ This document records the source audit and implementation safety gates. It does 
 - The checked-in mail-server workload is Docker Mailserver (not Mailu) and the current admin mailbox bootstrap is static. It does not expose a verified, authenticated per-user provisioning API. Do not enable mailbox jobs against it by guessing a CLI/HTTP contract. The previously preferred Mailu direction also requires a complete, tested deployment (Postfix, Dovecot, persistent storage, TLS, quotas, and administration) before it can be treated as a production mailbox provider.
 - Per-user email-domain DNS is a separate acceptance gate from subdomain allocation: a CNAME cannot coexist with MX/TXT records at the same owner name. Use a distinct mail namespace or explicit per-user DNS records with verified MX/SPF/DKIM/DMARC. Do not repurpose the existing free website CNAME or alter current email DNS as part of this UI change.
 - This PR remains code-only. No mailbox worker was enabled, no credentials or DNS were changed, no existing mailboxes were reassigned, no backfill was run, and no production deployment was performed.
+
+
+### Email-domain ownership work in PR #1346
+
+- The Mail Service domain model now has nullable `owner_user_id` and an `is_free` entitlement flag. An additive startup migration adds these fields to existing installations without assigning, renaming, or deleting existing domain rows.
+- A partial unique PostgreSQL index enforces at most one free email domain per user while allowing multiple paid domains.
+- Authenticated users can list only domains explicitly assigned to their Keycloak subject through `GET /api/v1/domains/mine`. Administrators can assign ownership and mark a domain free/paid through `PATCH /api/v1/domains/{domain_id}/owner`; the API rejects a second free domain for the same user.
+- The portal now displays assigned free/paid email domains alongside mailbox inventory and account provisioning status.
+- This implements ownership, entitlement representation, admin assignment, and visibility—not automatic domain purchase/registration, DNS/MX/TXT provisioning, mailbox activation, or a provider integration. Existing rows remain unassigned until a reviewed admin mapping is performed. The new free-domain index does not grant free entitlements automatically.
