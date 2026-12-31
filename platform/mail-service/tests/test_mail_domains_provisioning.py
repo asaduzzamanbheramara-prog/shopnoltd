@@ -59,6 +59,25 @@ def test_domain_is_active_only_after_mailcow_confirms_creation(monkeypatch):
     assert result == {"id": "domain-123", "name": "example.test", "active": True}
 
 
+@pytest.mark.parametrize("tenant_claim", [None, ""])
+def test_domain_creation_normalizes_missing_or_empty_tenant_claim(monkeypatch, tenant_claim):
+    session = FakeSession()
+    monkeypatch.setattr(
+        domains, "call_mailcow", AsyncMock(return_value=[{"type": "success", "msg": "domain added"}])
+    )
+
+    asyncio.run(
+        domains.add(
+            body=SimpleNamespace(name="example.test"),
+            user={"tenant_id": tenant_claim},
+            s=session,
+        )
+    )
+
+    assert session.domain.tenant_id == "default"
+    assert session.committed
+
+
 @pytest.mark.parametrize(
     "provider_result",
     [
