@@ -18,3 +18,4 @@ class MailboxIn(BaseModel):
 
 class MailboxOwnerIn(BaseModel):
     owner_user_id: str = Field(min_length=1, max_length=128)
+    is_free: bool = False
