@@ -80,6 +80,16 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
             "mailbox provisioning is unavailable: configured mail provider does not support mailbox hosting",
         )
 
+    # A random provider password is intentionally never disclosed. Until a
+    # verified owner activation/reset flow exists, creating even a disabled
+    # provider mailbox would strand an unusable account. Keep this capability
+    # disabled by default and fail before DB/provider mutation.
+    if not settings.mailbox_activation_enabled:
+        raise HTTPException(
+            503,
+            "mailbox provisioning is unavailable: verified owner activation is not configured",
+        )
+
     full = f"{body.local_part}@{d.name}"
     mailbox = Mailbox(
         tenant_id=user.get("tenant_id", "default"),
