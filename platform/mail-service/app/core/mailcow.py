@@ -5,8 +5,10 @@ from app.core.config import settings
 
 def _configured_api_url() -> str:
     url = settings.mailcow_api_url.strip().rstrip("/")
-    if not url.startswith(("https://", "http://")) or url in {"https://", "http://"}:
-        raise RuntimeError("Mailcow API URL is not configured")
+    # The API key is sent in a request header; never transmit it over
+    # plaintext HTTP, including when a provider URL is accidentally misconfigured.
+    if not url.startswith("https://") or url == "https://":
+        raise RuntimeError("Mailcow API URL must use HTTPS")
     return url
 
 
