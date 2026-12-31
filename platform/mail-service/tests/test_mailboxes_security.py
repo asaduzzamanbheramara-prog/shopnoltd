@@ -54,7 +54,7 @@ def run(coro):
 
 
 def setup(monkeypatch, provider):
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", active=True)
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
