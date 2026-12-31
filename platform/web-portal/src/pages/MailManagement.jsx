@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-const MAIL_API_ORIGIN = (import.meta.env.VITE_MAIL_API_URL || 'https://mail.shopnoltd.dpdns.org').replace(/\/+$/, '')
+const MAIL_API_ORIGIN = (import.meta.env.VITE_MAIL_API_URL || 'https://mail-api.shopnoltd.dpdns.org').replace(/\/+$/, '')
 
 export default function MailManagement() {
   const [mailboxes, setMailboxes] = useState([])
