@@ -283,3 +283,31 @@ def test_smtp_only_provider_cannot_create_mail_domain(monkeypatch):
     assert session.committed is False
     assert session.rolled_back is False
     provider.assert_not_awaited()
+
+
+def test_domain_input_is_normalized_before_provider_provisioning():
+    from app.schemas.schemas import DomainIn
+
+    assert DomainIn(name="  Example.TEST. ").name == "example.test"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "localhost",
+        ".example.test",
+        "example..test",
+        "-bad.example",
+        "bad-.example",
+        "example.test/path",
+        "example test",
+        "a" * 254,
+    ],
+)
+def test_domain_input_rejects_invalid_dns_names(name):
+    from pydantic import ValidationError
+    from app.schemas.schemas import DomainIn
+
+    with pytest.raises(ValidationError):
+        DomainIn(name=name)
