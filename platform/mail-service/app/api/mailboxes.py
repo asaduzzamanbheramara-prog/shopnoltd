@@ -53,6 +53,9 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
     d = (await s.execute(select(Domain).where(Domain.id == domain_id))).scalar_one_or_none()
     if not d:
         raise HTTPException(404, "domain not found")
+    if not d.active:
+        # Do not provision mailboxes on a suspended or unverified domain.
+        raise HTTPException(409, "domain is not active")
 
     if body.quota_mb <= 0:
         raise HTTPException(422, "quota_mb must be positive")
