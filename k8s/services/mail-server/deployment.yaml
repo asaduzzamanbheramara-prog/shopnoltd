@@ -60,7 +60,8 @@ spec:
                 echo "Mailbox ${MAILBOX_ADDRESS} already provisioned"
                 exit 0
               fi
-              setup email add "${MAILBOX_ADDRESS}" "${MAILBOX_PASSWORD}"
+              # Feed the secret to DMS's interactive prompt so it never appears in argv/process listings.
+              printf '%s\\n%s\\n' "${MAILBOX_PASSWORD}" "${MAILBOX_PASSWORD}" | setup email add "${MAILBOX_ADDRESS}"
               echo "Mailbox ${MAILBOX_ADDRESS} provisioned"
           env:
             - name: MAILBOX_ADDRESS
