@@ -244,6 +244,7 @@ function Nav() {
           <Link to="/admin/devices" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/devices' ? 700 : 400 }}>Authorized Devices</Link>
           <Link to="/admin/analytics" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Analytics</Link>
           <Link to="/admin/advertising" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px', fontWeight: location.pathname === '/admin/advertising' ? 700 : 400 }}>Advertising Control</Link>
+          <Link to="/pay" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Send Money</Link>
           <Link to="/admin/payment-review" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Payment Review</Link>
           <Link to="/admin/payment-accounts" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Payment Accounts</Link>
           <Link to="/admin/database" style={{ color: 'white', textDecoration: 'none', padding: '8px 4px' }}>Database</Link>

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { authenticatedRequest } from '../lib/financialApi'
 
+const box = { padding: 8, margin: 4, border: '2px solid #64748b', borderRadius: 6, background: '#fff', color: '#111' }
 const BASE = '/api/v1/direct-payments'
 
 export default function PaymentReview() {
   const [rows, setRows] = useState([])
   const [inputs, setInputs] = useState({})
   const [message, setMessage] = useState('')
+  const [shots, setShots] = useState({})
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState({ provider: 'bkash', account_type: 'personal', account_number: '', verification_mode: 'manual' })
 
@@ -28,9 +30,9 @@ export default function PaymentReview() {
     <h1>Payment review</h1>
     <p role="status">{message}</p>
     <details><summary>Add receiving account</summary>
-      <select value={form.provider} onChange={field('provider')}><option>bkash</option><option>nagad</option><option>rocket</option></select>
-      <select value={form.account_type} onChange={field('account_type')}><option>personal</option><option>agent</option><option>merchant</option></select>
-      <input placeholder="Number" value={form.account_number} onChange={field('account_number')} />
+      <select style={box} value={form.provider} onChange={field('provider')}><option>bkash</option><option>nagad</option><option>rocket</option></select>
+      <select style={box} value={form.account_type} onChange={field('account_type')}><option>personal</option><option>agent</option><option>merchant</option></select>
+      <input style={box} placeholder="Number" value={form.account_number} onChange={field('account_number')} />
       <button disabled={busy} onClick={() => post('/accounts', form, 'Account added')}>Add</button>
     </details>
     <p>Check your own bKash, Nagad or Rocket statement before approving.</p>
@@ -39,9 +41,11 @@ export default function PaymentReview() {
       return <section key={r.id} style={{ borderTop: '1px solid #ccc', paddingTop: 8 }}>
         <div><strong>{r.txid}</strong> · {r.provider} · claimed ৳{r.amount_claimed} · expected ৳{r.expected_amount}</div>
         <div>From {r.sender_number || 'unknown'} to {r.receiver_number} · {r.created_at} UTC · <strong>{r.status === 'submitted' ? 'pending' : r.status}</strong></div>
+        {r.has_screenshot && !shots[r.id] && <button onClick={() => authenticatedRequest(`${BASE}/submissions/${r.id}/screenshot`).then(d => setShots(v => ({ ...v, [r.id]: d.screenshot }))).catch(e => setMessage(e.message))}>View screenshot</button>}
+        {shots[r.id] && <img src={shots[r.id]} alt={`Proof for ${r.txid}`} style={{ display: 'block', maxWidth: '100%' }} />}
         {r.status === 'submitted' && <>
-          <input type="number" placeholder="Amount on statement" value={i.amount || ''} onChange={e => set(r.id, 'amount', e.target.value)} />
-          <input placeholder="Note or reason (8+ characters)" value={i.note || ''} onChange={e => set(r.id, 'note', e.target.value)} />
+          <input style={box} type="number" placeholder="Amount on statement" value={i.amount || ''} onChange={e => set(r.id, 'amount', e.target.value)} />
+          <input style={box} placeholder="Note or reason (8+ characters)" value={i.note || ''} onChange={e => set(r.id, 'note', e.target.value)} />
           <button disabled={busy || !i.amount || (i.note || '').trim().length < 8} onClick={() => window.confirm(`Credit ৳${i.amount} for ${r.txid}?`) && post(`/submissions/${r.id}/verify`, { amount: Number(i.amount), receiver_number: r.receiver_number, manual_review_reason: i.note }, 'Approved')}>Approve</button>
           <button disabled={busy || (i.note || '').trim().length < 8} onClick={() => post(`/submissions/${r.id}/reject`, { reason: i.note }, 'Rejected')}>Reject</button>
         </>}
