@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bot, Check, FileText, RefreshCw, Send, X, Plus, Globe, Code2, Terminal, HardDrive, ArrowLeftRight, ShieldCheck, Monitor, Mic, Share2 } from 'lucide-react'
 import { tryRefresh } from '../lib/tokenRefresh'
+import { markPendingApprovalsExpired } from './agentApprovalState'
 
 // Agent mode: talks to agent-service (/ws/ui). Auth is the same Keycloak access token the
 // rest of the portal already keeps in localStorage ('shopno_token'); nothing new is stored.
@@ -516,10 +517,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
       case 'user': push({ kind: 'user', text: String(m.text || '') }); break
       case 'state':
         setRunning(m.running === true)
-        // A running/state update is not an approval result. Keep pending approvals visible
-        // until the user responds or the UI socket closes; tool/result/state messages may
-        // arrive after the approval card and must not silently expire it.
-        setItems((cur) => cur)
+        // State updates are not approval results; leave pending cards untouched.
         if (m.status === 'interrupted') push({ kind: 'error', text: 'The previous task was interrupted by an Agent Service restart. Saved progress is shown above; no browser actions were automatically repeated.' })
         if (m.persistence_available === false) push({ kind: 'text', text: 'Durable task history is disabled or unavailable. This task is retained only in the current Agent session.' })
         break
@@ -618,7 +616,7 @@ export default function AgentWorkspace({ focusMode = false, onFocusToggle, onBac
       if (gen !== genRef.current) return
       wsRef.current = null
       setRunning(false)
-      setItems((current) => current.map((it) => (it.kind === 'approval' && it.state === 'pending' ? { ...it, state: 'expired' } : it)))
+      setItems((current) => markPendingApprovalsExpired(current))
       if (!aliveRef.current) return
       if (event.code === 4403) { setStatus('forbidden'); return }
       setStatus('disconnected')
