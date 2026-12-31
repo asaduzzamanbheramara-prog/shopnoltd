@@ -6,11 +6,13 @@ remains fail-closed until paid-serving gates are complete.
 """
 
 import os
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.http_client import get_outbound_http_client
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -60,15 +62,15 @@ async def ads_proxy(
 
     upstream_url = f"{configured_url}/v1/ads/{path}"
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            upstream = await client.request(
-                request.method,
-                upstream_url,
-                headers=headers,
-                params=request.query_params,
-                content=await request.body(),
-            )
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+        client = get_outbound_http_client(request)
+        upstream = await client.request(
+            request.method,
+            upstream_url,
+            headers=headers,
+            params=request.query_params,
+            content=await request.body(),
+        )
+    except httpx.RequestError as exc:
         raise HTTPException(503, "Advertising service unavailable") from exc
 
     media_type = upstream.headers.get("content-type", "application/json").split(";")[0]

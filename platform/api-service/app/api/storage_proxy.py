@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.security import verify_token
+from app.core.http_client import get_outbound_http_client
 from app.core.service_urls import service_url
 
 router = APIRouter()
@@ -28,8 +29,15 @@ async def storage(request: Request, path: str, raw_token: str = Depends(token)):
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
     try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            upstream = await client.request(request.method, f"{STORAGE}/api/v1/{path}", headers=headers, params=dict(request.query_params), content=await request.body())
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+        client = get_outbound_http_client(request)
+        upstream = await client.request(
+            request.method,
+            f"{STORAGE}/api/v1/{path}",
+            headers=headers,
+            params=dict(request.query_params),
+            content=await request.body(),
+            timeout=httpx.Timeout(60.0, connect=10.0),
+        )
+    except httpx.RequestError as exc:
         raise HTTPException(503, "Storage service unavailable") from exc
     return Response(content=upstream.content, status_code=upstream.status_code, media_type=upstream.headers.get("content-type", "application/json").split(";", 1)[0])

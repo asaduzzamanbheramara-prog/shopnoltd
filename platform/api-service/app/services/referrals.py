@@ -20,6 +20,15 @@ ADMIN_OFFICE_ALIAS = "admin_office"
 PAYMENTS = os.getenv("PAYMENT_SERVICE_URL", "http://payment-service.shopno-payments.svc.cluster.local:80").rstrip("/")
 
 
+async def _post_payment_transfer(payload: dict, token: str, client: httpx.AsyncClient | None = None):
+    """Use the application connection pool when supplied; retain a safe standalone fallback."""
+    headers = {"Authorization": f"Bearer {token}"}
+    if client is not None:
+        return await client.post(f"{PAYMENTS}/api/v1/transfers", headers=headers, json=payload, timeout=15)
+    async with httpx.AsyncClient(timeout=15) as fallback_client:
+        return await fallback_client.post(f"{PAYMENTS}/api/v1/transfers", headers=headers, json=payload)
+
+
 async def resolve_referrer_recipient(s: AsyncSession, referrer_id: str, tenant_id: str) -> str:
     """Resolve platform aliases to a real Shopnoltd user before payment settlement."""
     alias = (referrer_id or "").strip()
@@ -161,6 +170,7 @@ async def settle_referral_reward(
     token: str,
     available_commission: Decimal | None = None,
     payer_id: str | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ):
     referral = await s.scalar(
         select(Referral).where(Referral.referred_id == referred_id, Referral.active == 1)
@@ -237,12 +247,7 @@ async def settle_referral_reward(
         "idempotency_key": key,
     }
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.post(
-                f"{PAYMENTS}/api/v1/transfers",
-                headers={"Authorization": f"Bearer {token}"},
-                json=payload,
-            )
+        response = await _post_payment_transfer(payload, token, http_client)
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
         raise HTTPException(
             503,
@@ -292,12 +297,7 @@ async def settle_platform_commission(
         "idempotency_key": key,
     }
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.post(
-                f"{PAYMENTS}/api/v1/transfers",
-                headers={"Authorization": f"Bearer {token}"},
-                json=payload,
-            )
+        response = await _post_payment_transfer(payload, token)
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
         raise HTTPException(503, "Shopnoltd commission transfer unavailable; task remains pending") from exc
     if response.status_code >= 400:

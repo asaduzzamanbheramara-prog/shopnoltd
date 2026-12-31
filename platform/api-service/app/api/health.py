@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.services.services import health
 
@@ -6,11 +6,11 @@ router = APIRouter()
 
 
 @router.get("/services")
-async def services():
-    return await health()
+async def services(request: Request):
+    return await health(request)
 
 
 @router.get("/cluster")
-async def cluster():
-    h = await health()
+async def cluster(request: Request):
+    h = await health(request)
     return {"status": "ok" if all(v == "ok" for v in h.values()) else "degraded", "services": h}
