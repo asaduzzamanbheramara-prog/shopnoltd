@@ -9,6 +9,7 @@ on:
       - 'k8s/services/web-portal/deployment.yaml'
       - 'k8s/services/web-portal/ingress.yaml'
       - 'k8s/services/web-portal/download-redirects.yaml'
+      - 'k8s/services/web-portal/root-host-ingress.yaml'
       - 'k8s/services/web-portal/kustomization.yaml'
       - '.github/workflows/scoped-web-portal-download-deploy.yml'
   workflow_dispatch:
@@ -117,6 +118,7 @@ jobs:
           set -euo pipefail
           kubectl --request-timeout=30s -n shopno-platform apply --dry-run=server -f k8s/services/web-portal/ingress.yaml
           kubectl --request-timeout=30s -n shopno-platform apply --dry-run=server -f k8s/services/web-portal/download-redirects.yaml
+          kubectl --request-timeout=30s -n shopno-platform apply --dry-run=server -f k8s/services/web-portal/root-host-ingress.yaml
           test "$(grep -c '^kind: Ingress$' k8s/services/web-portal/download-redirects.yaml)" = "3"
           test "$(grep -c 'nginx.ingress.kubernetes.io/temporal-redirect:' k8s/services/web-portal/download-redirects.yaml)" = "3"
 
@@ -127,6 +129,7 @@ jobs:
           # Apply only the Web Portal Ingress objects; exact APK paths redirect directly to GitHub.
           # This does not apply the root Kustomize tree or touch the zero-replica Android Portal.
           kubectl --request-timeout=30s -n shopno-platform apply -f k8s/services/web-portal/ingress.yaml
+          kubectl --request-timeout=30s -n shopno-platform apply -f k8s/services/web-portal/root-host-ingress.yaml
           kubectl --request-timeout=30s -n shopno-platform apply -f k8s/services/web-portal/download-redirects.yaml
 
           current_image="$(kubectl --request-timeout=20s -n shopno-platform get deployment web-portal -o jsonpath='{.spec.template.spec.containers[?(@.name=="web-portal")].image}')"
