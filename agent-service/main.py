@@ -35,6 +35,7 @@ from jose import JWTError, jwt
 from extension_origin import is_allowed_extension_origin
 from auth_deadline import calculate_socket_deadline
 from extension_grants import issue_extension_grant, consume_extension_grant
+from approval_lifecycle import ask_approval
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "").strip().rstrip("/")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "").strip()
@@ -305,32 +306,7 @@ async def run_shell(user: str, command: str) -> str:
     return out.decode(errors="replace")[-8000:]
 
 
-async def ask_approval(ui: WebSocket, tool: str, args: dict) -> bool:
-    """Ask the UI for one approval; acknowledge the server's authoritative outcome."""
-    aid = uuid.uuid4().hex
-    expires_at = int(time.time() + 120)
-    await ui.send_json({
-        "type": "approval", "id": aid, "tool": tool, "args": args,
-        "expires_at": expires_at,
-    })
-    deadline = time.monotonic() + 120
-    while True:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            await ui.send_json({"type": "approval_result", "id": aid, "state": "expired"})
-            return False
-        try:
-            reply = await asyncio.wait_for(ui.receive_json(), timeout=left)
-        except asyncio.TimeoutError:
-            await ui.send_json({"type": "approval_result", "id": aid, "state": "expired"})
-            return False
-        if isinstance(reply, dict) and reply.get("type") == "approval" and reply.get("id") == aid:
-            approved = reply.get("approved") is True
-            await ui.send_json({
-                "type": "approval_result", "id": aid,
-                "state": "allowed" if approved else "denied",
-            })
-            return approved
+
 
 
 def validate_public_http_url(raw: str) -> str:
