@@ -2,6 +2,7 @@ import json
 import unittest
 
 from tasks import TaskSink, TaskStore
+from tasks import STATE_TTL_SECONDS
 
 
 class FakeRedis:
@@ -9,15 +10,19 @@ class FakeRedis:
         self.values = {}
         self.lists = {}
         self.hashes = {}
+        self.ttls = {}
 
     async def set(self, key, value, ex=None):
         self.values[key] = value
+        if ex is not None:
+            self.ttls[key] = ex
 
     async def delete(self, *keys):
         for key in keys:
             self.values.pop(key, None)
             self.lists.pop(key, None)
             self.hashes.pop(key, None)
+            self.ttls.pop(key, None)
 
     async def get(self, key):
         return self.values.get(key)
@@ -40,6 +45,7 @@ class FakeRedis:
         return dict(self.hashes.get(key, {}))
 
     async def expire(self, key, seconds):
+        self.ttls[key] = seconds
         return True
 
 
@@ -63,6 +69,8 @@ class TaskStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.store.load_history("user-a"), [{"role": "user", "content": "hello"}])
         self.assertEqual(await self.store.load_browser_config("user-a"), {"locale": "en-US"})
         self.assertEqual(await self.store.load_history("user-b"), [])
+        self.assertEqual(self.redis.ttls[self.store._key("user-a") + ":history"], STATE_TTL_SECONDS)
+        self.assertEqual(self.redis.ttls[self.store._key("user-a") + ":browser_config"], STATE_TTL_SECONDS)
 
     async def test_task_events_restore_after_service_restart(self):
         sink = TaskSink("user-a", store=self.store)
@@ -77,6 +85,8 @@ class TaskStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(event.get("type") == "error" and "restarted" in event.get("text", "") for event in restored.events))
         self.assertFalse(any(event.get("type") == "screenshot" and event.get("image") for event in restored.events))
         self.assertNotIn(sink.key + ":screenshot", self.redis.values)
+        self.assertEqual(self.redis.ttls[sink.key + ":events"], STATE_TTL_SECONDS)
+        self.assertEqual(self.redis.ttls[sink.key + ":meta"], STATE_TTL_SECONDS)
 
     async def test_completed_task_restores_as_done(self):
         sink = TaskSink("user-a", store=self.store)
