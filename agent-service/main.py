@@ -36,6 +36,7 @@ from extension_origin import is_allowed_extension_origin
 from auth_deadline import calculate_socket_deadline
 from extension_grants import issue_extension_grant, consume_extension_grant
 from approval_lifecycle import ask_approval
+from browser_url import canonical_http_url
 
 LITELLM_URL = os.environ.get("LITELLM_URL", "").strip().rstrip("/")
 LITELLM_KEY = os.environ.get("LITELLM_KEY") or os.environ.get("LITELLM_MASTER_KEY", "").strip()
@@ -307,26 +308,6 @@ async def run_shell(user: str, command: str) -> str:
 
 
 
-
-
-def canonical_http_url(raw: str) -> str:
-    """Normalize equivalent public HTTP URLs for duplicate-tab detection."""
-    try:
-        parsed = urlparse(str(raw))
-        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
-            return ""
-        host = parsed.hostname.lower()
-        port = parsed.port
-        if port == (443 if parsed.scheme.lower() == "https" else 80):
-            port = None
-        if ":" in host and not host.startswith("["):
-            host = f"[{host}]"
-        netloc = host + (f":{port}" if port is not None else "")
-        return parsed._replace(
-            scheme=parsed.scheme.lower(), netloc=netloc, path=parsed.path or "/"
-        ).geturl()
-    except (TypeError, ValueError):
-        return ""
 
 
 def validate_public_http_url(raw: str) -> str:
