@@ -64,6 +64,7 @@ def run(coro):
 def setup(monkeypatch, provider):
     domain = SimpleNamespace(id="domain-1", name="example.test", active=True)
     session = FakeSession(domain)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "mailcow")
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
 
@@ -238,28 +239,21 @@ def test_mailbox_listing_requires_admin_authentication():
     assert parameter.default.dependency is mailboxes.admin
 
 
-def test_admin_can_assign_existing_mailbox_owner(monkeypatch):
-    from types import SimpleNamespace
+def test_owner_assignment_fails_closed_without_verified_tenant_membership():
     from app.schemas.schemas import MailboxOwnerIn
 
-    mailbox = SimpleNamespace(
-        id="mailbox-1",
-        full_address="alice@example.test",
-        owner_user_id=None,
-    )
-    session = FakeSession(mailbox)
-    result = run(
-        mailboxes.assign_owner(
-            "mailbox-1",
-            MailboxOwnerIn(owner_user_id="keycloak-subject-1"),
-            user={"tenant_id": "tenant-1"},
-            s=session,
+    session = FakeSession(None)
+    with pytest.raises(HTTPException) as exc:
+        run(
+            mailboxes.assign_owner(
+                "mailbox-1",
+                MailboxOwnerIn(owner_user_id="unverified-subject"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
         )
-    )
-    assert "mailboxes.tenant_id" in session.statements[0]
-    assert mailbox.owner_user_id == "keycloak-subject-1"
-    assert result["owner_user_id"] == "keycloak-subject-1"
-    assert session.committed is True
+    assert exc.value.status_code == 503
+    assert session.committed is False
 
 
 def test_mailbox_owner_assignment_requires_admin_dependency():
@@ -283,3 +277,13 @@ def test_admin_mailbox_inventory_is_tenant_scoped(monkeypatch):
     result = run(mailboxes.list_mb("domain-1", user={"tenant_id": "tenant-9"}, s=session))
     assert result == []
     assert "mailboxes.tenant_id" in session.statements[0]
+
+
+def test_mailbox_provisioning_fails_closed_when_live_provider_is_smtp(monkeypatch):
+    session = setup(monkeypatch, lambda *_: None)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "smtp")
+    with pytest.raises(HTTPException) as raised:
+        run(mailboxes.add("domain-1", mailboxes.MailboxIn(local_part="alice"), user={"tenant_id": "tenant-1"}, s=session))
+    assert raised.value.status_code == 503
+    assert session.added == []
+    assert session.committed is False
