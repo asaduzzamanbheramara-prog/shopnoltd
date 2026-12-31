@@ -111,3 +111,24 @@ def test_domain_provider_exception_is_not_reported_as_success(monkeypatch):
     assert caught.value.status_code == 502
     assert session.rolled_back
     assert not session.committed
+
+
+def test_domain_provisioning_fails_closed_for_smtp_provider(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "smtp")
+    session = FakeSession()
+    provider = AsyncMock()
+    monkeypatch.setattr(domains, "call_mailcow", provider)
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(
+            domains.add(
+                body=SimpleNamespace(name="example.test"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 503
+    provider.assert_not_awaited()
+    assert session.domain is None
+    assert not session.committed
