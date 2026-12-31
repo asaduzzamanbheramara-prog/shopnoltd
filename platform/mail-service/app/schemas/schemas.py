@@ -6,7 +6,8 @@ class DomainIn(BaseModel):
 
 
 class DomainOwnerIn(BaseModel):
-    owner_user_id: str = Field(min_length=1, max_length=128)
+    # Null/blank owner explicitly unassigns an existing domain.
+    owner_user_id: str | None = Field(default=None, max_length=128)
     is_free: bool = False
 
 
@@ -18,5 +19,6 @@ class MailboxIn(BaseModel):
 
 
 class MailboxOwnerIn(BaseModel):
-    owner_user_id: str = Field(min_length=1, max_length=128)
+    # Null/blank owner explicitly unassigns an existing mailbox.
+    owner_user_id: str | None = Field(default=None, max_length=128)
     is_free: bool = False
