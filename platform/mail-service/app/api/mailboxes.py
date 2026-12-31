@@ -147,7 +147,7 @@ async def list_mb(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    tenant_id = str(user.get("tenant_id") or "default").strip()
+    tenant_id = _tenant_id(user)
     domain = (
         await s.execute(
             select(Domain).where(Domain.id == domain_id, Domain.tenant_id == tenant_id)
