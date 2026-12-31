@@ -18,7 +18,7 @@ UI protocol (client -> server):
   {"type":"auth","token"}                  first message; may be re-sent any time to extend the session
   {"goal":"...","model":"claude-sonnet"}   start a task
 """
-import asyncio, base64, ipaddress, json, os, re, socket, time, uuid
+import asyncio, base64, ipaddress, json, logging, os, re, socket, time, uuid
 from collections import deque
 from urllib.parse import urlparse
 import httpx
@@ -84,9 +84,22 @@ AGENT_REDIS_URL = os.environ.get("AGENT_REDIS_URL", "").strip()
 redis_client = Redis.from_url(AGENT_REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2) if AGENT_REDIS_URL else None
 task_store = TaskStore(redis_client) if redis_client is not None and os.environ.get("AGENT_PERSIST_TASK_DATA", "false").lower() == "true" else None
 
-extensions: dict[str, WebSocket] = {}      # user id -> extension socket
-pending: dict[str, asyncio.Future] = {}    # request id -> future
+extensions: dict[str, WebSocket] = {}      # user id -> current extension socket
+pending: dict[str, dict] = {}             # request id -> {future, socket, user, action}
 browser_sessions: dict[str, dict] = {}    # one isolated browser context per active user task
+browser_logger = logging.getLogger("shopno_agent.browser")
+
+
+def _finish_pending_for_socket(ws: WebSocket, user: str, reason: str) -> int:
+    """Fail only requests bound to this exact socket; stale sockets cannot answer newer requests."""
+    finished = 0
+    for request_id, item in list(pending.items()):
+        if item.get("socket") is ws and item.get("user") == user:
+            future = item.get("future")
+            if future is not None and not future.done():
+                future.set_result({"id": request_id, "ok": False, "error": reason})
+            finished += 1
+    return finished
 user_browser_configs: dict[str, dict] = {}  # active per-user browser settings (memory only)
 browser_semaphore = asyncio.Semaphore(max(1, int(os.environ.get("BROWSER_CONCURRENCY", "1"))))
 running: set[str] = set()                  # users with an active run (one at a time)
@@ -502,17 +515,28 @@ async def close_browser_session(user: str) -> None:
 
 async def _extension_browser_action(user: str, ui: WebSocket, args: dict) -> str:
     ws = extensions.get(user)
+    action = str(args.get("action") or "unknown")
     if not ws or getattr(ws, "client_state", None) != WebSocketState.CONNECTED:
+        browser_logger.warning("browser_action_unavailable action=%s user_session=connected_false", action)
         return "No live approved browser extension is connected."
     rid = uuid.uuid4().hex
-    fut = asyncio.get_running_loop().create_future(); pending[rid] = fut
+    fut = asyncio.get_running_loop().create_future()
+    pending[rid] = {"future": fut, "socket": ws, "user": user, "action": action}
     try:
+        if extensions.get(user) is not ws or getattr(ws, "client_state", None) != WebSocketState.CONNECTED:
+            return "The approved browser extension session changed. Reconnect and approve a fresh action."
         await ws.send_json({"id": rid, **args})
         res = await asyncio.wait_for(fut, timeout=60)
+        if not isinstance(res, dict):
+            return "Browser extension returned an invalid response."
+        if res.get("ok") is False:
+            browser_logger.warning("browser_action_failed action=%s request_id=%s category=extension_action_error", action, rid)
     except asyncio.TimeoutError:
+        browser_logger.warning("browser_action_timeout action=%s request_id=%s", action, rid)
         return "browser action timed out"
-    except (WebSocketDisconnect, RuntimeError) as exc:
-        return f"browser extension disconnected: {str(exc)[:160]}"
+    except (WebSocketDisconnect, RuntimeError):
+        browser_logger.warning("browser_action_disconnect action=%s request_id=%s", action, rid)
+        return "browser extension disconnected; reconnect and approve a fresh action"
     finally:
         pending.pop(rid, None)
     res.pop("id", None)
@@ -1272,7 +1296,9 @@ async def ext_socket(ws: WebSocket):
     user = claims["sub"]
     old = extensions.get(user)
     extensions[user] = ws
-    if old is not None:                                         # one extension per user
+    if old is not None and old is not ws:                       # one live extension per user
+        failed = _finish_pending_for_socket(old, user, "browser extension connection was replaced; retry with fresh approval")
+        browser_logger.info("extension_socket_replaced pending_failed=%s", failed)
         try: await old.close(code=4000)
         except Exception: pass
     dog = asyncio.create_task(watchdog(ws, claims))
@@ -1280,13 +1306,22 @@ async def ext_socket(ws: WebSocket):
         while True:
             res = await ws.receive_json()
             if not isinstance(res, dict): continue
-            fut = pending.get(res.get("id"))
-            if fut and not fut.done(): fut.set_result(res)
+            request_id = res.get("id")
+            item = pending.get(request_id) if isinstance(request_id, str) else None
+            if item and item.get("socket") is ws and item.get("user") == user:
+                future = item.get("future")
+                if future is not None and not future.done():
+                    future.set_result(res)
+            elif request_id:
+                browser_logger.info("browser_response_ignored request_id=%s reason=unmatched_or_stale_socket", str(request_id)[:64])
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         dog.cancel()
-        if extensions.get(user) is ws: extensions.pop(user, None)
+        failed = _finish_pending_for_socket(ws, user, "browser extension disconnected before replying")
+        if extensions.get(user) is ws:
+            extensions.pop(user, None)
+        browser_logger.info("extension_socket_closed pending_failed=%s", failed)
 
 
 @app.get("/")
