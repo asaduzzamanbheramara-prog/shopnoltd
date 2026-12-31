@@ -21,7 +21,7 @@ from app.models.models import (
     Wallet,
 )
 from fastapi import APIRouter, Header, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,12 +91,13 @@ async def _credit_verified_feed(
     source_device: str | None,
 ):
     method = PaymentMethod(provider)
+    txid = txid.strip().upper()
     duplicate = await s.scalar(
         select(DirectPaymentSubmission)
-        .where(DirectPaymentSubmission.provider == provider, DirectPaymentSubmission.txid == txid)
+        .where(DirectPaymentSubmission.provider == provider, func.upper(DirectPaymentSubmission.txid) == txid)
         .with_for_update()
     )
-    if duplicate:
+    if duplicate and duplicate.status != "submitted":
         return {
             "status": "duplicate",
             "submission_id": str(duplicate.id),
@@ -120,26 +121,18 @@ async def _credit_verified_feed(
         raise HTTPException(409, "receiving account is not enabled for authorized feed verification")
 
     now = datetime.utcnow()
-    intents = (
-        await s.execute(
-            select(DirectPaymentIntent)
-            .where(
-                DirectPaymentIntent.account_id == account.id,
-                DirectPaymentIntent.provider == provider,
-                DirectPaymentIntent.currency == "BDT",
-                DirectPaymentIntent.status.in_(["awaiting_payment", "submitted", "verifying"]),
-                DirectPaymentIntent.expires_at >= now,
-                DirectPaymentIntent.amount == amount,
-            )
-            .order_by(DirectPaymentIntent.created_at.asc())
-            .with_for_update()
-        )
-    ).scalars().all()
-    if len(intents) == 0:
-        raise HTTPException(409, "no unique open payment intent matches this transaction")
-    if len(intents) > 1:
-        raise HTTPException(409, "multiple open payment intents match this transaction; automatic credit refused")
-    intent = intents[0]
+    # Automatic credit needs the customer's TxID, the amount and the receiver to agree.
+    # Without a submitted TxID nothing is credited; the relay may retry later.
+    if not duplicate:
+        raise HTTPException(409, "no customer has submitted this TxID yet")
+    intent = await s.scalar(
+        select(DirectPaymentIntent).where(DirectPaymentIntent.id == duplicate.intent_id).with_for_update()
+    )
+    if not intent or intent.status != "submitted" or intent.account_id != account.id or intent.amount != amount:
+        raise HTTPException(409, "submitted payment does not match; left pending for admin review")
+    sender = _norm_number(sender_number) if sender_number else None
+    if sender and duplicate.sender_number and _norm_number(duplicate.sender_number) != sender:
+        raise HTTPException(409, "sender does not match; left pending for admin review")
 
     wallet = await s.scalar(
         select(Wallet)
@@ -181,28 +174,18 @@ async def _credit_verified_feed(
         },
         completed_at=now,
     )
-    submission = DirectPaymentSubmission(
-        intent_id=intent.id,
-        provider=provider,
-        txid=txid,
-        sender_number=_norm_number(sender_number) if sender_number else None,
-        amount_claimed=amount,
-        raw_evidence={
-            "receiver_number": receiver,
-            "reference": reference,
-            "occurred_at": occurred_at,
-            "balance": balance,
-            "raw_message": raw_message,
-            "source_device": source_device,
-            "verification": "signed_authorized_sms_feed",
-        },
-        verification_data={"mode": "signed_authorized_sms_feed", "receiver_account_id": str(account.id)},
-        status="verified",
-        transaction_id=tx_id,
-        verified_at=now,
-    )
+    submission = duplicate
+    submission.verification_data = {
+        "mode": "signed_authorized_sms_feed",
+        "receiver_account_id": str(account.id),
+        "raw_message": raw_message,
+        "source_device": source_device,
+    }
+    submission.status = "verified"
+    submission.verified_at = now
     s.add(tx)
-    s.add(submission)
+    await s.flush()
+    submission.transaction_id = tx_id
     wallet.balance = Decimal(str(wallet.balance)) + amount
     intent.status = "verified"
     try:
