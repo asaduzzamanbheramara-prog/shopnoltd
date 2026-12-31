@@ -117,3 +117,106 @@ def test_domain_inventory_requires_admin_authentication():
     parameter = inspect.signature(domains.list_).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is domains.admin
+
+
+class DomainReadResult:
+    def __init__(self, value):
+        self.value = value
+
+    def scalar_one_or_none(self):
+        return self.value
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self.value
+
+
+class DomainOwnershipSession:
+    def __init__(self, results):
+        self.results = list(results)
+        self.committed = False
+
+    async def execute(self, _statement):
+        return DomainReadResult(self.results.pop(0))
+
+    async def commit(self):
+        self.committed = True
+
+    async def refresh(self, _domain):
+        return None
+
+
+def test_user_can_only_list_domains_assigned_to_own_subject():
+    domain = SimpleNamespace(
+        id="domain-1", name="alice.mail.example.test", active=True, is_free=True
+    )
+    session = DomainOwnershipSession([[domain]])
+    result = asyncio.run(
+        domains.list_mine(user={"sub": "kc-user-1"}, s=session)
+    )
+    assert result == [{
+        "id": "domain-1",
+        "name": "alice.mail.example.test",
+        "active": True,
+        "is_free": True,
+    }]
+
+
+def test_admin_can_assign_one_free_email_domain_to_user():
+    domain = SimpleNamespace(
+        id="domain-1", name="alice.mail.example.test", owner_user_id=None,
+        is_free=False, active=True,
+    )
+    session = DomainOwnershipSession([domain, None])
+    result = asyncio.run(
+        domains.assign_owner(
+            "domain-1",
+            domains.DomainOwnerIn(owner_user_id="kc-user-1", is_free=True),
+            user={"roles": ["admin"]},
+            s=session,
+        )
+    )
+    assert domain.owner_user_id == "kc-user-1"
+    assert domain.is_free is True
+    assert session.committed is True
+    assert result["is_free"] is True
+
+
+def test_admin_assignment_rejects_second_free_email_domain():
+    domain = SimpleNamespace(
+        id="domain-2", name="alice2.mail.example.test", owner_user_id=None,
+        is_free=False, active=True,
+    )
+    existing = SimpleNamespace(id="domain-1")
+    session = DomainOwnershipSession([domain, existing])
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(
+            domains.assign_owner(
+                "domain-2",
+                domains.DomainOwnerIn(owner_user_id="kc-user-1", is_free=True),
+                user={"roles": ["admin"]},
+                s=session,
+            )
+        )
+    assert caught.value.status_code == 409
+    assert session.committed is False
+
+
+def test_user_domain_inventory_requires_authenticated_user():
+    import inspect
+    from fastapi.params import Depends
+
+    parameter = inspect.signature(domains.list_mine).parameters["user"]
+    assert isinstance(parameter.default, Depends)
+    assert parameter.default.dependency is domains.current_user
+
+
+def test_domain_owner_assignment_requires_admin_authentication():
+    import inspect
+    from fastapi.params import Depends
+
+    parameter = inspect.signature(domains.assign_owner).parameters["user"]
+    assert isinstance(parameter.default, Depends)
+    assert parameter.default.dependency is domains.admin
