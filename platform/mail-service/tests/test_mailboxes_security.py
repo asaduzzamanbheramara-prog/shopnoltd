@@ -221,3 +221,62 @@ def test_mailbox_owner_assignment_requires_admin_dependency():
     parameter = inspect.signature(mailboxes.assign_owner).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is mailboxes.admin
+
+
+def test_smtp_relay_cannot_create_imap_mailbox(monkeypatch):
+    from app.core.config import settings
+
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "unexpected"}]
+
+    session = setup(monkeypatch, provider)
+    monkeypatch.setattr(settings, "mail_provider", "smtp")
+    monkeypatch.setattr(settings, "mailbox_activation_enabled", True)
+
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert raised.value.status_code == 503
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
+
+
+def test_mailbox_provider_is_not_called_without_verified_activation(monkeypatch):
+    from app.core.config import settings
+
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "unexpected"}]
+
+    session = setup(monkeypatch, provider)
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    monkeypatch.setattr(settings, "mailbox_activation_enabled", False)
+
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert raised.value.status_code == 503
+    assert "verified owner activation" in raised.value.detail
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
