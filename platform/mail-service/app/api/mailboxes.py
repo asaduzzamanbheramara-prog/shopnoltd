@@ -63,6 +63,10 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
 
     if body.quota_mb <= 0:
         raise HTTPException(422, "quota_mb must be positive")
+    if body.is_free and not body.owner_user_id:
+        raise HTTPException(422, "a free mailbox must be assigned to a user")
+    if not d.active:
+        raise HTTPException(409, "mail domain is inactive")
 
     full = f"{body.local_part}@{d.name}"
     mailbox = Mailbox(
@@ -91,11 +95,13 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
                 "password": password,
                 "password2": password,
                 "quota": body.quota_mb,
-                "active": "1",
+                "active": "0",
             },
         )
         _require_mailcow_success(response)
-        mailbox.active = True
+        # Provider creation is not account activation. Keep the mailbox disabled
+        # until the owner completes a verified password/activation flow.
+        mailbox.active = False
         await s.commit()
         await s.refresh(mailbox)
     except IntegrityError as exc:
@@ -107,7 +113,7 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         # provider request must never be reported as a successfully-created box.
         raise HTTPException(502, "mailbox provider provisioning failed") from exc
 
-    return {"id": mailbox.id, "address": full, "active": mailbox.active}
+    return {"id": mailbox.id, "address": full, "active": False, "status": "pending_activation", "activation_required": True}
 
 
 @router.patch("/{mailbox_id}/owner")
