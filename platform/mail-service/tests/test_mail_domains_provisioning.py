@@ -220,3 +220,15 @@ def test_domain_owner_assignment_requires_admin_authentication():
     parameter = inspect.signature(domains.assign_owner).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is domains.admin
+
+
+def test_domain_model_has_database_unique_index_for_one_free_domain_per_user():
+    from app.models.models import Domain
+
+    index = next(
+        item for item in Domain.__table__.indexes
+        if item.name == "uq_domains_one_free_per_user"
+    )
+    assert index.unique is True
+    assert "owner_user_id" in [column.name for column in index.columns]
+    assert index.dialect_options["postgresql"]["where"] is not None
