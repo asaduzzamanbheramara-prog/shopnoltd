@@ -309,6 +309,26 @@ async def run_shell(user: str, command: str) -> str:
 
 
 
+def canonical_http_url(raw: str) -> str:
+    """Normalize equivalent public HTTP URLs for duplicate-tab detection."""
+    try:
+        parsed = urlparse(str(raw))
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            return ""
+        host = parsed.hostname.lower()
+        port = parsed.port
+        if port == (443 if parsed.scheme.lower() == "https" else 80):
+            port = None
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        netloc = host + (f":{port}" if port is not None else "")
+        return parsed._replace(
+            scheme=parsed.scheme.lower(), netloc=netloc, path=parsed.path or "/"
+        ).geturl()
+    except (TypeError, ValueError):
+        return ""
+
+
 def validate_public_http_url(raw: str) -> str:
     """Reject non-public URLs and hostnames resolving to any non-global address.
 
@@ -792,7 +812,7 @@ async def call_tool(claims: dict, ui: WebSocket, name: str, args: dict) -> str:
                     session = browser_sessions.get(user)
                     page = session.get("page") if session else None
                     try:
-                        if page and urlparse(page.url).geturl() == clean["url"]:
+                        if page and canonical_http_url(page.url) == canonical_http_url(clean["url"]):
                             return json.dumps({
                                 "reused_existing_tab": True,
                                 "url": page.url,
