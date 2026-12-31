@@ -119,6 +119,10 @@ jobs:
 
   publish-desktop-release:
     name: Publish desktop release
+    # Serialize writes to the shared latest-release tag across overlapping main pushes.
+    concurrency:
+      group: shopnoltd-desktop-release-${{ github.ref }}
+      cancel-in-progress: false
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     needs: desktop
     runs-on: ubuntu-latest
