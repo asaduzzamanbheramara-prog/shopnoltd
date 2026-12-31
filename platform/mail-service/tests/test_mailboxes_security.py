@@ -54,10 +54,46 @@ def run(coro):
 
 
 def setup(monkeypatch, provider):
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", active=True)
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
+
+
+@pytest.mark.parametrize("local_part", ["Alice", ".alice", "alice.", "ali..ce", "alice@evil.test", "alice name", "-alice", "a" * 65])
+def test_invalid_mailbox_local_part_is_rejected(local_part):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        mailboxes.MailboxIn(local_part=local_part)
+
+
+def test_mailbox_local_part_accepts_safe_plus_addressing():
+    assert mailboxes.MailboxIn(local_part="alice+news").local_part == "alice+news"
+
+
+def test_inactive_domain_is_rejected_before_provider_call(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success"}]
+
+    session = setup(monkeypatch, provider)
+    session.domain.active = False
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert raised.value.status_code == 409
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
 
 
 def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatch):
