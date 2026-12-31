@@ -2,10 +2,12 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class DomainIn(BaseModel):
+    # Pydantic v2 uses Rust's regex engine, which does not support look-around.
+    # Length is enforced separately by Field; this pattern validates DNS labels.
     name: str = Field(
         min_length=3,
         max_length=253,
-        pattern=r"^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+        pattern=r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
     )
 
     @field_validator("name", mode="before")
