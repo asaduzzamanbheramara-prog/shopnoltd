@@ -12,6 +12,7 @@ if str(SERVICE_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVICE_ROOT))
 
 from app.api import mailboxes
+from app.core.config import settings
 
 
 class FakeResult:
@@ -30,7 +31,15 @@ class FakeSession:
         self.rolled_back = False
         self.refreshed = False
 
-    async def execute(self, _statement):
+    async def execute(self, statement):
+        # Model the tenant/id predicates used by the SQLAlchemy query so the
+        # cross-tenant regression test cannot pass with an unrealistic fake.
+        for criterion in getattr(statement, "_where_criteria", ()):
+            column = getattr(criterion, "left", None)
+            value = getattr(getattr(criterion, "right", None), "value", None)
+            key = getattr(column, "key", None)
+            if key and value is not None and getattr(self.domain, key, None) != value:
+                return FakeResult(None)
         return FakeResult(self.domain)
 
     def add(self, value):
@@ -53,8 +62,8 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def setup(monkeypatch, provider):
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+def setup(monkeypatch, provider, domain_tenant_id="tenant-1"):
+    domain = SimpleNamespace(id="domain-1", name="example.test", tenant_id=domain_tenant_id)
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
@@ -67,6 +76,7 @@ def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatc
         captured.update(action=action, payload=payload)
         return [{"type": "success", "msg": "mailbox added"}]
 
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = setup(monkeypatch, provider)
     result = run(
         mailboxes.add(
@@ -92,6 +102,7 @@ def test_provider_exception_rolls_back_and_never_reports_success(monkeypatch):
     async def provider(_action, _payload):
         raise RuntimeError("provider unavailable")
 
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = setup(monkeypatch, provider)
     with pytest.raises(HTTPException) as raised:
         run(
@@ -118,6 +129,7 @@ def test_provider_exception_rolls_back_and_never_reports_success(monkeypatch):
     ],
 )
 def test_provider_non_success_response_rolls_back(monkeypatch, provider_response):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     async def provider(_action, _payload):
         return provider_response
 
@@ -138,6 +150,7 @@ def test_provider_non_success_response_rolls_back(monkeypatch, provider_response
 
 
 def test_nonpositive_quota_is_rejected_before_provider_call(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     calls = []
 
     async def provider(action, payload):
@@ -191,28 +204,95 @@ def test_mailbox_listing_requires_admin_authentication():
     assert parameter.default.dependency is mailboxes.admin
 
 
-def test_admin_can_assign_existing_mailbox_owner(monkeypatch):
-    from types import SimpleNamespace
+def test_owner_assignment_fails_closed_without_verified_tenant_membership(monkeypatch):
     from app.schemas.schemas import MailboxOwnerIn
 
-    mailbox = SimpleNamespace(
-        id="mailbox-1",
-        full_address="alice@example.test",
-        owner_user_id=None,
-    )
-    session = FakeSession(mailbox)
-    result = run(
-        mailboxes.assign_owner(
-            "mailbox-1",
-            MailboxOwnerIn(owner_user_id="keycloak-subject-1"),
+    session = FakeSession(None)
+    with pytest.raises(HTTPException) as caught:
+        run(
+            mailboxes.assign_owner(
+                "mailbox-1",
+                MailboxOwnerIn(owner_user_id="keycloak-subject-1"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+    assert caught.value.status_code == 503
+    assert session.committed is False
+
+
+def test_mailbox_provisioning_fails_closed_for_smtp_provider(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+
+    monkeypatch.setattr(settings, "mail_provider", "smtp")
+    session = setup(monkeypatch, provider)
+    with pytest.raises(HTTPException) as caught:
+        run(mailboxes.add(
+            "domain-1",
+            mailboxes.MailboxIn(local_part="alice", quota_mb=512),
             user={"tenant_id": "tenant-1"},
             s=session,
-        )
-    )
-    assert mailbox.owner_user_id == "keycloak-subject-1"
-    assert result["owner_user_id"] == "keycloak-subject-1"
-    assert session.committed is True
+        ))
+    assert caught.value.status_code == 503
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
 
+
+
+def test_mailbox_creation_rejects_domain_from_another_tenant(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "mailbox added"}]
+
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    session = setup(monkeypatch, provider, domain_tenant_id="tenant-2")
+    with pytest.raises(HTTPException) as caught:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 404
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
+
+
+def test_mailbox_creation_rejects_unverified_owner_identity(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "mailbox added"}]
+
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    session = setup(monkeypatch, provider)
+    with pytest.raises(HTTPException) as caught:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(
+                    local_part="alice", quota_mb=512, owner_user_id="unverified-user"
+                ),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 503
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
 
 def test_mailbox_owner_assignment_requires_admin_dependency():
     import inspect
@@ -221,3 +301,77 @@ def test_mailbox_owner_assignment_requires_admin_dependency():
     parameter = inspect.signature(mailboxes.assign_owner).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is mailboxes.admin
+
+
+
+def test_personal_mailbox_listing_requires_tenant_claim():
+    session = FakeSession(None)
+    with pytest.raises(HTTPException) as caught:
+        run(mailboxes.list_mine(user={"sub": "user-1"}, s=session))
+    assert caught.value.status_code == 401
+
+
+def test_personal_mailbox_listing_is_scoped_to_user_and_tenant():
+    class Scalars:
+        def all(self):
+            return []
+
+    class Result:
+        def scalars(self):
+            return Scalars()
+
+    class ListingSession:
+        statement = None
+
+        async def execute(self, statement):
+            self.statement = statement
+            return Result()
+
+    session = ListingSession()
+    result = run(
+        mailboxes.list_mine(
+            user={"sub": "user-1", "tenant_id": "tenant-1"},
+            s=session,
+        )
+    )
+
+    assert result == []
+    assert "mailboxes.owner_user_id" in str(session.statement)
+    assert "mailboxes.tenant_id" in str(session.statement)
+    params = session.statement.compile().params.values()
+    assert "user-1" in params
+    assert "tenant-1" in params
+
+
+def test_admin_mailbox_listing_rejects_missing_tenant_claim():
+    class ListingSession:
+        async def execute(self, _statement):
+            raise AssertionError("database must not be queried without tenant identity")
+
+    with pytest.raises(HTTPException) as caught:
+        run(mailboxes.list_mb("domain-1", user={}, s=ListingSession()))
+    assert caught.value.status_code == 401
+
+
+def test_mailbox_creation_rejects_missing_tenant_claim(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    session = setup(monkeypatch, provider)
+    with pytest.raises(HTTPException) as caught:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+                user={},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 401
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
