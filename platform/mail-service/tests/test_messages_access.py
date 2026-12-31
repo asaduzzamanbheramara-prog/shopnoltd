@@ -47,7 +47,7 @@ def test_unrelated_client_admin_role_does_not_grant_mailbox_access():
     with pytest.raises(HTTPException) as caught:
         ensure_mailbox_access(
             mailbox(),
-            {"sub": "user-1", "resource_access": {"unrelated-client": {"roles": ["admin"]}}},
+            {"sub": "user-1", "tenant_id": "tenant-1", "resource_access": {"unrelated-client": {"roles": ["admin"]}}},
         )
     assert caught.value.status_code == 404
 
