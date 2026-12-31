@@ -237,3 +237,29 @@ def test_mailcow_unconfigured_endpoint_fails_closed_before_network_call(monkeypa
     monkeypatch.setattr(mailcow.httpx, "AsyncClient", NetworkMustNotBeUsed)
     with pytest.raises(RuntimeError, match="API URL is not configured"):
         run(mailcow.call_mailcow("add/mailbox", {"local_part": "alice"}))
+
+
+def test_platform_admin_realm_role_is_accepted(monkeypatch):
+    from app.core import security
+
+    async def claims(_token):
+        return {"realm_access": {"roles": ["platform_admin"]}, "resource_access": {}}
+
+    monkeypatch.setattr(security, "verify_token", claims)
+    result = run(security.verify_token_admin("signed-test-token"))
+    assert "platform_admin" in result["realm_access"]["roles"]
+
+
+def test_unrelated_client_admin_role_is_not_accepted(monkeypatch):
+    from app.core import security
+
+    async def claims(_token):
+        return {
+            "realm_access": {"roles": ["customer"]},
+            "resource_access": {"unrelated-client": {"roles": ["admin"]}},
+        }
+
+    monkeypatch.setattr(security, "verify_token", claims)
+    with pytest.raises(HTTPException) as raised:
+        run(security.verify_token_admin("signed-test-token"))
+    assert raised.value.status_code == 403
