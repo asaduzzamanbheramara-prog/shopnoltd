@@ -72,9 +72,9 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
     )
     s.add(mailbox)
 
-    # Never use a shared/default password. This credential is deliberately not
-    # returned or logged; a separate verified activation/reset flow is required
-    # before this endpoint can be used for self-service signup.
+    # Until a verified password activation/reset flow exists, create the
+    # provider mailbox disabled. A random credential is never disclosed, so
+    # marking this mailbox active would falsely promise a usable mailbox.
     password = secrets.token_urlsafe(32)
     try:
         await s.flush()
@@ -86,11 +86,11 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
                 "password": password,
                 "password2": password,
                 "quota": body.quota_mb,
-                "active": "1",
+                "active": "0",
             },
         )
         _require_mailcow_success(response)
-        mailbox.active = True
+        mailbox.active = False
         await s.commit()
         await s.refresh(mailbox)
     except IntegrityError as exc:
@@ -102,7 +102,12 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         # provider request must never be reported as a successfully-created box.
         raise HTTPException(502, "mailbox provider provisioning failed") from exc
 
-    return {"id": mailbox.id, "address": full, "active": mailbox.active}
+    return {
+        "id": mailbox.id,
+        "address": full,
+        "active": False,
+        "status": "pending_activation",
+    }
 
 
 @router.patch("/{mailbox_id}/owner")
