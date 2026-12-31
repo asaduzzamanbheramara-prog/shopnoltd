@@ -34,7 +34,13 @@ async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
         raise HTTPException(401, "invalid user identity")
     res = await s.execute(select(Mailbox).where(Mailbox.owner_user_id == user_id))
     return [
-        {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
+        {
+            "id": m.id,
+            "address": m.full_address,
+            "quota_mb": m.quota_mb,
+            "active": m.active,
+            "owner_user_id": m.owner_user_id,
+        }
         for m in res.scalars().all()
     ]
 
