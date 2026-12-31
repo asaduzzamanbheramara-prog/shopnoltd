@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.config import settings
 from app.core.mailcow import call_mailcow
 from app.core.security import verify_token, verify_token_admin
 from app.models.models import Domain
@@ -37,6 +38,14 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("", status_code=201)
 async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)):
+    # SMTP relays send mail but cannot host/provision domains or IMAP mailboxes.
+    # Refuse before touching the database or provider unless a real mailbox
+    # hosting API has explicitly been configured.
+    if settings.mail_provider.strip().lower() != "mailcow":
+        raise HTTPException(
+            503,
+            "mail domain provisioning is unavailable: configured mail provider does not support mailbox hosting",
+        )
     d = Domain(tenant_id=user.get("tenant_id", "default"), name=body.name, active=False)
     s.add(d)
     try:
