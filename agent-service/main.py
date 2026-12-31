@@ -45,6 +45,9 @@ BLOCKED_MODEL_ALIASES = {"Google Gemini:gemini-2.5-flash-lite"} | {
 DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "auto")
 AI_MODEL_CATALOG_URL = os.environ.get("AI_MODEL_CATALOG_URL", "http://ai-platform.shopno-platform.svc.cluster.local/api/v1/inference/models")
 MODEL_COOLDOWN_SECONDS = max(15, int(os.environ.get("MODEL_COOLDOWN_SECONDS", "90")))
+MODEL_CATALOG_CACHE_TTL_SECONDS = max(30, int(os.environ.get("MODEL_CATALOG_CACHE_TTL_SECONDS", "180")))
+MODEL_CATALOG_TRANSIENT_STATUSES = {408, 425, 429, 500, 502, 503, 504, 530}
+model_catalog_cache: dict[str, tuple[float, list[dict]]] = {}  # user id -> (monotonic timestamp, approved models)
 if DEFAULT_MODEL != "auto" and ALLOWED_MODELS and DEFAULT_MODEL not in ALLOWED_MODELS:
     DEFAULT_MODEL = "auto"
 WORKSPACE = os.path.realpath(os.environ.get("WORKSPACE", "/workspace"))
@@ -794,15 +797,31 @@ async def llm(messages: list, model: str) -> dict:
 
 
 async def get_model_catalog(claims: dict) -> list[dict]:
-    """Return active models from the authenticated AI catalog; free_tier is admin-controlled."""
+    """Return admin-approved active models; briefly reuse the last good catalog on transient API outages."""
     token = claims.get("_access_token")
     if not token:
         return []
+    cache_key = str(claims.get("sub") or "")
+    cached = model_catalog_cache.get(cache_key) if cache_key else None
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(AI_MODEL_CATALOG_URL, headers={"Authorization": f"Bearer {token}"})
-            response.raise_for_status()
-            payload = response.json()
+            payload = None
+            for attempt in range(3):
+                try:
+                    response = await client.get(AI_MODEL_CATALOG_URL, headers={"Authorization": f"Bearer {token}"})
+                    if response.status_code in MODEL_CATALOG_TRANSIENT_STATUSES and attempt < 2:
+                        await asyncio.sleep(0.25 * (2 ** attempt))
+                        continue
+                    response.raise_for_status()
+                    payload = response.json()
+                    break
+                except (httpx.TimeoutException, httpx.NetworkError):
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.25 * (2 ** attempt))
+            if payload is None:
+                raise RuntimeError("AI model catalog unavailable after retries")
+
             gateway_payload = None
             for attempt in range(3):
                 try:
@@ -810,7 +829,7 @@ async def get_model_catalog(claims: dict) -> list[dict]:
                         f"{LITELLM_URL}/models",
                         headers={"Authorization": f"Bearer {LITELLM_KEY}"},
                     )
-                    if gateway_response.status_code in {408, 425, 429, 500, 502, 503, 504} and attempt < 2:
+                    if gateway_response.status_code in MODEL_CATALOG_TRANSIENT_STATUSES and attempt < 2:
                         await asyncio.sleep(0.25 * (2 ** attempt))
                         continue
                     gateway_response.raise_for_status()
@@ -821,7 +840,7 @@ async def get_model_catalog(claims: dict) -> list[dict]:
                         raise
                     await asyncio.sleep(0.25 * (2 ** attempt))
             if gateway_payload is None:
-                return []
+                raise RuntimeError("Model gateway catalog unavailable after retries")
         if not isinstance(payload, list):
             return []
         gateway_data = gateway_payload.get("data", []) if isinstance(gateway_payload, dict) else []
@@ -903,8 +922,23 @@ async def get_model_catalog(claims: dict) -> list[dict]:
                 "free_tier": capabilities.get("free_tier") is True,
                 "priority": int(item.get("priority") or 100),
             })
-        return sorted(models, key=lambda item: (item["priority"], item["display_name"].lower()))
-    except Exception:
+        result = sorted(models, key=lambda item: (item["priority"], item["display_name"].lower()))
+        if cache_key:
+            model_catalog_cache[cache_key] = (time.monotonic(), [dict(item) for item in result])
+        return result
+    except Exception as exc:
+        transient_failure = (
+            isinstance(exc, (httpx.TimeoutException, httpx.NetworkError))
+            or (
+                isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code in MODEL_CATALOG_TRANSIENT_STATUSES
+            )
+            or isinstance(exc, RuntimeError)
+        )
+        if transient_failure and cached:
+            age = time.monotonic() - cached[0]
+            if 0 <= age <= MODEL_CATALOG_CACHE_TTL_SECONDS:
+                return [dict(item) for item in cached[1]]
         return []
 
 
