@@ -266,3 +266,93 @@ def test_unrelated_client_admin_role_is_not_accepted(monkeypatch):
     with pytest.raises(HTTPException) as raised:
         run(security.verify_token_admin("signed-test-token"))
     assert raised.value.status_code == 403
+
+
+class SequenceSession(FakeSession):
+    def __init__(self, results):
+        super().__init__(None)
+        self.results = list(results)
+
+    async def execute(self, _statement):
+        return FakeResult(self.results.pop(0))
+
+
+def test_admin_can_assign_exactly_one_free_mailbox_to_a_user():
+    from app.schemas.schemas import MailboxOwnerIn
+
+    mailbox = SimpleNamespace(
+        id="mailbox-free-1",
+        full_address="alice@example.test",
+        owner_user_id=None,
+        is_free=False,
+    )
+    session = SequenceSession([mailbox, None])
+    result = run(
+        mailboxes.assign_owner(
+            "mailbox-free-1",
+            MailboxOwnerIn(owner_user_id="keycloak-user-1", is_free=True),
+            user={"realm_access": {"roles": ["platform_admin"]}},
+            s=session,
+        )
+    )
+    assert mailbox.owner_user_id == "keycloak-user-1"
+    assert mailbox.is_free is True
+    assert result["is_free"] is True
+    assert session.committed is True
+
+
+def test_second_free_mailbox_for_same_user_is_rejected():
+    from app.schemas.schemas import MailboxOwnerIn
+
+    mailbox = SimpleNamespace(
+        id="mailbox-free-2",
+        full_address="alice2@example.test",
+        owner_user_id=None,
+        is_free=False,
+    )
+    existing = SimpleNamespace(id="mailbox-free-1")
+    session = SequenceSession([mailbox, existing])
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.assign_owner(
+                "mailbox-free-2",
+                MailboxOwnerIn(owner_user_id="keycloak-user-1", is_free=True),
+                user={"realm_access": {"roles": ["platform_admin"]}},
+                s=session,
+            )
+        )
+    assert raised.value.status_code == 409
+    assert session.committed is False
+
+
+def test_mailbox_model_has_partial_unique_index_for_one_free_mailbox_per_user():
+    from app.models.models import Mailbox
+
+    index = next(
+        item for item in Mailbox.__table__.indexes
+        if item.name == "uq_mailboxes_one_free_per_user"
+    )
+    assert index.unique is True
+    assert "owner_user_id" in [column.name for column in index.columns]
+    assert index.dialect_options["postgresql"]["where"] is not None
+
+
+def test_free_mailbox_creation_requires_owner_before_provider_call(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "mailbox added"}]
+
+    session = setup(monkeypatch, provider)
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", is_free=True),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+    assert raised.value.status_code == 422
+    assert calls == []
