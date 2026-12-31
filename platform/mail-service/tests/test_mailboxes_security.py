@@ -54,8 +54,12 @@ def run(coro):
 
 
 def setup(monkeypatch, provider):
+    from app.core.config import settings
+
     domain = SimpleNamespace(id="domain-1", name="example.test")
     session = FakeSession(domain)
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    monkeypatch.setattr(settings, "mailbox_activation_enabled", True)
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
 
