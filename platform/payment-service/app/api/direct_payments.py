@@ -24,7 +24,7 @@ from app.models.models import (
 from app.schemas.schemas import DirectPaymentVerificationIn
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -152,11 +152,21 @@ async def admin_submissions(user=Depends(require_admin), s: AsyncSession = Depen
             .limit(200)
         )
     ).scalars().all()
+    extra = {
+        i.id: (a.account_number, float(i.amount))
+        for i, a in (await s.execute(
+            select(DirectPaymentIntent, DirectPaymentAccount)
+            .join(DirectPaymentAccount, DirectPaymentAccount.id == DirectPaymentIntent.account_id)
+            .where(DirectPaymentIntent.id.in_([x.intent_id for x in rows]))
+        )).all()
+    }
     return {
         "submissions": [
             {
                 "id": str(x.id),
                 "intent_id": str(x.intent_id),
+                "receiver_number": extra.get(x.intent_id, (None, None))[0],
+                "expected_amount": extra.get(x.intent_id, (None, None))[1],
                 "provider": x.provider,
                 "txid": x.txid,
                 "sender_number": x.sender_number,
@@ -221,7 +231,7 @@ async def create_intent(body: dict, user=Depends(current_user), s: AsyncSession 
         currency=currency,
         expected_reference=f"SHOPNO-{str(iid).replace('-', '')[:12].upper()}",
         status="awaiting_payment",
-        expires_at=datetime.utcnow() + timedelta(minutes=30),
+        expires_at=datetime.utcnow() + timedelta(hours=24),
     )
     s.add(intent)
     await s.commit()
@@ -262,17 +272,17 @@ async def submit_evidence(intent_id: str, body: dict, user=Depends(current_user)
     )
     if not intent:
         raise HTTPException(404, "payment intent not found")
-    if intent.status not in {"awaiting_payment", "submitted", "verifying"}:
+    if intent.status not in {"awaiting_payment", "rejected"}:
         raise HTTPException(400, "payment intent is not awaiting evidence")
-    if datetime.utcnow() >= intent.expires_at:
+    if intent.status == "awaiting_payment" and datetime.utcnow() >= intent.expires_at:
         intent.status = "expired"
         await s.commit()
         raise HTTPException(400, "payment intent expired")
-    txid = str(body.get("txid", "")).strip()
+    txid = str(body.get("txid", "")).strip().upper()
     sender = str(body.get("sender_number", "")).strip()
     if len(txid) < 4 or len(txid) > 128:
         raise HTTPException(422, "txid is required")
-    if await s.scalar(select(DirectPaymentSubmission).where(DirectPaymentSubmission.txid == txid)):
+    if await s.scalar(select(DirectPaymentSubmission).where(func.upper(DirectPaymentSubmission.txid) == txid)):
         raise HTTPException(409, "this TxID has already been submitted")
     claimed_amount = Decimal(str(body.get("amount", intent.amount)))
     if claimed_amount <= 0:
@@ -325,31 +335,29 @@ async def verify_submission(
     if sub.status == "verified":
         return {"ok": True, "status": "verified", "transaction_id": str(sub.transaction_id) if sub.transaction_id else None}
 
+    if sub.status != "submitted":
+        raise HTTPException(409, "only a pending submission can be approved")
+
     intent = await s.scalar(
         select(DirectPaymentIntent)
         .where(DirectPaymentIntent.id == sub.intent_id)
         .with_for_update()
     )
-    if not intent or intent.status == "expired":
-        raise HTTPException(400, "payment intent is not valid")
-    if datetime.utcnow() >= intent.expires_at and intent.status != "verified":
-        intent.status = "expired"
-        await s.commit()
-        raise HTTPException(400, "payment intent expired")
+    # Submitted evidence does not expire while waiting for review.
+    if not intent or intent.status == "verified":
+        raise HTTPException(409, "payment intent is missing or already credited")
 
     txid = body.provider_transaction_id or body.txid or sub.txid
-    if txid != sub.txid:
+    if txid.strip().upper() != sub.txid.upper():
         raise HTTPException(400, "provider transaction ID / TxID mismatch")
     if Decimal(str(body.amount)) != Decimal(str(intent.amount)):
-        sub.status = "failed"
-        intent.status = "failed"
-        await s.commit()
         raise HTTPException(400, "amount mismatch")
 
     account = await s.scalar(select(DirectPaymentAccount).where(DirectPaymentAccount.id == intent.account_id))
     receiver = body.receiver_number.strip()
     if not account or receiver != account.account_number:
         raise HTTPException(400, "receiver account mismatch")
+    txid = sub.txid
 
     existing_tx = await s.scalar(
         select(Transaction).where(
@@ -443,3 +451,47 @@ async def verify_submission(
             return {"ok": True, "status": "verified", "transaction_id": str(existing_tx.id)}
         raise HTTPException(409, "provider transaction was already processed") from exc
     return {"ok": True, "status": "verified", "transaction_id": str(tx.id)}
+
+
+@router.post("/submissions/{submission_id}/reject")
+async def reject_submission(submission_id: str, body: dict, user=Depends(require_admin), s: AsyncSession = Depends(db)):
+    reason = str(body.get("reason", "")).strip()
+    if not 8 <= len(reason) <= 500:
+        raise HTTPException(422, "a reason of 8 to 500 characters is required")
+    try:
+        sid = uuid.UUID(submission_id)
+    except ValueError as exc:
+        raise HTTPException(400, "invalid submission id") from exc
+    sub = await s.scalar(select(DirectPaymentSubmission).where(DirectPaymentSubmission.id == sid).with_for_update())
+    if not sub:
+        raise HTTPException(404, "submission not found")
+    if sub.status != "submitted":
+        raise HTTPException(409, "only a pending submission can be rejected")
+    intent = await s.scalar(select(DirectPaymentIntent).where(DirectPaymentIntent.id == sub.intent_id).with_for_update())
+    sub.status = "rejected"
+    sub.verified_at = datetime.utcnow()
+    sub.verification_data = {"mode": "admin_manual_review", "reviewer": user["sub"], "reason": reason}
+    if intent and intent.status != "verified":
+        intent.status = "rejected"
+    await s.commit()
+    return {"ok": True, "status": "rejected"}
+
+
+@router.get("/intents")
+async def my_intents(user=Depends(current_user), s: AsyncSession = Depends(db)):
+    intents = (await s.execute(
+        select(DirectPaymentIntent)
+        .where(DirectPaymentIntent.user_id == user["sub"], DirectPaymentIntent.tenant_id == user.get("tenant_id", "default"))
+        .order_by(DirectPaymentIntent.created_at.desc()).limit(50)
+    )).scalars().all()
+    out = []
+    for i in intents:
+        last = await s.scalar(
+            select(DirectPaymentSubmission).where(DirectPaymentSubmission.intent_id == i.id)
+            .order_by(DirectPaymentSubmission.created_at.desc()).limit(1)
+        )
+        row = intent_out(i)
+        row["txid"] = last.txid if last else None
+        row["reason"] = (last.verification_data or {}).get("reason") if last and last.status == "rejected" else None
+        out.append(row)
+    return {"intents": out}
