@@ -131,23 +131,12 @@ async def assign_owner(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    owner_user_id = body.owner_user_id.strip()
-    if not owner_user_id:
-        raise HTTPException(422, "owner_user_id is required")
-    mailbox = (
-        await s.execute(
-            select(Mailbox).where(
-                Mailbox.id == mailbox_id,
-                Mailbox.tenant_id == str(user.get("tenant_id") or "default"),
-            )
-        )
-    ).scalar_one_or_none()
-    if not mailbox:
-        raise HTTPException(404, "mailbox not found")
-    mailbox.owner_user_id = owner_user_id
-    await s.commit()
-    await s.refresh(mailbox)
-    return {"id": mailbox.id, "address": mailbox.full_address, "owner_user_id": mailbox.owner_user_id}
+    # No trusted tenant-user directory lookup exists yet. An admin-supplied
+    # subject is not proof that the target belongs to this tenant; fail closed.
+    raise HTTPException(
+        status_code=503,
+        detail="owner assignment is unavailable until tenant membership can be verified",
+    )
 
 
 @router.get("/{domain_id}")
