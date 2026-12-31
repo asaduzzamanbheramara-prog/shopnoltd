@@ -35,7 +35,9 @@ for required in (
     "/api/v1/mailboxes/",
     "loadAllUsers()",
     "const pageSize = 500",
+    "const maxUsers = 10000",
     "offset=${offset}",
+    "limit=1&offset=${maxUsers}",
 ):
     if required not in admin_mail:
         raise SystemExit(f"Admin mail management is missing required integration: {required}")
