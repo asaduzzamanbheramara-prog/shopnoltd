@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.config import settings
 from app.core.mailcow import call_mailcow
 from app.core.security import verify_token_admin
 from app.models.models import Domain
@@ -33,6 +34,8 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("", status_code=201)
 async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)):
+    if settings.mail_provider.strip().lower() != "mailcow":
+        raise HTTPException(503, "domain provisioning is unavailable for the configured mail provider")
     # Match mailbox endpoints: missing or empty tenant claims resolve to the
     # legacy default tenant, never SQL NULL on this non-nullable column.
     tenant_id = str(user.get("tenant_id") or "default")

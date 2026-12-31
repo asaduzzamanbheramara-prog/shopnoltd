@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.config import settings
 from app.core.mailcow import call_mailcow
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
@@ -56,6 +57,8 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("/{domain_id}", status_code=201)
 async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSession = Depends(db)):
+    if settings.mail_provider.strip().lower() != "mailcow":
+        raise HTTPException(503, "mailbox provisioning is unavailable for the configured mail provider")
     tenant_id = str(user.get("tenant_id") or "default")
     d = (
         await s.execute(

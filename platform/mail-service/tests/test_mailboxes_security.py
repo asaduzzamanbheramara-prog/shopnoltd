@@ -64,6 +64,7 @@ def run(coro):
 def setup(monkeypatch, provider):
     domain = SimpleNamespace(id="domain-1", name="example.test", active=True)
     session = FakeSession(domain)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "mailcow")
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
 
@@ -276,3 +277,13 @@ def test_admin_mailbox_inventory_is_tenant_scoped(monkeypatch):
     result = run(mailboxes.list_mb("domain-1", user={"tenant_id": "tenant-9"}, s=session))
     assert result == []
     assert "mailboxes.tenant_id" in session.statements[0]
+
+
+def test_mailbox_provisioning_fails_closed_when_live_provider_is_smtp(monkeypatch):
+    session = setup(monkeypatch, lambda *_: None)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "smtp")
+    with pytest.raises(HTTPException) as raised:
+        run(mailboxes.add("domain-1", mailboxes.MailboxIn(local_part="alice"), user={"tenant_id": "tenant-1"}, s=session))
+    assert raised.value.status_code == 503
+    assert session.added == []
+    assert session.committed is False

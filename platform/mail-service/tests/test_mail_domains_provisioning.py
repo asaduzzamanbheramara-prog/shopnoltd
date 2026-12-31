@@ -17,6 +17,11 @@ if str(REPO_ROOT / "shared" / "libraries" / "python") not in sys.path:
 from app.api import domains
 
 
+@pytest.fixture(autouse=True)
+def select_mock_mailcow_provider(monkeypatch):
+    monkeypatch.setattr(domains.settings, "mail_provider", "mailcow")
+
+
 class FakeSession:
     def __init__(self):
         self.domain = None
@@ -156,3 +161,16 @@ def test_domain_inventory_is_scoped_to_admin_tenant(monkeypatch):
 
     asyncio.run(domains.list_(user={"tenant_id": "tenant-42"}, s=Session()))
     assert "domains.tenant_id" in captured["sql"]
+
+
+def test_domain_provisioning_fails_closed_for_live_smtp_provider(monkeypatch):
+    session = FakeSession()
+    provider = AsyncMock()
+    monkeypatch.setattr(domains, "call_mailcow", provider)
+    monkeypatch.setattr(domains.settings, "mail_provider", "smtp")
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(domains.add(body=SimpleNamespace(name="example.test"), user={"tenant_id": "tenant-1"}, s=session))
+    assert caught.value.status_code == 503
+    assert provider.await_count == 0
+    assert session.domain is None
+    assert not session.committed
