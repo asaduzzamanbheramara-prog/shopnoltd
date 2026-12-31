@@ -3,7 +3,7 @@
 export function reconcileApprovalItems(items, event) {
   if (event?.type !== 'socket_closed') return items
   return items.map((item) => (
-    item?.kind === 'approval' && item.state === 'pending'
+    item?.kind === 'approval' && ['pending', 'responding'].includes(item.state)
       ? { ...item, state: 'expired' }
       : item
   ))
