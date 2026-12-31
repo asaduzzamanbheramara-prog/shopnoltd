@@ -75,9 +75,11 @@ export default function AdminMailManagement() {
   async function saveDomain(domain) {
     setBusy(domain.id); setError(''); setMessage('')
     try {
+      const ownerUserId = owners[domain.id] || ''
+      if (freeFlags[domain.id] && !ownerUserId) throw new Error('Assign a user before marking a domain as free.')
       await request(MAIL_API_ORIGIN, `/api/v1/domains/${encodeURIComponent(domain.id)}/owner`, {
         method: 'PATCH',
-        body: JSON.stringify({ owner_user_id: owners[domain.id], is_free: Boolean(freeFlags[domain.id]) }),
+        body: JSON.stringify({ owner_user_id: ownerUserId, is_free: Boolean(freeFlags[domain.id]) }),
       })
       setMessage(`Saved ownership and entitlement for ${domain.name}.`)
       await load()
@@ -87,12 +89,13 @@ export default function AdminMailManagement() {
   async function saveMailbox(mailbox) {
     setBusy(mailbox.id); setError(''); setMessage('')
     try {
-      if (!mailboxOwners[mailbox.id]) throw new Error('Choose a user before assigning this mailbox.')
+      const ownerUserId = mailboxOwners[mailbox.id] || ''
+      if (mailboxFreeFlags[mailbox.id] && !ownerUserId) throw new Error('Assign a user before marking a mailbox as free.')
       await request(MAIL_API_ORIGIN, `/api/v1/mailboxes/${encodeURIComponent(mailbox.id)}/owner`, {
         method: 'PATCH',
-        body: JSON.stringify({ owner_user_id: mailboxOwners[mailbox.id], is_free: Boolean(mailboxFreeFlags[mailbox.id]) }),
+        body: JSON.stringify({ owner_user_id: ownerUserId, is_free: Boolean(mailboxFreeFlags[mailbox.id]) }),
       })
-      setMessage(`Assigned ${mailbox.address} to the selected user.`)
+      setMessage(ownerUserId ? `Assigned ${mailbox.address} to the selected user.` : `Unassigned ${mailbox.address}.`)
       await loadMailboxes()
     } catch (e) { setError(e.message) } finally { setBusy('') }
   }
