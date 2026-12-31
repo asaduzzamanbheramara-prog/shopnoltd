@@ -27,6 +27,26 @@ spec:
         - secretRef:
             name: mail-service-smtp
             optional: true
+        # Keep the pod out of service endpoints until PostgreSQL and Redis
+        # are reachable; /healthz remains a lightweight process liveness check.
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 3
         resources:
           requests:
             cpu: 50m
