@@ -14,19 +14,39 @@ let manualDisconnect = true;
 let connectionGeneration = 0;
 
 // ---------- agent tab registry (survives service-worker restarts) ----------
+async function cleanupAgentTabs() {
+  const stored = await chrome.storage.session.get(["tabs", "last"]);
+  const candidates = Array.isArray(stored.tabs) ? stored.tabs : [];
+  const tabs = [];
+  for (const id of [...new Set(candidates)]) {
+    if (!Number.isInteger(id) || id < 0) continue;
+    try {
+      await chrome.tabs.get(id);
+      tabs.push(id);
+    } catch {
+      // Closed tabs are pruned; never attempt to revive or reuse their IDs.
+    }
+  }
+  const last = tabs.includes(stored.last) ? stored.last : (tabs.length ? tabs[tabs.length - 1] : null);
+  await chrome.storage.session.set({ tabs, last });
+  return { tabs, last };
+}
 async function agentTabs() {
-  const { tabs = [] } = await chrome.storage.session.get("tabs");
-  return tabs;
+  return (await cleanupAgentTabs()).tabs;
 }
 async function addAgentTab(id) {
-  const tabs = await agentTabs();
+  if (!Number.isInteger(id) || id < 0) throw new Error("browser returned an invalid tab ID");
+  try { await chrome.tabs.get(id); }
+  catch { throw new Error("tab closed before it could be registered"); }
+  const { tabs } = await cleanupAgentTabs();
   if (!tabs.includes(id)) tabs.push(id);
   await chrome.storage.session.set({ tabs, last: id });
 }
 chrome.tabs.onRemoved.addListener(async (id) => {
-  const tabs = (await agentTabs()).filter((t) => t !== id);
+  const { tabs } = await cleanupAgentTabs();
+  const remaining = tabs.filter((tabId) => tabId !== id);
   const { last } = await chrome.storage.session.get("last");
-  await chrome.storage.session.set({ tabs, last: last === id ? tabs[tabs.length - 1] : last });
+  await chrome.storage.session.set({ tabs: remaining, last: last === id ? (remaining.at(-1) ?? null) : last });
 });
 
 // ---------- log ----------
@@ -52,7 +72,8 @@ function connect(grant) {
   const socket = new WebSocket(AGENT_WS);
   ws = socket;
   socket.onopen = () => {
-    if (ws === socket) socket.send(JSON.stringify({ type: "auth", grant: authGrant }));
+    // Use this connection's grant only; never read a mutable grant from a later session.
+    if (ws === socket && generation === connectionGeneration) socket.send(JSON.stringify({ type: "auth", grant }));
   };
   socket.onmessage = async (e) => {
     if (ws !== socket) return;
@@ -74,11 +95,9 @@ function connect(grant) {
     authed = false;
     if (keepAlive) clearInterval(keepAlive);
     keepAlive = null;
-    if (event.code === 4401 || event.code === 4403) {
-      authGrant = null;
-      return;
-    }
-    authGrant = null; // A redeemed grant cannot be replayed; reconnect from the signed-in workspace.
+    void log({ event: "extension_socket_closed", closeCode: event.code, reason: event.code === 4401 ? "grant_rejected_or_expired" : event.code === 4403 ? "origin_rejected" : "connection_closed" });
+    // One-time grants are never replayed. The signed-in workspace must issue a fresh grant.
+    authGrant = null;
   };
   socket.onerror = () => {};
   keepAlive = setInterval(() => {
@@ -100,10 +119,14 @@ async function siteAllowed(url) {
 async function waitLoad(tabId, ms = 15000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const t = await chrome.tabs.get(tabId);
+    let t;
+    try { t = await chrome.tabs.get(tabId); }
+    catch { throw new Error("agent tab closed before page loading completed"); }
     if (t.status === "complete") return;
     await new Promise((r) => setTimeout(r, 300));
   }
+  try { await chrome.tabs.get(tabId); }
+  catch { throw new Error("agent tab closed before page loading completed"); }
 }
 async function inPage(tabId, fn, args) {
   const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: fn, args });
@@ -142,19 +165,27 @@ async function run(cmd) {
   if (cmd.action === "open") {
     if (!isHttp(cmd.url)) throw new Error("only http(s) URLs");
     const t = await chrome.tabs.create({ url: cmd.url });
+    if (!t || !Number.isInteger(t.id)) throw new Error("browser did not return a valid new tab");
     await addAgentTab(t.id);
     await waitLoad(t.id);
-    const t2 = await chrome.tabs.get(t.id);
+    let t2;
+    try { t2 = await chrome.tabs.get(t.id); }
+    catch { throw new Error("new agent tab closed before it could be verified"); }
     const image = await capturePreview(t.id);
     await log({ action: "open", host: new URL(t2.url || cmd.url).host, ok: true });
     return { tabId: t.id, url: t2.url, title: t2.title || "", image };
   }
 
-  const { last } = await chrome.storage.session.get("last");
-  const tabId = cmd.tabId ?? last;
-  if (tabId == null) throw new Error("no agent tab: use open first");
-  if (!(await agentTabs()).includes(tabId)) throw new Error("not an agent tab");
-  const tab = await chrome.tabs.get(tabId);   // throws if closed
+  const registry = await cleanupAgentTabs();
+  const tabId = cmd.tabId ?? registry.last;
+  if (tabId == null) throw new Error("no valid agent tab: use open or attach first");
+  if (!registry.tabs.includes(tabId)) throw new Error("tab is not registered to Shopno Agent; attach it first");
+  let tab;
+  try { tab = await chrome.tabs.get(tabId); }
+  catch {
+    await cleanupAgentTabs();
+    throw new Error("agent tab is no longer open; open or attach a current tab and retry");
+  }
   if (!(await siteAllowed(tab.url))) {
     throw new Error("site not approved: ask the user to grant this extension access to " + new URL(tab.url).origin);
   }
@@ -313,10 +344,25 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   } else if (m.type === "status") {
     reply({ status: ws && ws.readyState === 1 && authed ? "connected" : (ws ? "connecting" : "disconnected") });
   } else if (m.type === "attach") {
-    chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
-      if (tab) await addAgentTab(tab.id);
-      reply({ attached: tab ? tab.id : null });
-    });
+    chrome.tabs.query({ active: true, currentWindow: true }).then(async ([candidate]) => {
+      if (!candidate || !Number.isInteger(candidate.id)) {
+        reply({ attached: null, error: "No active browser tab is available." });
+        return;
+      }
+      let tab;
+      try { tab = await chrome.tabs.get(candidate.id); }
+      catch {
+        reply({ attached: null, error: "The active tab changed or closed. Try Attach again." });
+        return;
+      }
+      if (!isHttp(tab.url || "")) {
+        reply({ attached: null, error: "Only an active HTTP or HTTPS page can be attached." });
+        return;
+      }
+      await addAgentTab(tab.id);
+      const verified = await chrome.tabs.get(tab.id);
+      reply({ attached: verified.id, url: verified.url || "" });
+    }).catch(() => reply({ attached: null, error: "Could not verify the active tab. Try Attach again." }));
     return true;
   } else if (m.type === "log") {
     chrome.storage.local.get("log").then((result) => reply({ log: result.log || [] }));
