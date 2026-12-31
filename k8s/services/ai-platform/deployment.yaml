@@ -38,6 +38,7 @@ spec:
       containers:
         - name: ai-platform
           image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ai-platform:e53a20547b0fab1b603130f1fc8c8c2aeef328a1
+          # Scoped rollout trigger; no runtime configuration change.
           imagePullPolicy: Always
           ports:
             - name: http
