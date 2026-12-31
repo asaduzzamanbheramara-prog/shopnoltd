@@ -24,6 +24,13 @@ async def admin(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     return await verify_token_admin(creds.credentials)
 
 
+def _tenant_id(user: dict) -> str:
+    tenant_id = str(user.get("tenant_id") or "").strip()
+    if not tenant_id:
+        raise HTTPException(401, "authenticated tenant identity is required")
+    return tenant_id
+
+
 def _require_mailcow_success(response: object) -> None:
     # Mailcow may return HTTP 2xx while reporting an application-level failure.
     if not isinstance(response, list) or not response:
@@ -36,7 +43,7 @@ def _require_mailcow_success(response: object) -> None:
 async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)):
     if settings.mail_provider.strip().lower() != "mailcow":
         raise HTTPException(503, "mail domain provisioning is not configured for the active mail provider")
-    tenant_id = str(user.get("tenant_id") or "default").strip()
+    tenant_id = _tenant_id(user)
     d = Domain(tenant_id=tenant_id, name=body.name, active=False)
     s.add(d)
     try:
