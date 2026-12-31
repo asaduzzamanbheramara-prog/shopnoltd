@@ -569,8 +569,15 @@ async def browser_action(user: str, ui: WebSocket, args: dict) -> str:
     action = args["action"]
     result = {}
     if action == "open":
-        response = await page.goto(args["url"], wait_until="domcontentloaded", timeout=45000)
-        result = {"url": page.url, "title": await page.title(), "status": response.status if response else None}
+        if canonical_http_url(page.url) == canonical_http_url(args["url"]):
+            result = {
+                "url": page.url, "title": await page.title(),
+                "reused_existing_tab": True,
+                "note": "The target URL is already open; no second navigation was performed.",
+            }
+        else:
+            response = await page.goto(args["url"], wait_until="domcontentloaded", timeout=45000)
+            result = {"url": page.url, "title": await page.title(), "status": response.status if response else None}
     elif action == "snapshot":
         result = {"url": page.url, "title": await page.title(),
                   "text": (await page.locator("body").inner_text(timeout=15000))[:16000],
