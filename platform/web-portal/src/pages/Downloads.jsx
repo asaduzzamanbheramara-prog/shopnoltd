@@ -7,7 +7,7 @@ const desktop = [
   { icon: '🪟', name: 'Windows', file: 'Shopnoltd-Setup.exe', note: 'NSIS installer for 64-bit Windows.' },
   { icon: '🐧', name: 'Linux', file: 'Shopnoltd.AppImage', note: 'Portable AppImage for common 64-bit Linux desktops.' },
   { icon: '🐧', name: 'Linux Debian/Ubuntu', file: 'Shopnoltd.deb', note: 'Native Debian package for Debian/Ubuntu-based systems.' },
-  { icon: '🍎', name: 'macOS', file: 'Shopnoltd.dmg', note: 'Universal macOS DMG. Current CI build is not Apple-signed/notarized unless protected Apple credentials are configured.' },
+  { icon: '🍎', name: 'macOS', file: 'Shopnoltd-macOS-universal.zip', note: 'Universal macOS ZIP. Apple signing/notarization depends on protected release credentials.' },
 ]
 
 const mobile = [
@@ -37,6 +37,24 @@ export default function Downloads() {
         <div style={{ fontSize: 42 }}>⬇️</div>
         <h1 style={{ fontSize: 'clamp(34px,5vw,52px)', margin: '8px 0 12px' }}>Shopnoltd Downloads</h1>
         <p style={{ maxWidth: 800, lineHeight: 1.7, margin: 0, opacity: .96 }}>Official Shopnoltd installers and native applications. Release assets are published from GitHub Actions so the website does not depend on files stored on the local server.</p>
+      </section>
+
+      <section style={{ marginTop: 28, padding: 22, border: '1px solid #bae6fd', borderRadius: 16, background: '#f0f9ff' }}>
+        <h2 style={{ marginTop: 0 }}>One-step desktop Setup</h2>
+        <p style={{ color: '#334155', lineHeight: 1.7 }}>Use the official bootstrapper to install or update the latest desktop app. It downloads the release from GitHub and verifies SHA-256 before running or installing it. Re-run it whenever you want to update.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,260px),1fr))', gap: 14 }}>
+          <article style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16 }}>
+            <h3 style={{ marginTop: 0 }}>Windows</h3>
+            <a href="https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/install-shopnoltd.ps1" download style={{ color: '#0369a1', fontWeight: 800 }}>Download Windows Setup script</a>
+            <p style={{ color: '#475569', lineHeight: 1.6, marginBottom: 0 }}>Open PowerShell and run the downloaded script. No administrator rights are required for the desktop app installation.</p>
+          </article>
+          <article style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16 }}>
+            <h3 style={{ marginTop: 0 }}>Linux / macOS</h3>
+            <a href="https://raw.githubusercontent.com/asaduzzamanbheramara-prog/shopnoltd/main/install-shopnoltd.sh" download style={{ color: '#0369a1', fontWeight: 800 }}>Download Unix Setup script</a>
+            <p style={{ color: '#475569', lineHeight: 1.6, marginBottom: 0 }}>Review the script, then run <code>bash install-shopnoltd.sh</code>. Installs only for the current user; no sudo required.</p>
+          </article>
+        </div>
+        <p style={{ color: '#64748b', lineHeight: 1.6, marginBottom: 0 }}>This is a verified install/update bootstrapper, not a background updater. Device pairing, browser permissions and cloud repair remain separate, explicit workflows.</p>
       </section>
 
       <section style={{ marginTop: 40 }}>
