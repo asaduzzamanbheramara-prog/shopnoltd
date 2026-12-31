@@ -13,7 +13,7 @@ Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p
 ```
 
-The script retrieves the official rolling release, verifies the SHA-256 checksum of `Shopnoltd-Setup.exe`, and only then launches the installer. It offers to open My Devices so the owner can separately enroll the host agent.
+The script retrieves the official rolling release, verifies the SHA-256 checksum of `Shopnoltd-Setup.exe`, and only then launches the installer. If GitHub marks the release as a pre-release, the script clearly warns and requires an explicit `y` confirmation before downloading or running it. It offers to open My Devices so the owner can separately enroll the host agent.
 
 ## Linux
 
@@ -22,7 +22,7 @@ curl -fsSLo install-shopnoltd.sh https://raw.githubusercontent.com/asaduzzamanbh
 bash install-shopnoltd.sh
 ```
 
-The script verifies the official AppImage checksum and installs it under `~/.local/opt/shopnoltd`, with a per-user desktop entry. No root access is required.
+The script warns and requires explicit confirmation when the GitHub release is marked as a pre-release, then verifies the official AppImage checksum and installs it under `~/.local/opt/shopnoltd`, with a per-user desktop entry. Non-interactive runs refuse pre-releases unless `SHOPNOLTD_ALLOW_PRERELEASE=1` is explicitly set. No root access is required.
 
 ## macOS
 
@@ -31,7 +31,7 @@ curl -fsSLo install-shopnoltd.sh https://raw.githubusercontent.com/asaduzzamanbh
 bash install-shopnoltd.sh
 ```
 
-The script verifies the universal ZIP checksum and installs the app under `~/Applications`. Apple signing/notarization still depends on the release's signing status; this bootstrapper does not bypass Gatekeeper.
+The script warns and requires explicit confirmation when the GitHub release is marked as a pre-release, then verifies the universal ZIP checksum and installs the app under `~/Applications`. Non-interactive runs refuse pre-releases unless `SHOPNOLTD_ALLOW_PRERELEASE=1` is explicitly set. Apple signing/notarization still depends on the release's signing status; this bootstrapper does not bypass Gatekeeper.
 
 ## Important boundaries
 
