@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.config import settings
 from app.core.mailcow import call_mailcow
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
@@ -50,6 +51,8 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("/{domain_id}", status_code=201)
 async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSession = Depends(db)):
+    if settings.mail_provider.strip().lower() != "mailcow":
+        raise HTTPException(503, "mailbox provisioning is not configured for the active mail provider")
     d = (await s.execute(select(Domain).where(Domain.id == domain_id))).scalar_one_or_none()
     if not d:
         raise HTTPException(404, "domain not found")
@@ -112,6 +115,9 @@ async def assign_owner(
     owner_user_id = body.owner_user_id.strip()
     if not owner_user_id:
         raise HTTPException(422, "owner_user_id is required")
+    # Do not permit ownership changes until the target identity can be verified
+    # against the authoritative tenant user directory.
+    raise HTTPException(503, "verified tenant membership lookup is not configured")
     mailbox = (
         await s.execute(select(Mailbox).where(Mailbox.id == mailbox_id))
     ).scalar_one_or_none()
