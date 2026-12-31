@@ -15,6 +15,7 @@ if str(REPO_ROOT / "shared" / "libraries" / "python") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "shared" / "libraries" / "python"))
 
 from app.api import domains
+from app.core.config import settings
 
 
 class FakeSession:
@@ -40,6 +41,7 @@ class FakeSession:
 
 
 def test_domain_is_active_only_after_mailcow_confirms_creation(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = FakeSession()
     monkeypatch.setattr(
         domains, "call_mailcow", AsyncMock(return_value=[{"type": "success", "msg": "domain added"}])
@@ -68,6 +70,7 @@ def test_domain_is_active_only_after_mailcow_confirms_creation(monkeypatch):
     ],
 )
 def test_domain_provider_failure_rolls_back_and_returns_sanitized_502(monkeypatch, provider_result):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = FakeSession()
     monkeypatch.setattr(domains, "call_mailcow", AsyncMock(return_value=provider_result))
 
@@ -88,6 +91,7 @@ def test_domain_provider_failure_rolls_back_and_returns_sanitized_502(monkeypatc
 
 
 def test_domain_provider_exception_is_not_reported_as_success(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = FakeSession()
     monkeypatch.setattr(
         domains,
