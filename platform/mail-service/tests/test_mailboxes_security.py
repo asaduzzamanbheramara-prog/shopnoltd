@@ -54,6 +54,8 @@ def run(coro):
 
 
 def setup(monkeypatch, provider):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     domain = SimpleNamespace(id="domain-1", name="example.test", active=True)
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
@@ -399,3 +401,30 @@ def test_mailcow_http_endpoint_fails_closed_before_network_call(monkeypatch):
     monkeypatch.setattr(mailcow.httpx, "AsyncClient", NetworkMustNotBeUsed)
     with pytest.raises(RuntimeError, match="must use HTTPS"):
         run(mailcow.call_mailcow("add/mailbox", {"local_part": "alice"}))
+
+
+def test_smtp_only_provider_cannot_create_imap_mailbox(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "mail_provider", "smtp")
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success", "msg": "unexpected"}]
+
+    session = setup(monkeypatch, provider)
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert raised.value.status_code == 503
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
