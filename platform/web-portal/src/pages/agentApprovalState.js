@@ -8,3 +8,13 @@ export function reconcileApprovalItems(items, event) {
       : item
   ))
 }
+
+export function applyApprovalResult(items, event) {
+  if (event?.type !== 'approval_result' || typeof event.id !== 'string') return items
+  const state = ['allowed', 'denied', 'expired'].includes(event.state) ? event.state : 'expired'
+  return items.map((item) => (
+    item?.kind === 'approval' && item.approvalId === event.id
+      ? { ...item, state }
+      : item
+  ))
+}
