@@ -27,7 +27,7 @@ for name,path in ((sys.argv[2],sys.argv[3]),("SHA256SUMS.txt",sys.argv[4])):
 PY
 curl --fail --location --silent --show-error "$(cat "$TMP_DIR/asset-url")" -o "$TMP_DIR/$ASSET"
 curl --fail --location --silent --show-error "$(cat "$TMP_DIR/checksum-url")" -o "$TMP_DIR/SHA256SUMS.txt"
-EXPECTED="$(awk -v name="$ASSET" '$2 == name || $2 == "*"name {print tolower($1); exit}' "$TMP_DIR/SHA256SUMS.txt")"
+EXPECTED="$(awk -v name="$ASSET" '{n=$2; sub(/^.*\//,"",n); sub(/^\*/,"",n); if (n == name) {print tolower($1); exit}}' "$TMP_DIR/SHA256SUMS.txt")"
 [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]] || { echo "Missing valid SHA-256 entry." >&2; exit 1; }
 if command -v sha256sum >/dev/null 2>&1; then ACTUAL="$(sha256sum "$TMP_DIR/$ASSET" | awk '{print tolower($1)}')"; else ACTUAL="$(shasum -a 256 "$TMP_DIR/$ASSET" | awk '{print tolower($1)}')"; fi
 [[ "$ACTUAL" == "$EXPECTED" ]] || { echo "SHA-256 mismatch; refusing to install." >&2; exit 1; }
