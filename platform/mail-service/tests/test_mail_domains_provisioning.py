@@ -107,3 +107,13 @@ def test_domain_provider_exception_is_not_reported_as_success(monkeypatch):
     assert caught.value.status_code == 502
     assert session.rolled_back
     assert not session.committed
+
+
+
+def test_domain_inventory_requires_admin_authentication():
+    import inspect
+    from fastapi.params import Depends
+
+    parameter = inspect.signature(domains.list_).parameters["user"]
+    assert isinstance(parameter.default, Depends)
+    assert parameter.default.dependency is domains.admin
