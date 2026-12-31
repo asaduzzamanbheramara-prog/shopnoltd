@@ -40,6 +40,7 @@ async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
             "quota_mb": m.quota_mb,
             "active": m.active,
             "owner_user_id": m.owner_user_id,
+            "is_free": bool(m.is_free),
         }
         for m in res.scalars().all()
     ]
@@ -67,6 +68,7 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
     mailbox = Mailbox(
         tenant_id=user.get("tenant_id", "default"),
         owner_user_id=body.owner_user_id,
+        is_free=body.is_free,
         domain_id=d.id,
         local_part=body.local_part,
         full_address=full,
@@ -123,10 +125,32 @@ async def assign_owner(
     ).scalar_one_or_none()
     if not mailbox:
         raise HTTPException(404, "mailbox not found")
+    if body.is_free:
+        existing = (
+            await s.execute(
+                select(Mailbox).where(
+                    Mailbox.owner_user_id == owner_user_id,
+                    Mailbox.is_free.is_(True),
+                    Mailbox.id != mailbox_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            raise HTTPException(409, "user already has a free mailbox")
     mailbox.owner_user_id = owner_user_id
-    await s.commit()
+    mailbox.is_free = body.is_free
+    try:
+        await s.commit()
+    except IntegrityError as exc:
+        await s.rollback()
+        raise HTTPException(409, "user already has a free mailbox") from exc
     await s.refresh(mailbox)
-    return {"id": mailbox.id, "address": mailbox.full_address, "owner_user_id": mailbox.owner_user_id}
+    return {
+        "id": mailbox.id,
+        "address": mailbox.full_address,
+        "owner_user_id": mailbox.owner_user_id,
+        "is_free": bool(mailbox.is_free),
+    }
 
 
 @router.get("/{domain_id}")
@@ -137,6 +161,6 @@ async def list_mb(
 ):
     res = await s.execute(select(Mailbox).where(Mailbox.domain_id == domain_id))
     return [
-        {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
+        {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active, "is_free": bool(m.is_free)}
         for m in res.scalars().all()
     ]
