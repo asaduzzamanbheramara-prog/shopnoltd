@@ -77,3 +77,23 @@ This document records the source audit and implementation safety gates. It does 
 - The OAuth worker is **disabled by default** (`ACCOUNT_PROVISIONING_WORKER_ENABLED=false`). To enable domain jobs, operators must provision the same high-entropy `ACCOUNT_PROVISIONING_INTERNAL_KEY` into the OAuth service and FreeDomain service secrets in their respective namespaces, verify internal service DNS/network policy, then explicitly enable the worker. Do not commit the secret or reuse the DNS provider key.
 - Mailbox jobs are deliberately not consumed by this worker. The mailbox activation/reset and verified full mail-server gaps remain; leaving them pending is safer than creating a mailbox with an inaccessible random password or falsely marking it active.
 - Added focused tests for the worker's explicit provider-confirmation contract. This change has not been deployed, and live DNS/mail delivery has not been verified. Keep release status blocked until the secret configuration, service tests, CI, and mailbox activation path are complete.
+
+
+## Live PC-1 mail infrastructure verification (2026-12-31)
+
+The following is a point-in-time observation of the running Shopnoltd k3s cluster, not a guarantee of external mail delivery:
+
+- The live mail namespace is `shopno-mail`. Deployments `mail-server`, `mail-service`, and `roundcube` were each observed available at 1/1 replicas.
+- The live mail host is Docker Mailserver `ghcr.io/docker-mailserver/docker-mailserver:15.1.0`; it is not the legacy Mailu manifest described in older repository text. The live mail API and Roundcube are separate workloads.
+- The live DMS account list contained only the static `admin@shopnoltd.dpdns.org` mailbox during this inspection. No per-user mailbox creation or activation was verified.
+- The live DMS configuration reported `SSL_TYPE=self-signed`. Treat public SMTP/IMAP TLS as unverified until a publicly trusted certificate is installed and hostname validation succeeds.
+- Public HTTP checks returned 200 for `https://webmail.shopnoltd.dpdns.org`, `https://mail-api.shopnoltd.dpdns.org/healthz`, and `https://api.shopnoltd.dpdns.org/healthz`. These checks prove HTTP endpoint reachability only; they do not prove IMAP login, SMTP submission, inbound delivery, or inbox persistence.
+- The observed MX records for `shopnoltd.dpdns.org` still point to Cloudflare Email Routing, not the DMS host. Existing SPF includes Cloudflare and Brevo; DMARC is currently `p=none`. No DNS, MX, SPF, DKIM, or DMARC changes were made.
+- DMS has persistent mail storage claims, but the existence of storage and a running pod does not establish that user mailboxes are provisioned or externally reachable.
+- The current DMS setup CLI supports account management, but do not expose cluster-wide `pods/exec`, write the DMS account database directly, or pass plaintext passwords as command-line arguments to the web API. A narrowly scoped provisioning bridge must be designed and tested against DMS locking/change-detection behavior before it is used.
+
+### Release decision
+
+Keep per-user mailbox activation and mailbox outbox processing disabled. Preserve the current admin mailbox and existing DNS/routing. Before enabling user provisioning, implement a least-privilege DMS-local provisioning helper, secure one-time owner password activation/reset, public TLS, quota enforcement, retry/reconciliation, and audit logging. Then test a disposable mailbox end-to-end: IMAP authentication and persisted inbox, authenticated SMTP submission, inbound delivery through the intended MX, and deletion/rollback. Only after those checks should a reviewed DNS cutover and production rollout be considered.
+
+This verification did not change the cluster, credentials, mail data, DNS, user sessions, or production configuration.
