@@ -358,3 +358,66 @@ class AgentImageAttachmentTests(unittest.TestCase):
         safe = main.history_without_inline_images(history)
         self.assertNotIn("SECRET", str(safe))
         self.assertIn("What is this?", str(safe))
+
+
+class ExtensionPendingRequestCorrelationTests(unittest.TestCase):
+    def test_replaced_socket_only_fails_its_own_pending_requests(self):
+        old_socket = mock.Mock()
+        new_socket = mock.Mock()
+        old_future = mock.Mock()
+        old_future.done.return_value = False
+        new_future = mock.Mock()
+        new_future.done.return_value = False
+        old_id = "old-request"
+        new_id = "new-request"
+        main.pending[old_id] = {"future": old_future, "socket": old_socket, "user": "user-a", "action": "snapshot"}
+        main.pending[new_id] = {"future": new_future, "socket": new_socket, "user": "user-a", "action": "snapshot"}
+        try:
+            count = main._finish_pending_for_socket(old_socket, "user-a", "replaced")
+            self.assertEqual(count, 1)
+            old_future.set_result.assert_called_once_with({"id": old_id, "ok": False, "error": "replaced"})
+            new_future.set_result.assert_not_called()
+        finally:
+            main.pending.pop(old_id, None)
+            main.pending.pop(new_id, None)
+
+    def test_socket_cleanup_does_not_fail_another_users_request(self):
+        socket = mock.Mock()
+        future = mock.Mock()
+        future.done.return_value = False
+        request_id = "other-user-request"
+        main.pending[request_id] = {"future": future, "socket": socket, "user": "user-b", "action": "snapshot"}
+        try:
+            count = main._finish_pending_for_socket(socket, "user-a", "disconnected")
+            self.assertEqual(count, 0)
+            future.set_result.assert_not_called()
+        finally:
+            main.pending.pop(request_id, None)
+
+
+class AutoFreeOnlyExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_auto_never_calls_a_paid_catalog_model(self):
+        catalog = [
+            {"model_key": "free-provider:free-model", "display_name": "Free model", "free_tier": True, "priority": 1},
+            {"model_key": "paid-provider:paid-model", "display_name": "Paid model", "free_tier": False, "priority": 2},
+        ]
+        reply = {"role": "assistant", "content": "ok"}
+        with mock.patch.object(main, "llm", new=mock.AsyncMock(return_value=reply)) as llm_call:
+            result, chosen = await main.llm_with_failover(
+                [{"role": "user", "content": "ping"}], "auto", "paid-provider:paid-model",
+                catalog, set(), mock.AsyncMock()
+            )
+        self.assertEqual(result, reply)
+        self.assertEqual(chosen, "free-provider:free-model")
+        llm_call.assert_awaited_once()
+        self.assertEqual(llm_call.await_args.args[1], "free-provider:free-model")
+
+    async def test_auto_fails_closed_when_no_free_model_is_eligible(self):
+        catalog = [{"model_key": "paid-provider:paid-model", "display_name": "Paid model", "free_tier": False}]
+        with mock.patch.object(main, "llm", new=mock.AsyncMock()) as llm_call:
+            with self.assertRaisesRegex(RuntimeError, "no free-tier model"):
+                await main.llm_with_failover(
+                    [{"role": "user", "content": "ping"}], "auto", None,
+                    catalog, set(), mock.AsyncMock()
+                )
+        llm_call.assert_not_awaited()
