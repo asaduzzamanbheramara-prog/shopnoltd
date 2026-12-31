@@ -32,7 +32,13 @@ async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
     user_id = str(user.get("sub", "")).strip()
     if not user_id:
         raise HTTPException(401, "invalid user identity")
-    res = await s.execute(select(Mailbox).where(Mailbox.owner_user_id == user_id))
+    tenant_id = str(user.get("tenant_id") or "default")
+    res = await s.execute(
+        select(Mailbox).where(
+            Mailbox.owner_user_id == user_id,
+            Mailbox.tenant_id == tenant_id,
+        )
+    )
     return [
         {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
         for m in res.scalars().all()
@@ -50,7 +56,15 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("/{domain_id}", status_code=201)
 async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSession = Depends(db)):
-    d = (await s.execute(select(Domain).where(Domain.id == domain_id))).scalar_one_or_none()
+    tenant_id = str(user.get("tenant_id") or "default")
+    d = (
+        await s.execute(
+            select(Domain).where(
+                Domain.id == domain_id,
+                Domain.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
     if not d:
         raise HTTPException(404, "domain not found")
     if not d.active:
@@ -62,7 +76,7 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
 
     full = f"{body.local_part}@{d.name}"
     mailbox = Mailbox(
-        tenant_id=user.get("tenant_id", "default"),
+        tenant_id=tenant_id,
         owner_user_id=body.owner_user_id,
         domain_id=d.id,
         local_part=body.local_part,
@@ -121,7 +135,12 @@ async def assign_owner(
     if not owner_user_id:
         raise HTTPException(422, "owner_user_id is required")
     mailbox = (
-        await s.execute(select(Mailbox).where(Mailbox.id == mailbox_id))
+        await s.execute(
+            select(Mailbox).where(
+                Mailbox.id == mailbox_id,
+                Mailbox.tenant_id == str(user.get("tenant_id") or "default"),
+            )
+        )
     ).scalar_one_or_none()
     if not mailbox:
         raise HTTPException(404, "mailbox not found")
@@ -137,7 +156,13 @@ async def list_mb(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    res = await s.execute(select(Mailbox).where(Mailbox.domain_id == domain_id))
+    tenant_id = str(user.get("tenant_id") or "default")
+    res = await s.execute(
+        select(Mailbox).where(
+            Mailbox.domain_id == domain_id,
+            Mailbox.tenant_id == tenant_id,
+        )
+    )
     return [
         {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
         for m in res.scalars().all()
