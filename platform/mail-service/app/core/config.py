@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     )
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
     cors_origins: str = "https://*.shopnoltd.dpdns.org"
-    mailcow_api_url: str = "https://mail.shopnoltd.dpdns.org/api/v1"
+    mailcow_api_url: str = ""
     mailcow_api_key: str = "CHANGE_ME_MAILCOW_KEY"
     smtp_host: str = ""
     smtp_port: int = 587
