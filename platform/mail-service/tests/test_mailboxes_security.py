@@ -26,11 +26,13 @@ class FakeSession:
     def __init__(self, domain):
         self.domain = domain
         self.added = []
+        self.statements = []
         self.committed = False
         self.rolled_back = False
         self.refreshed = False
 
-    async def execute(self, _statement):
+    async def execute(self, statement):
+        self.statements.append(str(statement))
         return FakeResult(self.domain)
 
     def add(self, value):
@@ -119,6 +121,7 @@ def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatc
     assert len(password) >= 32
     assert captured["payload"]["password2"] == password
     assert captured["payload"]["active"] == "0"
+    assert "domains.tenant_id" in session.statements[0]
     assert "password" not in result
     assert result["active"] is False
     assert result["status"] == "pending_activation"
@@ -247,6 +250,7 @@ def test_admin_can_assign_existing_mailbox_owner(monkeypatch):
             s=session,
         )
     )
+    assert "mailboxes.tenant_id" in session.statements[0]
     assert mailbox.owner_user_id == "keycloak-subject-1"
     assert result["owner_user_id"] == "keycloak-subject-1"
     assert session.committed is True
@@ -259,3 +263,17 @@ def test_mailbox_owner_assignment_requires_admin_dependency():
     parameter = inspect.signature(mailboxes.assign_owner).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is mailboxes.admin
+
+
+def test_user_mailbox_list_is_tenant_scoped(monkeypatch):
+    session = setup(monkeypatch, None)
+    result = run(mailboxes.list_mine(user={"sub": "user-1", "tenant_id": "tenant-9"}, s=session))
+    assert result == []
+    assert "mailboxes.tenant_id" in session.statements[0]
+
+
+def test_admin_mailbox_inventory_is_tenant_scoped(monkeypatch):
+    session = setup(monkeypatch, None)
+    result = run(mailboxes.list_mb("domain-1", user={"tenant_id": "tenant-9"}, s=session))
+    assert result == []
+    assert "mailboxes.tenant_id" in session.statements[0]
