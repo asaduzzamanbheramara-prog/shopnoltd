@@ -132,3 +132,37 @@ def test_domain_provisioning_fails_closed_for_smtp_provider(monkeypatch):
     provider.assert_not_awaited()
     assert session.domain is None
     assert not session.committed
+
+
+
+def test_domain_listing_requires_admin_dependency():
+    import inspect
+    from fastapi.params import Depends
+
+    parameter = inspect.signature(domains.list_).parameters["user"]
+    assert isinstance(parameter.default, Depends)
+    assert parameter.default.dependency is domains.admin
+
+
+def test_domain_listing_is_scoped_to_authenticated_tenant():
+    class Scalars:
+        def all(self):
+            return [SimpleNamespace(id="domain-1", name="one.test", active=True)]
+
+    class Result:
+        def scalars(self):
+            return Scalars()
+
+    class ListingSession:
+        statement = None
+
+        async def execute(self, statement):
+            self.statement = statement
+            return Result()
+
+    session = ListingSession()
+    result = asyncio.run(domains.list_(user={"tenant_id": "tenant-1"}, s=session))
+
+    assert result == [{"id": "domain-1", "name": "one.test", "active": True}]
+    assert "domains.tenant_id" in str(session.statement)
+    assert "tenant-1" in session.statement.compile().params.values()
