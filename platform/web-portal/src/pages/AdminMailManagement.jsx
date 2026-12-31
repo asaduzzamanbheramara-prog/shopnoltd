@@ -23,6 +23,21 @@ async function request(origin, path, options = {}) {
   return data
 }
 
+// The OAuth admin endpoint caps each page at 500. Fetch every page so users
+// beyond the first page can also receive their domain/mailbox entitlements.
+async function loadAllUsers() {
+  const pageSize = 500
+  const maxUsers = 10000
+  const all = []
+  for (let offset = 0; offset < maxUsers; offset += pageSize) {
+    const rows = await request(API_ORIGIN, `/api/v1/users?limit=${pageSize}&offset=${offset}`)
+    if (!Array.isArray(rows)) throw new Error('User directory returned an unexpected response.')
+    all.push(...rows)
+    if (rows.length < pageSize) return all
+  }
+  throw new Error(`User directory exceeded the safe ${maxUsers.toLocaleString()}-user loading limit. Narrow the directory before assigning entitlements.`)
+}
+
 export default function AdminMailManagement() {
   const [domains, setDomains] = useState([])
   const [users, setUsers] = useState([])
@@ -44,10 +59,10 @@ export default function AdminMailManagement() {
     try {
       const [domainRows, userRows] = await Promise.all([
         request(MAIL_API_ORIGIN, '/api/v1/domains'),
-        request(API_ORIGIN, '/api/v1/users?limit=500&offset=0'),
+        loadAllUsers(),
       ])
       setDomains(Array.isArray(domainRows) ? domainRows : [])
-      setUsers(Array.isArray(userRows) ? userRows : [])
+      setUsers(userRows)
       setOwners(Object.fromEntries((Array.isArray(domainRows) ? domainRows : []).map(d => [d.id, d.owner_user_id || ''])))
       setFreeFlags(Object.fromEntries((Array.isArray(domainRows) ? domainRows : []).map(d => [d.id, Boolean(d.is_free)])))
       const first = selectedDomain || (Array.isArray(domainRows) && domainRows[0]?.id) || ''
