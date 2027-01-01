@@ -1,5 +1,6 @@
 """Currency exchange with transaction-time USD accounting snapshots."""
 
+import asyncio
 import hashlib
 from decimal import Decimal, InvalidOperation
 
@@ -125,7 +126,7 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
     # Capture both currencies from the same trusted billing-engine snapshot
     # source before any wallet lock or balance mutation.
     try:
-        source_fx, destination_fx = await __import__("asyncio").gather(
+        source_fx, destination_fx = await asyncio.gather(
             fetch_fx_snapshot(frm), fetch_fx_snapshot(to)
         )
     except (FxProviderUnavailableError, ValueError):
@@ -288,7 +289,7 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
                 transaction_id=source_tx.id,
                 meta={"reference": reference, "fee_currency": frm},
             )
-            meta["fee_usd_amount"] = str(abs(fee_entry.usd_amount))
+            source_tx.meta = {**meta, "fee_usd_amount": str(abs(fee_entry.usd_amount))}
         await s.commit()
     except (ValueError, IntegrityError) as exc:
         await s.rollback()
