@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import SessionLocal
 from app.core.security import require_work_escrow_key
 from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet
+from app.services.accounting_ledger import post_usd_ledger_entry
+from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshot
 
 router = APIRouter(dependencies=[Depends(require_work_escrow_key)])
 
@@ -139,6 +141,11 @@ async def payout_from_work_escrow(body: PayoutIn, s: AsyncSession = Depends(db))
         _validate_existing_payout(existing, body, currency)
         return {"transaction_id": str(existing.id), "status": "completed", "amount": str(body.amount), "currency": currency, "duplicate": True}
 
+    try:
+        fx_snapshot = await fetch_fx_snapshot(currency)
+    except (FxProviderUnavailableError, ValueError) as exc:
+        raise HTTPException(503, "a fresh live USD FX quote is required for escrow payout") from exc
+
     reservation = await _reservation(s, body.tenant_id, body.creator_id, body.work_id, currency, lock=True)
     if not reservation or reservation.status != TxStatus.requires_approval:
         raise HTTPException(409, "funded work escrow not found or already released")
@@ -196,6 +203,36 @@ async def payout_from_work_escrow(body: PayoutIn, s: AsyncSession = Depends(db))
         meta={"source": "work-marketplace-escrow", "work_id": body.work_id, "from": body.creator_id, "note": body.note},
     )
     s.add_all([debit, credit])
+    await s.flush()
+    debit_entry = await post_usd_ledger_entry(
+        s,
+        tenant_id=body.tenant_id,
+        user_id=body.creator_id,
+        entry_type="work_escrow_payout_debit",
+        native_amount=-body.amount,
+        native_currency=currency,
+        fx_snapshot=fx_snapshot,
+        idempotency_key=f"work-escrow:{debit.id}:debit",
+        transaction_id=debit.id,
+        meta={"work_id": body.work_id, "to": body.recipient_id},
+    )
+    credit_entry = await post_usd_ledger_entry(
+        s,
+        tenant_id=body.tenant_id,
+        user_id=body.recipient_id,
+        entry_type="work_escrow_payout_credit",
+        native_amount=body.amount,
+        native_currency=currency,
+        fx_snapshot=fx_snapshot,
+        idempotency_key=f"work-escrow:{credit.id}:credit",
+        transaction_id=credit.id,
+        meta={"work_id": body.work_id, "from": body.creator_id},
+    )
+    for tx, entry in ((debit, debit_entry), (credit, credit_entry)):
+        tx.usd_amount = abs(entry.usd_amount)
+        tx.fx_rate_to_usd = entry.fx_rate_to_usd
+        tx.fx_rate_source = entry.fx_rate_source
+        tx.fx_rate_fetched_at = entry.fx_rate_fetched_at
     await s.commit()
     return {"transaction_id": str(debit.id), "status": "completed", "amount": str(body.amount), "currency": currency, "duplicate": False}
 
