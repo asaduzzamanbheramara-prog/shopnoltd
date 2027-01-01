@@ -71,10 +71,6 @@ async def add(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    provider_name = settings.mail_provider.strip().lower()
-    if provider_name not in {"mailcow", "dms"}:
-        raise HTTPException(503, "mailbox provisioning is not configured for the active mail provider")
-
     tenant_id = _tenant_id(user)
     d = (
         await s.execute(
@@ -104,6 +100,10 @@ async def add(
             "activation_required": not bool(existing.active),
             "reused": True,
         }
+
+    provider_name = settings.mail_provider.strip().lower()
+    if provider_name not in {"mailcow", "dms"}:
+        raise HTTPException(503, "mailbox provisioning is not configured for the active mail provider")
 
     mailbox = Mailbox(
         tenant_id=tenant_id,
