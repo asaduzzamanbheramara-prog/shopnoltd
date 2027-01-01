@@ -6,7 +6,7 @@ from decimal import Decimal
 from app.core.db import SessionLocal
 from app.core.security import verify_token
 from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet
-from app.providers.exchange_client import convert, get_rate
+from app.providers.exchange_client import convert
 from app.services.accounting_ledger import post_usd_ledger_entry
 from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshots
 from fastapi import APIRouter, Depends, HTTPException
@@ -38,12 +38,23 @@ class RateOut(BaseModel):
 
 @router.get("/rate", response_model=RateOut)
 async def rate(from_currency: str, to_currency: str, user=Depends(current_user)):
-    r = await get_rate(from_currency.upper(), to_currency.upper())
+    frm = from_currency.upper().strip()
+    to = to_currency.upper().strip()
+    if not 3 <= len(frm) <= 8 or not 3 <= len(to) <= 8:
+        raise HTTPException(400, "invalid currency code")
+    try:
+        snapshots = await fetch_fx_snapshots([frm, to])
+        rate_value = _cross_rate_to_destination(
+            Decimal(str(snapshots[frm].rate_to_usd)),
+            Decimal(str(snapshots[to].rate_to_usd)),
+        )
+    except (FxProviderUnavailableError, ValueError) as exc:
+        raise HTTPException(503, "fresh live FX snapshot is unavailable") from exc
     return RateOut(
-        from_currency=from_currency.upper(),
-        to_currency=to_currency.upper(),
-        rate=r["rate"],
-        timestamp=r["timestamp"],
+        from_currency=frm,
+        to_currency=to,
+        rate=float(rate_value),
+        timestamp=snapshots[frm].fetched_at.isoformat(),
     )
 
 
