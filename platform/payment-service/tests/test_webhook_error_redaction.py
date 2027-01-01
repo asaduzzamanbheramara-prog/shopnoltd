@@ -36,3 +36,26 @@ def test_webhook_transaction_identity_fails_closed_when_ambiguous():
     assert '"ambiguous transaction identity"' in source
     assert "tx = matches[0]" in source
     assert "res.scalar_one_or_none()" not in source
+
+
+
+def test_successful_provider_settlement_posts_usd_ledger_in_same_session():
+    source = Path("app/api/webhooks.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "post_usd_ledger_entry"
+    ]
+    assert len(calls) == 1, "Provider settlement must use one centralized USD ledger posting path"
+    keywords = {item.arg: item.value for item in calls[0].keywords}
+    assert "s" in ast.unparse(calls[0].args[0])
+    assert ast.unparse(keywords["native_amount"]) == "settled_native_amount"
+    assert ast.unparse(keywords["fx_snapshot"]) == "fx_snapshot"
+    assert ast.unparse(keywords["transaction_id"]) == "tx.id"
+    assert ast.unparse(keywords["idempotency_key"]) == "f'provider-settlement:{tx.id}'"
+    assert "provider_withdrawal_settlement" in source
+    assert "provider_deposit_settlement" in source
+    assert "w.frozen = Decimal(str(w.frozen)) - Decimal(str(tx.amount))" in source
+    assert 'raise HTTPException(503, "a fresh live USD FX quote is required to settle this payment")' in source
