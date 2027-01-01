@@ -83,8 +83,8 @@ def test_lock_contention_fails_closed_without_deleting_other_lock(setup_agent):
 
 
 def test_rejects_unapproved_domain(setup_agent):
-    request = main.MailboxRequest(address="alice@not-allowed.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
-    with pytest.raises(ValueError, match="not allowed"):
+    request = main.MailboxRequest(address="alice@shopnoltd.dpdns.org", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
+    with pytest.raises(ValueError, match="platform domain"):
         main._apply_request(request)
 
 
@@ -285,3 +285,31 @@ def test_password_change_validation_does_not_echo_password(setup_agent):
     )
     assert response.status_code == 422
     assert secret not in response.text
+
+def test_signed_domain_authorization_rejects_tampering(setup_agent):
+    token = _domain_token("alice@example.test", "mailbox-op-123456", "create") + "x"
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@example.test", "mailbox-op-123456", "create")
+
+
+def test_signed_domain_authorization_is_bound_to_address_operation_and_action(setup_agent):
+    token = _domain_token("alice@example.test", "mailbox-op-123456", "create")
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@other.test", "mailbox-op-123456", "create")
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@example.test", "different-op-123456", "create")
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@example.test", "mailbox-op-123456", "password_change")
+
+
+def test_signed_domain_authorization_rejects_expired_claim(setup_agent):
+    import base64, hashlib, hmac, json, time
+    claims = {"iss": "shopnoltd-mail-service", "aud": "dms-mail-provisioner",
+              "domain": "example.test", "tenant_id": "tenant-1", "owner_user_id": "user-1",
+              "operation_id": "mailbox-op-123456", "action": "create",
+              "iat": int(time.time()) - 500, "exp": int(time.time()) - 1}
+    encoded = base64.urlsafe_b64encode(json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()).rstrip(b"=").decode()
+    sig = hmac.new(("d" * 48).encode(), encoded.encode(), hashlib.sha256).digest()
+    token = encoded + "." + base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@example.test", "mailbox-op-123456", "create")
