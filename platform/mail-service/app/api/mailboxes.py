@@ -263,13 +263,16 @@ async def _request_mailbox_action(mailbox_id: str, purpose: str, user: dict, s: 
         return {"accepted": True, "message": "If the mailbox is eligible, an email will be sent."}
 
     base_url = _mail_action_base_url()
-    _record, raw_token = await issue_mailbox_action_token(
-        s,
-        mailbox_id=mailbox.id,
-        user_id=user_id,
-        email=email,
-        purpose=purpose,
-    )
+    try:
+        _record, raw_token = await issue_mailbox_action_token(
+            s,
+            mailbox_id=mailbox.id,
+            user_id=user_id,
+            email=email,
+            purpose=purpose,
+        )
+    except RuntimeError:
+        return {"accepted": True, "message": "If the mailbox is eligible, an email will be sent."}
     await s.commit()
 
     action_path = "activate" if purpose == "activation" else "reset-password"
