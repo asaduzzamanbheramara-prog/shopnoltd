@@ -85,3 +85,24 @@ def test_transport_failure_fails_closed(monkeypatch):
 
     import asyncio
     asyncio.run(scenario())
+
+
+def test_multi_currency_snapshots_share_one_live_payload(monkeypatch):
+    async def scenario():
+        fake = FakeClient({
+            "base": "USD",
+            "live": True,
+            "fetched_at": "2027-01-01T11:59:00Z",
+            "rates": {"EUR": "0.92", "GBP": "0.80"},
+        })
+        monkeypatch.setattr(fx_provider.httpx, "AsyncClient", lambda **_kwargs: fake)
+        result = await fx_provider.fetch_fx_snapshots(["EUR", "GBP", "USD"])
+        assert result["EUR"].fetched_at == result["GBP"].fetched_at
+        assert result["EUR"].fetched_at == result["USD"].fetched_at
+        assert result["EUR"].rate_to_usd == Decimal("1") / Decimal("0.92")
+        assert result["GBP"].rate_to_usd == Decimal("1") / Decimal("0.80")
+        assert result["USD"].rate_to_usd == Decimal("1")
+        assert fake.requested_url.endswith("/exchange-rates")
+
+    import asyncio
+    asyncio.run(scenario())
