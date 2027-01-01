@@ -52,6 +52,32 @@ def upgrade():
         schema="public",
     )
 
+    # Enforce append-only behavior in PostgreSQL as well as in application code.
+    # Ordinary UPDATE, DELETE and TRUNCATE statements must not rewrite evidence.
+    op.execute("""
+        CREATE FUNCTION public.shopnoltd_reject_accounting_ledger_mutation()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $
+        BEGIN
+            RAISE EXCEPTION 'accounting ledger entries are append-only'
+                USING ERRCODE = '55000';
+        END;
+        $
+    """)
+    op.execute("""
+        CREATE TRIGGER trg_accounting_ledger_no_row_mutation
+        BEFORE UPDATE OR DELETE ON public.accounting_ledger_entries
+        FOR EACH ROW
+        EXECUTE FUNCTION public.shopnoltd_reject_accounting_ledger_mutation()
+    """)
+    op.execute("""
+        CREATE TRIGGER trg_accounting_ledger_no_truncate
+        BEFORE TRUNCATE ON public.accounting_ledger_entries
+        FOR EACH STATEMENT
+        EXECUTE FUNCTION public.shopnoltd_reject_accounting_ledger_mutation()
+    """)
+
 
 def downgrade():
     # Permit schema-test rollback only while no accounting evidence exists.
@@ -64,6 +90,7 @@ def downgrade():
             "cannot downgrade USD accounting schema while ledger entries exist"
         )
     op.drop_table("accounting_ledger_entries", schema="public")
+    op.execute("DROP FUNCTION public.shopnoltd_reject_accounting_ledger_mutation()")
     op.drop_column("transactions", "fx_rate_fetched_at", schema="public")
     op.drop_column("transactions", "fx_rate_source", schema="public")
     op.drop_column("transactions", "fx_rate_to_usd", schema="public")
