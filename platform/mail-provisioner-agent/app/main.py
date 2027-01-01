@@ -265,7 +265,7 @@ def _apply_request(req: MailboxRequest) -> tuple[str, bool]:
         operations[req.operation_id]["state"] = "applied"
         _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
         return address, False
-\n
+
 def _apply_password_change(req: PasswordChangeRequest) -> tuple[str, bool]:
     """Idempotently replace an existing DMS password without shell/argv exposure."""
     address, _ = _validate_address(req.address)
