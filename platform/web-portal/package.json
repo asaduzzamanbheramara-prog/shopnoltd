@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/prerender-public-routes.mjs",
+    "build": "vite build && node scripts/prerender-public-routes.mjs && node scripts/prerender-auth-routes.mjs",
     "preview": "vite preview",
     "test:authz": "node --test tests/*.test.js",
     "prebuild": "node scripts/copy-shopnoltd-static-assets.mjs"
