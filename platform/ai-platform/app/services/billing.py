@@ -1,5 +1,6 @@
 """Prepaid metering for paid models: hold the worst case, call, refund the rest."""
 
+import asyncio
 import logging
 from decimal import ROUND_UP, Decimal
 from uuid import uuid4
@@ -98,8 +99,8 @@ async def metered(user: dict | None, model, prompt: str, attachments: list[dict]
 
     try:
         result = await call(max_output)
-    except Exception:
-        await refund(hold)
+    except BaseException:
+        await asyncio.shield(refund(hold))
         raise
 
     if result.input_tokens or result.output_tokens:
