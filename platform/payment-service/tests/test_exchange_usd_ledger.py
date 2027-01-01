@@ -73,3 +73,37 @@ def test_exchange_rate_preview_uses_the_same_billing_engine_snapshot_source():
     assert "fetch_fx_snapshots([frm, to])" in route_source
     assert "_cross_rate_to_destination(" in route_source
     assert "get_rate(" not in route_source
+
+
+
+def test_exchange_idempotency_replay_rejects_changed_payload():
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.api.exchanges import _existing_result
+
+    existing = SimpleNamespace(
+        meta={
+            "from_amount": "25.00000000",
+            "to_amount": "22.00000000",
+            "rate": "0.88",
+            "from_currency": "EUR",
+            "to_currency": "GBP",
+        },
+        amount=Decimal("-25.00000000"),
+        fee=Decimal("0.00"),
+        id="exchange-transaction",
+    )
+    result = _existing_result(
+        existing, "EUR", "GBP", "exchange:stable", Decimal("25.00000000")
+    )
+    assert result.from_amount == 25.0
+    with pytest.raises(HTTPException) as error:
+        _existing_result(
+            existing, "EUR", "USD", "exchange:stable", Decimal("25.00000000")
+        )
+    assert error.value.status_code == 409
+    with pytest.raises(HTTPException) as error:
+        _existing_result(
+            existing, "EUR", "GBP", "exchange:stable", Decimal("26.00000000")
+        )
+    assert error.value.status_code == 409
