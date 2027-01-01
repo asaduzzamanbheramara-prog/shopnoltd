@@ -102,6 +102,35 @@ def test_dms_provider_sends_authenticated_request_without_proxy_or_redirects(mon
     assert "password" not in result
 
 
+def test_dms_provider_rejects_wrong_operation_acknowledgement(monkeypatch):
+    monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc")
+    monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"status": "created", "address": "alice@example.test", "operation_id": "different-operation"}
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, *args, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(dms.httpx, "AsyncClient", Client)
+    with pytest.raises(dms.DMSProvisioningError, match="did not confirm"):
+        run(dms.create_mailbox("alice@example.test", "a-long-random-password-123", 512, "mailbox-op-123456"))
+
+
 def test_dms_provider_rejects_unconfirmed_response(monkeypatch):
     monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc")
     monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
