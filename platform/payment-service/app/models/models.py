@@ -2,7 +2,7 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.core.db import Base
 from sqlalchemy import Column, DateTime, Enum, ForeignKey, Index, Integer, Numeric, String
@@ -216,7 +216,7 @@ class AccountingLedgerEntry(Base):
     fx_rate_fetched_at = Column(DateTime(timezone=True), nullable=False)
     idempotency_key = Column(String(128), nullable=False)
     meta = Column(JSONB, nullable=False, default=dict)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     __table_args__ = (
         Index("uq_accounting_ledger_tenant_idempotency", "tenant_id", "idempotency_key", unique=True),
         Index("ix_accounting_ledger_tenant_user_created", "tenant_id", "user_id", "created_at"),
