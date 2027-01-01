@@ -44,13 +44,15 @@ def _configured() -> tuple[str, str]:
     return url, token
 
 
-async def create_mailbox(address: str, password: str, quota_mb: int) -> dict:
+async def create_mailbox(address: str, password: str, quota_mb: int, operation_id: str) -> dict:
     if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", address):
         raise DMSProvisioningError("mailbox address is invalid")
     if not password or len(password) < 16:
         raise DMSProvisioningError("mailbox password does not meet minimum length")
     if quota_mb <= 0:
         raise DMSProvisioningError("mailbox quota must be positive")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", operation_id):
+        raise DMSProvisioningError("mailbox operation ID is invalid")
 
     url, token = _configured()
     try:
@@ -63,7 +65,7 @@ async def create_mailbox(address: str, password: str, quota_mb: int) -> dict:
             response = await client.post(
                 f"{url}/v1/mailboxes",
                 headers={"Authorization": f"Bearer {token}"},
-                json={"address": address, "password": password, "quota_mb": quota_mb},
+                json={"address": address, "password": password, "quota_mb": quota_mb, "operation_id": operation_id},
             )
             response.raise_for_status()
             result = response.json()
