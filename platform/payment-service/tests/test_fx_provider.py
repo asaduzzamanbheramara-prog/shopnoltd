@@ -37,7 +37,7 @@ def test_usd_snapshot_is_native_and_does_not_call_provider():
     asyncio.run(scenario())
 
 
-def test_live_provider_rate_is_inverted_to_native_currency_usd():
+def test_live_provider_rate_is_inverted_to_native_currency_usd(monkeypatch):
     async def scenario():
         fake = FakeClient({
             "base": "USD",
@@ -45,7 +45,7 @@ def test_live_provider_rate_is_inverted_to_native_currency_usd():
             "fetched_at": "2027-01-01T11:59:00Z",
             "rates": {"EUR": 0.92},
         })
-        monkeypatch_client(fake)
+        monkeypatch.setattr(fx_provider.httpx, "AsyncClient", lambda **_kwargs: fake)
         result = await fx_provider.fetch_fx_snapshot("EUR")
         assert result.rate_to_usd == Decimal("1") / Decimal("0.92")
         assert result.source == "shopnoltd-billing-engine"
