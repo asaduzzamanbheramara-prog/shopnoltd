@@ -22,6 +22,14 @@ async def lifespan(app: FastAPI):
     async def _check_database():
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            # Additive, backwards-compatible domain ownership metadata. Existing
+            # domains are deliberately marked legacy_unverified and are not
+            # implicitly trusted by the new provisioning path.
+            await conn.execute(text("ALTER TABLE domains ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR(128) NULL"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_domains_owner_user_id ON domains (owner_user_id)"))
+            await conn.execute(text("ALTER TABLE domains ADD COLUMN IF NOT EXISTS verification_token VARCHAR(128) NULL"))
+            await conn.execute(text("ALTER TABLE domains ADD COLUMN IF NOT EXISTS verification_status VARCHAR(24) NOT NULL DEFAULT 'legacy_unverified'"))
+            await conn.execute(text("ALTER TABLE domains ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ NULL"))
             await conn.execute(text("ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR(128) NULL"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_mailboxes_owner_user_id ON mailboxes (owner_user_id)"))
             await conn.execute(text("ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS provisioning_status VARCHAR(32) NOT NULL DEFAULT 'legacy'"))
