@@ -141,7 +141,7 @@ async def internal_transfer(body: TransferIn, user=Depends(current_user), s: Asy
     s.add_all([src_tx, dst_tx])
     try:
         await s.flush()
-        await post_usd_ledger_entry(
+        debit_entry = await post_usd_ledger_entry(
             s,
             tenant_id=tenant_id,
             user_id=user["sub"],
@@ -153,7 +153,7 @@ async def internal_transfer(body: TransferIn, user=Depends(current_user), s: Asy
             transaction_id=src_tx.id,
             meta={"to": body.to_user_id, "reference": reference},
         )
-        await post_usd_ledger_entry(
+        credit_entry = await post_usd_ledger_entry(
             s,
             tenant_id=tenant_id,
             user_id=body.to_user_id,
@@ -165,8 +165,8 @@ async def internal_transfer(body: TransferIn, user=Depends(current_user), s: Asy
             transaction_id=dst_tx.id,
             meta={"from": user["sub"], "reference": reference},
         )
-        src_tx.usd_amount = abs(amount * fx_snapshot.rate_to_usd)
-        dst_tx.usd_amount = abs(amount * fx_snapshot.rate_to_usd)
+        src_tx.usd_amount = abs(debit_entry.usd_amount)
+        dst_tx.usd_amount = abs(credit_entry.usd_amount)
         for tx in (src_tx, dst_tx):
             tx.fx_rate_to_usd = fx_snapshot.rate_to_usd
             tx.fx_rate_source = fx_snapshot.source
