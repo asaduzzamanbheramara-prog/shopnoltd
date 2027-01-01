@@ -40,3 +40,18 @@ class Message(Base):
     folder = Column(String(32), default="INBOX")
     read = Column(Boolean, default=False)
     received_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class MailboxActionToken(Base):
+    """Single-use activation/reset token; only a SHA-256 digest is persisted."""
+
+    __tablename__ = "mailbox_action_tokens"
+    id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
+    mailbox_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(128), nullable=False, index=True)
+    email = Column(String(256), nullable=False)
+    purpose = Column(String(24), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
