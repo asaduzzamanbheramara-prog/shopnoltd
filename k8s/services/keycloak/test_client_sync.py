@@ -2,6 +2,7 @@ import importlib.util
 import urllib.error
 import urllib.parse
 from pathlib import Path
+import json
 from unittest import TestCase, main
 from unittest.mock import patch
 
@@ -319,6 +320,27 @@ class MailApiSwaggerClientTests(TestCase):
         self.assertEqual(created["config"]["included.custom.audience"], "shopno-agent-mcp")
         self.assertEqual(created["config"]["access.token.claim"], "true")
         self.assertEqual(created["config"]["id.token.claim"], "false")
+
+
+
+class TvDeviceAuthorizationTests(TestCase):
+    def test_device_authorization_is_enabled_only_for_shopnoltd_web_client(self):
+        realm_path = MODULE_PATH.parents[3] / "platform" / "keycloak" / "realm-shopnoltd.json"
+        realm = json.loads(realm_path.read_text(encoding="utf-8"))
+        clients = {item["clientId"]: item for item in realm["clients"]}
+        self.assertTrue(clients["shopnoltd-web"].get("oauth2DeviceAuthorizationGrantEnabled"))
+        self.assertFalse(clients["web-portal"].get("oauth2DeviceAuthorizationGrantEnabled", False))
+        self.assertFalse(clients["shopnoltd-web"]["directAccessGrantsEnabled"])
+
+    def test_tv_page_uses_device_code_and_never_collects_password(self):
+        tv_path = MODULE_PATH.parents[3] / "platform" / "web-portal" / "public" / "tv.html"
+        page = tv_path.read_text(encoding="utf-8")
+        self.assertIn("auth/device", page)
+        self.assertIn("urn:ietf:params:oauth:grant-type:device_code", page)
+        self.assertIn("authorization_pending", page)
+        self.assertIn("shopno_token", page)
+        self.assertNotIn('type="password"', page.lower())
+        self.assertNotIn("name=\"password\"", page.lower())
 
 
 if __name__ == "__main__":
