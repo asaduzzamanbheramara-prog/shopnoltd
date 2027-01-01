@@ -177,6 +177,6 @@ async def list_mb(
         Mailbox.domain_id == domain_id, Mailbox.tenant_id == tenant_id
     ))
     return [
-        {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
+        {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active, "status": m.provisioning_status}
         for m in res.scalars().all()
     ]
