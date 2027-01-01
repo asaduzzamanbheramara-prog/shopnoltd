@@ -36,7 +36,7 @@ The agent must hash passwords in-process using a vetted SHA512-CRYPT implementat
 
 1. Run a minimal sidecar in the existing `mail-server` Pod; do not grant Kubernetes API access, `pods/exec`, or cluster-wide RBAC.
 2. Mount only the existing `mail-data` PVC `config` subPath read/write. Do not mount the mail-data, state, or log subpaths into the agent.
-3. Expose one ClusterIP-only service endpoint on a dedicated port. No Ingress, public LoadBalancer, NodePort, or public DNS record.
+3. Expose one ClusterIP-only HTTPS service endpoint on a dedicated port (8443). No plaintext HTTP, Ingress, public LoadBalancer, NodePort, or public DNS record. Mount a TLS certificate/key Secret whose SAN covers the in-cluster service DNS name; the API client must validate it using the configured CA bundle.
 4. Authenticate every request with a high-entropy bearer token stored in a Kubernetes Secret. Use constant-time comparison, request-size limits, strict JSON schema validation, bounded concurrency, and short timeouts.
 5. Add a NetworkPolicy allowing the agent port only from the mail-service API Pods. Set `automountServiceAccountToken: false`.
 6. Serialize account and quota changes with the same DMS config-volume lock protocol. Never delete a lock that may belong to a live DMS operation; fail closed on lock timeout or ambiguous ownership.
@@ -49,7 +49,7 @@ The agent must hash passwords in-process using a vetted SHA512-CRYPT implementat
 
 The isolated implementation now lives under platform/mail-provisioner-agent/:
 
-- FastAPI endpoint with a high-entropy bearer token, separate stable operation-fingerprint key, strict request schema, request-size limit, bounded single-flight execution, and redacted validation errors.
+- FastAPI endpoint served only over TLS, with a high-entropy bearer token, separate stable operation-fingerprint key, strict request schema, request-size limit, bounded single-flight execution, and redacted validation errors.
 - In-process Passlib SHA512-CRYPT hash generation with the DMS {SHA512-CRYPT} prefix. The plaintext is not passed to a shell, argv, environment variable, filesystem, log, or response.
 - DMS-compatible exclusive lock acquisition at check-for-changes.sh.lock; it never deletes another process's lock and never proceeds unlocked.
 - Atomic restrictive-permission config writes, exact address/domain allowlist checks, alias collision checks, quota bounds, and an operation ledger on the existing config volume. The ledger stores a keyed HMAC fingerprint, not the password.
@@ -60,6 +60,7 @@ The isolated implementation now lives under platform/mail-provisioner-agent/:
 Important deployment constraints:
 - The existing DMS Deployment does not currently set ENABLE_QUOTAS=1. The agent health check and provisioning endpoint deliberately fail closed until DMS quota enforcement is explicitly enabled and validated.
 - The sidecar image is not built, pushed, added to the DMS Pod, or exposed by a Service. No Secret or NetworkPolicy has been added. The API remains on its default SMTP provider and DMS is not enabled.
+- The mail-service client now rejects plaintext HTTP and uses normal certificate verification (or an explicitly configured private CA bundle). The sidecar image requires TLS_CERT_FILE and TLS_KEY_FILE and serves HTTPS on port 8443.
 - The sidecar container must run with a read-only root filesystem, dropped Linux capabilities, no service-account token, and only the mail-data/config subPath mounted read/write. It runs as UID 0 in the image so it can update the existing root-owned DMS config files; compensate with the restricted security context and mount scope, and review this before deployment.
 - The fingerprint key must be a separate, high-entropy Secret value (at least 32 characters) and must remain stable across restarts and retries. Rotating it requires a planned ledger migration; do not rotate it casually.
 - Unit tests do not prove that the exact pinned DMS image accepts Passlib-generated hashes, applies quota settings, or authenticates the account. An integration test against docker-mailserver:15.1.0 pinned by digest c341669e6cbb012c34e8c4a86af27d6415bed485e0a2b66fb18c9ed60a4c4302 is still mandatory.
