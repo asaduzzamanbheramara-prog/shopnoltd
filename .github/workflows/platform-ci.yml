@@ -292,7 +292,7 @@ jobs:
               if "revision" in values:
                   revisions[values["revision"]] = values.get("down_revision")
 
-          required = {"0001", "0002_admin_audit_log", "0003_webhook_events", "0004_transaction_ownership", "0005_direct_payments", "0006_payment_accounts", "0007_wallet_tenant_user_currency", "0008_transaction_idempotency", "0009_transaction_status_varchar"}
+          required = {"0001", "0002_admin_audit_log", "0003_webhook_events", "0004_transaction_ownership", "0005_direct_payments", "0006_payment_accounts", "0007_wallet_tenant_user_currency", "0008_transaction_idempotency", "0009_transaction_status_varchar", "0010_usd_accounting_ledger"}
           missing = required - revisions.keys()
           if missing:
               raise SystemExit(f"payment migration chain missing: {sorted(missing)}")
