@@ -103,7 +103,7 @@ def test_explicit_model_failure_does_not_switch_to_another_model():
     provider = SimpleNamespace(id=uuid4(), name="Chosen Provider")
     selected = SimpleNamespace(
         id=uuid4(), provider_id=provider.id, model_name="user-selected",
-        capabilities={"free_tier": False},
+        capabilities={"free_tier": True},
     )
     result = MagicMock()
     result.scalars.return_value.first.return_value = selected

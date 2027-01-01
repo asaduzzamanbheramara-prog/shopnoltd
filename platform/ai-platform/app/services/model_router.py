@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import AIModel, AIProvider, ProviderType
+from app.services import billing
 from app.services.adapters.anthropic_adapter import AnthropicAdapter
 from app.services.adapters.base import BaseAdapter, InferenceResult
 from app.services.adapters.google_adapter import GoogleAdapter
@@ -259,6 +260,7 @@ async def run_inference(
     model_id: UUID | None = None,
     attachments: list[dict] | None = None,
     history: list[dict] | None = None,
+    user: dict | None = None,
 ) -> tuple[InferenceResult, AIModel]:
     # Pydantic request models arrive here as InferAttachment objects. Adapters
     # intentionally consume plain mappings, so normalize once at the service boundary
@@ -284,7 +286,16 @@ async def run_inference(
     adapter = _build_adapter(provider)
 
     try:
-        result = await _generate(model, provider, adapter, prompt, attachments)
+        # Auto only ever resolves free-tier models; explicit paid picks are metered.
+        if explicit_selection and not billing.is_free(model):
+
+            async def paid_call(max_output: int):
+                adapter.extra_config = {**adapter.extra_config, "max_tokens": max_output}
+                return await _generate(model, provider, adapter, prompt, attachments)
+
+            result = await billing.metered(user, model, prompt, attachments, paid_call)
+        else:
+            result = await _generate(model, provider, adapter, prompt, attachments)
         return result, model
     except ProviderInferenceError as first_error:
         if explicit_selection:

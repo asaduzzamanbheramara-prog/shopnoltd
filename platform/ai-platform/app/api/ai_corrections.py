@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from app.core.security import current_user
 from app.db.session import get_db
+from app.services.billing import BillingError
 from app.services.model_router import run_inference
 
 router = APIRouter(prefix="/api/v1/ai/corrections", tags=["ai-corrections"])
@@ -20,7 +21,10 @@ async def propose(body: CorrectionRequest, user=Depends(current_user), db=Depend
         "then a short 'CHANGES:' section describing what was corrected. Never invent facts.\n\n"
         f"Instruction: {body.instruction}\n\nTEXT:\n{body.text}"
     )
-    result = await run_inference(db=db, prompt=prompt, model_name=body.model, attachments=[])
+    try:
+        result = await run_inference(db=db, prompt=prompt, model_name=body.model, attachments=[], user=user)
+    except BillingError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
     return {"mode": "propose", "corrected_text": result.text, "tokens": result.tokens_used}
 
 
@@ -31,5 +35,8 @@ async def fix(body: CorrectionRequest, user=Depends(current_user), db=Depends(ge
         "CHANGES section. Do not claim to have executed or verified anything.\n\n"
         f"Instruction: {body.instruction}\n\nINPUT:\n{body.text}"
     )
-    result = await run_inference(db=db, prompt=prompt, model_name=body.model, attachments=[])
+    try:
+        result = await run_inference(db=db, prompt=prompt, model_name=body.model, attachments=[], user=user)
+    except BillingError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
     return {"mode": "fix", "proposal": result.text, "requires_approval": True, "tokens": result.tokens_used}
