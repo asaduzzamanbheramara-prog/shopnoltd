@@ -83,9 +83,12 @@ def test_mailbox_remains_inactive_until_verified_activation(monkeypatch):
     assert password != "change-me-immediately"
     assert len(password) >= 32
     assert captured["payload"]["password2"] == password
+    assert captured["payload"]["active"] == "0"
     assert "password" not in result
     assert result["active"] is False
     assert result["status"] == "activation_pending"
+    assert session.added[0].active is False
+    assert session.added[0].provisioning_status == "activation_pending"
     assert result["activation_required"] is True
     assert session.committed is True
     assert session.rolled_back is False
