@@ -394,7 +394,7 @@ async def create_mailbox(payload: MailboxRequest, authorization: Annotated[str |
 
 @app.post("/v1/mailboxes/password")
 async def change_mailbox_password(payload: PasswordChangeRequest, authorization: Annotated[str | None, Header()] = None):
-    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAINS or not QUOTAS_ENABLED:
+    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAIN_AUTHORIZATION_KEY or len(DOMAIN_AUTHORIZATION_KEY) < 32 or not QUOTAS_ENABLED:
         raise HTTPException(503, "provisioner is not configured")
     if not hmac.compare_digest(authorization or "", f"Bearer {TOKEN}"):
         raise HTTPException(401, "unauthorized")
