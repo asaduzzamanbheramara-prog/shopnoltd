@@ -6,7 +6,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.config import settings
 from app.core.mailcow import call_mailcow
+from app.providers.dms import DMSProvisioningError, create_mailbox as create_dms_mailbox
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
 from app.schemas.schemas import MailboxIn, MailboxOwnerIn
@@ -27,12 +29,25 @@ async def current_user(token: str = Depends(oauth2_scheme)):
     return await verify_token(token)
 
 
+def _tenant_id(user: dict) -> str:
+    tenant_id = str(user.get("tenant_id") or "").strip()
+    if not tenant_id:
+        raise HTTPException(401, "authenticated tenant identity is required")
+    return tenant_id
+
+
 @router.get("/mine")
 async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
     user_id = str(user.get("sub", "")).strip()
+    tenant_id = _tenant_id(user)
     if not user_id:
         raise HTTPException(401, "invalid user identity")
-    res = await s.execute(select(Mailbox).where(Mailbox.owner_user_id == user_id))
+    res = await s.execute(
+        select(Mailbox).where(
+            Mailbox.owner_user_id == user_id,
+            Mailbox.tenant_id == tenant_id,
+        )
+    )
     return [
         {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
         for m in res.scalars().all()
@@ -50,17 +65,32 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("/{domain_id}", status_code=201)
 async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSession = Depends(db)):
-    d = (await s.execute(select(Domain).where(Domain.id == domain_id))).scalar_one_or_none()
+    provider_name = settings.mail_provider.strip().lower()
+    if provider_name not in {"mailcow", "dms"}:
+        raise HTTPException(503, "mailbox provisioning is not configured for the active mail provider")
+
+    tenant_id = _tenant_id(user)
+    d = (
+        await s.execute(
+            select(Domain).where(Domain.id == domain_id, Domain.tenant_id == tenant_id)
+        )
+    ).scalar_one_or_none()
     if not d:
+        # Do not reveal whether a domain belonging to another tenant exists.
         raise HTTPException(404, "domain not found")
 
     if body.quota_mb <= 0:
         raise HTTPException(422, "quota_mb must be positive")
 
+    # Owner assignment needs a trusted tenant-directory lookup. Until that
+    # integration exists, never accept a caller-supplied identity as verified.
+    if body.owner_user_id:
+        raise HTTPException(503, "verified tenant membership lookup is not configured")
+
     full = f"{body.local_part}@{d.name}"
     mailbox = Mailbox(
-        tenant_id=user.get("tenant_id", "default"),
-        owner_user_id=body.owner_user_id,
+        tenant_id=tenant_id,
+        owner_user_id=None,
         domain_id=d.id,
         local_part=body.local_part,
         full_address=full,
@@ -75,24 +105,30 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
     password = secrets.token_urlsafe(32)
     try:
         await s.flush()
-        response = await call_mailcow(
-            "add/mailbox",
-            {
-                "local_part": body.local_part,
-                "domain": d.name,
-                "password": password,
-                "password2": password,
-                "quota": body.quota_mb,
-                "active": "1",
-            },
-        )
-        _require_mailcow_success(response)
+        if provider_name == "dms":
+            await create_dms_mailbox(full, password, body.quota_mb)
+        else:
+            response = await call_mailcow(
+                "add/mailbox",
+                {
+                    "local_part": body.local_part,
+                    "domain": d.name,
+                    "password": password,
+                    "password2": password,
+                    "quota": body.quota_mb,
+                    "active": "1",
+                },
+            )
+            _require_mailcow_success(response)
         mailbox.active = True
         await s.commit()
         await s.refresh(mailbox)
     except IntegrityError as exc:
         await s.rollback()
         raise HTTPException(409, "mailbox already exists") from exc
+    except DMSProvisioningError as exc:
+        await s.rollback()
+        raise HTTPException(503, "DMS mailbox provisioning is unavailable or unconfirmed") from exc
     except Exception as exc:
         await s.rollback()
         # Do not expose provider errors or credentials to the caller. A failed
@@ -109,18 +145,8 @@ async def assign_owner(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    owner_user_id = body.owner_user_id.strip()
-    if not owner_user_id:
-        raise HTTPException(422, "owner_user_id is required")
-    mailbox = (
-        await s.execute(select(Mailbox).where(Mailbox.id == mailbox_id))
-    ).scalar_one_or_none()
-    if not mailbox:
-        raise HTTPException(404, "mailbox not found")
-    mailbox.owner_user_id = owner_user_id
-    await s.commit()
-    await s.refresh(mailbox)
-    return {"id": mailbox.id, "address": mailbox.full_address, "owner_user_id": mailbox.owner_user_id}
+    # A trusted tenant user-directory lookup is required before changing ownership.
+    raise HTTPException(503, "verified tenant membership lookup is not configured")
 
 
 @router.get("/{domain_id}")
@@ -129,7 +155,17 @@ async def list_mb(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    res = await s.execute(select(Mailbox).where(Mailbox.domain_id == domain_id))
+    tenant_id = _tenant_id(user)
+    domain = (
+        await s.execute(
+            select(Domain).where(Domain.id == domain_id, Domain.tenant_id == tenant_id)
+        )
+    ).scalar_one_or_none()
+    if not domain:
+        raise HTTPException(404, "domain not found")
+    res = await s.execute(select(Mailbox).where(
+        Mailbox.domain_id == domain_id, Mailbox.tenant_id == tenant_id
+    ))
     return [
         {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
         for m in res.scalars().all()
