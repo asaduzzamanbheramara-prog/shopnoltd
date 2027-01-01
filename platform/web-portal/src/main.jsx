@@ -21,6 +21,7 @@ const AIWorkspace = lazy(() => import('./pages/AIWorkspace'))
 const AIConnections = lazy(() => import('./pages/AIConnections'))
 const AIModels = lazy(() => import('./pages/AIModels'))
 const AppWorkspace = lazy(() => import('./pages/AppWorkspace'))
+const TVHome = lazy(() => import('./pages/TVHome'))
 const OmnichannelConnections = lazy(() => import('./pages/OmnichannelConnections'))
 const PlatformDirectory = lazy(() => import('./pages/PlatformDirectory'))
 const AutomationCenter = lazy(() => import('./pages/AutomationCenter'))
@@ -115,7 +116,7 @@ function InstallPrompt() {
   return <button type="button" onClick={async () => { await prompt.prompt(); setPrompt(null) }} style={{ color: 'white', background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.5)', borderRadius: 6, padding: '5px 12px', cursor: 'pointer', whiteSpace: 'nowrap' }}>Install Shopnoltd</button>
 }
 
-const PUBLIC_LINKS = [['Connect Device', 'https://devices.shopnoltd.dpdns.org/'], ['About', '/about'], ['Services', '/services'], ['Pricing', '/pricing'], ['Advertise', '/ads'], ['Traffic Promotion', '/traffic'], ['Profiles', '/profiles'], ['Interior', '/profile/interior-business'], ['VPN', '/vpn'], ['Create Website', '/create-website'], ['Discover', '/discover'], ['Feed', '/feed'], ['Work', '/work'], ['Automation', '/automation'], ['Blog', '/blog'], ['AI', '/ai'], ['Phone', '/phone'], ['Domains', '/domain-registration'], ['Downloads', '/downloads'], ['Affiliate & Tools', '/affiliate'], ['Offers', '/offers'], ['Android Cloud', 'https://android.shopnoltd.dpdns.org/'], ['Release Review', '/release-readiness'], ['Contact', '/contact']]
+const PUBLIC_LINKS = [['TV Mode', '/tv'], ['Connect Device', 'https://devices.shopnoltd.dpdns.org/'], ['About', '/about'], ['Services', '/services'], ['Pricing', '/pricing'], ['Advertise', '/ads'], ['Traffic Promotion', '/traffic'], ['Profiles', '/profiles'], ['Interior', '/profile/interior-business'], ['VPN', '/vpn'], ['Create Website', '/create-website'], ['Discover', '/discover'], ['Feed', '/feed'], ['Work', '/work'], ['Automation', '/automation'], ['Blog', '/blog'], ['AI', '/ai'], ['Phone', '/phone'], ['Domains', '/domain-registration'], ['Downloads', '/downloads'], ['Affiliate & Tools', '/affiliate'], ['Offers', '/offers'], ['Android Cloud', 'https://android.shopnoltd.dpdns.org/'], ['Release Review', '/release-readiness'], ['Contact', '/contact']]
 const STANDALONE_APP_PATHS = new Set(['/android-cloud'])
 
 function Nav() {
@@ -175,7 +176,7 @@ function Nav() {
       : <Link key={path} to={path} style={style}>{text}</Link>
   }
 
-  if (isFilesHost) return null
+  if (isFilesHost || location.pathname === '/tv') return null
 
   return <nav aria-label="Main navigation" style={{
     display: 'flex',
@@ -263,6 +264,17 @@ function Nav() {
 
 const SUBDOMAIN_ROUTES = { 'billing.shopnoltd.dpdns.org': '/billing', 'payment.shopnoltd.dpdns.org': '/payments', 'exchange.shopnoltd.dpdns.org': '/exchange', 'admin.shopnoltd.dpdns.org': '/admin', 'support.shopnoltd.dpdns.org': '/dashboard' }
 function SubdomainRedirect() { const navigate = useNavigate(); const location = useLocation(); useEffect(() => { const target = SUBDOMAIN_ROUTES[window.location.hostname]; if (target && location.pathname === '/') navigate(target, { replace: true }) }, []); return null }
+
+function TVDeviceRedirect() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  useEffect(() => {
+    const ua = navigator.userAgent || ''
+    const isTV = /smart[- ]?tv|smarttv|hbbtv|tizen|web0s|webos|netcast|viera|bravia|googletv|google tv|android tv|opera tv|aftb|aftt|fire tv/i.test(ua)
+    if (window.location.hostname === 'shopnoltd.dpdns.org' && isTV && location.pathname === '/') navigate('/tv', { replace: true })
+  }, [location.pathname, navigate])
+  return null
+}
 
 function AndroidCloudRedirect() {
   useEffect(() => {
@@ -429,8 +441,8 @@ function RouteMetadata() {
 }
 
 function App() {
-  return <BrowserRouter basename={import.meta.env.BASE_URL}><AnalyticsTracker /><TrafficLandingBeacon /><LocaleDocument /><ProfileProvisioner /><RouteMetadata /><Nav /><SubdomainRedirect /><ProfitOnContentAds /><ConsentManager /><GoogleAdSenseLoader /><GoogleTagLoader /><GoogleTagManagerLoader /><Suspense fallback={<main role="status" style={{ maxWidth: 960, margin: '48px auto', padding: 24, color: '#475569' }}>Loading Shopnoltd…</main>}><Routes>
-    <Route path="/" element={window.location.hostname === 'files.shopnoltd.dpdns.org' ? <ProtectedRoute><CloudStorage /></ProtectedRoute> : <Home />} /><Route path="/cloud-storage" element={<ProtectedRoute><CloudStorage /></ProtectedRoute>} /><Route path="/pricing" element={<Pricing />} /><Route path="/privacy" element={<Privacy />} /><Route path="/about" element={<About />} /><Route path="/contact" element={<Contact />} /><Route path="/terms" element={<Terms />} /><Route path="/create-website" element={<ProtectedRoute><WebsiteBuilder /></ProtectedRoute>} /><Route path="/discover" element={<ProtectedRoute><Discover /></ProtectedRoute>} /><Route path="/feed" element={<ProtectedRoute><SocialFeed /></ProtectedRoute>} /><Route path="/saved-posts" element={<ProtectedRoute><SavedPosts /></ProtectedRoute>} /><Route path="/post/:id" element={<ProtectedRoute><PostDetail /></ProtectedRoute>} />
+  return <BrowserRouter basename={import.meta.env.BASE_URL}><AnalyticsTracker /><TrafficLandingBeacon /><LocaleDocument /><ProfileProvisioner /><RouteMetadata /><Nav /><SubdomainRedirect /><TVDeviceRedirect /><ProfitOnContentAds /><ConsentManager /><GoogleAdSenseLoader /><GoogleTagLoader /><GoogleTagManagerLoader /><Suspense fallback={<main role="status" style={{ maxWidth: 960, margin: '48px auto', padding: 24, color: '#475569' }}>Loading Shopnoltd…</main>}><Routes>
+    <Route path="/" element={window.location.hostname === 'files.shopnoltd.dpdns.org' ? <ProtectedRoute><CloudStorage /></ProtectedRoute> : <Home />} /><Route path="/tv" element={<TVHome />} /><Route path="/cloud-storage" element={<ProtectedRoute><CloudStorage /></ProtectedRoute>} /><Route path="/pricing" element={<Pricing />} /><Route path="/privacy" element={<Privacy />} /><Route path="/about" element={<About />} /><Route path="/contact" element={<Contact />} /><Route path="/terms" element={<Terms />} /><Route path="/create-website" element={<ProtectedRoute><WebsiteBuilder /></ProtectedRoute>} /><Route path="/discover" element={<ProtectedRoute><Discover /></ProtectedRoute>} /><Route path="/feed" element={<ProtectedRoute><SocialFeed /></ProtectedRoute>} /><Route path="/saved-posts" element={<ProtectedRoute><SavedPosts /></ProtectedRoute>} /><Route path="/post/:id" element={<ProtectedRoute><PostDetail /></ProtectedRoute>} />
     <Route path="/work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/referrals" element={<ProtectedRoute><ReferralHub /></ProtectedRoute>} /><Route path="/work/:id" element={<ProtectedRoute><WorkDetail /></ProtectedRoute>} /><Route path="/create-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-created-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-active-work" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/my-submission" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} /><Route path="/work-review" element={<ProtectedRoute><WorkHub /></ProtectedRoute>} />
     <Route path="/account" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/devices" element={<ProtectedRoute><Devices /></ProtectedRoute>} /><Route path="/android-cloud" element={<AndroidCloudRedirect />} /><Route path="/admin/devices" element={<AdminRoute><Devices admin /></AdminRoute>} /><Route path="/notifications" element={<ProtectedRoute><AccountHub /></ProtectedRoute>} /><Route path="/my-professional-profile" element={<ProtectedRoute><MyProfessionalProfile /></ProtectedRoute>} />
     <Route path="/profiles" element={<Profiles />} /><Route path="/profile/data-management" element={<DataManagementProfile />} /><Route path="/profile/interior-business" element={<InteriorBusinessProfile />} /><Route path="/profile-view/:slug" element={<ProfessionalProfilePage />} /><Route path="/release-readiness" element={<ReleaseReadiness />} />
