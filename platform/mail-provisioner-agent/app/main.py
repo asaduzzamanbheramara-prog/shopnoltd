@@ -47,6 +47,12 @@ class MailboxRequest(BaseModel):
     quota_mb: int = Field(ge=1, le=MAX_QUOTA_MB, strict=True)
     operation_id: OperationId
 
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+    address: Address
+    password: Password
+    operation_id: OperationId
+
 app = FastAPI(title="DMS mailbox provisioner", docs_url=None, redoc_url=None, openapi_url=None)
 
 @app.exception_handler(RequestValidationError)
@@ -59,7 +65,7 @@ _gate = asyncio.Semaphore(1)
 
 @app.middleware("http")
 async def limit_request_size(request: Request, call_next):
-    if request.url.path == "/v1/mailboxes":
+    if request.url.path in {"/v1/mailboxes", "/v1/mailboxes/password"}:
         raw = request.headers.get("content-length")
         if raw is None or not raw.isdigit() or int(raw) > MAX_BODY:
             from starlette.responses import JSONResponse
@@ -260,6 +266,44 @@ def _apply_request(req: MailboxRequest) -> tuple[str, bool]:
         _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
         return address, False
 
+def _apply_password_change(req: PasswordChangeRequest) -> tuple[str, bool]:
+    """Idempotently replace an existing DMS password without shell/argv exposure."""
+    address, _ = _validate_address(req.address)
+    with ConfigLock():
+        raw_accounts = _read(ACCOUNTS_PATH)
+        accounts = _parse_account_lines(raw_accounts)
+        if address not in accounts:
+            raise ValueError("mailbox does not exist")
+        operations = _load_operations()
+        fingerprint = hmac.new(
+            FINGERPRINT_KEY.encode("utf-8"),
+            f"password-reset\n{address}\n{req.password}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        prior = operations.get(req.operation_id)
+        replay = prior is not None
+        if prior:
+            if prior.get("kind") != "password_reset" or prior.get("address") != address or not hmac.compare_digest(str(prior.get("fingerprint", "")), fingerprint):
+                raise ValueError("operation ID was already used with different parameters")
+        else:
+            operations[req.operation_id] = {
+                "kind": "password_reset",
+                "address": address,
+                "fingerprint": fingerprint,
+                "state": "prepared",
+            }
+            _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
+        current = accounts[address].split("|", 1)[0]
+        if current.startswith("{SHA512-CRYPT}"):
+            current = current[len("{SHA512-CRYPT}"):]
+        if not sha512_crypt.verify(req.password, current):
+            new_hash = "{SHA512-CRYPT}" + sha512_crypt.using(rounds=5000).hash(req.password)
+            _atomic_write(ACCOUNTS_PATH, _upsert_line(raw_accounts, address, "|", new_hash))
+        operations[req.operation_id]["state"] = "applied"
+        _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
+        return address, replay
+
+
 def _imap_authenticates(address: str, password: str) -> bool:
     context = ssl._create_unverified_context()
     connection = None
@@ -307,5 +351,32 @@ async def create_mailbox(payload: MailboxRequest, authorization: Annotated[str |
         if not await _wait_for_auth(address, payload.password):
             raise HTTPException(503, "DMS has not confirmed mailbox authentication")
         return {"status": "created", "address": address, "operation_id": payload.operation_id, "replayed": replay}
+    finally:
+        _gate.release()
+
+
+@app.post("/v1/mailboxes/password")
+async def change_mailbox_password(payload: PasswordChangeRequest, authorization: Annotated[str | None, Header()] = None):
+    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAINS or not QUOTAS_ENABLED:
+        raise HTTPException(503, "provisioner is not configured")
+    if not hmac.compare_digest(authorization or "", f"Bearer {TOKEN}"):
+        raise HTTPException(401, "unauthorized")
+    try:
+        await asyncio.wait_for(_gate.acquire(), timeout=2.0)
+    except TimeoutError as exc:
+        raise HTTPException(503, "provisioner is busy") from exc
+    try:
+        try:
+            address, replay = await asyncio.to_thread(_apply_password_change, payload)
+        except TimeoutError as exc:
+            raise HTTPException(503, "DMS configuration lock is busy") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (OSError, RuntimeError, json.JSONDecodeError) as exc:
+            LOG.error("DMS password change failed (%s)", type(exc).__name__)
+            raise HTTPException(503, "DMS password change could not be applied") from exc
+        if not await _wait_for_auth(address, payload.password):
+            raise HTTPException(503, "DMS has not confirmed mailbox authentication")
+        return {"status": "updated", "address": address, "operation_id": payload.operation_id, "replayed": replay}
     finally:
         _gate.release()
