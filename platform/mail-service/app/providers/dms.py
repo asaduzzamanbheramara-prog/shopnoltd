@@ -72,6 +72,7 @@ async def create_mailbox(address: str, password: str, quota_mb: int, operation_i
     except (httpx.HTTPError, ValueError) as exc:
         raise DMSProvisioningError("DMS provisioning agent did not confirm mailbox creation") from exc
 
-    if not isinstance(result, dict) or result.get("status") != "created" or result.get("address") != address:
+    if (not isinstance(result, dict) or result.get("status") != "created"
+            or result.get("address") != address or result.get("operation_id") != operation_id):
         raise DMSProvisioningError("DMS provisioning agent did not confirm mailbox creation")
-    return {"status": "created", "address": address}
+    return {"status": "created", "address": address, "operation_id": operation_id}
