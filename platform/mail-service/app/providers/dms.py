@@ -78,3 +78,42 @@ async def create_mailbox(address: str, password: str, quota_mb: int, operation_i
             or result.get("address") != address or result.get("operation_id") != operation_id):
         raise DMSProvisioningError("DMS provisioning agent did not confirm mailbox creation")
     return {"status": "created", "address": address, "operation_id": operation_id}
+
+
+async def change_mailbox_password(address: str, password: str, operation_id: str) -> dict:
+    """Change an existing DMS mailbox password; never logs or returns the secret."""
+    if not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s.]+(?:\\.[^@\\s.]+)+", address):
+        raise DMSProvisioningError("mailbox address is invalid")
+    if not password or len(password) < 16 or len(password) > 256 or any(ord(c) < 32 or ord(c) == 127 for c in password):
+        raise DMSProvisioningError("mailbox password does not meet policy")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", operation_id):
+        raise DMSProvisioningError("mailbox operation ID is invalid")
+
+    url, token, ca_bundle = _configured()
+    try:
+        timeout = httpx.Timeout(connect=3.0, read=15.0, write=15.0, pool=3.0)
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            trust_env=False,
+            follow_redirects=False,
+            verify=ca_bundle or True,
+        ) as client:
+            response = await client.post(
+                f"{url}/v1/mailboxes/password",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"address": address, "password": password, "operation_id": operation_id},
+            )
+            response.raise_for_status()
+            result = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise DMSProvisioningError("DMS password change was not confirmed") from exc
+
+    if (not isinstance(result, dict) or result.get("status") != "updated"
+            or result.get("address") != address or result.get("operation_id") != operation_id):
+        raise DMSProvisioningError("DMS password change was not confirmed")
+    return {
+        "status": "updated",
+        "address": address,
+        "operation_id": operation_id,
+        "replayed": bool(result.get("replayed", False)),
+    }
