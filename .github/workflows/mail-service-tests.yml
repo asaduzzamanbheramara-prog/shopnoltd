@@ -53,6 +53,7 @@ jobs:
         run: >-
           python -m pytest -q
           platform/mail-service/tests/test_mailboxes_security.py
+          platform/mail-service/tests/test_domain_authorization.py
           platform/mail-service/tests/test_membership.py
           platform/mail-service/tests/test_dms_provider.py
           platform/mail-service/tests/test_mail_domains_provisioning.py

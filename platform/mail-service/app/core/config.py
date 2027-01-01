@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     dms_provisioner_url: str = ""
     dms_provisioner_token: str = ""
     dms_provisioner_ca_bundle: str = ""
+    dms_domain_authorization_key: str = ""
     oauth_service_url: str = ""
     oauth_service_internal_key: str = ""
     mailcow_api_url: str = "https://mail.shopnoltd.dpdns.org/api/v1"

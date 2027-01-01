@@ -33,7 +33,7 @@ IMAP_WAIT_SECONDS = 10.0
 MAX_QUOTA_MB = 10240
 TOKEN = os.getenv("AGENT_BEARER_TOKEN", "")
 FINGERPRINT_KEY = os.getenv("OPERATION_FINGERPRINT_KEY", "")
-DOMAINS = {item.strip().lower().rstrip(".") for item in os.getenv("ALLOWED_DOMAINS", "").split(",") if item.strip()}
+DOMAIN_AUTHORIZATION_KEY = os.getenv("DOMAIN_AUTHORIZATION_KEY", "")
 QUOTAS_ENABLED = os.getenv("DMS_QUOTAS_ENABLED", "0") == "1"
 
 Address = Annotated[str, StringConstraints(min_length=6, max_length=254, strip_whitespace=False)]
@@ -46,12 +46,14 @@ class MailboxRequest(BaseModel):
     password: Password
     quota_mb: int = Field(ge=1, le=MAX_QUOTA_MB, strict=True)
     operation_id: OperationId
+    domain_authorization: str = Field(default="", min_length=0, max_length=2048)
 
 class PasswordChangeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
     address: Address
     password: Password
     operation_id: OperationId
+    domain_authorization: str = Field(default="", min_length=0, max_length=2048)
 
 app = FastAPI(title="DMS mailbox provisioner", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -74,7 +76,7 @@ async def limit_request_size(request: Request, call_next):
 
 @app.get("/healthz")
 async def healthz():
-    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAINS or not QUOTAS_ENABLED:
+    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAIN_AUTHORIZATION_KEY or len(DOMAIN_AUTHORIZATION_KEY) < 32 or not QUOTAS_ENABLED:
         raise HTTPException(503, "provisioner is not configured")
     return {"status": "ok"}
 
@@ -83,9 +85,42 @@ def _validate_address(address: str) -> tuple[str, str]:
         raise ValueError("invalid mailbox address")
     local, domain = address.rsplit("@", 1)
     domain = domain.lower()
-    if domain not in DOMAINS:
-        raise ValueError("mailbox domain is not allowed")
+    if domain in {"shopnoltd.dpdns.org", "dpdns.org", "localhost"}:
+        raise ValueError("platform domain is not eligible for customer mailbox provisioning")
     return f"{local}@{domain}".lower(), domain
+
+def _validate_domain_authorization(token: str, address: str, operation_id: str, action: str) -> None:
+    """Verify a short-lived HMAC authorization scoped to one domain and operation."""
+    if not DOMAIN_AUTHORIZATION_KEY or len(DOMAIN_AUTHORIZATION_KEY) < 32:
+        raise ValueError("domain authorization is not configured")
+    try:
+        encoded, supplied = token.split(".", 1)
+        expected = __import__("base64").urlsafe_b64encode(
+            hmac.new(DOMAIN_AUTHORIZATION_KEY.encode(), encoded.encode(), hashlib.sha256).digest()
+        ).rstrip(b"=").decode()
+        if not hmac.compare_digest(expected, supplied):
+            raise ValueError("invalid domain authorization signature")
+        padded = encoded + "=" * (-len(encoded) % 4)
+        claims = json.loads(__import__("base64").urlsafe_b64decode(padded.encode()))
+        if not isinstance(claims, dict):
+            raise ValueError("invalid authorization claims")
+        _, domain = _validate_address(address)
+        now = int(time.time())
+        if (
+            claims.get("iss") != "shopnoltd-mail-service"
+            or claims.get("aud") != "dms-mail-provisioner"
+            or claims.get("domain") != domain
+            or claims.get("operation_id") != operation_id
+            or claims.get("action") != action
+            or not isinstance(claims.get("tenant_id"), str) or not claims["tenant_id"]
+            or not isinstance(claims.get("owner_user_id"), str) or not claims["owner_user_id"]
+            or not isinstance(claims.get("iat"), int) or not isinstance(claims.get("exp"), int)
+            or claims["iat"] > now + 30 or claims["exp"] < now or claims["exp"] - claims["iat"] > 180
+        ):
+            raise ValueError("domain authorization scope is invalid or expired")
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise ValueError("domain authorization is invalid or expired") from exc
+
 
 def _read(path: Path) -> str:
     if not path.exists():
@@ -330,10 +365,14 @@ async def _wait_for_auth(address: str, password: str) -> bool:
 
 @app.post("/v1/mailboxes")
 async def create_mailbox(payload: MailboxRequest, authorization: Annotated[str | None, Header()] = None):
-    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAINS or not QUOTAS_ENABLED:
+    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAIN_AUTHORIZATION_KEY or len(DOMAIN_AUTHORIZATION_KEY) < 32 or not QUOTAS_ENABLED:
         raise HTTPException(503, "provisioner is not configured")
     if not hmac.compare_digest(authorization or "", f"Bearer {TOKEN}"):
         raise HTTPException(401, "unauthorized")
+    try:
+        _validate_domain_authorization(payload.domain_authorization, payload.address, payload.operation_id, "create")
+    except ValueError as exc:
+        raise HTTPException(403, "verified-domain authorization is invalid or expired") from exc
     try:
         await asyncio.wait_for(_gate.acquire(), timeout=2.0)
     except TimeoutError as exc:
@@ -357,10 +396,14 @@ async def create_mailbox(payload: MailboxRequest, authorization: Annotated[str |
 
 @app.post("/v1/mailboxes/password")
 async def change_mailbox_password(payload: PasswordChangeRequest, authorization: Annotated[str | None, Header()] = None):
-    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAINS or not QUOTAS_ENABLED:
+    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAIN_AUTHORIZATION_KEY or len(DOMAIN_AUTHORIZATION_KEY) < 32 or not QUOTAS_ENABLED:
         raise HTTPException(503, "provisioner is not configured")
     if not hmac.compare_digest(authorization or "", f"Bearer {TOKEN}"):
         raise HTTPException(401, "unauthorized")
+    try:
+        _validate_domain_authorization(payload.domain_authorization, payload.address, payload.operation_id, "password_change")
+    except ValueError as exc:
+        raise HTTPException(403, "verified-domain authorization is invalid or expired") from exc
     try:
         await asyncio.wait_for(_gate.acquire(), timeout=2.0)
     except TimeoutError as exc:

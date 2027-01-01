@@ -7,6 +7,18 @@ from fastapi.testclient import TestClient
 from app import main
 
 
+def _domain_token(address, operation_id, action):
+    import base64, hashlib, hmac, json, time
+    claims = {"iss": "shopnoltd-mail-service", "aud": "dms-mail-provisioner",
+              "domain": address.rsplit("@", 1)[1], "tenant_id": "tenant-1",
+              "owner_user_id": "user-1", "operation_id": operation_id,
+              "action": action, "iat": int(time.time()), "exp": int(time.time()) + 120}
+    raw = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()
+    encoded = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+    sig = hmac.new(("d" * 48).encode(), encoded.encode(), hashlib.sha256).digest()
+    return encoded + "." + base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
+
+
 @pytest.fixture
 def setup_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "CONFIG_DIR", tmp_path)
@@ -16,7 +28,7 @@ def setup_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "OPERATIONS_PATH", tmp_path / "mail-provisioner-operations.json")
     monkeypatch.setattr(main, "TOKEN", "t" * 48)
     monkeypatch.setattr(main, "FINGERPRINT_KEY", "k" * 48)
-    monkeypatch.setattr(main, "DOMAINS", {"example.test"})
+    monkeypatch.setattr(main, "DOMAIN_AUTHORIZATION_KEY", "d" * 48)
     monkeypatch.setattr(main, "QUOTAS_ENABLED", True)
     monkeypatch.setattr(main, "_wait_for_auth", lambda *_: asyncio.sleep(0, result=True))
     return tmp_path
@@ -71,8 +83,8 @@ def test_lock_contention_fails_closed_without_deleting_other_lock(setup_agent):
 
 
 def test_rejects_unapproved_domain(setup_agent):
-    request = main.MailboxRequest(address="alice@not-allowed.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
-    with pytest.raises(ValueError, match="not allowed"):
+    request = main.MailboxRequest(address="alice@shopnoltd.dpdns.org", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
+    with pytest.raises(ValueError, match="platform domain"):
         main._apply_request(request)
 
 
@@ -86,6 +98,7 @@ def test_rejects_alias_collision(setup_agent):
 def test_http_requires_bearer_and_returns_no_password(setup_agent):
     client = TestClient(main.app)
     payload = {"address": "alice@example.test", "password": "correct-horse-battery-staple-123", "quota_mb": 512, "operation_id": "mailbox-op-123456"}
+    payload["domain_authorization"] = _domain_token(payload["address"], payload["operation_id"], "create")
     assert client.post("/v1/mailboxes", json=payload).status_code == 401
     response = client.post("/v1/mailboxes", json=payload, headers={"Authorization": "Bearer " + "t" * 48})
     assert response.status_code == 200
@@ -243,6 +256,7 @@ def test_password_change_http_requires_bearer_and_never_returns_password(setup_a
         "address": "alice@example.test",
         "password": "new-mailbox-password-123456",
         "operation_id": "password-reset-op-123456",
+        "domain_authorization": _domain_token("alice@example.test", "password-reset-op-123456", "password_change"),
     }
     assert client.post("/v1/mailboxes/password", json=payload).status_code == 401
     response = client.post(
@@ -271,3 +285,31 @@ def test_password_change_validation_does_not_echo_password(setup_agent):
     )
     assert response.status_code == 422
     assert secret not in response.text
+
+def test_signed_domain_authorization_rejects_tampering(setup_agent):
+    token = _domain_token("alice@example.test", "mailbox-op-123456", "create") + "x"
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@example.test", "mailbox-op-123456", "create")
+
+
+def test_signed_domain_authorization_is_bound_to_address_operation_and_action(setup_agent):
+    token = _domain_token("alice@example.test", "mailbox-op-123456", "create")
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@other.test", "mailbox-op-123456", "create")
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@example.test", "different-op-123456", "create")
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@example.test", "mailbox-op-123456", "password_change")
+
+
+def test_signed_domain_authorization_rejects_expired_claim(setup_agent):
+    import base64, hashlib, hmac, json, time
+    claims = {"iss": "shopnoltd-mail-service", "aud": "dms-mail-provisioner",
+              "domain": "example.test", "tenant_id": "tenant-1", "owner_user_id": "user-1",
+              "operation_id": "mailbox-op-123456", "action": "create",
+              "iat": int(time.time()) - 500, "exp": int(time.time()) - 1}
+    encoded = base64.urlsafe_b64encode(json.dumps(claims, sort_keys=True, separators=(",", ":")).encode()).rstrip(b"=").decode()
+    sig = hmac.new(("d" * 48).encode(), encoded.encode(), hashlib.sha256).digest()
+    token = encoded + "." + base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
+    with pytest.raises(ValueError, match="invalid or expired"):
+        main._validate_domain_authorization(token, "alice@example.test", "mailbox-op-123456", "create")

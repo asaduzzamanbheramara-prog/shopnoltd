@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import SessionLocal
 from app.core.config import settings
 from app.core.mailcow import call_mailcow
+from app.providers.domain_authorization import issue_domain_authorization
 from app.providers.dms import (
     DMSProvisioningError,
     change_mailbox_password as change_dms_mailbox_password,
@@ -163,7 +164,11 @@ async def add(
     password = secrets.token_urlsafe(32)
     try:
         if provider_name == "dms":
-            await create_dms_mailbox(full, password, body.quota_mb, mailbox.id)
+            owner_scope = str(d.owner_user_id or user.get("sub") or "").strip()
+            if not owner_scope:
+                raise DMSProvisioningError("verified domain owner identity is unavailable")
+            domain_authorization = issue_domain_authorization(d.name, tenant_id, owner_scope, mailbox.id, "create")
+            await create_dms_mailbox(full, password, body.quota_mb, mailbox.id, domain_authorization)
         else:
             provider_response = await call_mailcow(
                 "add/mailbox",
@@ -370,13 +375,32 @@ async def _complete_mailbox_action(purpose: str, body: MailboxActionCompleteIn, 
     if settings.mail_provider.strip().lower() != "dms":
         await s.rollback()
         raise HTTPException(503, "mailbox password actions are not configured")
+    domain = (
+        await s.execute(
+            select(Domain).where(
+                Domain.id == mailbox.domain_id,
+                Domain.tenant_id == mailbox.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if domain is None or domain.verification_status != "verified" or not domain.verified_at:
+        await s.rollback()
+        raise HTTPException(409, "verified domain ownership is required for mailbox password actions")
+    try:
+        domain_authorization = issue_domain_authorization(
+            domain.name, mailbox.tenant_id, mailbox.owner_user_id,
+            claim["operation_id"], "password_change",
+        )
+    except (RuntimeError, ValueError):
+        await s.rollback()
+        raise HTTPException(503, "verified-domain authorization is not configured") from None
 
     # Persist the claim/lease before the network call. A retry after the lease
     # expires uses the exact same operation ID and must submit the same password.
     await s.commit()
     try:
         await change_dms_mailbox_password(
-            mailbox.full_address, body.password, claim["operation_id"]
+            mailbox.full_address, body.password, claim["operation_id"], domain_authorization
         )
     except DMSProvisioningError:
         raise HTTPException(
@@ -455,11 +479,24 @@ async def change_my_mailbox_password(
         raise HTTPException(409, "mailbox is not active")
     if settings.mail_provider.strip().lower() != "dms":
         raise HTTPException(503, "password changes are not configured for the active mail provider")
+    domain = (
+        await s.execute(
+            select(Domain).where(
+                Domain.id == mailbox.domain_id,
+                Domain.tenant_id == mailbox.tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if domain is None or domain.verification_status != "verified" or not domain.verified_at:
+        raise HTTPException(409, "verified domain ownership is required for mailbox password changes")
 
     operation_id = str(uuid.uuid4())
     try:
+        domain_authorization = issue_domain_authorization(
+            domain.name, tenant_id, user_id, operation_id, "password_change"
+        )
         result = await change_dms_mailbox_password(
-            mailbox.full_address, body.password, operation_id
+            mailbox.full_address, body.password, operation_id, domain_authorization
         )
     except DMSProvisioningError as exc:
         raise HTTPException(503, "mailbox password change is unavailable or unconfirmed") from exc
