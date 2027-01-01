@@ -387,15 +387,15 @@ async def _complete_mailbox_action(purpose: str, body: MailboxActionCompleteIn, 
             "mailbox password update is unconfirmed; retry this link with the same password after two minutes",
         ) from None
 
-    if purpose == "activation":
-        mailbox.active = True
-        mailbox.provisioning_status = "active"
     finalized = await complete_mailbox_action_token(
         s, token_id=claim["id"], operation_id=claim["operation_id"]
     )
     if not finalized:
         await s.rollback()
         raise HTTPException(503, "mailbox state finalization is pending; retry this link with the same password")
+    if purpose == "activation":
+        mailbox.active = True
+        mailbox.provisioning_status = "active"
     try:
         await s.commit()
     except Exception:
