@@ -255,3 +255,50 @@ def test_mailbox_owner_assignment_requires_admin_dependency():
     parameter = inspect.signature(mailboxes.assign_owner).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is mailboxes.admin
+
+
+
+def test_owner_assignment_uses_verified_membership_and_enforces_tenant(monkeypatch):
+    from app.schemas.schemas import MailboxOwnerIn
+
+    mailbox = SimpleNamespace(
+        id="mailbox-1", tenant_id="tenant-1", owner_user_id=None,
+        full_address="alice@example.test",
+    )
+    session = FakeSession(None, existing=mailbox)
+
+    async def lookup(user_id):
+        assert user_id == "keycloak-user-1"
+        return {"keycloak_id": user_id, "tenant_id": "tenant-1", "active": True}
+
+    monkeypatch.setattr(mailboxes, "lookup_active_membership", lookup)
+    result = run(mailboxes.assign_owner(
+        "mailbox-1", MailboxOwnerIn(owner_user_id="keycloak-user-1"),
+        user={"tenant_id": "tenant-1"}, s=session,
+    ))
+    assert result["owner_user_id"] == "keycloak-user-1"
+    assert mailbox.owner_user_id == "keycloak-user-1"
+    assert session.commit_count == 1
+
+
+def test_owner_assignment_rejects_cross_tenant_membership(monkeypatch):
+    from app.schemas.schemas import MailboxOwnerIn
+
+    mailbox = SimpleNamespace(
+        id="mailbox-1", tenant_id="tenant-1", owner_user_id=None,
+        full_address="alice@example.test",
+    )
+    session = FakeSession(None, existing=mailbox)
+
+    async def lookup(_user_id):
+        return {"keycloak_id": "other-user", "tenant_id": "tenant-2", "active": True}
+
+    monkeypatch.setattr(mailboxes, "lookup_active_membership", lookup)
+    with pytest.raises(HTTPException) as raised:
+        run(mailboxes.assign_owner(
+            "mailbox-1", MailboxOwnerIn(owner_user_id="other-user"),
+            user={"tenant_id": "tenant-1"}, s=session,
+        ))
+    assert raised.value.status_code == 404
+    assert mailbox.owner_user_id is None
+    assert session.commit_count == 0
