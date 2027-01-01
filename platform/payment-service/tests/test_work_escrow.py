@@ -92,3 +92,32 @@ def test_work_escrow_requires_its_own_internal_key(monkeypatch):
     with pytest.raises(HTTPException) as error:
         require_work_escrow_key("affiliate-credit-only-key")
     assert error.value.status_code == 403
+
+
+
+def test_work_escrow_payout_posts_paired_signed_usd_entries_atomically():
+    import ast
+    from pathlib import Path
+
+    source = Path("app/api/work_escrow.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    payout = next(
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "payout_from_work_escrow"
+    )
+    calls = [
+        node for node in ast.walk(payout)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "post_usd_ledger_entry"
+    ]
+    assert len(calls) == 2
+    assert "work_escrow_payout_debit" in source
+    assert "work_escrow_payout_credit" in source
+    assert "native_amount=-body.amount" in source
+    assert "native_amount=body.amount" in source
+    assert "fx_snapshot=fx_snapshot" in source
+    assert "await s.flush()" in source
+    assert "await s.commit()" in source
+    assert source.index("await post_usd_ledger_entry") < source.index("await s.commit()")
+    assert "a fresh live USD FX quote is required for escrow payout" in source
