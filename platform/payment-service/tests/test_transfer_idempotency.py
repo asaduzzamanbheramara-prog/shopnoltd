@@ -79,7 +79,9 @@ def test_internal_transfer_posts_paired_signed_usd_ledger_entries_in_one_session
     assert "idempotency_key=f\"transfer:{src_tx.id}:debit\"" in source
     assert "idempotency_key=f\"transfer:{dst_tx.id}:credit\"" in source
     assert "Wallet.tenant_id == tenant_id" in source
-    assert "Transaction.tenant_id == tenant_id" in source
+    # Initial lookup, post-lock recheck and unique-conflict recovery must all
+    # remain tenant-scoped; a same-user ID in another tenant must never match.
+    assert source.count("Transaction.tenant_id == tenant_id") >= 3
     assert "await s.flush()" in source
     assert "await s.commit()" in source
     assert source.index("await post_usd_ledger_entry") < source.index("await s.commit()")
