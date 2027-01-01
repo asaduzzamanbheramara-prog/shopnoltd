@@ -2,6 +2,10 @@ name: Provisioning Regression Tests
 
 on:
   pull_request:
+    branches:
+      - main
+      - "feat/**"
+      - "infra/unified-api-render-blueprint-20261219"
     paths:
       - "platform/mail-service/**"
       - "platform/mail-provisioner-agent/**"
@@ -12,6 +16,7 @@ on:
   push:
     branches:
       - main
+      - "feat/**"
       - "feat/automatic-user-domain-mailbox-provisioning"
     paths:
       - "platform/mail-service/**"
@@ -45,7 +50,19 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r platform/mail-service/requirements.txt pytest==8.4.1
       - name: Run mailbox security tests
-        run: python -m pytest -q platform/mail-service/tests/test_mailboxes_security.py platform/mail-service/tests/test_membership.py platform/mail-service/tests/test_dms_provider.py platform/mail-service/tests/test_mail_domains_provisioning.py platform/mail-service/tests/test_messages_access.py platform/mail-service/tests/test_swagger_oauth.py
+        run: >-
+          python -m pytest -q
+          platform/mail-service/tests/test_mailboxes_security.py
+          platform/mail-service/tests/test_membership.py
+          platform/mail-service/tests/test_dms_provider.py
+          platform/mail-service/tests/test_mail_domains_provisioning.py
+          platform/mail-service/tests/test_messages_access.py
+          platform/mail-service/tests/test_swagger_oauth.py
+          platform/mail-service/tests/test_mailbox_password_change.py
+          platform/mail-service/tests/test_mailbox_action_tokens.py
+          platform/mail-service/tests/test_smtp_delivery.py
+          platform/mail-service/tests/test_mailbox_action_requests.py
+          platform/mail-service/tests/test_mailbox_action_completion.py
 
   keycloak-client-sync-tests:
     name: Keycloak client sync regression tests
