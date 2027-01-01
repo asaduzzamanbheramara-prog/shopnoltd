@@ -1,15 +1,14 @@
 """Currency exchange with transaction-time USD accounting snapshots."""
 
-import asyncio
 import hashlib
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from app.core.db import SessionLocal
 from app.core.security import verify_token
 from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet
 from app.providers.exchange_client import convert, get_rate
 from app.services.accounting_ledger import post_usd_ledger_entry
-from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshot
+from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshots
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -126,9 +125,8 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
     # Capture both currencies from the same trusted billing-engine snapshot
     # source before any wallet lock or balance mutation.
     try:
-        source_fx, destination_fx = await asyncio.gather(
-            fetch_fx_snapshot(frm), fetch_fx_snapshot(to)
-        )
+        fx_snapshots = await fetch_fx_snapshots([frm, to])
+        source_fx, destination_fx = fx_snapshots[frm], fx_snapshots[to]
     except (FxProviderUnavailableError, ValueError):
         raise HTTPException(503, "fresh live FX snapshots are unavailable; exchange was not applied")
 
@@ -143,7 +141,7 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
         from_amount = Decimal(str(body.amount))
         to_amount = from_amount * snapshot_rate
         fee = Decimal(str(converted.get("fee", 0)))
-    except (Exception) as exc:
+    except Exception as exc:
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(503, "exchange quote is unavailable or inconsistent with the trusted USD FX snapshot") from exc
