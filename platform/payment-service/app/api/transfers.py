@@ -102,6 +102,7 @@ async def internal_transfer(body: TransferIn, user=Depends(current_user), s: Asy
     # using the same key cannot create two money movements.
     existing = await s.scalar(
         select(Transaction).where(
+            Transaction.tenant_id == tenant_id,
             Transaction.user_id == user["sub"],
             Transaction.type == TxType.transfer,
             Transaction.reference == reference,
@@ -176,6 +177,7 @@ async def internal_transfer(body: TransferIn, user=Depends(current_user), s: Asy
         await s.rollback()
         existing = await s.scalar(
             select(Transaction).where(
+                Transaction.tenant_id == tenant_id,
                 Transaction.user_id == user["sub"],
                 Transaction.type == TxType.transfer,
                 Transaction.reference == reference,
