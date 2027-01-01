@@ -61,7 +61,8 @@ async def issue_mailbox_action_token(
             MailboxActionToken.user_id == user_id,
             MailboxActionToken.purpose == purpose,
             MailboxActionToken.consumed_at.is_(None),
-            MailboxActionToken.processing_at.is_(None),
+            (MailboxActionToken.processing_at.is_(None)
+             | (MailboxActionToken.processing_at < now - PROCESSING_LEASE)),
         ).values(consumed_at=now)
     )
     raw_token = secrets.token_urlsafe(32)
