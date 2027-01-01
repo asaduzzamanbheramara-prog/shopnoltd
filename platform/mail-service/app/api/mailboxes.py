@@ -18,10 +18,10 @@ from app.providers.dms import (
 )
 from app.providers.membership import lookup_active_membership
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
-from app.core.mailbox_action_tokens import issue_mailbox_action_token, consume_mailbox_action_token
+from app.core.mailbox_action_tokens import (\n    issue_mailbox_action_token, consume_mailbox_action_token,\n    claim_mailbox_action_token, complete_mailbox_action_token,\n)
 from app.providers.smtp import SMTPDeliveryError, send_transactional_email
 from app.models.models import Domain, Mailbox
-from app.schemas.schemas import MailboxIn, MailboxOwnerIn, MailboxPasswordChangeIn
+from app.schemas.schemas import (\n    MailboxIn, MailboxOwnerIn, MailboxPasswordChangeIn, MailboxActionCompleteIn,\n)
 
 router = APIRouter()
 
@@ -314,7 +314,110 @@ async def request_mailbox_password_reset(
     return await _request_mailbox_action(mailbox_id, "password_reset", user, s)
 
 
-@router.post("/mine/{mailbox_id}/password")
+
+
+async def _complete_mailbox_action(purpose: str, body: MailboxActionCompleteIn, s: AsyncSession):
+    """Apply the DMS password change before atomically finalizing token/mailbox state.
+
+    A claimed token retains its operation ID for retries. If the provider succeeds
+    but the database commit is lost, resubmitting the same token and password
+    replays the same DMS operation rather than performing a second rotation.
+    """
+    try:
+        claim = await claim_mailbox_action_token(s, raw_token=body.token, purpose=purpose)
+    except ValueError:
+        claim = None
+    if claim is None:
+        raise HTTPException(400, "mail action link is invalid, expired, or already used")
+
+    mailbox = (
+        await s.execute(
+            select(Mailbox).where(
+                Mailbox.id == claim["mailbox_id"],
+                Mailbox.owner_user_id == claim["user_id"],
+            )
+        )
+    ).scalar_one_or_none()
+    if mailbox is None:
+        await complete_mailbox_action_token(
+            s, token_id=claim["id"], operation_id=claim["operation_id"]
+        )
+        await s.commit()
+        raise HTTPException(400, "mail action link is invalid, expired, or already used")
+
+    expected_state = (
+        (not mailbox.active and mailbox.provisioning_status == "activation_pending")
+        if purpose == "activation"
+        else (mailbox.active and mailbox.provisioning_status == "active")
+    )
+    if not expected_state:
+        await complete_mailbox_action_token(
+            s, token_id=claim["id"], operation_id=claim["operation_id"]
+        )
+        await s.commit()
+        raise HTTPException(400, "mail action link is invalid, expired, or already used")
+
+    if settings.mail_provider.strip().lower() != "dms":
+        await s.rollback()
+        raise HTTPException(503, "mailbox password actions are not configured")
+
+    # Persist the claim/lease before the network call. A retry after the lease
+    # expires uses the exact same operation ID and must submit the same password.
+    await s.commit()
+    try:
+        await change_dms_mailbox_password(
+            mailbox.full_address, body.password, claim["operation_id"]
+        )
+    except DMSProvisioningError:
+        raise HTTPException(
+            503,
+            "mailbox password update is unconfirmed; retry this link with the same password after two minutes",
+        ) from None
+    except Exception:
+        raise HTTPException(
+            503,
+            "mailbox password update is unconfirmed; retry this link with the same password after two minutes",
+        ) from None
+
+    if purpose == "activation":
+        mailbox.active = True
+        mailbox.provisioning_status = "active"
+    finalized = await complete_mailbox_action_token(
+        s, token_id=claim["id"], operation_id=claim["operation_id"]
+    )
+    if not finalized:
+        await s.rollback()
+        raise HTTPException(503, "mailbox state finalization is pending; retry this link with the same password")
+    try:
+        await s.commit()
+    except Exception:
+        await s.rollback()
+        raise HTTPException(503, "mailbox state finalization is pending; retry this link with the same password") from None
+
+    return {
+        "status": "activated" if purpose == "activation" else "password_updated",
+        "address": mailbox.full_address,
+    }
+
+
+@router.post("/actions/activate")
+async def complete_mailbox_activation(
+    body: MailboxActionCompleteIn,
+    s: AsyncSession = Depends(db),
+):
+    """Complete mailbox activation using the emailed one-time token."""
+    return await _complete_mailbox_action("activation", body, s)
+
+
+@router.post("/actions/reset-password")
+async def complete_mailbox_password_reset(
+    body: MailboxActionCompleteIn,
+    s: AsyncSession = Depends(db),
+):
+    """Complete a mailbox password reset using the emailed one-time token."""
+    return await _complete_mailbox_action("password_reset", body, s)
+
+\n@router.post("/mine/{mailbox_id}/password")
 async def change_my_mailbox_password(
     mailbox_id: str,
     body: MailboxPasswordChangeIn,
