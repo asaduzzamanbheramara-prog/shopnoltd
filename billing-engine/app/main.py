@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app import fx
+from app.fx import FXRateUnavailableError
 from app.admin_control import router as admin_control_router
 from app.database import Base, engine, get_db
 from app.gateway_admin import is_effectively_live, list_gateway_status, set_gateway_enabled
@@ -133,7 +134,9 @@ def exchange_convert(amount: float, from_currency: str, to_currency: str):
         converted, rate = fx.convert_currency(amount, from_currency.upper(), to_currency.upper())
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    return {"amount": amount, "from": from_currency.upper(), "to": to_currency.upper(), "converted": converted, "rate": rate, "live": fx.get_rates()["live"]}
+    except FXRateUnavailableError as e:
+        raise HTTPException(503, str(e)) from e
+    return {"amount": amount, "from": from_currency.upper(), "to": to_currency.upper(), "converted": converted, "rate": rate, "live": fx.get_rates()["live"], "fetched_at": fx.get_rates().get("fetched_at")}
 
 class PayoneerPayoutRequest(BaseModel):
     payee_id: str

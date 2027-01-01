@@ -1,21 +1,19 @@
 """
-Live currency exchange rates, replacing the old hardcoded EXCHANGE_RATES dict.
+Live currency exchange rates with explicit freshness metadata.
 
-Uses exchangerate.host (or any Open Exchange Rates-compatible API set via
-EXCHANGE_RATE_API_KEY). Falls back to the last successfully fetched rates
-(or a static snapshot on first-ever failure) so the API never crashes just
-because an external FX provider had a blip -- but every response says
-whether the numbers are `"live": true` or `"live": false, "stale_since": ...`
-so nobody mistakes a fallback for a fresh rate.
+Cached rates remain available for display when the provider is temporarily
+unavailable, but currency conversion is fail-closed unless the USD-based rate
+snapshot is fresh. This prevents stale/static fallback rates from being used
+to quote a financial conversion.
 """
 
 import time
+from datetime import datetime, timezone
 
 import requests
 
 from app import config
 
-# Static snapshot used only if the live API has never succeeded yet.
 _FALLBACK_RATES = {
     "USD": 1.0,
     "EUR": 0.92,
@@ -51,6 +49,10 @@ CURRENCY_INFO = {
 _cache = {"rates": dict(_FALLBACK_RATES), "fetched_at": None, "live": False}
 
 
+class FXRateUnavailableError(RuntimeError):
+    """Raised when a financial conversion has no fresh live FX snapshot."""
+
+
 def _fetch_live_rates() -> dict:
     resp = requests.get(
         "https://openexchangerates.org/api/latest.json",
@@ -59,47 +61,78 @@ def _fetch_live_rates() -> dict:
     )
     resp.raise_for_status()
     data = resp.json()
-    return data["rates"]
+    rates = data.get("rates")
+    if not isinstance(rates, dict) or not rates:
+        raise ValueError("FX provider returned an invalid rates payload.")
+    normalized = {"USD": 1.0}
+    for currency, value in rates.items():
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            continue
+        if numeric > 0:
+            normalized[str(currency).upper()] = numeric
+    if len(normalized) == 1:
+        raise ValueError("FX provider returned no usable currency rates.")
+    return normalized
 
 
 def get_rates() -> dict:
-    """Returns {"rates": {...}, "live": bool, "fetched_at": iso_or_None}."""
+    """Return rates plus live/freshness metadata; stale rates are display-only."""
     if not config.EXCHANGE_RATE_LIVE_ENABLED:
         return {
-            "rates": _cache["rates"],
+            "rates": dict(_cache["rates"]),
             "live": False,
             "fetched_at": None,
-            "note": "EXCHANGE_RATE_API_KEY not set - using a static snapshot, not live rates.",
+            "stale": True,
+            "stale_since": None,
+            "note": "Live FX is not configured; cached reference rates are display-only.",
         }
 
-    stale = (
-        _cache["fetched_at"] is None
-        or (time.time() - _cache["fetched_at"]) > config.EXCHANGE_RATE_CACHE_SECONDS
-    )
+    now = time.time()
+    fetched_at = _cache["fetched_at"]
+    stale = fetched_at is None or (now - fetched_at) > config.EXCHANGE_RATE_CACHE_SECONDS
     if stale:
         try:
             live_rates = _fetch_live_rates()
             _cache["rates"] = live_rates
             _cache["fetched_at"] = time.time()
             _cache["live"] = True
+            fetched_at = _cache["fetched_at"]
+            stale = False
         except Exception:
-            # Keep serving the last good cache (or the static fallback) rather than failing the request.
-            pass
+            # Preserve the last snapshot for display, never for financial conversion.
+            stale = True
 
+    fresh = bool(_cache["live"] and fetched_at is not None and not stale)
     return {
-        "rates": _cache["rates"],
-        "live": _cache["live"],
-        "fetched_at": _cache["fetched_at"],
+        "rates": dict(_cache["rates"]),
+        "live": fresh,
+        "fetched_at": datetime.fromtimestamp(fetched_at, timezone.utc).isoformat() if fetched_at else None,
+        "stale": not fresh,
+        "stale_since": (
+            datetime.fromtimestamp(fetched_at + config.EXCHANGE_RATE_CACHE_SECONDS, timezone.utc).isoformat()
+            if fetched_at and not fresh else None
+        ),
+        "note": None if fresh else "FX snapshot is stale or unavailable; conversion is disabled until a fresh rate is fetched.",
     }
 
 
 def convert_currency(amount: float, from_curr: str, to_curr: str):
-    rates = get_rates()["rates"]
+    from_curr = from_curr.upper()
+    to_curr = to_curr.upper()
+    if from_curr == to_curr:
+        return round(float(amount), 2), 1.0
+
+    data = get_rates()
+    if not data["live"]:
+        raise FXRateUnavailableError(
+            "A fresh live USD-based exchange-rate snapshot is unavailable. Please retry later."
+        )
+    rates = data["rates"]
     if from_curr not in rates or to_curr not in rates:
         raise ValueError(f"Unsupported currency: {from_curr} or {to_curr}")
-    if from_curr == to_curr:
-        return amount, 1.0
-    usd_amount = amount / rates[from_curr]
+    usd_amount = float(amount) / rates[from_curr]
     converted = usd_amount * rates[to_curr]
     rate = rates[to_curr] / rates[from_curr]
-    return round(converted, 2), round(rate, 6)
+    return round(converted, 2), round(rate, 8)
