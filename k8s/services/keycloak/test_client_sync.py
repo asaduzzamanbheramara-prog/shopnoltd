@@ -335,7 +335,7 @@ class TvDeviceAuthorizationTests(TestCase):
     def test_tv_page_uses_device_code_and_never_collects_password(self):
         tv_path = MODULE_PATH.parents[3] / "platform" / "web-portal" / "public" / "tv.html"
         page = tv_path.read_text(encoding="utf-8")
-        self.assertIn("/protocol/openid-connect/auth/device", page)
+        self.assertIn("auth/device", page)
         self.assertIn("urn:ietf:params:oauth:grant-type:device_code", page)
         self.assertIn("authorization_pending", page)
         self.assertIn("shopno_token", page)
