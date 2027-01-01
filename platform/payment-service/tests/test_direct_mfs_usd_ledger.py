@@ -30,6 +30,7 @@ def test_signed_feed_uses_fresh_fx_and_atomic_usd_ledger_credit():
     source = _source("direct_mfs_feed.py", fn)
     assert "fetch_fx_snapshot(\"BDT\")" in source
     assert "FxProviderUnavailableError" in source
+    assert "fresh FX snapshot is invalid; wallet was not credited" in source
     assert "direct-mfs-feed:" in source
     assert 'entry_type="direct_mfs_feed_deposit"' in source
     assert "transaction_id=tx_id" in source
