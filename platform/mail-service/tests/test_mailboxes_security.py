@@ -105,12 +105,13 @@ def test_mailbox_remains_inactive_until_verified_activation(monkeypatch):
 def test_dms_provider_receives_stable_mailbox_row_id(monkeypatch):
     captured = {}
 
-    async def dms_provider(address, password, quota_mb, operation_id):
-        captured.update(address=address, password=password, quota_mb=quota_mb, operation_id=operation_id)
+    async def dms_provider(address, password, quota_mb, operation_id, domain_authorization):
+        captured.update(address=address, password=password, quota_mb=quota_mb, operation_id=operation_id, domain_authorization=domain_authorization)
         return {"status": "created", "address": address, "operation_id": operation_id}
 
-    domain = SimpleNamespace(id="domain-1", name="example.test", verification_status="verified", verified_at="2027-01-02T00:00:00Z")
+    domain = SimpleNamespace(id="domain-1", name="example.test", owner_user_id="user-1", verification_status="verified", verified_at="2027-01-02T00:00:00Z")
     session = FakeSession(domain)
+    monkeypatch.setattr(mailboxes.settings, "dms_domain_authorization_key", "k" * 48)
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
     monkeypatch.setattr(mailboxes, "create_dms_mailbox", dms_provider)
 
@@ -119,7 +120,7 @@ def test_dms_provider_receives_stable_mailbox_row_id(monkeypatch):
             "domain-1",
             mailboxes.MailboxIn(local_part="alice", quota_mb=512),
             response=SimpleNamespace(status_code=201),
-            user={"tenant_id": "tenant-1"},
+            user={"tenant_id": "tenant-1", "sub": "user-1"},
             s=session,
         )
     )
@@ -127,6 +128,7 @@ def test_dms_provider_receives_stable_mailbox_row_id(monkeypatch):
     assert captured["address"] == "alice@example.test"
     assert captured["operation_id"] == result["id"] == "mailbox-op-123456"
     assert captured["quota_mb"] == 512
+    assert captured["domain_authorization"]
     assert len(captured["password"]) >= 32
     assert "password" not in result
     assert result["status"] == "activation_pending"
