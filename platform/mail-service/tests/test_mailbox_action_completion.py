@@ -31,13 +31,17 @@ class Result:
 class Session:
     def __init__(self, mailbox=None):
         self.mailbox = mailbox
+        self.domain = SimpleNamespace(
+            id="domain-1", name="example.test", tenant_id="tenant-1",
+            verification_status="verified", verified_at="2027-01-02T00:00:00Z",
+        )
         self.commits = 0
         self.rollbacks = 0
         self.statement = None
 
     async def execute(self, statement):
         self.statement = str(statement).lower()
-        return Result(self.mailbox)
+        return Result(self.domain if "from domains" in self.statement else self.mailbox)
 
     async def commit(self):
         self.commits += 1
@@ -48,8 +52,8 @@ class Session:
 
 def mailbox(*, active=False, status="activation_pending"):
     return SimpleNamespace(
-        id="mb-1", owner_user_id="user-1", full_address="alice@example.test",
-        active=active, provisioning_status=status,
+        id="mb-1", owner_user_id="user-1", tenant_id="tenant-1", domain_id="domain-1",
+        full_address="alice@example.test", active=active, provisioning_status=status,
     )
 
 
@@ -62,6 +66,7 @@ def payload():
 
 def configure(monkeypatch, *, claim=None, provider_error=None, finalized=True):
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
+    monkeypatch.setattr(mailboxes.settings, "dms_domain_authorization_key", "k" * 48)
     claims = []
     completions = []
     provider_calls = []
@@ -77,8 +82,8 @@ def configure(monkeypatch, *, claim=None, provider_error=None, finalized=True):
         completions.append(kwargs)
         return finalized
 
-    async def change(address, password, operation_id):
-        provider_calls.append((address, password, operation_id))
+    async def change(address, password, operation_id, domain_authorization):
+        provider_calls.append((address, password, operation_id, domain_authorization))
         if provider_error:
             raise provider_error
 
@@ -95,7 +100,8 @@ def test_activation_completion_sets_mailbox_active_only_after_provider_success(m
     result = run(mailboxes._complete_mailbox_action("activation", payload(), session))
 
     assert result == {"status": "activated", "address": "alice@example.test"}
-    assert calls == [("alice@example.test", "a-strong-new-password-123", "op-stable-12345678")]
+    assert calls[0][:3] == ("alice@example.test", "a-strong-new-password-123", "op-stable-12345678")
+    assert calls[0][3]
     assert box.active is True
     assert box.provisioning_status == "active"
     assert completions == [{"token_id": "token-1", "operation_id": "op-stable-12345678"}]
@@ -115,6 +121,7 @@ def test_password_reset_keeps_active_mailbox_active(monkeypatch):
     assert box.active is True
     assert box.provisioning_status == "active"
     assert calls[0][2] == "op-reset-12345678"
+    assert calls[0][3]
 
 
 def test_provider_failure_keeps_token_retryable_and_mailbox_inactive(monkeypatch):
@@ -174,6 +181,7 @@ def test_database_finalization_failure_does_not_claim_success(monkeypatch):
     assert raised.value.status_code == 503
     assert box.active is False
     assert calls[0][2] == "op-stable-12345678"
+    assert calls[0][3]
 
 
 def test_action_completion_schema_rejects_short_or_control_character_password():
