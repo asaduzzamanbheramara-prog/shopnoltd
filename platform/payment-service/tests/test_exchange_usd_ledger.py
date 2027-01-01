@@ -46,8 +46,8 @@ def test_exchange_route_uses_paired_signed_ledger_entries_and_same_snapshots():
         and node.func.id == "post_usd_ledger_entry"
     ]
     assert len(calls) == 3  # source, destination, optional fee branch
-    assert "fetch_fx_snapshot(frm)" in source
-    assert "fetch_fx_snapshot(to)" in source
+    assert "fetch_fx_snapshots([frm, to])" in source
+    assert "source_fx, destination_fx = fx_snapshots[frm], fx_snapshots[to]" in source
     assert "source_fx" in source and "destination_fx" in source
     assert "native_amount=-from_amount" in source
     assert "native_amount=to_amount" in source
@@ -58,5 +58,5 @@ def test_exchange_route_uses_paired_signed_ledger_entries_and_same_snapshots():
     assert "Wallet.tenant_id == tenant_id" in source
     assert "Transaction.tenant_id == tenant_id" in source
     assert "await s.rollback()" in source
-    assert source.index("fetch_fx_snapshot(frm)") < source.index("select(Wallet)")
+    assert source.index("fetch_fx_snapshots([frm, to])") < source.index("select(Wallet)")
     assert source.index("await post_usd_ledger_entry") < source.index("await s.commit()")
