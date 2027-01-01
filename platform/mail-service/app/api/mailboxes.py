@@ -425,7 +425,8 @@ async def complete_mailbox_password_reset(
     """Complete a mailbox password reset using the emailed one-time token."""
     return await _complete_mailbox_action("password_reset", body, s)
 
-\n@router.post("/mine/{mailbox_id}/password")
+
+@router.post("/mine/{mailbox_id}/password")
 async def change_my_mailbox_password(
     mailbox_id: str,
     body: MailboxPasswordChangeIn,
