@@ -61,7 +61,7 @@ def run(coro):
 
 
 def setup(monkeypatch, provider):
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", verification_status="verified", verified_at="2027-01-02T00:00:00Z")
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "mailcow")
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
@@ -109,7 +109,7 @@ def test_dms_provider_receives_stable_mailbox_row_id(monkeypatch):
         captured.update(address=address, password=password, quota_mb=quota_mb, operation_id=operation_id)
         return {"status": "created", "address": address, "operation_id": operation_id}
 
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", verification_status="verified", verified_at="2027-01-02T00:00:00Z")
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
     monkeypatch.setattr(mailboxes, "create_dms_mailbox", dms_provider)
