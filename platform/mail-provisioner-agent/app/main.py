@@ -27,7 +27,7 @@ ACCOUNTS_PATH = CONFIG_DIR / "postfix-accounts.cf"
 QUOTAS_PATH = CONFIG_DIR / "dovecot-quotas.cf"
 OPERATIONS_PATH = CONFIG_DIR / "mail-provisioner-operations.json"
 MAX_BODY = 8192
-MAX_CONFIG = 1024 * 1024
+MAX_CONFIG = 8 * 1024 * 1024
 LOCK_WAIT_SECONDS = 5.0
 IMAP_WAIT_SECONDS = 10.0
 MAX_QUOTA_MB = 10240
@@ -286,7 +286,9 @@ async def _wait_for_auth(address: str, password: str) -> bool:
 
 @app.post("/v1/mailboxes")
 async def create_mailbox(payload: MailboxRequest, authorization: Annotated[str | None, Header()] = None):
-    if not TOKEN or len(TOKEN) < 32 or not hmac.compare_digest(authorization or "", f"Bearer {TOKEN}"):
+    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAINS or not QUOTAS_ENABLED:
+        raise HTTPException(503, "provisioner is not configured")
+    if not hmac.compare_digest(authorization or "", f"Bearer {TOKEN}"):
         raise HTTPException(401, "unauthorized")
     try:
         await asyncio.wait_for(_gate.acquire(), timeout=2.0)
