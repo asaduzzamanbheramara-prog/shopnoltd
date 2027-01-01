@@ -176,7 +176,7 @@ function Nav() {
       : <Link key={path} to={path} style={style}>{text}</Link>
   }
 
-  if (isFilesHost) return null
+  if (isFilesHost || location.pathname === '/tv') return null
 
   return <nav aria-label="Main navigation" style={{
     display: 'flex',
@@ -271,7 +271,7 @@ function TVDeviceRedirect() {
   useEffect(() => {
     const ua = navigator.userAgent || ''
     const isTV = /smart[- ]?tv|smarttv|hbbtv|tizen|web0s|webos|netcast|viera|bravia|googletv|google tv|android tv|opera tv|aftb|aftt|fire tv/i.test(ua)
-    if (isTV && location.pathname === '/') navigate('/tv', { replace: true })
+    if (window.location.hostname === 'shopnoltd.dpdns.org' && isTV && location.pathname === '/') navigate('/tv', { replace: true })
   }, [location.pathname, navigate])
   return null
 }
