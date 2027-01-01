@@ -28,7 +28,7 @@ OPERATIONS_PATH = CONFIG_DIR / "mail-provisioner-operations.json"
 MAX_BODY = 8192
 MAX_CONFIG = 1024 * 1024
 LOCK_WAIT_SECONDS = 5.0
-IMAP_WAIT_SECONDS = 12.0
+IMAP_WAIT_SECONDS = 10.0
 MAX_QUOTA_MB = 10240
 TOKEN = os.getenv("AGENT_BEARER_TOKEN", "")
 FINGERPRINT_KEY = os.getenv("OPERATION_FINGERPRINT_KEY", "")
@@ -137,7 +137,7 @@ def _load_operations() -> dict:
     if not raw:
         return {}
     data = json.loads(raw)
-    if not isinstance(data, dict) or len(data) > 10000:
+    if not isinstance(data, dict) or len(data) > 10000 or any(not isinstance(v, dict) for v in data.values()):
         raise RuntimeError("operation ledger is invalid")
     return data
 
@@ -163,7 +163,10 @@ def _parse_quota_lines(content: str) -> dict[str, str]:
         address, sep, quota = line.partition(":")
         if not sep or not quota:
             raise RuntimeError("DMS quota file contains an invalid entry")
-        result[address.strip().lower()] = quota.strip()
+        key = address.strip().lower()
+        if key in result:
+            raise RuntimeError("DMS quota file contains duplicate entries")
+        result[key] = quota.strip()
     return result
 
 
@@ -270,7 +273,7 @@ async def _wait_for_auth(address: str, password: str) -> bool:
     while time.monotonic() < deadline:
         if await asyncio.to_thread(_imap_authenticates, address, password):
             return True
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(1.0)
     return False
 
 @app.post("/v1/mailboxes")
