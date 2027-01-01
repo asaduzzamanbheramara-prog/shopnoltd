@@ -1,4 +1,5 @@
 import httpx
+import re
 import secrets
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -38,7 +39,7 @@ async def mailbox_membership(
         expected, x_account_provisioning_key
     ):
         raise HTTPException(status_code=401, detail="internal authentication required")
-    if not keycloak_id or len(keycloak_id) > 64:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", keycloak_id):
         raise HTTPException(status_code=404, detail="user not found")
     user = (
         await s.execute(select(UserMirror).where(UserMirror.keycloak_id == keycloak_id))
