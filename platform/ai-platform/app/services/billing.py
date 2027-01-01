@@ -60,7 +60,7 @@ async def _wallet(user: dict, operation: str, amount: Decimal, key: str, referen
         "idempotency_key": key,
         "reference": reference,
     }
-    url = f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ad-network/wallet-operation"
+    url = f"{settings.payment_service_url.rstrip('/')}/api/v1/internal/ai/wallet-operation"
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             response = await client.post(

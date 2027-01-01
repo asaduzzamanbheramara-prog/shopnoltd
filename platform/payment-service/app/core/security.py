@@ -114,3 +114,12 @@ async def verify_token(token: str) -> dict:
         return claims
     except (JWTError, StopIteration, KeyError, TypeError) as exc:
         raise InvalidTokenError(f"invalid token: {exc}") from exc
+
+
+def require_ai_billing_key(x_internal_api_key: str = Header(...)):
+    """Dedicated bridge for AI usage holds and refunds."""
+    if not settings.ai_billing_internal_api_key:
+        raise HTTPException(500, "AI_BILLING_INTERNAL_API_KEY is not configured")
+    if not secrets.compare_digest(x_internal_api_key, settings.ai_billing_internal_api_key):
+        raise HTTPException(403, "Invalid AI billing key")
+    return True
