@@ -61,7 +61,7 @@ def setup(monkeypatch, provider):
     return session
 
 
-def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatch):
+def test_mailbox_remains_inactive_until_verified_activation(monkeypatch):
     captured = {}
 
     async def provider(action, payload):
@@ -84,7 +84,9 @@ def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatc
     assert len(password) >= 32
     assert captured["payload"]["password2"] == password
     assert "password" not in result
-    assert result["active"] is True
+    assert result["active"] is False
+    assert result["status"] == "activation_pending"
+    assert result["activation_required"] is True
     assert session.committed is True
     assert session.rolled_back is False
 
