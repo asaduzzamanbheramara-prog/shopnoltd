@@ -52,7 +52,7 @@ spec:
                 mkdir -p "${tmp_dir}"
                 openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Shopnoltd Mail CA" -keyout "${tmp_dir}/ca-key.pem" -out "${ssl_dir}/demoCA/cacert.pem"
                 openssl req -new -newkey rsa:2048 -nodes -subj "/CN=${fqdn}" -keyout "${ssl_dir}/${fqdn}-key.pem" -out "${tmp_dir}/server.csr"
-                printf 'subjectAltName=DNS:%s\\n' "${fqdn}" > "${tmp_dir}/ext.cnf"
+                printf 'subjectAltName=DNS:%s\n' "${fqdn}" > "${tmp_dir}/ext.cnf"
                 openssl x509 -req -in "${tmp_dir}/server.csr" -CA "${ssl_dir}/demoCA/cacert.pem" -CAkey "${tmp_dir}/ca-key.pem" -CAcreateserial -out "${ssl_dir}/${fqdn}-cert.pem" -days 3650 -sha256 -extfile "${tmp_dir}/ext.cnf"
                 rm -rf "${tmp_dir}"
               fi
@@ -79,7 +79,7 @@ spec:
               if [ -f "${accounts_file}" ]; then
                 cat "${accounts_file}" > "${tmp_accounts}"
               fi
-              printf '%s|{SHA512-CRYPT}%s\\n' "${MAILBOX_ADDRESS}" "${password_hash}" >> "${tmp_accounts}"
+              printf '%s|{SHA512-CRYPT}%s\n' "${MAILBOX_ADDRESS}" "${password_hash}" >> "${tmp_accounts}"
               chmod 0600 "${tmp_accounts}"
               mv -f "${tmp_accounts}" "${accounts_file}"
               unset password_hash
