@@ -11,7 +11,7 @@ const API_BASE = (
   || 'https://shopnoltd-unified-api-akda.onrender.com'
 ).replace(/\/+$/, '')
 const STORAGE_PUBLIC_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
-const MAIL_API_BASE = (import.meta.env.VITE_MAIL_API_URL || 'https://mail-api.shopnoltd.dpdns.org').replace(/\\/+$/, '')
+const MAIL_API_BASE = (import.meta.env.VITE_MAIL_API_URL || 'https://mail-api.shopnoltd.dpdns.org').replace(/\/+$/, '')
 
 async function request(path, options = {}) {
   let token = localStorage.getItem('shopno_token')
