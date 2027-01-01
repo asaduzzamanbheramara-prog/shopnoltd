@@ -27,9 +27,10 @@ async def lifespan(app: FastAPI):
             # as unassigned until an administrator explicitly maps ownership.
             await conn.execute(text("ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR(128) NULL"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_mailboxes_owner_user_id ON mailboxes (owner_user_id)"))
-            # Existing rows retain their current active flag; newly provisioned rows
-            # are explicitly recorded as activation_pending by the API.
-            await conn.execute(text("ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS provisioning_status VARCHAR(32) NOT NULL DEFAULT 'active'"))
+            # Preserve legacy active/inactive values when introducing the explicit
+            # lifecycle state. The update is idempotent and never activates a box.
+            await conn.execute(text("ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS provisioning_status VARCHAR(32) NOT NULL DEFAULT 'legacy'"))
+            await conn.execute(text("UPDATE mailboxes SET provisioning_status = CASE WHEN active THEN 'active' ELSE 'legacy_inactive' END WHERE provisioning_status = 'legacy'"))
     await wait_for_dependencies("mail-service", _check_database, redis_client)
     log.info("mail-service.started", env=settings.env)
     yield
