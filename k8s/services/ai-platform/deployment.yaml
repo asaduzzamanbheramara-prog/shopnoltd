@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ai-platform
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ai-platform:e53a20547b0fab1b603130f1fc8c8c2aeef328a1
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/ai-platform:159b6b41f65779f6a9a920778155a80df86bea12
           # Scoped rollout trigger; no runtime configuration change.
           imagePullPolicy: Always
           ports:
