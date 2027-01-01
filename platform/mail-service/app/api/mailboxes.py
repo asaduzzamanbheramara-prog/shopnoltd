@@ -116,11 +116,13 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
                     "password": password,
                     "password2": password,
                     "quota": body.quota_mb,
-                    "active": "1",
+                    "active": "0",
                 },
             )
             _require_mailcow_success(response)
-        mailbox.active = True
+        # Provider creation is not user activation: the generated credential is
+        # never disclosed. Keep the mailbox disabled until a verified activation
+        # or password-reset flow is implemented.
         await s.commit()
         await s.refresh(mailbox)
     except IntegrityError as exc:
@@ -135,7 +137,13 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         # provider request must never be reported as a successfully-created box.
         raise HTTPException(502, "mailbox provider provisioning failed") from exc
 
-    return {"id": mailbox.id, "address": full, "active": mailbox.active}
+    return {
+        "id": mailbox.id,
+        "address": full,
+        "active": False,
+        "status": "activation_pending",
+        "activation_required": True,
+    }
 
 
 @router.patch("/{mailbox_id}/owner")
