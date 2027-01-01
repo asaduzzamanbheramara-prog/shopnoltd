@@ -56,6 +56,7 @@ def run(coro):
 def setup(monkeypatch, provider):
     domain = SimpleNamespace(id="domain-1", name="example.test")
     session = FakeSession(domain)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "mailcow")
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
 
@@ -191,27 +192,22 @@ def test_mailbox_listing_requires_admin_authentication():
     assert parameter.default.dependency is mailboxes.admin
 
 
-def test_admin_can_assign_existing_mailbox_owner(monkeypatch):
-    from types import SimpleNamespace
+def test_owner_assignment_fails_closed_without_verified_membership_lookup(monkeypatch):
     from app.schemas.schemas import MailboxOwnerIn
 
-    mailbox = SimpleNamespace(
-        id="mailbox-1",
-        full_address="alice@example.test",
-        owner_user_id=None,
-    )
-    session = FakeSession(mailbox)
-    result = run(
-        mailboxes.assign_owner(
-            "mailbox-1",
-            MailboxOwnerIn(owner_user_id="keycloak-subject-1"),
-            user={"tenant_id": "tenant-1"},
-            s=session,
+    session = FakeSession(SimpleNamespace(id="mailbox-1", owner_user_id=None))
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.assign_owner(
+                "mailbox-1",
+                MailboxOwnerIn(owner_user_id="keycloak-subject-1"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
         )
-    )
-    assert mailbox.owner_user_id == "keycloak-subject-1"
-    assert result["owner_user_id"] == "keycloak-subject-1"
-    assert session.committed is True
+    assert raised.value.status_code == 503
+    assert session.committed is False
+    assert session.rolled_back is False
 
 
 def test_mailbox_owner_assignment_requires_admin_dependency():
