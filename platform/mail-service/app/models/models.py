@@ -24,7 +24,8 @@ class Mailbox(Base):
     local_part = Column(String(64), nullable=False)
     full_address = Column(String(256), unique=True, nullable=False)
     quota_mb = Column(Integer, default=1024)
-    active = Column(Boolean, default=True)
+    active = Column(Boolean, default=False)
+    provisioning_status = Column(String(32), nullable=False, default="activation_pending")
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
