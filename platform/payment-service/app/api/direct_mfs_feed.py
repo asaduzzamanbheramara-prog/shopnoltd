@@ -214,6 +214,9 @@ async def _credit_verified_feed(
         tx.fx_rate_fetched_at = ledger_entry.fx_rate_fetched_at
         await s.flush()
         await s.commit()
+    except ValueError as exc:
+        await s.rollback()
+        raise HTTPException(503, "fresh FX snapshot is invalid; wallet was not credited") from exc
     except IntegrityError as exc:
         await s.rollback()
         duplicate = await s.scalar(
