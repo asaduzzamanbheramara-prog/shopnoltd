@@ -49,7 +49,7 @@ async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
         )
     )
     return [
-        {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
+        {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active, "status": m.provisioning_status}
         for m in res.scalars().all()
     ]
 
@@ -96,6 +96,7 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         full_address=full,
         quota_mb=body.quota_mb,
         active=False,
+        provisioning_status="pending",
     )
     s.add(mailbox)
 
@@ -121,8 +122,9 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
             )
             _require_mailcow_success(response)
         # Provider creation is not user activation: the generated credential is
-        # never disclosed. Keep the mailbox disabled until a verified activation
+        # never disclosed. Persist a non-active state until a verified activation
         # or password-reset flow is implemented.
+        mailbox.provisioning_status = "activation_pending"
         await s.commit()
         await s.refresh(mailbox)
     except IntegrityError as exc:
@@ -141,7 +143,7 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         "id": mailbox.id,
         "address": full,
         "active": False,
-        "status": "activation_pending",
+        "status": mailbox.provisioning_status,
         "activation_required": True,
     }
 
