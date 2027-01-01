@@ -45,7 +45,7 @@ def _configured() -> tuple[str, str, str]:
     return url, token, ca_bundle
 
 
-async def create_mailbox(address: str, password: str, quota_mb: int, operation_id: str, domain_authorization: str) -> dict:
+async def create_mailbox(address: str, password: str, quota_mb: int, operation_id: str, domain_authorization: str = "") -> dict:
     if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", address):
         raise DMSProvisioningError("mailbox address is invalid")
     if not password or len(password) < 16:
