@@ -492,7 +492,11 @@ def sync_client(token, client_id):
         client_uuid = client["id"]
         client["redirectUris"] = sorted(set((client.get("redirectUris") or []) + required_redirect_uris))
         client["webOrigins"] = sorted(set((client.get("webOrigins") or []) + required_web_origins))
-        # Explicitly reconcile existing clients created by older manifests.\n        client["directAccessGrantsEnabled"] = False
+        # Keep password grants disabled. Enable OAuth Device Authorization only
+        # for the public Shopnoltd web client so legacy TV browsers can approve
+        # sign-in on a phone without entering credentials on the TV.
+        client["directAccessGrantsEnabled"] = False
+        client["oauth2DeviceAuthorizationGrantEnabled"] = client_id == "shopnoltd-web"
         attributes = client.get("attributes") or {}
         attributes["pkce.code.challenge.method"] = "S256"
         attributes["post.logout.redirect.uris"] = POST_LOGOUT_REDIRECT_URIS[client_id]
@@ -507,7 +511,7 @@ def sync_client(token, client_id):
         sync_optional_mcp_scopes(token, client_uuid, client_id)
         print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
     else:
-        payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}}
+        payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "oauth2DeviceAuthorizationGrantEnabled": client_id == "shopnoltd-web", "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}}
         code, _ = request("POST", f"/admin/realms/{REALM}/clients", token=token, body=payload)
         if code != 201:
             raise RuntimeError(f"Unable to create Keycloak client (HTTP {code})")
@@ -537,7 +541,13 @@ def sync_client(token, client_id):
             f"Keycloak client {client_id} is missing redirect URIs {missing_redirects} "
             f"or web origins {missing_origins}"
         )
-    print(f"[OK] verified persisted redirect URIs and web origins for {client_id}")
+    expected_device_grant = client_id == "shopnoltd-web"
+    if bool(verified_client.get("oauth2DeviceAuthorizationGrantEnabled")) != expected_device_grant:
+        raise RuntimeError(
+            f"Keycloak client {client_id} device authorization grant setting did not persist "
+            f"(expected {expected_device_grant})"
+        )
+    print(f"[OK] verified persisted redirect URIs, web origins and device authorization setting for {client_id}")
 
 
 
