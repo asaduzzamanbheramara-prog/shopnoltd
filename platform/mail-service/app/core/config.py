@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     mail_provider: str = "smtp"
     dms_provisioner_url: str = ""
     dms_provisioner_token: str = ""
+    dms_provisioner_ca_bundle: str = ""
     mailcow_api_url: str = "https://mail.shopnoltd.dpdns.org/api/v1"
     mailcow_api_key: str = "CHANGE_ME_MAILCOW_KEY"
     smtp_host: str = ""
