@@ -4,6 +4,7 @@ The agent is intentionally a separate, narrowly-scoped service. This client neve
 falls back to Mailcow or SMTP and never logs mailbox credentials.
 """
 import re
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -19,13 +20,32 @@ def _configured() -> tuple[str, str]:
     token = settings.dms_provisioner_token.strip()
     if not url or not token or token in {"CHANGE_ME", "CHANGE_ME_DMS_TOKEN"}:
         raise DMSProvisioningError("DMS provisioning agent is not configured")
-    if not url.startswith("https://") and not url.startswith("http://"):
-        raise DMSProvisioningError("DMS provisioning agent URL is invalid")
+
+    try:
+        parsed = urlsplit(url)
+        hostname = (parsed.hostname or "").lower()
+        # The bearer token must never be sent to an arbitrary host. The agent is
+        # an in-cluster service; plain HTTP is accepted only for Kubernetes
+        # service DNS, while HTTPS may be used for an internally-issued cert.
+        internal_service = hostname.endswith(".svc") or hostname.endswith(".svc.cluster.local")
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not internal_service
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or parsed.port == 0
+        ):
+            raise ValueError("invalid internal service URL")
+    except ValueError as exc:
+        raise DMSProvisioningError("DMS provisioning agent URL is invalid") from exc
     return url, token
 
 
 async def create_mailbox(address: str, password: str, quota_mb: int) -> dict:
-    if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", address):
+    if not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s.]+(?:\\.[^@\\s.]+)+", address):
         raise DMSProvisioningError("mailbox address is invalid")
     if not password or len(password) < 16:
         raise DMSProvisioningError("mailbox password does not meet minimum length")
@@ -34,7 +54,12 @@ async def create_mailbox(address: str, password: str, quota_mb: int) -> dict:
 
     url, token = _configured()
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as client:
+        timeout = httpx.Timeout(connect=3.0, read=15.0, write=15.0, pool=3.0)
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            trust_env=False,
+            follow_redirects=False,
+        ) as client:
             response = await client.post(
                 f"{url}/v1/mailboxes",
                 headers={"Authorization": f"Bearer {token}"},
