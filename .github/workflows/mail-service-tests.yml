@@ -120,4 +120,29 @@ jobs:
           python -m pip install -r platform/mail-provisioner-agent/requirements.txt pytest==8.4.1
       - name: Run DMS provisioner security tests
         run: python -m pytest -q platform/mail-provisioner-agent/tests
-
+  dms-sha512-crypt-compatibility:
+    name: Verify Passlib hash with pinned DMS Dovecot
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate a test-only SHA512-CRYPT hash
+        id: hash
+        run: |
+          python -m pip install passlib==1.7.4
+          TEST_PASSWORD='shopnoltd-ci-only-password-123456'
+          HASH="$(python -c 'from passlib.hash import sha512_crypt; print("{SHA512-CRYPT}" + sha512_crypt.using(rounds=5000).hash("shopnoltd-ci-only-password-123456"))')"
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+          echo "password=$TEST_PASSWORD" >> "$GITHUB_OUTPUT"
+      - name: Verify hash with exact pinned DMS image
+        env:
+          DMS_IMAGE: ghcr.io/docker-mailserver/docker-mailserver:15.1.0@sha256:c341669e6cbb012c34e8c4a86af27d6415bed485e0a2b66fb18c9ed60a4c4302
+          TEST_HASH: ${{ steps.hash.outputs.hash }}
+          TEST_PASSWORD: ${{ steps.hash.outputs.password }}
+        run: |
+          docker run --rm --entrypoint doveadm "$DMS_IMAGE" pw -t "$TEST_HASH" -p "$TEST_PASSWORD"
