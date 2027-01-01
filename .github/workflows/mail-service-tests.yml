@@ -172,6 +172,6 @@ jobs:
           docker run --rm --entrypoint bash -e DMS_IMAGE="$DMS_IMAGE" -e TEST_PASSWORD="$TEST_PASSWORD" "$DMS_IMAGE" -ec '
             command -v flock
             HASH="$(printf "%s" "$TEST_PASSWORD" | openssl passwd -6 -stdin)"
-            [[ "$HASH" == \\$6\\$* ]]
+            [[ "$HASH" == \$6\$* ]]
             doveadm pw -t "{SHA512-CRYPT}$HASH" -p "$TEST_PASSWORD"
           '
