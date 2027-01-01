@@ -94,7 +94,10 @@ def test_other_user_cannot_change_mailbox_password(monkeypatch):
             user={"sub": "other-user", "tenant_id": "tenant-1"},
             s=session,
         ))
-    assert raised.value.status_code == 404
+    assert raised.value.status_code == 503
+    assert "owner_user_id" in session.statement
+    assert "tenant_id" in session.statement
+    assert calls_not_made(session)
 
 
 def test_inactive_mailbox_cannot_change_password(monkeypatch):
