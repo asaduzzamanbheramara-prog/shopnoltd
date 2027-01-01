@@ -42,14 +42,15 @@ posting is implemented. No route behavior is changed by this document.
 
 - Complete a repository-wide search for every Wallet.balance / Wallet.frozen mutation, including admin, refund, backup/restore and provider-specific helpers.
 - Define a fresh-FX quote contract with explicit base/quote direction, source, fetched-at, expiry and Decimal precision. Reject stale, missing, invalid or ambiguous quotes.
-- Implement a transaction-scoped ledger posting primitive that accepts an already-validated FX snapshot and never commits the caller's session.
-- Add database-backed tests for idempotent duplicate posting, tenant isolation, rollback atomicity, debit/credit pairs, same-currency USD valuation, missing/stale FX rejection and precision.
+- Implement a transaction-scoped ledger posting primitive that accepts a trusted FX snapshot, validates freshness/precision, and never commits the caller's session.
+- Add unit and database-backed tests for idempotent duplicate posting, tenant isolation, rollback atomicity, debit/credit pairs, same-currency USD valuation, missing/stale FX rejection and precision.
 - Integrate one financial path at a time, beginning with a simple internal credit/debit path, then provider settlement, transfers/exchange and escrow. Add route-level tests before enabling any path.
 
 ## Status
 
-- Migration 0010 schema CI passed on the current PR head.
-- This audit does not enable USD billing or ledger writes.
+- Migration 0010 schema CI passed on the prior schema-only PR head. The newly added ledger primitive and its tests are now included in the payment-service CI job; the latest workflow result must be checked before treating them as passed.
+- The primitive adds a row and flushes only; it does not commit. Same-payload replays return the existing entry, changed-payload key reuse is rejected, and a concurrent unique-key race propagates so the caller can roll back the complete financial transaction.
+- The primitive is not yet called by any wallet write path and therefore does not enable USD billing or ledger writes in production.
 - No production migration, deployment, wallet mutation or historical backfill was performed.
 
 ## Additional audit findings
