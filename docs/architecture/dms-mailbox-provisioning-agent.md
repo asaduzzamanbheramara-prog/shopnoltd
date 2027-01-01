@@ -47,9 +47,11 @@ The agent must hash passwords in-process using a vetted SHA512-CRYPT implementat
 
 ## Current API mismatch / release blocker
 
-The current mail API creates a fresh random password per request, stores no stable provider operation ID or recoverable activation state, and marks a mailbox active immediately after provider confirmation. If the HTTP request times out after DMS writes the account, a retry generates a different password. Treating the already-existing account as success would then falsely imply the new password works; treating it as a conflict leaves the provider resource requiring reconciliation.
+The current API now keeps newly created provider mailboxes disabled, persists `provisioning_status=activation_pending`, and exposes that state separately from `active`. The Mailcow request also sets provider-side `active=0`. Existing database rows are classified as `active` or `legacy_inactive` during the idempotent compatibility migration; this does not activate or modify existing provider accounts.
 
-Before enabling the agent, the API needs a durable provisioning operation/credential-reset design and explicit states such as `pending`, `provisioned`, `activation_pending`, `active`, and `failed`. Never persist plaintext passwords. Prefer one-time activation/reset tokens with short expiry and hashed storage.
+The remaining blocker is durable operation/credential handling. The API still generates a fresh random password per request and has no stable provider operation ID or recoverable activation/reset flow. If the HTTP request times out after DMS writes the account, a retry generates a different password. Treating the already-existing account as success would then falsely imply the new password works; treating it as a conflict leaves the provider resource requiring reconciliation.
+
+Before enabling the agent, add a durable operation ID tied to the mailbox row and a credential-reset/activation design with explicit states such as `pending`, `provisioned`, `activation_pending`, `active`, and `failed`. Retries must not rotate credentials or claim success without proving the same operation completed. Never persist plaintext passwords. Prefer one-time activation/reset tokens with short expiry and hashed storage.
 
 ## Release gates
 
