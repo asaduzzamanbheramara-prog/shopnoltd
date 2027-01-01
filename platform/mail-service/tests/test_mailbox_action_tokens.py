@@ -23,6 +23,9 @@ class FakeResult:
     def one_or_none(self):
         return self.row
 
+    def first(self):
+        return self.row
+
 
 class FakeSession:
     def __init__(self, row=None):
