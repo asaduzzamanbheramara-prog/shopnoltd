@@ -67,6 +67,8 @@ jobs:
 
           ledger_table="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT to_regclass('public.accounting_ledger_entries')")"
           test "$ledger_table" = "accounting_ledger_entries"
+          append_only_triggers="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT count(*) FROM pg_trigger WHERE tgrelid='public.accounting_ledger_entries'::regclass AND NOT tgisinternal AND tgname IN ('trg_accounting_ledger_no_row_mutation','trg_accounting_ledger_no_truncate')")"
+          test "$append_only_triggers" = "2"
           usd_column="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='transactions' AND column_name='usd_amount' AND is_nullable='YES'")"
           test "$usd_column" = "1"
 
