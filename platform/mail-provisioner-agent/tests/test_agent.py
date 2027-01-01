@@ -258,7 +258,7 @@ def test_password_change_http_requires_bearer_and_never_returns_password(setup_a
 
 def test_password_change_validation_does_not_echo_password(setup_agent):
     client = TestClient(main.app)
-    secret = "valid-password-123\\nInjected-Header"
+    secret = "valid-password-123\nInjected-Header"
     payload = {
         "address": "alice@example.test",
         "password": secret,
