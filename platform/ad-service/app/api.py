@@ -86,7 +86,7 @@ async def get_publisher(user=Depends(current_user), db=Depends(get_db)):
 async def list_publisher_sites(user=Depends(current_user), db=Depends(get_db)):
     publisher = await owned_publisher(db, user)
     rows = (await db.execute(text("""
-        SELECT s.id, s.domain, s.verification_status, s.created_at,
+        SELECT s.id, s.domain, s.verification_status, s.verification_token, s.created_at,
                COALESCE(jsonb_agg(jsonb_build_object(
                    'id', z.id, 'name', z.name, 'width', z.width,
                    'height', z.height, 'status', z.status
