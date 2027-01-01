@@ -116,3 +116,51 @@ def test_provisioning_fails_closed_when_quota_enforcement_is_disabled(setup_agen
     request = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
     with pytest.raises(RuntimeError, match="quota enforcement"):
         main._apply_request(request)
+
+
+def test_preserves_unrelated_accounts_and_comments(setup_agent):
+    (setup_agent / "postfix-accounts.cf").write_text("# managed accounts\nbob@example.test|{SHA512-CRYPT}$6$existing\n")
+    (setup_agent / "dovecot-quotas.cf").write_text("# quotas\nbob@example.test:1G\n")
+    request = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
+    main._apply_request(request)
+    accounts = (setup_agent / "postfix-accounts.cf").read_text()
+    quotas = (setup_agent / "dovecot-quotas.cf").read_text()
+    assert "# managed accounts" in accounts
+    assert "bob@example.test|{SHA512-CRYPT}$6$existing" in accounts
+    assert "# quotas" in quotas
+    assert "bob@example.test:1G" in quotas
+    assert "alice@example.test:" in quotas
+
+
+def test_replay_repairs_prepared_operation_without_changing_password(setup_agent):
+    request = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
+    main._apply_request(request)
+    (setup_agent / "postfix-accounts.cf").unlink()
+    (setup_agent / "dovecot-quotas.cf").unlink()
+    address, replay = main._apply_request(request)
+    assert address == "alice@example.test"
+    assert replay is True
+    assert "alice@example.test|{SHA512-CRYPT}$6$" in (setup_agent / "postfix-accounts.cf").read_text()
+    assert (setup_agent / "dovecot-quotas.cf").read_text() == "alice@example.test:512M\n"
+
+
+def test_same_operation_with_changed_quota_is_conflict(setup_agent):
+    first = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
+    changed = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=1024, operation_id="mailbox-op-123456")
+    main._apply_request(first)
+    with pytest.raises(ValueError, match="different parameters"):
+        main._apply_request(changed)
+
+
+def test_config_files_are_written_with_restrictive_permissions(setup_agent):
+    request = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
+    main._apply_request(request)
+    for name in ("postfix-accounts.cf", "dovecot-quotas.cf", "mail-provisioner-operations.json"):
+        assert (setup_agent / name).stat().st_mode & 0o777 == 0o600
+
+
+def test_duplicate_quota_entries_fail_closed(setup_agent):
+    (setup_agent / "dovecot-quotas.cf").write_text("bob@example.test:512M\nBOB@example.test:1G\n")
+    request = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
+    with pytest.raises(RuntimeError, match="duplicate"):
+        main._apply_request(request)
