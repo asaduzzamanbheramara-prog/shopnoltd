@@ -93,7 +93,7 @@ def test_rejects_invalid_recipient_and_header_injection(monkeypatch, recipient):
 def test_rejects_subject_header_injection(monkeypatch):
     configured(monkeypatch)
     with pytest.raises(smtp.SMTPDeliveryError):
-        run(smtp.send_transactional_email("user@example.com", "Hello\\nBcc:attacker@example.com", "Body"))
+        run(smtp.send_transactional_email("user@example.com", "Hello\nBcc:attacker@example.com", "Body"))
     assert FakeSMTP.instances == []
 
 
