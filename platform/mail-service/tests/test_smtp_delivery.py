@@ -66,7 +66,7 @@ def test_transactional_mail_uses_authenticated_starttls(monkeypatch):
     assert client.args == ("smtp-relay.brevo.com", 587, 15)
     assert [call for call in client.calls if call == "ehlo"] == ["ehlo", "ehlo"]
     assert client.calls[1][0] == "starttls"
-    assert client.calls[2] == ("login", "smtp-user", "smtp-secret")
+    assert client.calls[3] == ("login", "smtp-user", "smtp-secret")
     assert client.calls[-1] == ("send", "no-reply@shopnoltd.dpdns.org", ["user@example.com"])
     assert client.message["To"] == "user@example.com"
     assert client.message["Subject"] == "Mailbox activation"
