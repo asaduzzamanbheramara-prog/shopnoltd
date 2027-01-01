@@ -165,6 +165,25 @@ def _parse_quota_lines(content: str) -> dict[str, str]:
         result[address.strip().lower()] = quota.strip()
     return result
 
+
+def _upsert_line(content: str, address: str, separator: str, value: str) -> str:
+    """Replace one exact account/quota key while preserving all unrelated lines."""
+    output = []
+    found = False
+    for line in content.splitlines():
+        if line and not line.lstrip().startswith("#"):
+            key, sep, _ = line.partition(separator)
+            if sep and key.strip().lower() == address:
+                if found:
+                    raise RuntimeError("configuration contains duplicate target entries")
+                output.append(f"{address}{separator}{value}")
+                found = True
+                continue
+        output.append(line)
+    if not found:
+        output.append(f"{address}{separator}{value}")
+    return "\n".join(output) + "\n"
+
 def _check_alias_collision(address: str) -> None:
     aliases = _read(CONFIG_DIR / "postfix-virtual.cf")
     for line in aliases.splitlines():
@@ -183,16 +202,33 @@ def _apply_request(req: MailboxRequest) -> tuple[str, bool]:
         quotas = _parse_quota_lines(_read(QUOTAS_PATH))
         operations = _load_operations()
         password_hash = "{SHA512-CRYPT}" + sha512_crypt.using(rounds=5000).hash(req.password)
-        fingerprint = hashlib.sha256(f"{address}\n{req.quota_mb}\n{password_hash}".encode("utf-8")).hexdigest()
+        fingerprint = hmac.new(
+            TOKEN.encode("utf-8"),
+            f"{address}\n{req.quota_mb}\n{req.password}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
         prior = operations.get(req.operation_id)
         if prior:
-            if prior.get("address") != address or prior.get("fingerprint") != fingerprint or prior.get("quota_mb") != req.quota_mb:
+            if prior.get("address") != address or not hmac.compare_digest(str(prior.get("fingerprint", "")), fingerprint) or prior.get("quota_mb") != req.quota_mb:
                 raise ValueError("operation ID was reused with different parameters")
-            if address not in accounts:
+            existing_hash = accounts.get(address)
+            if existing_hash:
+                stored_hash = existing_hash.split("|", 1)[0]
+                if stored_hash.startswith("{SHA512-CRYPT}"):
+                    stored_hash = stored_hash[len("{SHA512-CRYPT}"):]
+                if not sha512_crypt.verify(req.password, stored_hash):
+                    raise ValueError("existing mailbox credential does not match this operation")
+            else:
                 accounts[address] = password_hash
-                quotas[address] = f"{req.quota_mb}M"
-                _atomic_write(ACCOUNTS_PATH, "".join(f"{k}|{v}\n" for k, v in sorted(accounts.items())))
-                _atomic_write(QUOTAS_PATH, "".join(f"{k}:{v}\n" for k, v in sorted(quotas.items())))
+            expected_quota = f"{req.quota_mb}M"
+            if quotas.get(address) != expected_quota:
+                quotas[address] = expected_quota
+            account_content = _upsert_line(_read(ACCOUNTS_PATH), address, "|", accounts[address])
+            quota_content = _upsert_line(_read(QUOTAS_PATH), address, ":", expected_quota)
+            _atomic_write(ACCOUNTS_PATH, account_content)
+            _atomic_write(QUOTAS_PATH, quota_content)
+            prior["state"] = "applied"
+            _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
             return address, True
         if address in accounts:
             raise ValueError("mailbox already exists under another operation")
@@ -206,8 +242,10 @@ def _apply_request(req: MailboxRequest) -> tuple[str, bool]:
         _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
         accounts[address] = password_hash
         quotas[address] = f"{req.quota_mb}M"
-        _atomic_write(ACCOUNTS_PATH, "".join(f"{k}|{v}\n" for k, v in sorted(accounts.items())))
-        _atomic_write(QUOTAS_PATH, "".join(f"{k}:{v}\n" for k, v in sorted(quotas.items())))
+        _atomic_write(ACCOUNTS_PATH, _upsert_line(_read(ACCOUNTS_PATH), address, "|", password_hash))
+        _atomic_write(QUOTAS_PATH, _upsert_line(_read(QUOTAS_PATH), address, ":", f"{req.quota_mb}M"))
+        operations[req.operation_id]["state"] = "applied"
+        _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
         return address, False
 
 def _imap_authenticates(address: str, password: str) -> bool:
