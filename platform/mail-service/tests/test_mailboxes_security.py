@@ -102,6 +102,37 @@ def test_mailbox_remains_inactive_until_verified_activation(monkeypatch):
     assert session.rolled_back is False
 
 
+def test_dms_provider_receives_stable_mailbox_row_id(monkeypatch):
+    captured = {}
+
+    async def dms_provider(address, password, quota_mb, operation_id):
+        captured.update(address=address, password=password, quota_mb=quota_mb, operation_id=operation_id)
+        return {"status": "created", "address": address, "operation_id": operation_id}
+
+    domain = SimpleNamespace(id="domain-1", name="example.test")
+    session = FakeSession(domain)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
+    monkeypatch.setattr(mailboxes, "create_dms_mailbox", dms_provider)
+
+    result = run(
+        mailboxes.add(
+            "domain-1",
+            mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+            response=SimpleNamespace(status_code=201),
+            user={"tenant_id": "tenant-1"},
+            s=session,
+        )
+    )
+
+    assert captured["address"] == "alice@example.test"
+    assert captured["operation_id"] == result["id"] == "mailbox-op-123456"
+    assert captured["quota_mb"] == 512
+    assert len(captured["password"]) >= 32
+    assert "password" not in result
+    assert result["status"] == "activation_pending"
+    assert session.commit_count == 2
+
+
 def test_provider_timeout_persists_unknown_state_and_does_not_rollback_row(monkeypatch):
     async def provider(_action, _payload):
         raise RuntimeError("provider timeout")
