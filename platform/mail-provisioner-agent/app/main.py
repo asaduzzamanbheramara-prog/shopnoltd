@@ -277,7 +277,7 @@ def _apply_password_change(req: PasswordChangeRequest) -> tuple[str, bool]:
         operations = _load_operations()
         fingerprint = hmac.new(
             FINGERPRINT_KEY.encode("utf-8"),
-            f"password-reset\\n{address}\\n{req.password}".encode("utf-8"),
+            f"password-reset\n{address}\n{req.password}".encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
         prior = operations.get(req.operation_id)
