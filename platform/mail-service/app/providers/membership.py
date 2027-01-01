@@ -1,4 +1,6 @@
 """Fail-closed internal OAuth membership lookup for mailbox ownership."""
+import re
+
 import httpx
 
 from app.core.config import settings
@@ -13,7 +15,10 @@ async def lookup_active_membership(keycloak_id: str) -> dict:
     key = settings.oauth_service_internal_key.strip()
     if not base or not key or key in {"CHANGE_ME", "CHANGE_ME_INTERNAL_KEY"}:
         raise MembershipLookupError("membership lookup is not configured")
-    if not keycloak_id or len(keycloak_id) > 64 or "/" in keycloak_id:
+    # The subject is embedded in a URL path; accept only a conservative
+    # path-safe alphabet and reject separators, query/fragment delimiters,
+    # whitespace and control characters.
+    if not isinstance(keycloak_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", keycloak_id):
         raise MembershipLookupError("invalid identity")
     try:
         timeout = httpx.Timeout(connect=2.0, read=4.0, write=2.0, pool=2.0)
