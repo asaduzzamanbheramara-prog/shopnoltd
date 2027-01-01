@@ -1,13 +1,15 @@
 """Dedicated idempotent wallet credits for verified affiliate settlements.
 
-This endpoint accepts credits only and uses a separate shared secret from the
-broader ad-network debit/credit API.
+Every newly applied credit receives a USD accounting snapshot in the same
+PostgreSQL transaction as its wallet and transaction mutations.
 """
 from decimal import Decimal
 
 from app.core.db import SessionLocal
 from app.core.security import require_affiliate_payment_key
 from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet
+from app.services.accounting_ledger import post_usd_ledger_entry
+from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshot
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -43,10 +45,28 @@ async def affiliate_wallet_credit(body: AffiliateWalletCredit, s: AsyncSession =
         )
     )
     if existing:
-        if existing.currency != currency or Decimal(existing.amount) != body.amount:
+        if (
+            existing.currency != currency
+            or Decimal(existing.amount) != body.amount
+            or existing.reference != body.reference
+        ):
             raise HTTPException(409, "idempotency key already belongs to a different credit")
-        return {"transaction_id": str(existing.id), "status": existing.status.value,
-                "amount": str(existing.amount), "currency": existing.currency, "duplicate": True}
+        # Do not retroactively value a pre-ledger transaction using today's FX.
+        return {
+            "transaction_id": str(existing.id),
+            "status": existing.status.value,
+            "amount": str(existing.amount),
+            "currency": existing.currency,
+            "duplicate": True,
+            "accounting_recorded": existing.usd_amount is not None,
+        }
+
+    # Resolve FX before taking a wallet lock. A missing/stale quote fails closed
+    # without changing wallet balance or creating a transaction.
+    try:
+        fx_snapshot = await fetch_fx_snapshot(currency)
+    except (FxProviderUnavailableError, ValueError) as exc:
+        raise HTTPException(503, "a fresh live USD FX quote is required for this credit") from exc
 
     wallet = await s.scalar(
         select(Wallet).where(
@@ -56,8 +76,13 @@ async def affiliate_wallet_credit(body: AffiliateWalletCredit, s: AsyncSession =
         ).with_for_update()
     )
     if wallet is None:
-        wallet = Wallet(tenant_id=body.tenant_id, user_id=body.user_id,
-                        currency=currency, balance=Decimal("0"), frozen=Decimal("0"))
+        wallet = Wallet(
+            tenant_id=body.tenant_id,
+            user_id=body.user_id,
+            currency=currency,
+            balance=Decimal("0"),
+            frozen=Decimal("0"),
+        )
         s.add(wallet)
         try:
             await s.flush()
@@ -75,14 +100,41 @@ async def affiliate_wallet_credit(body: AffiliateWalletCredit, s: AsyncSession =
 
     wallet.balance = Decimal(wallet.balance) + body.amount
     tx = Transaction(
-        tenant_id=body.tenant_id, user_id=body.user_id, wallet_id=wallet.id,
-        type=TxType.deposit, method=PaymentMethod.transfer, status=TxStatus.completed,
-        amount=body.amount, fee=Decimal("0"), currency=currency,
-        reference=body.reference, idempotency_key=body.idempotency_key,
+        tenant_id=body.tenant_id,
+        user_id=body.user_id,
+        wallet_id=wallet.id,
+        type=TxType.deposit,
+        method=PaymentMethod.transfer,
+        status=TxStatus.completed,
+        amount=body.amount,
+        fee=Decimal("0"),
+        currency=currency,
+        reference=body.reference,
+        idempotency_key=body.idempotency_key,
         meta={"source": "affiliate-settlement", "reference": body.reference},
     )
     s.add(tx)
+
     try:
+        # Obtain the transaction UUID before linking the ledger row. Both rows
+        # and the wallet mutation remain in this same uncommitted DB transaction.
+        await s.flush()
+        ledger_entry = await post_usd_ledger_entry(
+            s,
+            tenant_id=body.tenant_id,
+            user_id=body.user_id,
+            transaction_id=tx.id,
+            entry_type="affiliate_wallet_credit",
+            native_amount=body.amount,
+            native_currency=currency,
+            fx_snapshot=fx_snapshot,
+            idempotency_key=f"affiliate-wallet-credit:{body.idempotency_key}",
+            meta={"reference": body.reference, "source": "affiliate-settlement"},
+        )
+        tx.usd_amount = ledger_entry.usd_amount
+        tx.fx_rate_to_usd = ledger_entry.fx_rate_to_usd
+        tx.fx_rate_source = ledger_entry.fx_rate_source
+        tx.fx_rate_fetched_at = ledger_entry.fx_rate_fetched_at
         await s.commit()
     except IntegrityError:
         await s.rollback()
@@ -94,9 +146,34 @@ async def affiliate_wallet_credit(body: AffiliateWalletCredit, s: AsyncSession =
                 Transaction.idempotency_key == body.idempotency_key,
             )
         )
-        if existing and existing.currency == currency and Decimal(existing.amount) == body.amount:
-            return {"transaction_id": str(existing.id), "status": existing.status.value,
-                    "amount": str(existing.amount), "currency": existing.currency, "duplicate": True}
+        if (
+            existing
+            and existing.currency == currency
+            and Decimal(existing.amount) == body.amount
+            and existing.reference == body.reference
+        ):
+            return {
+                "transaction_id": str(existing.id),
+                "status": existing.status.value,
+                "amount": str(existing.amount),
+                "currency": existing.currency,
+                "duplicate": True,
+                "accounting_recorded": existing.usd_amount is not None,
+            }
         raise HTTPException(409, "affiliate wallet credit idempotency conflict")
-    return {"transaction_id": str(tx.id), "status": tx.status.value,
-            "amount": str(tx.amount), "currency": currency, "duplicate": False}
+    except ValueError as exc:
+        await s.rollback()
+        raise HTTPException(503, "a valid live USD FX quote is required for this credit") from exc
+
+    return {
+        "transaction_id": str(tx.id),
+        "status": tx.status.value,
+        "amount": str(tx.amount),
+        "currency": currency,
+        "duplicate": False,
+        "accounting_recorded": True,
+        "usd_amount": str(tx.usd_amount),
+        "fx_rate_to_usd": str(tx.fx_rate_to_usd),
+        "fx_rate_source": tx.fx_rate_source,
+        "fx_rate_fetched_at": tx.fx_rate_fetched_at.isoformat(),
+    }
