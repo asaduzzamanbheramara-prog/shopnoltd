@@ -15,6 +15,7 @@ def setup_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "QUOTAS_PATH", tmp_path / "dovecot-quotas.cf")
     monkeypatch.setattr(main, "OPERATIONS_PATH", tmp_path / "mail-provisioner-operations.json")
     monkeypatch.setattr(main, "TOKEN", "t" * 48)
+    monkeypatch.setattr(main, "FINGERPRINT_KEY", "k" * 48)
     monkeypatch.setattr(main, "DOMAINS", {"example.test"})
     monkeypatch.setattr(main, "QUOTAS_ENABLED", True)
     monkeypatch.setattr(main, "_wait_for_auth", lambda *_: asyncio.sleep(0, result=True))
