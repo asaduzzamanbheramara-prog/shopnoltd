@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from passlib.hash import sha512_crypt
 
@@ -47,6 +48,13 @@ class MailboxRequest(BaseModel):
     operation_id: OperationId
 
 app = FastAPI(title="DMS mailbox provisioner", docs_url=None, redoc_url=None, openapi_url=None)
+
+@app.exception_handler(RequestValidationError)
+async def redact_validation_errors(_request: Request, _exc: RequestValidationError):
+    from starlette.responses import JSONResponse
+    # Pydantic validation details may echo the input value, including passwords.
+    return JSONResponse({"detail": "invalid mailbox provisioning request"}, status_code=422)
+
 _gate = asyncio.Semaphore(1)
 
 @app.middleware("http")
