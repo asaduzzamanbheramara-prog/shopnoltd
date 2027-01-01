@@ -21,3 +21,12 @@ class MailboxPasswordChangeIn(BaseModel):
         max_length=256,
         pattern=r"^[^\x00-\x1f\x7f]+$",
     )
+
+
+class MailboxActionCompleteIn(BaseModel):
+    token: str = Field(min_length=32, max_length=256)
+    password: str = Field(
+        min_length=16,
+        max_length=256,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+    )
