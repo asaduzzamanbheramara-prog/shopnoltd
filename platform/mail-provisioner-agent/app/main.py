@@ -31,6 +31,7 @@ LOCK_WAIT_SECONDS = 5.0
 IMAP_WAIT_SECONDS = 12.0
 MAX_QUOTA_MB = 10240
 TOKEN = os.getenv("AGENT_BEARER_TOKEN", "")
+FINGERPRINT_KEY = os.getenv("OPERATION_FINGERPRINT_KEY", "")
 DOMAINS = {item.strip().lower().rstrip(".") for item in os.getenv("ALLOWED_DOMAINS", "").split(",") if item.strip()}
 QUOTAS_ENABLED = os.getenv("DMS_QUOTAS_ENABLED", "0") == "1"
 
@@ -59,7 +60,7 @@ async def limit_request_size(request: Request, call_next):
 
 @app.get("/healthz")
 async def healthz():
-    if not TOKEN or len(TOKEN) < 32 or not DOMAINS or not QUOTAS_ENABLED:
+    if not TOKEN or len(TOKEN) < 32 or not FINGERPRINT_KEY or len(FINGERPRINT_KEY) < 32 or not DOMAINS or not QUOTAS_ENABLED:
         raise HTTPException(503, "provisioner is not configured")
     return {"status": "ok"}
 
@@ -203,7 +204,7 @@ def _apply_request(req: MailboxRequest) -> tuple[str, bool]:
         operations = _load_operations()
         password_hash = "{SHA512-CRYPT}" + sha512_crypt.using(rounds=5000).hash(req.password)
         fingerprint = hmac.new(
-            TOKEN.encode("utf-8"),
+            FINGERPRINT_KEY.encode("utf-8"),
             f"{address}\n{req.quota_mb}\n{req.password}".encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
