@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     media_service_timeout_seconds: int = 120
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_audience: str = "ai-platform"
+    payment_service_url: str = "http://payment-service.shopno-payments.svc.cluster.local:80"
+    payment_internal_api_key: str = ""
+    ai_billing_currency: str = "USD"
+    ai_billing_fx_rate: float = 1.0  # wallet currency units per 1 USD
+    ai_billing_markup: float = 1.3
+    ai_billing_max_output_tokens: int = 4096
 
     @property
     def cors_origins_list(self) -> list[str]:

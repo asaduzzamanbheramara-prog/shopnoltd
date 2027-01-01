@@ -10,6 +10,7 @@ from app.core.security import current_user
 from app.db.models import AIModel, AIProvider
 from app.db.session import AsyncSessionLocal, get_db
 from app.schemas.schemas import InferIn, InferOut
+from app.services.billing import BillingError
 from app.services.model_router import ModelNotAvailableError, ProviderInferenceError, run_inference
 
 router = APIRouter()
@@ -41,7 +42,7 @@ async def list_active_models(
     ]
 
 
-async def _stream_result(body: InferIn):
+async def _stream_result(body: InferIn, user: dict):
     async with AsyncSessionLocal() as db:
         task = asyncio.create_task(
             run_inference(
@@ -51,6 +52,7 @@ async def _stream_result(body: InferIn):
                 model_id=body.model_id,
                 attachments=body.attachments,
                 history=body.history,
+                user=user,
             )
         )
         try:
@@ -67,6 +69,8 @@ async def _stream_result(body: InferIn):
                     tokens=result.tokens_used,
                 ).model_dump(mode="json")
                 yield f"event: result\ndata: {json.dumps(payload)}\n\n"
+            except BillingError as exc:
+                yield f"event: error\ndata: {json.dumps({'status': exc.status_code, 'detail': str(exc)})}\n\n"
             except ProviderInferenceError as exc:
                 yield f"event: error\ndata: {json.dumps({'status': exc.status_code, 'detail': str(exc)})}\n\n"
             except ModelNotAvailableError as exc:
@@ -82,10 +86,10 @@ async def _stream_result(body: InferIn):
 @router.post("/stream")
 async def infer_stream(
     body: InferIn,
-    _user=Depends(current_user),
+    user=Depends(current_user),
 ):
     return StreamingResponse(
-        _stream_result(body),
+        _stream_result(body, user),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -105,12 +109,15 @@ async def infer(
             model_id=body.model_id,
             attachments=body.attachments,
             history=body.history,
+            user=user,
         )
         return InferOut(
             response=result.text,
             model=resolved_model.model_name,
             tokens=result.tokens_used,
         )
+    except BillingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except ProviderInferenceError as exc:
         code = exc.status_code if 400 <= exc.status_code < 500 else status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=code, detail=str(exc)) from exc

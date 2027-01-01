@@ -58,6 +58,12 @@ spec:
                 secretKeyRef:
                   name: ai-platform-encryption
                   key: AI_KEY_ENCRYPTION_KEY
+            - name: PAYMENT_INTERNAL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ai-billing-bridge
+                  key: PAYMENT_INTERNAL_API_KEY
+                  optional: true
             - name: MEDIA_SERVICE_TOKEN
               valueFrom:
                 secretKeyRef:

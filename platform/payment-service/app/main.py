@@ -70,6 +70,8 @@ app.include_router(admin_tables.router, prefix="/api/v1/admin", tags=["admin-tab
 app.include_router(admin_reports.router, prefix="/api/v1/admin", tags=["admin-data-reports"])
 app.include_router(admin_backups.router, prefix="/api/v1/admin", tags=["admin-backups"])
 app.include_router(internal_ads.router, prefix="/api/v1/internal/ad-network", tags=["internal-ad-network"])
+app.include_router(internal_ads.ai_router, prefix="/api/v1/internal/ai", tags=["internal-ai-billing"])
+app.include_router(internal_ads.ai_router, prefix="/api/v1/internal/ai", tags=["internal-ai-billing"])
 app.include_router(internal_affiliate.router, prefix="/api/v1/internal/affiliate", tags=["internal-affiliate-settlement"])
 app.include_router(work_escrow.router, prefix="/api/v1/internal/work-escrow", tags=["internal-work-escrow"])
 

@@ -51,6 +51,9 @@ spec:
                 optional: true
             - secretRef:
                 name: work-escrow-bridge
+            - secretRef:
+                name: ai-billing-bridge
+                optional: true
           env:
             - name: DATABASE_URL
               valueFrom:
