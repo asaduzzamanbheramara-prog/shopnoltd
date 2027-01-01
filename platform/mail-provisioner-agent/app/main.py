@@ -37,7 +37,7 @@ DOMAINS = {item.strip().lower().rstrip(".") for item in os.getenv("ALLOWED_DOMAI
 QUOTAS_ENABLED = os.getenv("DMS_QUOTAS_ENABLED", "0") == "1"
 
 Address = Annotated[str, StringConstraints(min_length=6, max_length=254, strip_whitespace=False)]
-Password = Annotated[str, StringConstraints(min_length=16, max_length=256, strip_whitespace=False, pattern=r"^[^\\x00-\\x1f\\x7f]+$")]
+Password = Annotated[str, StringConstraints(min_length=16, max_length=256, strip_whitespace=False, pattern=r"^[^\x00-\x1f\x7f]+$")]
 OperationId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")]
 
 class MailboxRequest(BaseModel):
