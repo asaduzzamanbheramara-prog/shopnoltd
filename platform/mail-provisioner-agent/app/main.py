@@ -292,7 +292,7 @@ def _apply_password_change(req: PasswordChangeRequest) -> tuple[str, bool]:
                 "fingerprint": fingerprint,
                 "state": "prepared",
             }
-            _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\\n")
+            _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
         current = accounts[address].split("|", 1)[0]
         if current.startswith("{SHA512-CRYPT}"):
             current = current[len("{SHA512-CRYPT}"):]
@@ -300,7 +300,7 @@ def _apply_password_change(req: PasswordChangeRequest) -> tuple[str, bool]:
             new_hash = "{SHA512-CRYPT}" + sha512_crypt.using(rounds=5000).hash(req.password)
             _atomic_write(ACCOUNTS_PATH, _upsert_line(raw_accounts, address, "|", new_hash))
         operations[req.operation_id]["state"] = "applied"
-        _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\\n")
+        _atomic_write(OPERATIONS_PATH, json.dumps(operations, sort_keys=True, separators=(",", ":")) + "\n")
         return address, replay
 
 
