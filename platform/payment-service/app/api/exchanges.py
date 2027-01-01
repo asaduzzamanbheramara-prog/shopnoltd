@@ -136,12 +136,12 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
             Decimal(str(source_fx.rate_to_usd)),
             Decimal(str(destination_fx.rate_to_usd)),
         )
-        converted = await convert(frm, to, float(body.amount))
+        from_amount = Decimal(str(body.amount)).quantize(Decimal("0.00000001"))
+        converted = await convert(frm, to, float(from_amount))
         provider_rate = Decimal(str(converted["rate"]))
         _validate_exchange_provider_rate(provider_rate, snapshot_rate)
-        from_amount = Decimal(str(body.amount))
-        to_amount = from_amount * snapshot_rate
-        fee = Decimal(str(converted.get("fee", 0)))
+        to_amount = (from_amount * snapshot_rate).quantize(Decimal("0.00000001"))
+        fee = Decimal(str(converted.get("fee", 0))).quantize(Decimal("0.00000001"))
     except Exception as exc:
         if isinstance(exc, HTTPException):
             raise
