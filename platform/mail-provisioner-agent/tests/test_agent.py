@@ -99,3 +99,20 @@ def test_extra_request_fields_are_rejected(setup_agent):
     response = client.post("/v1/mailboxes", json=payload, headers={"Authorization": "Bearer " + "t" * 48})
     assert response.status_code == 422
     assert "correct-horse-battery-staple-123" not in response.text
+
+
+def test_password_control_characters_are_rejected_without_echo(setup_agent):
+    client = TestClient(main.app)
+    secret = "valid-password-123\nInjected-Header"
+    payload = {"address": "alice@example.test", "password": secret, "quota_mb": 512, "operation_id": "mailbox-op-123456"}
+    response = client.post("/v1/mailboxes", json=payload, headers={"Authorization": "Bearer " + "t" * 48})
+    assert response.status_code == 422
+    assert secret not in response.text
+    assert "Injected-Header" not in response.text
+
+
+def test_provisioning_fails_closed_when_quota_enforcement_is_disabled(setup_agent, monkeypatch):
+    monkeypatch.setattr(main, "QUOTAS_ENABLED", False)
+    request = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
+    with pytest.raises(RuntimeError, match="quota enforcement"):
+        main._apply_request(request)
