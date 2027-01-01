@@ -387,15 +387,15 @@ async def _complete_mailbox_action(purpose: str, body: MailboxActionCompleteIn, 
             "mailbox password update is unconfirmed; retry this link with the same password after two minutes",
         ) from None
 
-    if purpose == "activation":
-        mailbox.active = True
-        mailbox.provisioning_status = "active"
     finalized = await complete_mailbox_action_token(
         s, token_id=claim["id"], operation_id=claim["operation_id"]
     )
     if not finalized:
         await s.rollback()
         raise HTTPException(503, "mailbox state finalization is pending; retry this link with the same password")
+    if purpose == "activation":
+        mailbox.active = True
+        mailbox.provisioning_status = "active"
     try:
         await s.commit()
     except Exception:
@@ -425,7 +425,8 @@ async def complete_mailbox_password_reset(
     """Complete a mailbox password reset using the emailed one-time token."""
     return await _complete_mailbox_action("password_reset", body, s)
 
-\n@router.post("/mine/{mailbox_id}/password")
+
+@router.post("/mine/{mailbox_id}/password")
 async def change_my_mailbox_password(
     mailbox_id: str,
     body: MailboxPasswordChangeIn,

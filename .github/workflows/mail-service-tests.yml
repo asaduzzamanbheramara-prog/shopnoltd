@@ -138,7 +138,7 @@ jobs:
       - name: Run DMS provisioner security tests
         run: python -m pytest -q platform/mail-provisioner-agent/tests
   dms-sha512-crypt-compatibility:
-    name: Verify Passlib hash with pinned DMS Dovecot
+    name: Verify SHA512-CRYPT hashes with pinned DMS Dovecot
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -163,3 +163,15 @@ jobs:
           TEST_PASSWORD: ${{ steps.hash.outputs.password }}
         run: |
           docker run --rm --entrypoint doveadm "$DMS_IMAGE" pw -t "$TEST_HASH" -p "$TEST_PASSWORD"
+
+      - name: Verify OpenSSL stdin hash and flock in exact pinned DMS image
+        env:
+          DMS_IMAGE: ghcr.io/docker-mailserver/docker-mailserver:15.1.0@sha256:c341669e6cbb012c34e8c4a86af27d6415bed485e0a2b66fb18c9ed60a4c4302
+          TEST_PASSWORD: shopnoltd-ci-only-password-123456
+        run: |
+          docker run --rm --entrypoint bash -e DMS_IMAGE="$DMS_IMAGE" -e TEST_PASSWORD="$TEST_PASSWORD" "$DMS_IMAGE" -ec '
+            command -v flock
+            HASH="$(printf "%s" "$TEST_PASSWORD" | openssl passwd -6 -stdin)"
+            [[ "$HASH" == \$6\$* ]]
+            doveadm pw -t "{SHA512-CRYPT}$HASH" -p "$TEST_PASSWORD"
+          '

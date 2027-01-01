@@ -33,8 +33,10 @@ class Session:
         self.mailbox = mailbox
         self.commits = 0
         self.rollbacks = 0
+        self.statement = None
 
     async def execute(self, statement):
+        self.statement = str(statement).lower()
         return Result(self.mailbox)
 
     async def commit(self):
@@ -145,14 +147,13 @@ def test_invalid_or_replayed_token_never_calls_provider(monkeypatch):
 
 def test_mailbox_owner_mismatch_consumes_claim_without_provider(monkeypatch):
     _, completions, calls = configure(monkeypatch)
-    box = mailbox()
-    box.owner_user_id = "different-user"
-    session = Session(box)
+    session = Session(None)
     with pytest.raises(HTTPException) as raised:
         run(mailboxes._complete_mailbox_action("activation", payload(), session))
     assert raised.value.status_code == 400
     assert completions
     assert calls == []
+    assert "owner_user_id" in session.statement
 
 
 def test_activation_requires_expected_pending_state(monkeypatch):

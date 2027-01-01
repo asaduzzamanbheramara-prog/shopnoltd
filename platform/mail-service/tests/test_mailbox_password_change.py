@@ -85,7 +85,7 @@ def test_other_user_cannot_change_mailbox_password(monkeypatch):
 
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
     monkeypatch.setattr(mailboxes, "change_dms_mailbox_password", forbidden)
-    session = Session(owned_mailbox())
+    session = Session(None)
 
     with pytest.raises(HTTPException) as raised:
         run(mailboxes.change_my_mailbox_password(
@@ -95,6 +95,8 @@ def test_other_user_cannot_change_mailbox_password(monkeypatch):
             s=session,
         ))
     assert raised.value.status_code == 404
+    assert "owner_user_id" in session.statement
+    assert "tenant_id" in session.statement
 
 
 def test_inactive_mailbox_cannot_change_password(monkeypatch):
