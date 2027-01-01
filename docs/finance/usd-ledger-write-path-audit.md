@@ -47,3 +47,12 @@ posting is implemented. No route behavior is changed by this document.
 - Migration 0010 schema CI passed on the current PR head.
 - This audit does not enable USD billing or ledger writes.
 - No production migration, deployment, wallet mutation or historical backfill was performed.
+
+## Additional audit findings
+
+- `api/admin.py` contains administrative transaction status/approval handling that mutates wallet balance and frozen amounts. This is a separate financial write boundary and must be included in ledger integration and audit logging.
+- Domain registration and renewal call the payment-service billing charge before the registrar operation. If the registrar action fails after charge, the domain service explicitly requires a **manual admin refund**; it documents that there is no automated compensating-transfer path. This is a known refund gap, not a completed refund flow.
+- `api/admin_tables.py` marks wallets and transactions read-only for generic table CRUD, which is a useful guardrail. Keep it read-only; do not use generic admin table writes to bypass ledger posting.
+- The payment-service model defines a refund transaction type, but the audited API route inventory does not expose a dedicated general refund route. Do not infer that a refund path exists just because the enum exists.
+
+These findings mean the initial route inventory is not complete until the admin approval/refund boundary and domain-service compensation are designed and tested.
