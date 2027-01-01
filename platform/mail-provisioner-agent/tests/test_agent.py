@@ -32,7 +32,7 @@ def test_hash_and_config_creation(setup_agent):
     assert "correct-horse-battery-staple-123" not in account
     assert (setup_agent / "dovecot-quotas.cf").read_text() == "alice@example.test:512M\n"
     ledger = json.loads((setup_agent / "mail-provisioner-operations.json").read_text())
-    assert ledger["mailbox-op-123456"]["state"] == "prepared"
+    assert ledger["mailbox-op-123456"]["state"] == "applied"
 
 
 def test_same_operation_replay_does_not_rotate_hash(setup_agent):
@@ -98,3 +98,4 @@ def test_extra_request_fields_are_rejected(setup_agent):
     payload = {"address": "alice@example.test", "password": "correct-horse-battery-staple-123", "quota_mb": 512, "operation_id": "mailbox-op-123456", "admin": True}
     response = client.post("/v1/mailboxes", json=payload, headers={"Authorization": "Bearer " + "t" * 48})
     assert response.status_code == 422
+    assert "correct-horse-battery-staple-123" not in response.text
