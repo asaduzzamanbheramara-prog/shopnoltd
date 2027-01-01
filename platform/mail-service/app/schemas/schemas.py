@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 
 
 class DomainIn(BaseModel):
-    name: str
+    name: str = Field(min_length=3, max_length=253)
 
 
 class MailboxIn(BaseModel):
