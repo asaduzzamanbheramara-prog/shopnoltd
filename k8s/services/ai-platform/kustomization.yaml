@@ -14,7 +14,7 @@ resources:
 - ai-platform-external-https-networkpolicy.yaml
 
 labels:
-- includeSelectors: true
+- includeSelectors: false
   pairs:
     app.kubernetes.io/name: ai-platform
 - includeSelectors: false
