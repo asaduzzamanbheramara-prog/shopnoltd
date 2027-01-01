@@ -55,6 +55,6 @@ class MailboxActionToken(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     consumed_at = Column(DateTime(timezone=True), nullable=True)
     processing_at = Column(DateTime(timezone=True), nullable=True, index=True)
-    operation_id = Column(String(64), nullable=True, unique=True)
+    operation_id = Column(String(64), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
