@@ -1,6 +1,6 @@
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +64,13 @@ def _require_mailcow_success(response: object) -> None:
 
 
 @router.post("/{domain_id}", status_code=201)
-async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSession = Depends(db)):
+async def add(
+    domain_id: str,
+    body: MailboxIn,
+    response: Response,
+    user=Depends(admin),
+    s: AsyncSession = Depends(db),
+):
     provider_name = settings.mail_provider.strip().lower()
     if provider_name not in {"mailcow", "dms"}:
         raise HTTPException(503, "mailbox provisioning is not configured for the active mail provider")
@@ -76,18 +82,29 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         )
     ).scalar_one_or_none()
     if not d:
-        # Do not reveal whether a domain belonging to another tenant exists.
         raise HTTPException(404, "domain not found")
-
     if body.quota_mb <= 0:
         raise HTTPException(422, "quota_mb must be positive")
-
-    # Owner assignment needs a trusted tenant-directory lookup. Until that
-    # integration exists, never accept a caller-supplied identity as verified.
     if body.owner_user_id:
         raise HTTPException(503, "verified tenant membership lookup is not configured")
 
     full = f"{body.local_part}@{d.name}"
+    existing = (
+        await s.execute(select(Mailbox).where(Mailbox.full_address == full))
+    ).scalar_one_or_none()
+    if existing:
+        if existing.tenant_id != tenant_id:
+            raise HTTPException(409, "mailbox address is already reserved")
+        response.status_code = 200
+        return {
+            "id": existing.id,
+            "address": existing.full_address,
+            "active": bool(existing.active),
+            "status": existing.provisioning_status,
+            "activation_required": not bool(existing.active),
+            "reused": True,
+        }
+
     mailbox = Mailbox(
         tenant_id=tenant_id,
         owner_user_id=None,
@@ -99,17 +116,39 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         provisioning_status="pending",
     )
     s.add(mailbox)
+    try:
+        # Commit the stable mailbox ID before calling an external provider. The
+        # ID becomes the provider operation ID; a timeout can never cause a
+        # retry to generate a new mailbox identity or rotate its password.
+        await s.flush()
+        await s.commit()
+        await s.refresh(mailbox)
+    except IntegrityError as exc:
+        await s.rollback()
+        existing = (
+            await s.execute(select(Mailbox).where(Mailbox.full_address == full))
+        ).scalar_one_or_none()
+        if existing and existing.tenant_id == tenant_id:
+            response.status_code = 200
+            return {
+                "id": existing.id,
+                "address": existing.full_address,
+                "active": bool(existing.active),
+                "status": existing.provisioning_status,
+                "activation_required": not bool(existing.active),
+                "reused": True,
+            }
+        raise HTTPException(409, "mailbox already exists") from exc
 
-    # Never use a shared/default password. This credential is deliberately not
-    # returned or logged; a separate verified activation/reset flow is required
-    # before this endpoint can be used for self-service signup.
+    # Never persist or return this generated credential. If the provider call
+    # times out, the mailbox remains provisioning_unknown and requires explicit
+    # reconciliation; retries return the existing row without another password.
     password = secrets.token_urlsafe(32)
     try:
-        await s.flush()
         if provider_name == "dms":
-            await create_dms_mailbox(full, password, body.quota_mb)
+            await create_dms_mailbox(full, password, body.quota_mb, mailbox.id)
         else:
-            response = await call_mailcow(
+            provider_response = await call_mailcow(
                 "add/mailbox",
                 {
                     "local_part": body.local_part,
@@ -120,24 +159,26 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
                     "active": "0",
                 },
             )
-            _require_mailcow_success(response)
-        # Provider creation is not user activation: the generated credential is
-        # never disclosed. Persist a non-active state until a verified activation
-        # or password-reset flow is implemented.
-        mailbox.provisioning_status = "activation_pending"
+            _require_mailcow_success(provider_response)
+    except Exception as exc:
+        mailbox.provisioning_status = "provisioning_unknown"
+        try:
+            await s.commit()
+        except Exception:
+            await s.rollback()
+        if isinstance(exc, DMSProvisioningError):
+            raise HTTPException(503, "DMS mailbox provisioning is unavailable or unconfirmed") from exc
+        raise HTTPException(502, "mailbox provider provisioning is unavailable or unconfirmed") from exc
+
+    mailbox.provisioning_status = "activation_pending"
+    try:
         await s.commit()
         await s.refresh(mailbox)
-    except IntegrityError as exc:
-        await s.rollback()
-        raise HTTPException(409, "mailbox already exists") from exc
-    except DMSProvisioningError as exc:
-        await s.rollback()
-        raise HTTPException(503, "DMS mailbox provisioning is unavailable or unconfirmed") from exc
     except Exception as exc:
         await s.rollback()
-        # Do not expose provider errors or credentials to the caller. A failed
-        # provider request must never be reported as a successfully-created box.
-        raise HTTPException(502, "mailbox provider provisioning failed") from exc
+        # Provider creation may already have succeeded. The durable row remains
+        # pending/unknown and duplicate requests must not create another account.
+        raise HTTPException(503, "mailbox state requires provider reconciliation") from exc
 
     return {
         "id": mailbox.id,
@@ -145,8 +186,8 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         "active": False,
         "status": mailbox.provisioning_status,
         "activation_required": True,
+        "reused": False,
     }
-
 
 @router.patch("/{mailbox_id}/owner")
 async def assign_owner(
