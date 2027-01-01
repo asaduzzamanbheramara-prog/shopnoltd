@@ -66,7 +66,7 @@ Important deployment constraints:
 
 ## Current API mismatch / release blocker
 
-The current API keeps new provider mailboxes disabled, persists `provisioning_status=activation_pending`, and exposes that state separately from `active`. The Mailcow request also sets provider-side `active=0`. Existing database rows are classified as `active` or `legacy_inactive` during the idempotent compatibility migration; this does not activate or modify existing provider accounts.
+The current API keeps new application mailbox rows inactive, persists `provisioning_status=activation_pending`, and exposes that state separately from `active`. The Mailcow request also sets provider-side `active=0`. DMS has no equivalent per-account disabled flag in the current file-account integration: a DMS account written by the agent can authenticate using its server-generated random credential, but that credential is never disclosed to the user. A secure user activation/reset flow is still required before the mailbox is user-ready. Existing database rows are classified as `active` or `legacy_inactive` during the idempotent compatibility migration; this does not activate or modify existing provider accounts.
 
 The API now commits a stable mailbox row before making the external provider call. Its mailbox ID is passed to the DMS client as `operation_id`, and the client requires the agent to echo that ID. Duplicate requests return the existing mailbox state without making another provider call or generating another password. Ambiguous provider outcomes are recorded as `provisioning_unknown` and require explicit reconciliation.
 
