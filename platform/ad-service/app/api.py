@@ -59,7 +59,8 @@ async def register_advertiser(body: OwnerCreate, user=Depends(current_user), db=
     existing = await db.scalar(select(Advertiser).where(Advertiser.owner_user_id == subject(user)))
     if existing:
         raise HTTPException(409, "Advertiser account already exists")
-    row = Advertiser(owner_user_id=subject(user), legal_name=body.display_name)
+    # Registration is automatic; each campaign is still checked before it can be paid.
+    row = Advertiser(owner_user_id=subject(user), legal_name=body.display_name, status="approved")
     db.add(row)
     try:
         await db.commit()
