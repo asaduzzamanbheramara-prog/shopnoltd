@@ -114,3 +114,67 @@ def test_persisted_replay_returns_one_database_row():
             await engine.dispose()
 
     run(scenario())
+
+
+
+def test_concurrent_same_key_race_has_one_winner_and_safe_retry():
+    async def scenario():
+        engine, sessions = await database()
+        tenant, user = f"t-{uuid4()}", f"u-{uuid4()}"
+        key = "concurrent-event"
+        both_reads_complete = asyncio.Event()
+        read_count = 0
+
+        class SelectBarrier:
+            def __init__(self, session):
+                self.session = session
+
+            async def scalar(self, statement):
+                nonlocal read_count
+                result = await self.session.scalar(statement)
+                read_count += 1
+                if read_count == 2:
+                    both_reads_complete.set()
+                await asyncio.wait_for(both_reads_complete.wait(), timeout=10)
+                return result
+
+            def __getattr__(self, name):
+                return getattr(self.session, name)
+
+        async def attempt():
+            async with sessions() as session:
+                async with session.begin():
+                    return await post_usd_ledger_entry(
+                        SelectBarrier(session), **arguments(tenant, user, key)
+                    )
+
+        try:
+            outcomes = await asyncio.gather(attempt(), attempt(), return_exceptions=True)
+            successes = [item for item in outcomes if isinstance(item, AccountingLedgerEntry)]
+            failures = [item for item in outcomes if isinstance(item, Exception)]
+            from sqlalchemy.exc import IntegrityError
+
+            assert len(successes) == 1
+            assert len(failures) == 1
+            assert isinstance(failures[0], IntegrityError)
+
+            # The losing caller retries only after its whole transaction rolled back.
+            async with sessions() as session:
+                async with session.begin():
+                    replay = await post_usd_ledger_entry(
+                        session, **arguments(tenant, user, key)
+                    )
+                    assert replay.id == successes[0].id
+
+            async with sessions() as session:
+                count = await session.scalar(
+                    select(func.count()).select_from(AccountingLedgerEntry).where(
+                        AccountingLedgerEntry.tenant_id == tenant,
+                        AccountingLedgerEntry.idempotency_key == key,
+                    )
+                )
+                assert count == 1
+        finally:
+            await engine.dispose()
+
+    run(scenario())
