@@ -94,6 +94,8 @@ async def add(
     ).scalar_one_or_none()
     if not d:
         raise HTTPException(404, "domain not found")
+    if getattr(d, "verification_status", "legacy_unverified") != "verified" or not getattr(d, "verified_at", None):
+        raise HTTPException(409, "domain ownership must be DNS-verified before mailbox provisioning")
     if body.quota_mb <= 0:
         raise HTTPException(422, "quota_mb must be positive")
     if body.owner_user_id:

@@ -61,7 +61,7 @@ def run(coro):
 
 
 def setup(monkeypatch, provider):
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", verification_status="verified", verified_at="2027-01-02T00:00:00Z")
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "mailcow")
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
@@ -109,7 +109,7 @@ def test_dms_provider_receives_stable_mailbox_row_id(monkeypatch):
         captured.update(address=address, password=password, quota_mb=quota_mb, operation_id=operation_id)
         return {"status": "created", "address": address, "operation_id": operation_id}
 
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", verification_status="verified", verified_at="2027-01-02T00:00:00Z")
     session = FakeSession(domain)
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
     monkeypatch.setattr(mailboxes, "create_dms_mailbox", dms_provider)
@@ -170,7 +170,7 @@ def test_duplicate_mailbox_request_returns_existing_state_without_provider_call(
         active=False,
         provisioning_status="provisioning_unknown",
     )
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", verification_status="verified", verified_at="2027-01-02T00:00:00Z")
     session = FakeSession(domain, existing=existing)
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "mailcow")
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
@@ -205,7 +205,7 @@ def test_duplicate_address_owned_by_another_tenant_is_not_disclosed(monkeypatch)
         active=False,
         provisioning_status="pending",
     )
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", verification_status="verified", verified_at="2027-01-02T00:00:00Z")
     session = FakeSession(domain, existing=existing)
 
     with pytest.raises(HTTPException) as raised:
@@ -306,3 +306,33 @@ def test_owner_assignment_rejects_cross_tenant_membership(monkeypatch):
     assert raised.value.status_code == 404
     assert mailbox.owner_user_id is None
     assert session.commit_count == 0
+
+
+
+def test_mailbox_provisioning_rejects_unverified_domain_before_provider_call(monkeypatch):
+    calls = []
+
+    async def provider(*_args, **_kwargs):
+        calls.append(True)
+        raise AssertionError("provider must not be called")
+
+    domain = SimpleNamespace(
+        id="domain-1", name="example.test",
+        verification_status="pending", verified_at=None,
+    )
+    session = FakeSession(domain)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
+    monkeypatch.setattr(mailboxes, "create_dms_mailbox", provider)
+
+    with pytest.raises(HTTPException) as raised:
+        run(mailboxes.add(
+            "domain-1",
+            mailboxes.MailboxIn(local_part="alice", quota_mb=512),
+            response=SimpleNamespace(status_code=201),
+            user={"tenant_id": "tenant-1"},
+            s=session,
+        ))
+    assert raised.value.status_code == 409
+    assert "DNS-verified" in raised.value.detail
+    assert calls == []
+    assert session.added == []

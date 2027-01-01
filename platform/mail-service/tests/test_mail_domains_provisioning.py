@@ -1,11 +1,13 @@
 import asyncio
+import inspect
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from fastapi.params import Depends
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SERVICE_ROOT = REPO_ROOT / "platform" / "mail-service"
@@ -17,93 +19,159 @@ if str(REPO_ROOT / "shared" / "libraries" / "python") not in sys.path:
 from app.api import domains
 
 
-class FakeSession:
-    def __init__(self):
-        self.domain = None
-        self.committed = False
-        self.rolled_back = False
+class Result:
+    def __init__(self, value):
+        self.value = value
 
-    def add(self, domain):
-        self.domain = domain
+    def scalar_one_or_none(self):
+        return self.value
 
-    async def flush(self):
-        self.domain.id = "domain-123"
+    def scalars(self):
+        return self
+
+    def all(self):
+        return [] if self.value is None else [self.value]
+
+
+class Session:
+    def __init__(self, value=None):
+        self.value = value
+        self.added = []
+        self.commits = 0
+        self.rollbacks = 0
+
+    async def execute(self, _statement):
+        return Result(self.value)
+
+    def add(self, item):
+        self.added.append(item)
+        self.value = item
 
     async def commit(self):
-        self.committed = True
+        self.commits += 1
 
-    async def refresh(self, _domain):
+    async def refresh(self, _item):
         return None
 
     async def rollback(self):
-        self.rolled_back = True
+        self.rollbacks += 1
 
 
-def test_domain_is_active_only_after_mailcow_confirms_creation(monkeypatch):
-    session = FakeSession()
-    monkeypatch.setattr(
-        domains, "call_mailcow", AsyncMock(return_value=[{"type": "success", "msg": "domain added"}])
-    )
-
-    result = asyncio.run(
-        domains.add(
-            body=SimpleNamespace(name="example.test"),
-            user={"tenant_id": "tenant-1"},
-            s=session,
-        )
-    )
-
-    assert session.committed
-    assert not session.rolled_back
-    assert session.domain.active is True
-    assert result == {"id": "domain-123", "name": "example.test", "active": True}
+def run(coro):
+    return asyncio.run(coro)
 
 
-@pytest.mark.parametrize(
-    "provider_result",
-    [
-        [],
-        [{"type": "danger", "msg": "internal provider detail"}],
-        {"error": "internal provider detail"},
-    ],
-)
-def test_domain_provider_failure_rolls_back_and_returns_sanitized_502(monkeypatch, provider_result):
-    session = FakeSession()
-    monkeypatch.setattr(domains, "call_mailcow", AsyncMock(return_value=provider_result))
+def test_register_domain_creates_unique_dns_txt_challenge():
+    session = Session()
+    result = run(domains.add(
+        domains.DomainIn(name="Example.COM."),
+        user={"sub": "user-1", "tenant_id": "tenant-1"},
+        s=session,
+    ))
+    assert result["name"] == "example.com"
+    assert result["verification_status"] == "pending"
+    assert result["txt_name"] == "_shopnoltd-verify.example.com"
+    assert len(result["txt_value"]) >= 32
+    assert session.added[0].active is False
+    assert session.added[0].owner_user_id == "user-1"
+    assert session.commits == 1
 
+
+def test_domain_name_rejects_invalid_or_platform_domain():
+    for name in ("not a domain", "localhost", "shopnoltd.dpdns.org", "-bad.example.com"):
+        with pytest.raises(HTTPException):
+            run(domains.add(
+                domains.DomainIn(name=name),
+                user={"sub": "user-1", "tenant_id": "tenant-1"},
+                s=Session(),
+            ))
+
+
+def test_domain_registration_requires_tenant_and_user_identity():
     with pytest.raises(HTTPException) as caught:
-        asyncio.run(
-            domains.add(
-                body=SimpleNamespace(name="example.test"),
-                user={"tenant_id": "tenant-1"},
-                s=session,
-            )
-        )
-
-    assert caught.value.status_code == 502
-    assert caught.value.detail == "mail domain provider provisioning failed"
-    assert "internal provider detail" not in caught.value.detail
-    assert session.rolled_back
-    assert not session.committed
+        run(domains.add(
+            domains.DomainIn(name="example.com"),
+            user={"sub": "user-1"},
+            s=Session(),
+        ))
+    assert caught.value.status_code == 401
 
 
-def test_domain_provider_exception_is_not_reported_as_success(monkeypatch):
-    session = FakeSession()
-    monkeypatch.setattr(
-        domains,
-        "call_mailcow",
-        AsyncMock(side_effect=RuntimeError("sensitive provider response")),
+def test_existing_domain_owned_by_another_user_is_not_disclosed():
+    existing = SimpleNamespace(
+        id="domain-1", name="example.com", tenant_id="tenant-2",
+        owner_user_id="other-user", verification_status="pending",
+        verification_token="not-returned",
     )
-
     with pytest.raises(HTTPException) as caught:
-        asyncio.run(
-            domains.add(
-                body=SimpleNamespace(name="example.test"),
-                user={"tenant_id": "tenant-1"},
-                s=session,
-            )
-        )
+        run(domains.add(
+            domains.DomainIn(name="example.com"),
+            user={"sub": "user-1", "tenant_id": "tenant-1"},
+            s=Session(existing),
+        ))
+    assert caught.value.status_code == 409
 
-    assert caught.value.status_code == 502
-    assert session.rolled_back
-    assert not session.committed
+
+def test_verify_domain_requires_exact_txt_token(monkeypatch):
+    domain = SimpleNamespace(
+        id="domain-1", name="example.com", tenant_id="tenant-1",
+        owner_user_id="user-1", verification_status="pending",
+        verification_token="expected-token", verified_at=None,
+    )
+    class Record:
+        strings = [b"expected-token"]
+    async def resolve(*_args, **_kwargs):
+        return [Record()]
+    monkeypatch.setattr(domains.dns.asyncresolver, "resolve", resolve)
+    session = Session(domain)
+    result = run(domains.verify_domain(
+        "domain-1", user={"sub": "user-1", "tenant_id": "tenant-1"}, s=session,
+    ))
+    assert result["verification_status"] == "verified"
+    assert domain.verification_status == "verified"
+    assert isinstance(domain.verified_at, datetime)
+    assert domain.verified_at.tzinfo is not None
+    assert session.commits == 1
+
+
+def test_verify_domain_does_not_accept_wrong_txt_token(monkeypatch):
+    domain = SimpleNamespace(
+        id="domain-1", name="example.com", tenant_id="tenant-1",
+        owner_user_id="user-1", verification_status="pending",
+        verification_token="expected-token", verified_at=None,
+    )
+    class Record:
+        strings = [b"wrong-token"]
+    async def resolve(*_args, **_kwargs):
+        return [Record()]
+    monkeypatch.setattr(domains.dns.asyncresolver, "resolve", resolve)
+    session = Session(domain)
+    with pytest.raises(HTTPException) as caught:
+        run(domains.verify_domain(
+            "domain-1", user={"sub": "user-1", "tenant_id": "tenant-1"}, s=session,
+        ))
+    assert caught.value.status_code == 409
+    assert domain.verification_status == "pending"
+    assert session.commits == 0
+
+
+def test_verify_domain_is_owner_and_tenant_scoped():
+    session = Session(None)
+    with pytest.raises(HTTPException) as caught:
+        run(domains.verify_domain(
+            "domain-1", user={"sub": "other-user", "tenant_id": "tenant-1"}, s=session,
+        ))
+    assert caught.value.status_code == 404
+
+
+def test_admin_domain_list_requires_admin_dependency():
+    parameter = inspect.signature(domains.list_).parameters["user"]
+    assert isinstance(parameter.default, Depends)
+    assert parameter.default.dependency is domains.admin
+
+
+def test_customer_registration_and_verification_require_authenticated_user():
+    for function, parameter_name in ((domains.add, "user"), (domains.verify_domain, "user"), (domains.list_mine, "user")):
+        parameter = inspect.signature(function).parameters[parameter_name]
+        assert isinstance(parameter.default, Depends)
+        assert parameter.default.dependency is domains.current_user

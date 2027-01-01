@@ -10,8 +10,12 @@ class Domain(Base):
     __tablename__ = "domains"
     id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     tenant_id = Column(String(64), nullable=False, index=True)
+    owner_user_id = Column(String(128), nullable=True, index=True)
     name = Column(String(128), unique=True, nullable=False)
     active = Column(Boolean, default=True)
+    verification_token = Column(String(128), nullable=True)
+    verification_status = Column(String(24), nullable=False, default="legacy_unverified")
+    verified_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
