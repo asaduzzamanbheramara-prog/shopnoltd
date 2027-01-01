@@ -417,8 +417,11 @@ jobs:
           url='${{ matrix.url }}'
           ok=0
           attempts=5
-          if [ '${{ matrix.name }}' = 'chat' ]; then
-            attempts=12
+          if [ '${{ matrix.name }}' = 'chat' ] || [ '${{ matrix.name }}' = 'auth' ]; then
+            # Render's free Keycloak service can cold-start and finish realm bootstrap
+            # after the JVM first reports started. Keep the real HTTP contract strict,
+            # but allow enough time for that documented startup window.
+            attempts=10
           fi
           for attempt in $(seq 1 "$attempts"); do
             code="$(curl -k -L -sS -o /tmp/body -w '%{http_code}' --connect-timeout 10 --max-time 30 "$url" || true)"
