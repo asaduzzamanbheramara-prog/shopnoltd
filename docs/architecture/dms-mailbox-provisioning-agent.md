@@ -45,6 +45,25 @@ The agent must hash passwords in-process using a vetted SHA512-CRYPT implementat
 9. Make requests idempotent using the durable mailbox row ID as the provider operation ID. The API now commits a pending mailbox row before calling the provider, sends that stable ID to the DMS client, and requires the agent to echo it in the confirmation response. A duplicate API request returns the existing row without generating another password or calling the provider. The agent must persist operation-ID-to-address results durably: same ID plus same request returns the original result without rotating credentials; same ID with different parameters or a different ID for an existing address returns conflict. If provider outcome is ambiguous, keep the row in `provisioning_unknown` for explicit reconciliation; never retry with a fresh password automatically.
 10. Do not mark a mailbox user-ready merely because DMS accepted a config entry. A separate activation/reset flow must establish a credential the user can securely receive and use.
 
+## Sidecar implementation added on the PR branch (not deployed)
+
+The isolated implementation now lives under platform/mail-provisioner-agent/:
+
+- FastAPI endpoint with a high-entropy bearer token, separate stable operation-fingerprint key, strict request schema, request-size limit, bounded single-flight execution, and redacted validation errors.
+- In-process Passlib SHA512-CRYPT hash generation with the DMS {SHA512-CRYPT} prefix. The plaintext is not passed to a shell, argv, environment variable, filesystem, log, or response.
+- DMS-compatible exclusive lock acquisition at check-for-changes.sh.lock; it never deletes another process's lock and never proceeds unlocked.
+- Atomic restrictive-permission config writes, exact address/domain allowlist checks, alias collision checks, quota bounds, and an operation ledger on the existing config volume. The ledger stores a keyed HMAC fingerprint, not the password.
+- Replays require the same operation ID, address, quota, and password; they verify the existing account hash and do not rotate credentials. A different operation ID for an existing address conflicts.
+- Provider confirmation is withheld until IMAPS authentication against loopback Dovecot succeeds. The loopback TLS certificate is not publicly trusted, so certificate verification is disabled only for this fixed loopback connection.
+- Unit/security tests are included in the provisioning regression workflow.
+
+Important deployment constraints:
+- The existing DMS Deployment does not currently set ENABLE_QUOTAS=1. The agent health check and provisioning endpoint deliberately fail closed until DMS quota enforcement is explicitly enabled and validated.
+- The sidecar image is not built, pushed, added to the DMS Pod, or exposed by a Service. No Secret or NetworkPolicy has been added. The API remains on its default SMTP provider and DMS is not enabled.
+- The sidecar container must run with a read-only root filesystem, dropped Linux capabilities, no service-account token, and only the mail-data/config subPath mounted read/write. It runs as UID 0 in the image so it can update the existing root-owned DMS config files; compensate with the restricted security context and mount scope, and review this before deployment.
+- The fingerprint key must be a separate, high-entropy Secret value (at least 32 characters) and must remain stable across restarts and retries. Rotating it requires a planned ledger migration; do not rotate it casually.
+- Unit tests do not prove that the exact pinned DMS image accepts Passlib-generated hashes, applies quota settings, or authenticates the account. An integration test against docker-mailserver:15.1.0 pinned by digest c341669e6cbb012c34e8c4a86af27d6415bed485e0a2b66fb18c9ed60a4c4302 is still mandatory.
+
 ## Current API mismatch / release blocker
 
 The current API keeps new provider mailboxes disabled, persists `provisioning_status=activation_pending`, and exposes that state separately from `active`. The Mailcow request also sets provider-side `active=0`. Existing database rows are classified as `active` or `legacy_inactive` during the idempotent compatibility migration; this does not activate or modify existing provider accounts.
