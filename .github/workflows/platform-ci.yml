@@ -370,13 +370,28 @@ jobs:
         run: pytest -q tests/test_billing_service.py
 
   payment-transfer-idempotency-tests:
-    name: Payment transfer idempotency tests
+    name: Payment transfer idempotency and USD ledger tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: platform/payment-service
     env:
       DATABASE_URL: postgresql+asyncpg://test:test@localhost/postgres
+      TEST_DATABASE_URL: postgresql+asyncpg://test:test@localhost/postgres
       PYTHONPATH: .:../../shared/libraries/python
     steps:
       - uses: actions/checkout@v6
@@ -388,7 +403,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
       - name: Test transfer idempotency, model compatibility and work escrow
-        run: pytest -q tests/test_transfer_idempotency.py tests/test_webhook_error_redaction.py tests/test_model_schema_compatibility.py tests/test_work_escrow.py tests/test_stripe_checkout_contract.py tests/test_accounting_ledger.py
+        run: pytest -q tests/test_transfer_idempotency.py tests/test_webhook_error_redaction.py tests/test_model_schema_compatibility.py tests/test_work_escrow.py tests/test_stripe_checkout_contract.py tests/test_accounting_ledger.py tests/test_accounting_ledger_postgres.py
 
   service-contract-tests:
     name: "${{ matrix.service }} isolated ASGI contract tests"
