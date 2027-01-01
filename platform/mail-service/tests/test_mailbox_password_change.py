@@ -26,11 +26,15 @@ class Result:
 class Session:
     def __init__(self, mailbox):
         self.mailbox = mailbox
+        self.domain = SimpleNamespace(
+            id="domain-1", name="example.test", tenant_id="tenant-1",
+            verification_status="verified", verified_at="2027-01-02T00:00:00Z",
+        )
         self.statement = None
 
     async def execute(self, statement):
         self.statement = str(statement).lower()
-        return Result(self.mailbox)
+        return Result(self.domain if "from domains" in self.statement else self.mailbox)
 
 
 def run(coro):
@@ -40,6 +44,7 @@ def run(coro):
 def owned_mailbox(**overrides):
     values = {
         "id": "mailbox-123",
+        "domain_id": "domain-1",
         "tenant_id": "tenant-1",
         "owner_user_id": "user-1",
         "full_address": "alice@example.test",
@@ -53,11 +58,12 @@ def owned_mailbox(**overrides):
 def test_owner_can_change_password_for_active_dms_mailbox(monkeypatch):
     calls = []
 
-    async def change(address, password, operation_id):
-        calls.append((address, password, operation_id))
+    async def change(address, password, operation_id, domain_authorization):
+        calls.append((address, password, operation_id, domain_authorization))
         return {"status": "updated", "address": address, "operation_id": operation_id, "replayed": False}
 
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
+    monkeypatch.setattr(mailboxes.settings, "dms_domain_authorization_key", "k" * 48)
     monkeypatch.setattr(mailboxes, "change_dms_mailbox_password", change)
     session = Session(owned_mailbox())
     secret = "new-mailbox-password-123"
@@ -75,6 +81,7 @@ def test_owner_can_change_password_for_active_dms_mailbox(monkeypatch):
     assert calls[0][0] == "alice@example.test"
     assert calls[0][1] == secret
     assert len(calls[0][2]) == 36
+    assert calls[0][3]
     assert "owner_user_id" in session.statement
     assert "tenant_id" in session.statement
 
