@@ -153,7 +153,9 @@ async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends
             idempotency_key="ad-network-wallet:" + sha256(body.idempotency_key.encode("utf-8")).hexdigest(),
             meta={"reference": body.reference, "operation": body.operation, "source": "ad-network"},
         )
-        tx.usd_amount = ledger_entry.usd_amount
+        # Transaction stores the positive magnitude; the append-only ledger
+        # carries the signed debit/credit direction.
+        tx.usd_amount = abs(ledger_entry.usd_amount)
         tx.fx_rate_to_usd = ledger_entry.fx_rate_to_usd
         tx.fx_rate_source = ledger_entry.fx_rate_source
         tx.fx_rate_fetched_at = ledger_entry.fx_rate_fetched_at
