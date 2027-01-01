@@ -1,8 +1,6 @@
 import asyncio
 import sys
-from email import message_from_string
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
