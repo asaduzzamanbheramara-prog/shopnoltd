@@ -117,3 +117,11 @@ def test_pending_payouts_have_bounded_background_retry_without_new_traffic():
     assert "await asyncio.sleep(60)" in main
     assert "asyncio.create_task(" in main
     assert "retry_task.cancel()" in main
+
+
+def test_auto_approval_requires_owned_domain_and_publisher_channel_only():
+    from app.traffic import can_auto_approve
+    assert can_auto_approve(["publisher_network"], "https://shop.example.com/x", ["example.com"])
+    assert not can_auto_approve(["publisher_network"], "https://badexample.com/", ["example.com"])
+    assert not can_auto_approve(["publisher_network"], "https://example.com/", [])
+    assert not can_auto_approve(["publisher_network", "social_ads"], "https://example.com/", ["example.com"])
