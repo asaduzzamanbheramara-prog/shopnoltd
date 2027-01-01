@@ -102,6 +102,8 @@ def _validate_domain_authorization(token: str, address: str, operation_id: str, 
             raise ValueError("invalid domain authorization signature")
         padded = encoded + "=" * (-len(encoded) % 4)
         claims = json.loads(__import__("base64").urlsafe_b64decode(padded.encode()))
+        if not isinstance(claims, dict):
+            raise ValueError("invalid authorization claims")
         _, domain = _validate_address(address)
         now = int(time.time())
         if (
