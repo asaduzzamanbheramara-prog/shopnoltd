@@ -60,3 +60,16 @@ def test_exchange_route_uses_paired_signed_ledger_entries_and_same_snapshots():
     assert "await s.rollback()" in source
     assert source.index("fetch_fx_snapshots([frm, to])") < source.index("select(Wallet)")
     assert source.index("await post_usd_ledger_entry") < source.index("await s.commit()")
+
+
+def test_exchange_rate_preview_uses_the_same_billing_engine_snapshot_source():
+    source = Path("app/api/exchanges.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    route = next(
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "rate"
+    )
+    route_source = ast.get_source_segment(source, route)
+    assert "fetch_fx_snapshots([frm, to])" in route_source
+    assert "_cross_rate_to_destination(" in route_source
+    assert "get_rate(" not in route_source
