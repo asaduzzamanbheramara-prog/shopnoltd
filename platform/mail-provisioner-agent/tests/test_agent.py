@@ -164,3 +164,110 @@ def test_duplicate_quota_entries_fail_closed(setup_agent):
     request = main.MailboxRequest(address="alice@example.test", password="correct-horse-battery-staple-123", quota_mb=512, operation_id="mailbox-op-123456")
     with pytest.raises(RuntimeError, match="duplicate"):
         main._apply_request(request)
+
+
+def _create_test_mailbox():
+    return main.MailboxRequest(
+        address="alice@example.test",
+        password="initial-mailbox-password-123",
+        quota_mb=512,
+        operation_id="mailbox-op-123456",
+    )
+
+
+def test_password_change_updates_existing_account_and_keeps_secret_out_of_ledger(setup_agent):
+    main._apply_request(_create_test_mailbox())
+    change = main.PasswordChangeRequest(
+        address="alice@example.test",
+        password="new-mailbox-password-123456",
+        operation_id="password-reset-op-123456",
+    )
+    address, replay = main._apply_password_change(change)
+    assert address == "alice@example.test"
+    assert replay is False
+    stored = main._parse_account_lines((setup_agent / "postfix-accounts.cf").read_text())[address]
+    encoded = stored.removeprefix("{SHA512-CRYPT}")
+    assert main.sha512_crypt.verify("new-mailbox-password-123456", encoded)
+    assert not main.sha512_crypt.verify("initial-mailbox-password-123", encoded)
+    ledger_text = (setup_agent / "mail-provisioner-operations.json").read_text()
+    assert "new-mailbox-password-123456" not in ledger_text
+    assert "initial-mailbox-password-123" not in ledger_text
+
+
+def test_password_change_replay_is_idempotent(setup_agent):
+    main._apply_request(_create_test_mailbox())
+    change = main.PasswordChangeRequest(
+        address="alice@example.test",
+        password="new-mailbox-password-123456",
+        operation_id="password-reset-op-123456",
+    )
+    main._apply_password_change(change)
+    before = (setup_agent / "postfix-accounts.cf").read_text()
+    address, replay = main._apply_password_change(change)
+    assert address == "alice@example.test"
+    assert replay is True
+    assert (setup_agent / "postfix-accounts.cf").read_text() == before
+
+
+def test_password_change_operation_id_cannot_be_reused_with_new_password(setup_agent):
+    main._apply_request(_create_test_mailbox())
+    first = main.PasswordChangeRequest(
+        address="alice@example.test",
+        password="new-mailbox-password-123456",
+        operation_id="password-reset-op-123456",
+    )
+    changed = main.PasswordChangeRequest(
+        address="alice@example.test",
+        password="another-mailbox-password-123456",
+        operation_id="password-reset-op-123456",
+    )
+    main._apply_password_change(first)
+    with pytest.raises(ValueError, match="different parameters"):
+        main._apply_password_change(changed)
+
+
+def test_password_change_requires_existing_mailbox(setup_agent):
+    change = main.PasswordChangeRequest(
+        address="alice@example.test",
+        password="new-mailbox-password-123456",
+        operation_id="password-reset-op-123456",
+    )
+    with pytest.raises(ValueError, match="does not exist"):
+        main._apply_password_change(change)
+
+
+def test_password_change_http_requires_bearer_and_never_returns_password(setup_agent):
+    main._apply_request(_create_test_mailbox())
+    client = TestClient(main.app)
+    payload = {
+        "address": "alice@example.test",
+        "password": "new-mailbox-password-123456",
+        "operation_id": "password-reset-op-123456",
+    }
+    assert client.post("/v1/mailboxes/password", json=payload).status_code == 401
+    response = client.post(
+        "/v1/mailboxes/password",
+        json=payload,
+        headers={"Authorization": "Bearer " + "t" * 48},
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "updated"
+    assert "password" not in response.json()
+    assert "new-mailbox-password-123456" not in response.text
+
+
+def test_password_change_validation_does_not_echo_password(setup_agent):
+    client = TestClient(main.app)
+    secret = "valid-password-123\\nInjected-Header"
+    payload = {
+        "address": "alice@example.test",
+        "password": secret,
+        "operation_id": "password-reset-op-123456",
+    }
+    response = client.post(
+        "/v1/mailboxes/password",
+        json=payload,
+        headers={"Authorization": "Bearer " + "t" * 48},
+    )
+    assert response.status_code == 422
+    assert secret not in response.text
