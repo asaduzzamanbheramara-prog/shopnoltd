@@ -194,6 +194,7 @@ def test_duplicate_mailbox_request_returns_existing_state_without_provider_call(
 
 
 def test_duplicate_address_owned_by_another_tenant_is_not_disclosed(monkeypatch):
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "smtp")
     async def provider(_action, _payload):
         raise AssertionError("provider must not be called")
 
