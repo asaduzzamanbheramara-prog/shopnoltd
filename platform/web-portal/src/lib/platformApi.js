@@ -11,6 +11,7 @@ const API_BASE = (
   || 'https://shopnoltd-unified-api-akda.onrender.com'
 ).replace(/\/+$/, '')
 const STORAGE_PUBLIC_API = import.meta.env.VITE_STORAGE_API_URL || 'https://storage-service.shopnoltd.dpdns.org'
+const MAIL_API_BASE = (import.meta.env.VITE_MAIL_API_URL || 'https://mail-api.shopnoltd.dpdns.org').replace(/\\/+$/, '')
 
 async function request(path, options = {}) {
   let token = localStorage.getItem('shopno_token')
@@ -92,10 +93,25 @@ function storageKeyFromBlogUrl(url) {
 
 export const platformApi = {
   me: () => request('/api/v1/users/me'),
-  completeMailboxAction: (purpose, body) => {
+  completeMailboxAction: async (purpose, body) => {
     const endpoint = purpose === 'activation' ? 'activate' : purpose === 'password_reset' ? 'reset-password' : null
-    if (!endpoint) return Promise.reject(new Error('Invalid mailbox action'))
-    return request(`/api/v1/mailboxes/actions/${endpoint}`, { method: 'POST', body: JSON.stringify(body) })
+    if (!endpoint) throw new Error('Invalid mailbox action')
+    const response = await fetch(`${MAIL_API_BASE}/api/v1/mailboxes/actions/${endpoint}`, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const text = await response.text()
+    let data = null
+    try { data = text ? JSON.parse(text) : null } catch { data = text }
+    if (!response.ok) {
+      const detail = data?.detail || data?.message || text || `Mail request failed (${response.status})`
+      throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
+    }
+    return data
   },
   analyticsVisitors: (days = 30, limit = 25) => request(`/api/v1/analytics/reports/visitors?days=${encodeURIComponent(days)}&limit=${encodeURIComponent(limit)}`),
   referralMe: () => request('/api/v1/referrals/me'),
