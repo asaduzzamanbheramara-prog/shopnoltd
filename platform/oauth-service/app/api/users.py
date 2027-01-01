@@ -1,5 +1,6 @@
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+import secrets
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -23,6 +24,28 @@ async def db():
 
 async def admin(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     return await verify_token_admin(creds.credentials)
+
+ 
+@router.get("/internal/{keycloak_id}/mailbox-membership")
+async def mailbox_membership(
+    keycloak_id: str,
+    x_account_provisioning_key: str | None = Header(default=None),
+    s: AsyncSession = Depends(db),
+):
+    """Return the minimum verified membership data for the internal mail service."""
+    expected = settings.account_provisioning_internal_key
+    if not expected or not x_account_provisioning_key or not secrets.compare_digest(
+        expected, x_account_provisioning_key
+    ):
+        raise HTTPException(status_code=401, detail="internal authentication required")
+    if not keycloak_id or len(keycloak_id) > 64:
+        raise HTTPException(status_code=404, detail="user not found")
+    user = (
+        await s.execute(select(UserMirror).where(UserMirror.keycloak_id == keycloak_id))
+    ).scalar_one_or_none()
+    if not user or not user.active or not user.tenant_id:
+        raise HTTPException(status_code=404, detail="active tenant member not found")
+    return {"keycloak_id": user.keycloak_id, "tenant_id": user.tenant_id, "active": True}
 
 
 ADMIN_URL = f"{settings.keycloak_url}/admin/realms/{settings.keycloak_realm}"
