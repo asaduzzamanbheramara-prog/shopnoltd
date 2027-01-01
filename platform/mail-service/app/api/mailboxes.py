@@ -1,4 +1,5 @@
 import secrets
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
@@ -8,11 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import SessionLocal
 from app.core.config import settings
 from app.core.mailcow import call_mailcow
-from app.providers.dms import DMSProvisioningError, create_mailbox as create_dms_mailbox
+from app.providers.dms import (\n    DMSProvisioningError,\n    change_mailbox_password as change_dms_mailbox_password,\n    create_mailbox as create_dms_mailbox,\n)
 from app.providers.membership import lookup_active_membership
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
-from app.schemas.schemas import MailboxIn, MailboxOwnerIn
+from app.schemas.schemas import MailboxIn, MailboxOwnerIn, MailboxPasswordChangeIn
 
 router = APIRouter()
 
@@ -188,6 +189,51 @@ async def add(
         "status": mailbox.provisioning_status,
         "activation_required": True,
         "reused": False,
+    }
+
+
+@router.post("/mine/{mailbox_id}/password")
+async def change_my_mailbox_password(
+    mailbox_id: str,
+    body: MailboxPasswordChangeIn,
+    user=Depends(current_user),
+    s: AsyncSession = Depends(db),
+):
+    """Change a password only for an active mailbox owned by the authenticated user."""
+    user_id = str(user.get("sub", "")).strip()
+    tenant_id = _tenant_id(user)
+    if not user_id:
+        raise HTTPException(401, "invalid user identity")
+    mailbox = (
+        await s.execute(
+            select(Mailbox).where(
+                Mailbox.id == mailbox_id,
+                Mailbox.owner_user_id == user_id,
+                Mailbox.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not mailbox:
+        raise HTTPException(404, "mailbox not found")
+    if not mailbox.active or mailbox.provisioning_status != "active":
+        raise HTTPException(409, "mailbox is not active")
+    if settings.mail_provider.strip().lower() != "dms":
+        raise HTTPException(503, "password changes are not configured for the active mail provider")
+
+    operation_id = str(uuid.uuid4())
+    try:
+        result = await change_dms_mailbox_password(
+            mailbox.full_address, body.password, operation_id
+        )
+    except DMSProvisioningError as exc:
+        raise HTTPException(503, "mailbox password change is unavailable or unconfirmed") from exc
+    except Exception as exc:
+        raise HTTPException(503, "mailbox password change is unavailable or unconfirmed") from exc
+    return {
+        "status": "updated",
+        "address": mailbox.full_address,
+        "operation_id": operation_id,
+        "replayed": bool(result.get("replayed", False)),
     }
 
 @router.patch("/{mailbox_id}/owner")
