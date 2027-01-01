@@ -12,25 +12,111 @@
     header{background:#075985;color:#fff;padding:24px}
     h1{font-size:2em;margin:0}
     .grid{display:block}
-    a{display:block;margin:16px 0;padding:20px;background:#fff;border:2px solid #0c4a6e;border-radius:10px;color:#075985;font-size:1.25em;font-weight:bold;text-decoration:none}
-    a:focus,a:hover{background:#e0f2fe}
+    a,.action{display:block;margin:16px 0;padding:20px;background:#fff;border:2px solid #0c4a6e;border-radius:10px;color:#075985;font-size:1.15em;font-weight:bold;text-decoration:none}
+    a:focus,a:hover,.action:focus,.action:hover{background:#e0f2fe;outline:3px solid #0284c7}
+    button{display:block;width:100%;padding:20px;margin:16px 0;border:0;border-radius:10px;background:#0369a1;color:#fff;font-size:1.15em;font-weight:bold}
+    button:focus{outline:4px solid #f59e0b}
+    button:disabled{opacity:.55}
     p{max-width:760px}
     .note{padding:16px;background:#fff7ed;border-left:5px solid #c2410c}
+    #pairing{display:none;padding:20px;background:#fff;border:2px solid #0284c7;border-radius:12px}
+    #user-code{font-size:2em;letter-spacing:.12em;font-weight:bold;overflow-wrap:anywhere;padding:12px;background:#e0f2fe;border-radius:8px}
+    #status{min-height:2em}
+    .muted{color:#475569;font-size:.9em}
   </style>
 </head>
 <body>
-  <header><h1>Shopnoltd TV — Lite Mode</h1><p>Simple pages for older Smart TV browsers.</p></header>
+  <header><h1>Shopnoltd TV — Lite Mode</h1><p>Simple pages and secure phone-assisted sign-in for older Smart TV browsers.</p></header>
   <main>
-    <p>This lightweight page avoids the modern app interface so older TVs can at least open Shopnoltd's basic navigation.</p>
+    <p>This lightweight page avoids the modern app interface. You can authorize this TV using your phone; your Shopnoltd password is entered only on the official secure sign-in page.</p>
+    <section aria-labelledby="tv-signin-title">
+      <h2 id="tv-signin-title">Sign in with your phone</h2>
+      <p>Start a secure one-time sign-in request on this TV. Then open the official verification address on your phone, sign in to Shopnoltd, and enter the code shown here. Keep the code private.</p>
+      <button id="start-login" type="button">Start secure TV sign-in</button>
+      <section id="pairing" aria-live="polite">
+        <h3>Approve this TV from your phone</h3>
+        <p id="user-code" aria-label="One-time verification code"></p>
+        <p><a id="verification-link" href="https://auth.shopnoltd.dpdns.org/realms/shopnoltd/device" target="_blank" rel="noopener noreferrer">Open Shopnoltd verification page</a></p>
+        <p class="muted">On your phone, sign in if asked and enter the code above. Do not share this code with anyone.</p>
+        <p id="status" role="status">Waiting for approval…</p>
+        <button id="cancel-login" type="button">Cancel sign-in</button>
+      </section>
+    </section>
     <nav class="grid" aria-label="Shopnoltd TV navigation">
       <a href="/">Shopnoltd Home</a>
-      <a href="/services">Services</a>
-      <a href="/pricing">Pricing</a>
-      <a href="/about">About Shopnoltd</a>
-      <a href="/login">Sign in</a>
-      <a href="/ai">Shopnoltd AI</a>
+      <a href="/services/">Services</a>
+      <a href="/pricing/">Pricing</a>
+      <a href="/about/">About Shopnoltd</a>
+      <a href="/login/">Sign in on this browser</a>
+      <a href="/ai/">Shopnoltd AI</a>
     </nav>
-    <p class="note">Sign-in and AI still require a browser that supports Shopnoltd's secure modern web application. If those pages do not load on this TV, use a supported phone, computer, or newer TV browser. This lite page does not collect passwords or bypass sign-in.</p>
+    <p class="note">This TV flow uses Keycloak's OAuth 2.0 Device Authorization Grant. It does not ask for or store your password on the TV. If this browser cannot run the required secure requests, use a newer TV browser or continue on your phone/computer.</p>
   </main>
+<script>
+(function(){
+  'use strict';
+  var realm='shopnoltd';
+  var clientId='shopnoltd-web';
+  var base='https://auth.shopnoltd.dpdns.org/realms/'+realm+'/protocol/openid-connect/';
+  var start=document.getElementById('start-login');
+  var cancel=document.getElementById('cancel-login');
+  var panel=document.getElementById('pairing');
+  var codeNode=document.getElementById('user-code');
+  var link=document.getElementById('verification-link');
+  var statusNode=document.getElementById('status');
+  var cancelled=false;
+  var timer=null;
+  var deviceCode='';
+  function setStatus(value){statusNode.textContent=value;}
+  function form(values){var parts=[];for(var k in values){if(Object.prototype.hasOwnProperty.call(values,k)){parts.push(encodeURIComponent(k)+'='+encodeURIComponent(values[k]));}}return parts.join('&');}
+  function post(url,values){return fetch(url,{method:'POST',mode:'cors',credentials:'omit',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form(values)}).then(function(r){return r.json().catch(function(){return {};}).then(function(data){return {ok:r.ok,status:r.status,data:data};});});}
+  function stop(){cancelled=true;if(timer!==null){clearTimeout(timer);timer=null;}deviceCode='';start.disabled=false;cancel.disabled=true;}
+  function poll(interval,deadline){
+    if(cancelled||!deviceCode)return;
+    if(Date.now()>=deadline){setStatus('This sign-in code expired. Start again to get a new code.');stop();return;}
+    post(base+'token',{grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:deviceCode,client_id:clientId}).then(function(result){
+      if(cancelled)return;
+      var data=result.data||{};
+      if(result.ok&&data.access_token){
+        try{
+          localStorage.setItem('shopno_token',data.access_token);
+          if(data.refresh_token)localStorage.setItem('shopno_refresh_token',data.refresh_token);
+          if(data.id_token)localStorage.setItem('shopno_id_token',data.id_token);
+        }catch(e){setStatus('This browser cannot securely save the sign-in session. Please use a supported browser.');stop();return;}
+        deviceCode='';
+        setStatus('TV sign-in approved. Opening Shopnoltd…');
+        start.disabled=true;
+        timer=setTimeout(function(){window.location.replace('/');},1200);
+        return;
+      }
+      if(data.error==='authorization_pending'){timer=setTimeout(function(){poll(interval,deadline);},interval*1000);return;}
+      if(data.error==='slow_down'){interval+=5;timer=setTimeout(function(){poll(interval,deadline);},interval*1000);return;}
+      if(data.error==='access_denied'){setStatus('Sign-in was denied on the phone. Start again if this was a mistake.');stop();return;}
+      if(data.error==='expired_token'){setStatus('This sign-in code expired. Start again to get a new code.');stop();return;}
+      setStatus(data.error_description||data.error||'Unable to complete sign-in. Start again or use a supported browser.');
+      stop();
+    }).catch(function(){
+      if(!cancelled){setStatus('Network or browser compatibility error. Check the connection and start again.');stop();}
+    });
+  }
+  start.addEventListener('click',function(){
+    if(typeof fetch!=='function'||typeof Promise!=='function'||!window.localStorage){setStatus('This TV browser is too old for secure sign-in. Please use a newer browser or your phone.');panel.style.display='block';return;}
+    start.disabled=true;cancel.disabled=false;cancelled=false;panel.style.display='block';setStatus('Requesting a secure one-time code…');codeNode.textContent='';
+    post(base+'auth/device',{client_id:clientId,scope:'openid profile email'}).then(function(result){
+      if(cancelled)return;
+      var data=result.data||{};
+      if(!result.ok||!data.device_code||!data.user_code||!data.verification_uri){setStatus(data.error_description||data.error||'Keycloak did not issue a device code. Device sign-in may not yet be enabled.');stop();return;}
+      deviceCode=data.device_code;
+      codeNode.textContent=data.user_code;
+      link.href=data.verification_uri_complete||data.verification_uri;
+      link.textContent=data.verification_uri;
+      setStatus('Waiting for phone approval. This code expires in '+Math.ceil(data.expires_in/60)+' minutes.');
+      poll(Math.max(5,Number(data.interval)||5),Date.now()+(Number(data.expires_in)||600)*1000);
+    }).catch(function(){setStatus('Could not contact secure sign-in. Check the TV internet connection and try again.');stop();});
+  });
+  cancel.addEventListener('click',function(){stop();panel.style.display='none';setStatus('Sign-in cancelled.');});
+  cancel.disabled=true;
+})();
+</script>
 </body>
 </html>
