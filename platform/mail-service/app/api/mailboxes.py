@@ -9,7 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import SessionLocal
 from app.core.config import settings
 from app.core.mailcow import call_mailcow
-from app.providers.dms import (\n    DMSProvisioningError,\n    change_mailbox_password as change_dms_mailbox_password,\n    create_mailbox as create_dms_mailbox,\n)
+from app.providers.dms import (
+    DMSProvisioningError,
+    change_mailbox_password as change_dms_mailbox_password,
+    create_mailbox as create_dms_mailbox,
+)
 from app.providers.membership import lookup_active_membership
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
