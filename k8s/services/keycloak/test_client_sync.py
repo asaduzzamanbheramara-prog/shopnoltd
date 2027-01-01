@@ -333,7 +333,7 @@ class TvDeviceAuthorizationTests(TestCase):
         self.assertFalse(clients["shopnoltd-web"]["directAccessGrantsEnabled"])
 
     def test_tv_page_uses_device_code_and_never_collects_password(self):
-        tv_path = MODULE_PATH.parents[2] / "platform" / "web-portal" / "public" / "tv.html"
+        tv_path = MODULE_PATH.parents[3] / "platform" / "web-portal" / "public" / "tv.html"
         page = tv_path.read_text(encoding="utf-8")
         self.assertIn("/protocol/openid-connect/auth/device", page)
         self.assertIn("urn:ietf:params:oauth:grant-type:device_code", page)
