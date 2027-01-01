@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { platformApi } from '../lib/platformApi'
 
@@ -22,8 +22,17 @@ export default function MailActionPage() {
   // Remove the one-time secret from browser history/address bar immediately.
   // Keep it only in component memory until the user submits the form.
   useEffect(() => {
+    const previousPolicy = document.querySelector('meta[name="referrer"]')
+    const meta = document.createElement('meta')
+    meta.name = 'referrer'
+    meta.content = 'no-referrer'
+    document.head.appendChild(meta)
     if (window.location.search) {
       window.history.replaceState(window.history.state, '', window.location.pathname)
+    }
+    return () => {
+      meta.remove()
+      if (previousPolicy?.isConnected) document.head.appendChild(previousPolicy)
     }
   }, [])
 
