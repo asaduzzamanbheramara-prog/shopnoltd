@@ -44,6 +44,8 @@ def test_dms_provider_rejects_non_internal_or_ambiguous_agent_urls(monkeypatch, 
     "address,password,quota",
     [
         ("not-an-email", "a-long-random-password-123", 512),
+        ("alice @example.test", "a-long-random-password-123", 512),
+        ("alice@example.test ", "a-long-random-password-123", 512),
         ("alice@example.test", "short", 512),
         ("alice@example.test", "a-long-random-password-123", 0),
     ],
