@@ -15,6 +15,7 @@ on:
       - "feat/automatic-user-domain-mailbox-provisioning"
     paths:
       - "platform/mail-service/**"
+      - "platform/mail-provisioner-agent/**"
       - "platform/oauth-service/**"
       - "k8s/services/keycloak/client-sync.py"
       - "k8s/services/keycloak/test_client_sync.py"
