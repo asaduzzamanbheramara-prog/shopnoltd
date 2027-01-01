@@ -45,7 +45,7 @@ def _configured() -> tuple[str, str]:
 
 
 async def create_mailbox(address: str, password: str, quota_mb: int) -> dict:
-    if not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s.]+(?:\\.[^@\\s.]+)+", address):
+    if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", address):
         raise DMSProvisioningError("mailbox address is invalid")
     if not password or len(password) < 16:
         raise DMSProvisioningError("mailbox password does not meet minimum length")
