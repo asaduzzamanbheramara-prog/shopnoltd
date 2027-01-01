@@ -325,7 +325,7 @@ class MailApiSwaggerClientTests(TestCase):
 
 class TvDeviceAuthorizationTests(TestCase):
     def test_device_authorization_is_enabled_only_for_shopnoltd_web_client(self):
-        realm_path = MODULE_PATH.parents[2] / "platform" / "keycloak" / "realm-shopnoltd.json"
+        realm_path = MODULE_PATH.parents[3] / "platform" / "keycloak" / "realm-shopnoltd.json"
         realm = json.loads(realm_path.read_text(encoding="utf-8"))
         clients = {item["clientId"]: item for item in realm["clients"]}
         self.assertTrue(clients["shopnoltd-web"].get("oauth2DeviceAuthorizationGrantEnabled"))
