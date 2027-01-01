@@ -29,6 +29,7 @@
   <header><h1>Shopnoltd TV — Lite Mode</h1><p>Simple pages and secure phone-assisted sign-in for older Smart TV browsers.</p></header>
   <main>
     <p>This lightweight page avoids the modern app interface. You can authorize this TV using your phone; your Shopnoltd password is entered only on the official secure sign-in page.</p>
+    <p id="login-success" class="note" role="status" style="display:none">Shopnoltd sign-in was approved on this TV. Your secure session is saved in this browser. Open a service below to continue.</p>
     <section aria-labelledby="tv-signin-title">
       <h2 id="tv-signin-title">Sign in with your phone</h2>
       <p>Start a secure one-time sign-in request on this TV. Then open the official verification address on your phone, sign in to Shopnoltd, and enter the code shown here. Keep the code private.</p>
@@ -67,6 +68,12 @@
   var cancelled=false;
   var timer=null;
   var deviceCode='';
+  var query=window.location.search||'';
+  if(/[?&]login=success(?:&|$)/.test(query)){
+    document.getElementById('login-success').style.display='block';
+    start.textContent='Sign in another account';
+    if(window.history&&window.history.replaceState){window.history.replaceState({},document.title,'/tv');}
+  }
   function setStatus(value){statusNode.textContent=value;}
   function form(values){var parts=[];for(var k in values){if(Object.prototype.hasOwnProperty.call(values,k)){parts.push(encodeURIComponent(k)+'='+encodeURIComponent(values[k]));}}return parts.join('&');}
   function post(url,values){return fetch(url,{method:'POST',mode:'cors',credentials:'omit',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form(values)}).then(function(r){return r.json().catch(function(){return {};}).then(function(data){return {ok:r.ok,status:r.status,data:data};});});}
@@ -86,7 +93,7 @@
         deviceCode='';
         setStatus('TV sign-in approved. Opening Shopnoltd…');
         start.disabled=true;
-        timer=setTimeout(function(){window.location.replace('/');},1200);
+        timer=setTimeout(function(){window.location.replace('/tv?login=success');},1200);
         return;
       }
       if(data.error==='authorization_pending'){timer=setTimeout(function(){poll(interval,deadline);},interval*1000);return;}
