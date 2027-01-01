@@ -53,7 +53,7 @@ class PasswordChangeRequest(BaseModel):
     address: Address
     password: Password
     operation_id: OperationId
-    domain_authorization: str = Field(min_length=20, max_length=2048)
+    domain_authorization: str = Field(default="", min_length=0, max_length=2048)
 
 app = FastAPI(title="DMS mailbox provisioner", docs_url=None, redoc_url=None, openapi_url=None)
 
