@@ -61,6 +61,7 @@ async def issue_mailbox_action_token(
         token_hash=token_digest(raw_token),
         expires_at=now + TOKEN_TTL,
         consumed_at=None,
+        created_at=now,
     )
     session.add(record)
     await session.flush()
