@@ -17,7 +17,7 @@ def run(coro):
 
 
 def test_dms_provider_fails_closed_without_agent_credentials(monkeypatch):
-    monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc")
+    monkeypatch.setattr(settings, "dms_provisioner_url", "https://mail-provisioner.shopno-mail.svc")
     monkeypatch.setattr(settings, "dms_provisioner_token", "CHANGE_ME_DMS_TOKEN")
     with pytest.raises(dms.DMSProvisioningError, match="not configured"):
         run(dms.create_mailbox("alice@example.test", "a-long-random-password-123", 512, "mailbox-op-123456"))
@@ -27,10 +27,11 @@ def test_dms_provider_fails_closed_without_agent_credentials(monkeypatch):
     "url",
     [
         "https://example.com",
+        "http://mail-provisioner.shopno-mail.svc",
         "http://127.0.0.1:8080",
         "http://user:pass@mail-provisioner.shopno-mail.svc",
-        "http://mail-provisioner.shopno-mail.svc/private-path",
-        "http://mail-provisioner.shopno-mail.svc?redirect=https://example.com",
+        "https://mail-provisioner.shopno-mail.svc/private-path",
+        "https://mail-provisioner.shopno-mail.svc?redirect=https://example.com",
     ],
 )
 def test_dms_provider_rejects_non_internal_or_ambiguous_agent_urls(monkeypatch, url):
@@ -51,7 +52,7 @@ def test_dms_provider_rejects_non_internal_or_ambiguous_agent_urls(monkeypatch, 
     ],
 )
 def test_dms_provider_rejects_invalid_input_before_network(monkeypatch, address, password, quota):
-    monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc")
+    monkeypatch.setattr(settings, "dms_provisioner_url", "https://mail-provisioner.shopno-mail.svc")
     monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
 
     class NoNetwork:
@@ -64,7 +65,7 @@ def test_dms_provider_rejects_invalid_input_before_network(monkeypatch, address,
 
 
 def test_dms_provider_sends_authenticated_request_without_proxy_or_redirects(monkeypatch):
-    monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc/")
+    monkeypatch.setattr(settings, "dms_provisioner_url", "https://mail-provisioner.shopno-mail.svc/")
     monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
     captured = {}
 
@@ -93,17 +94,18 @@ def test_dms_provider_sends_authenticated_request_without_proxy_or_redirects(mon
     result = run(dms.create_mailbox("alice@example.test", "a-long-random-password-123", 512, "mailbox-op-123456"))
 
     assert result == {"status": "created", "address": "alice@example.test", "operation_id": "mailbox-op-123456"}
-    assert captured["url"] == "http://mail-provisioner.shopno-mail.svc/v1/mailboxes"
+    assert captured["url"] == "https://mail-provisioner.shopno-mail.svc/v1/mailboxes"
     assert captured["headers"]["Authorization"] == "Bearer unit-test-token"
     assert captured["payload"]["password"] == "a-long-random-password-123"
     assert captured["payload"]["operation_id"] == "mailbox-op-123456"
     assert captured["trust_env"] is False
+    assert captured["verify"] is True
     assert captured["follow_redirects"] is False
     assert "password" not in result
 
 
 def test_dms_provider_rejects_wrong_operation_acknowledgement(monkeypatch):
-    monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc")
+    monkeypatch.setattr(settings, "dms_provisioner_url", "https://mail-provisioner.shopno-mail.svc")
     monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
 
     class Response:
@@ -132,7 +134,7 @@ def test_dms_provider_rejects_wrong_operation_acknowledgement(monkeypatch):
 
 
 def test_dms_provider_rejects_unconfirmed_response(monkeypatch):
-    monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc")
+    monkeypatch.setattr(settings, "dms_provisioner_url", "https://mail-provisioner.shopno-mail.svc")
     monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
 
     class Response:
