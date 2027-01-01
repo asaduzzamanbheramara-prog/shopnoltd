@@ -45,7 +45,7 @@ def _configured() -> tuple[str, str, str]:
     return url, token, ca_bundle
 
 
-async def create_mailbox(address: str, password: str, quota_mb: int, operation_id: str) -> dict:
+async def create_mailbox(address: str, password: str, quota_mb: int, operation_id: str, domain_authorization: str) -> dict:
     if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", address):
         raise DMSProvisioningError("mailbox address is invalid")
     if not password or len(password) < 16:
@@ -67,7 +67,7 @@ async def create_mailbox(address: str, password: str, quota_mb: int, operation_i
             response = await client.post(
                 f"{url}/v1/mailboxes",
                 headers={"Authorization": f"Bearer {token}"},
-                json={"address": address, "password": password, "quota_mb": quota_mb, "operation_id": operation_id},
+                json={"address": address, "password": password, "quota_mb": quota_mb, "operation_id": operation_id, "domain_authorization": domain_authorization},
             )
             response.raise_for_status()
             result = response.json()
@@ -80,7 +80,7 @@ async def create_mailbox(address: str, password: str, quota_mb: int, operation_i
     return {"status": "created", "address": address, "operation_id": operation_id}
 
 
-async def change_mailbox_password(address: str, password: str, operation_id: str) -> dict:
+async def change_mailbox_password(address: str, password: str, operation_id: str, domain_authorization: str) -> dict:
     """Change an existing DMS mailbox password; never logs or returns the secret."""
     if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", address):
         raise DMSProvisioningError("mailbox address is invalid")
@@ -101,7 +101,7 @@ async def change_mailbox_password(address: str, password: str, operation_id: str
             response = await client.post(
                 f"{url}/v1/mailboxes/password",
                 headers={"Authorization": f"Bearer {token}"},
-                json={"address": address, "password": password, "operation_id": operation_id},
+                json={"address": address, "password": password, "operation_id": operation_id, "domain_authorization": domain_authorization},
             )
             response.raise_for_status()
             result = response.json()
