@@ -18,10 +18,15 @@ from app.providers.dms import (
 )
 from app.providers.membership import lookup_active_membership
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
-from app.core.mailbox_action_tokens import (\n    issue_mailbox_action_token, consume_mailbox_action_token,\n    claim_mailbox_action_token, complete_mailbox_action_token,\n)
+from app.core.mailbox_action_tokens import (
+    issue_mailbox_action_token, consume_mailbox_action_token,
+    claim_mailbox_action_token, complete_mailbox_action_token,
+)
 from app.providers.smtp import SMTPDeliveryError, send_transactional_email
 from app.models.models import Domain, Mailbox
-from app.schemas.schemas import (\n    MailboxIn, MailboxOwnerIn, MailboxPasswordChangeIn, MailboxActionCompleteIn,\n)
+from app.schemas.schemas import (
+    MailboxIn, MailboxOwnerIn, MailboxPasswordChangeIn, MailboxActionCompleteIn,
+)
 
 router = APIRouter()
 
