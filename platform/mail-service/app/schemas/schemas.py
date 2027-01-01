@@ -19,5 +19,5 @@ class MailboxPasswordChangeIn(BaseModel):
     password: str = Field(
         min_length=16,
         max_length=256,
-        pattern=r"^[^\\x00-\\x1f\\x7f]+$",
+        pattern=r"^[^\x00-\x1f\x7f]+$",
     )
