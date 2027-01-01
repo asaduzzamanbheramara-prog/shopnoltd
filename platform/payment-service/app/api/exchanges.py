@@ -76,8 +76,29 @@ class ConvertOut(BaseModel):
     transaction_id: str
 
 
-def _existing_result(existing: Transaction, frm: str, to: str, reference: str) -> ConvertOut:
+def _existing_result(
+    existing: Transaction,
+    frm: str,
+    to: str,
+    reference: str,
+    requested_amount: Decimal,
+) -> ConvertOut:
     meta = existing.meta or {}
+    # A replay is valid only for the exact original exchange payload. Reusing
+    # an idempotency key with a different amount or destination must fail closed.
+    try:
+        original_amount = Decimal(str(meta["from_amount"]))
+        original_from = str(meta["from_currency"]).upper()
+        original_to = str(meta["to_currency"]).upper()
+    except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+        raise HTTPException(409, "exchange idempotency record is incomplete") from exc
+    if (
+        original_amount != requested_amount
+        or original_from != frm
+        or original_to != to
+        or abs(Decimal(str(existing.amount))) != requested_amount
+    ):
+        raise HTTPException(409, "idempotency key was already used for a different exchange request")
     return ConvertOut(
         from_amount=float(meta["from_amount"]),
         to_amount=float(meta["to_amount"]),
@@ -118,6 +139,7 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
 
     tenant_id = str(user.get("tenant_id", "default"))
     user_id = str(user["sub"])
+    requested_amount = Decimal(str(body.amount)).quantize(Decimal("0.00000001"))
     digest = hashlib.sha256(body.idempotency_key.encode("utf-8")).hexdigest()
     reference = f"exchange:{digest}"
     existing = await s.scalar(
@@ -132,7 +154,7 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
         )
     )
     if existing:
-        return _existing_result(existing, frm, to, reference)
+        return _existing_result(existing, frm, to, reference, requested_amount)
 
     # Capture both currencies from the same trusted billing-engine snapshot
     # source before any wallet lock or balance mutation.
@@ -147,7 +169,7 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
             Decimal(str(source_fx.rate_to_usd)),
             Decimal(str(destination_fx.rate_to_usd)),
         )
-        from_amount = Decimal(str(body.amount)).quantize(Decimal("0.00000001"))
+        from_amount = requested_amount
         converted = await convert(frm, to, float(from_amount))
         provider_rate = Decimal(str(converted["rate"]))
         _validate_exchange_provider_rate(provider_rate, snapshot_rate)
@@ -201,7 +223,7 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
         )
     )
     if existing:
-        return _existing_result(existing, frm, to, reference)
+        return _existing_result(existing, frm, to, reference, requested_amount)
 
     source = wallets[frm]
     destination = wallets[to]
