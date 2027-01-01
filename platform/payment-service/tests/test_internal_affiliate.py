@@ -106,7 +106,8 @@ def test_new_affiliate_credit_posts_wallet_transaction_and_usd_ledger_atomically
         assert ledger.native_amount == Decimal("12.50")
         assert ledger.native_currency == "USD"
         assert ledger.usd_amount == Decimal("12.50000000")
-        assert ledger.idempotency_key == "affiliate-wallet-credit:affiliate-credit-0001"
+        assert ledger.idempotency_key == "affiliate-wallet-credit:" + __import__("hashlib").sha256(b"affiliate-credit-0001").hexdigest()
+        assert len(ledger.idempotency_key) <= 128
         assert tx.usd_amount == ledger.usd_amount
         assert session.commits == 1
         assert result["accounting_recorded"] is True
