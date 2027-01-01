@@ -70,7 +70,7 @@ def test_transactional_mail_uses_authenticated_starttls(monkeypatch):
     assert client.calls[-1] == ("send", "no-reply@shopnoltd.dpdns.org", ["user@example.com"])
     assert client.message["To"] == "user@example.com"
     assert client.message["Subject"] == "Mailbox activation"
-    assert client.message.get_content().strip() == "Open the secure activation link."
+    assert client.message.get_body(preferencelist=("plain",)).get_content().strip() == "Open the secure activation link."
     assert client.message.get_content_type() == "multipart/alternative"
 
 
