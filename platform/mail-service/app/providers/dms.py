@@ -15,9 +15,10 @@ class DMSProvisioningError(RuntimeError):
     """Raised when DMS has not confirmed a mailbox operation."""
 
 
-def _configured() -> tuple[str, str]:
+def _configured() -> tuple[str, str, str]:
     url = settings.dms_provisioner_url.strip().rstrip("/")
     token = settings.dms_provisioner_token.strip()
+    ca_bundle = settings.dms_provisioner_ca_bundle.strip()
     if not url or not token or token in {"CHANGE_ME", "CHANGE_ME_DMS_TOKEN"}:
         raise DMSProvisioningError("DMS provisioning agent is not configured")
 
@@ -25,11 +26,11 @@ def _configured() -> tuple[str, str]:
         parsed = urlsplit(url)
         hostname = (parsed.hostname or "").lower()
         # The bearer token must never be sent to an arbitrary host. The agent is
-        # an in-cluster service; plain HTTP is accepted only for Kubernetes
-        # service DNS, while HTTPS may be used for an internally-issued cert.
+        # an in-cluster service. Passwords and bearer tokens must never traverse
+        # the pod network over plaintext HTTP.
         internal_service = hostname.endswith(".svc") or hostname.endswith(".svc.cluster.local")
         if (
-            parsed.scheme not in {"http", "https"}
+            parsed.scheme != "https"
             or not internal_service
             or parsed.username is not None
             or parsed.password is not None
@@ -41,7 +42,7 @@ def _configured() -> tuple[str, str]:
             raise ValueError("invalid internal service URL")
     except ValueError as exc:
         raise DMSProvisioningError("DMS provisioning agent URL is invalid") from exc
-    return url, token
+    return url, token, ca_bundle
 
 
 async def create_mailbox(address: str, password: str, quota_mb: int, operation_id: str) -> dict:
@@ -54,13 +55,14 @@ async def create_mailbox(address: str, password: str, quota_mb: int, operation_i
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", operation_id):
         raise DMSProvisioningError("mailbox operation ID is invalid")
 
-    url, token = _configured()
+    url, token, ca_bundle = _configured()
     try:
         timeout = httpx.Timeout(connect=3.0, read=15.0, write=15.0, pool=3.0)
         async with httpx.AsyncClient(
             timeout=timeout,
             trust_env=False,
             follow_redirects=False,
+            verify=ca_bundle or True,
         ) as client:
             response = await client.post(
                 f"{url}/v1/mailboxes",
