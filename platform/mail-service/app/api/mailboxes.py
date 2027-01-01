@@ -9,6 +9,7 @@ from app.core.db import SessionLocal
 from app.core.config import settings
 from app.core.mailcow import call_mailcow
 from app.providers.dms import DMSProvisioningError, create_mailbox as create_dms_mailbox
+from app.providers.membership import lookup_active_membership
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
 from app.schemas.schemas import MailboxIn, MailboxOwnerIn
@@ -196,8 +197,24 @@ async def assign_owner(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    # A trusted tenant user-directory lookup is required before changing ownership.
-    raise HTTPException(503, "verified tenant membership lookup is not configured")
+    tenant_id = _tenant_id(user)
+    mailbox = (
+        await s.execute(
+            select(Mailbox).where(Mailbox.id == mailbox_id, Mailbox.tenant_id == tenant_id)
+        )
+    ).scalar_one_or_none()
+    if not mailbox:
+        raise HTTPException(404, "mailbox not found")
+    try:
+        membership = await lookup_active_membership(body.owner_user_id)
+    except Exception as exc:
+        raise HTTPException(503, "tenant membership verification is unavailable") from exc
+    if membership.get("keycloak_id") != body.owner_user_id or membership.get("tenant_id") != tenant_id:
+        raise HTTPException(404, "active tenant member not found")
+    mailbox.owner_user_id = body.owner_user_id
+    await s.commit()
+    await s.refresh(mailbox)
+    return {"id": mailbox.id, "address": mailbox.full_address, "owner_user_id": mailbox.owner_user_id}
 
 
 @router.get("/{domain_id}")
