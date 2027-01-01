@@ -3,6 +3,8 @@ from decimal import Decimal
 from app.core.db import SessionLocal
 from app.core.security import verify_token
 from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet
+from app.services.accounting_ledger import post_usd_ledger_entry
+from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshot
 from app.schemas.schemas import TransferIn, TxOut
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -48,9 +50,11 @@ async def internal_transfer(body: TransferIn, user=Depends(current_user), s: Asy
     if amount <= 0:
         raise HTTPException(400, "amount must be greater than zero")
 
+    tenant_id = str(user.get("tenant_id", "default"))
     reference = f"transfer:{body.idempotency_key}"
     existing = await s.scalar(
         select(Transaction).where(
+            Transaction.tenant_id == tenant_id,
             Transaction.user_id == user["sub"],
             Transaction.type == TxType.transfer,
             Transaction.reference == reference,
@@ -66,17 +70,26 @@ async def internal_transfer(body: TransferIn, user=Depends(current_user), s: Asy
             completed_at=existing.completed_at.isoformat() if existing.completed_at else None,
         )
 
+    try:
+        fx_snapshot = await fetch_fx_snapshot(currency)
+    except (FxProviderUnavailableError, ValueError) as exc:
+        raise HTTPException(503, "a fresh live USD FX quote is required to transfer funds") from exc
+
     users = sorted([user["sub"], body.to_user_id])
     wallets = {}
     for uid in users:
         wallet = await s.scalar(
-            select(Wallet).where(Wallet.user_id == uid, Wallet.currency == currency).with_for_update()
+            select(Wallet).where(
+                Wallet.tenant_id == tenant_id,
+                Wallet.user_id == uid,
+                Wallet.currency == currency,
+            ).with_for_update()
         )
         if not wallet:
             if uid != body.to_user_id:
                 raise HTTPException(404, "source wallet not found")
             wallet = Wallet(
-                tenant_id=user.get("tenant_id", "default"),
+                tenant_id=tenant_id,
                 user_id=uid,
                 currency=currency,
                 balance=0,
@@ -114,19 +127,50 @@ async def internal_transfer(body: TransferIn, user=Depends(current_user), s: Asy
     src.balance = Decimal(str(src.balance)) - amount
     dst.balance = Decimal(str(dst.balance)) + amount
     src_tx = Transaction(
-        tenant_id=user.get("tenant_id", "default"), user_id=user["sub"], wallet_id=src.id,
+        tenant_id=tenant_id, user_id=user["sub"], wallet_id=src.id,
         type=TxType.transfer, method=PaymentMethod.transfer, status=TxStatus.completed,
         amount=-amount, currency=currency, fee=0, reference=reference,
         meta={"to": body.to_user_id, "note": body.note, "idempotency_key": body.idempotency_key},
     )
     dst_tx = Transaction(
-        tenant_id=user.get("tenant_id", "default"), user_id=body.to_user_id, wallet_id=dst.id,
+        tenant_id=tenant_id, user_id=body.to_user_id, wallet_id=dst.id,
         type=TxType.transfer, method=PaymentMethod.transfer, status=TxStatus.completed,
         amount=amount, currency=currency, fee=0, reference=reference,
         meta={"from": user["sub"], "note": body.note, "idempotency_key": body.idempotency_key},
     )
     s.add_all([src_tx, dst_tx])
     try:
+        await s.flush()
+        await post_usd_ledger_entry(
+            s,
+            tenant_id=tenant_id,
+            user_id=user["sub"],
+            entry_type="internal_transfer_debit",
+            native_amount=-amount,
+            native_currency=currency,
+            fx_snapshot=fx_snapshot,
+            idempotency_key=f"transfer:{src_tx.id}:debit",
+            transaction_id=src_tx.id,
+            meta={"to": body.to_user_id, "reference": reference},
+        )
+        await post_usd_ledger_entry(
+            s,
+            tenant_id=tenant_id,
+            user_id=body.to_user_id,
+            entry_type="internal_transfer_credit",
+            native_amount=amount,
+            native_currency=currency,
+            fx_snapshot=fx_snapshot,
+            idempotency_key=f"transfer:{dst_tx.id}:credit",
+            transaction_id=dst_tx.id,
+            meta={"from": user["sub"], "reference": reference},
+        )
+        src_tx.usd_amount = abs(amount * fx_snapshot.rate_to_usd)
+        dst_tx.usd_amount = abs(amount * fx_snapshot.rate_to_usd)
+        for tx in (src_tx, dst_tx):
+            tx.fx_rate_to_usd = fx_snapshot.rate_to_usd
+            tx.fx_rate_source = fx_snapshot.source
+            tx.fx_rate_fetched_at = fx_snapshot.fetched_at
         await s.commit()
     except IntegrityError:
         await s.rollback()
