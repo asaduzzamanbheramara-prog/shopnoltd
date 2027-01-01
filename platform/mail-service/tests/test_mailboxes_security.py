@@ -233,7 +233,11 @@ def test_mailbox_listing_requires_admin_authentication():
 def test_owner_assignment_fails_closed_without_verified_membership_lookup(monkeypatch):
     from app.schemas.schemas import MailboxOwnerIn
 
-    session = FakeSession(SimpleNamespace(id="mailbox-1", owner_user_id=None))
+    mailbox = SimpleNamespace(
+        id="mailbox-1", tenant_id="tenant-1", owner_user_id=None,
+        full_address="alice@example.test",
+    )
+    session = FakeSession(None, existing=mailbox)
     with pytest.raises(HTTPException) as raised:
         run(
             mailboxes.assign_owner(
