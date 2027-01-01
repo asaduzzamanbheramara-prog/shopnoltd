@@ -4,6 +4,7 @@ Every newly applied credit receives a USD accounting snapshot in the same
 PostgreSQL transaction as its wallet and transaction mutations.
 """
 from decimal import Decimal
+from hashlib import sha256
 
 from app.core.db import SessionLocal
 from app.core.security import require_affiliate_payment_key
@@ -128,7 +129,7 @@ async def affiliate_wallet_credit(body: AffiliateWalletCredit, s: AsyncSession =
             native_amount=body.amount,
             native_currency=currency,
             fx_snapshot=fx_snapshot,
-            idempotency_key=f"affiliate-wallet-credit:{body.idempotency_key}",
+            idempotency_key="affiliate-wallet-credit:" + sha256(body.idempotency_key.encode("utf-8")).hexdigest(),
             meta={"reference": body.reference, "source": "affiliate-settlement"},
         )
         tx.usd_amount = ledger_entry.usd_amount
