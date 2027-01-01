@@ -1,5 +1,7 @@
 import secrets
 import uuid
+from html import escape
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
@@ -16,6 +18,8 @@ from app.providers.dms import (
 )
 from app.providers.membership import lookup_active_membership
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
+from app.core.mailbox_action_tokens import issue_mailbox_action_token, consume_mailbox_action_token
+from app.providers.smtp import SMTPDeliveryError, send_transactional_email
 from app.models.models import Domain, Mailbox
 from app.schemas.schemas import MailboxIn, MailboxOwnerIn, MailboxPasswordChangeIn
 
@@ -194,6 +198,120 @@ async def add(
         "activation_required": True,
         "reused": False,
     }
+
+
+def _verified_email(user: dict) -> str:
+    # OIDC email_verified is a boolean claim. Fail closed on missing/string values.
+    email = user.get("email")
+    if user.get("email_verified") is not True or not isinstance(email, str):
+        raise HTTPException(403, "a verified Keycloak email address is required")
+    email = email.strip().lower()
+    if len(email) > 254 or "@" not in email or any(ord(ch) < 33 or ord(ch) == 127 for ch in email):
+        raise HTTPException(403, "a verified Keycloak email address is required")
+    return email
+
+
+def _mail_action_base_url() -> str:
+    value = settings.mail_frontend_base_url.strip().rstrip("/")
+    try:
+        parsed = urlsplit(value)
+        host = (parsed.hostname or "").lower()
+        allowed_host = host == "shopnoltd.dpdns.org" or host.endswith(".shopnoltd.dpdns.org")
+        if (
+            parsed.scheme != "https" or not allowed_host
+            or parsed.username is not None or parsed.password is not None
+            or parsed.port not in (None, 443) or parsed.query or parsed.fragment
+            or parsed.path not in ("", "/")
+        ):
+            raise ValueError("invalid action link origin")
+    except ValueError as exc:
+        raise HTTPException(503, "mail action links are not configured") from exc
+    if not value:
+        raise HTTPException(503, "mail action links are not configured")
+    return value
+
+
+async def _request_mailbox_action(mailbox_id: str, purpose: str, user: dict, s: AsyncSession):
+    user_id = str(user.get("sub", "")).strip()
+    tenant_id = _tenant_id(user)
+    email = _verified_email(user)
+    if not user_id:
+        raise HTTPException(401, "invalid user identity")
+
+    mailbox = (
+        await s.execute(
+            select(Mailbox).where(
+                Mailbox.id == mailbox_id,
+                Mailbox.owner_user_id == user_id,
+                Mailbox.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+
+    # Keep the response identical for missing or wrong-state mailboxes so this
+    # endpoint does not become a mailbox-existence oracle.
+    if mailbox is None:
+        return {"accepted": True, "message": "If the mailbox is eligible, an email will be sent."}
+    if purpose == "activation" and (mailbox.active or mailbox.provisioning_status != "activation_pending"):
+        return {"accepted": True, "message": "If the mailbox is eligible, an email will be sent."}
+    if purpose == "password_reset" and (not mailbox.active or mailbox.provisioning_status != "active"):
+        return {"accepted": True, "message": "If the mailbox is eligible, an email will be sent."}
+
+    base_url = _mail_action_base_url()
+    _record, raw_token = await issue_mailbox_action_token(
+        s,
+        mailbox_id=mailbox.id,
+        user_id=user_id,
+        email=email,
+        purpose=purpose,
+    )
+    await s.commit()
+
+    action_path = "activate" if purpose == "activation" else "reset-password"
+    action_url = f"{base_url}/mail/{action_path}?token={quote(raw_token, safe='')}"
+    safe_url = escape(action_url, quote=True)
+    label = "activate your mailbox" if purpose == "activation" else "reset your mailbox password"
+    subject = "Activate your Shopnoltd mailbox" if purpose == "activation" else "Reset your Shopnoltd mailbox password"
+    text_body = (
+        f"Use this secure link to {label}:\n{action_url}\n\n"
+        "This link expires in 30 minutes and can be used once. "
+        "If you did not request this, ignore this email."
+    )
+    html_body = (
+        f"<p>Use this secure link to {escape(label)}:</p>"
+        f'<p><a href="{safe_url}">Continue</a></p>'
+        "<p>This link expires in 30 minutes and can be used once. "
+        "If you did not request this, ignore this email.</p>"
+    )
+    try:
+        await send_transactional_email(email, subject, text_body, html_body)
+    except SMTPDeliveryError as exc:
+        # Revoke the token if delivery was not confirmed; a subsequent request
+        # can safely issue a fresh token. Never expose provider details.
+        await consume_mailbox_action_token(s, raw_token=raw_token, purpose=purpose)
+        await s.commit()
+        raise HTTPException(503, "transactional email delivery is unavailable") from None
+    return {"accepted": True, "message": "If the mailbox is eligible, an email will be sent."}
+
+
+@router.post("/mine/{mailbox_id}/activation-request", status_code=202)
+async def request_mailbox_activation(
+    mailbox_id: str,
+    user=Depends(current_user),
+    s: AsyncSession = Depends(db),
+):
+    """Email a one-time activation link to the authenticated owner's verified address."""
+    return await _request_mailbox_action(mailbox_id, "activation", user, s)
+
+
+@router.post("/mine/{mailbox_id}/password-reset-request", status_code=202)
+async def request_mailbox_password_reset(
+    mailbox_id: str,
+    user=Depends(current_user),
+    s: AsyncSession = Depends(db),
+):
+    """Email a one-time password-reset link to the authenticated owner's verified address."""
+    return await _request_mailbox_action(mailbox_id, "password_reset", user, s)
 
 
 @router.post("/mine/{mailbox_id}/password")

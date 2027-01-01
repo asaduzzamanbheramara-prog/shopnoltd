@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_envelope_from: str = ""
     smtp_timeout_seconds: int = 15
+    mail_frontend_base_url: str = ""
     keycloak_issuer: str = "https://auth.shopnoltd.dpdns.org/realms/shopnoltd"
     keycloak_client_id: str = "shopnoltd-web"
     keycloak_audience: str = "mail-service"
