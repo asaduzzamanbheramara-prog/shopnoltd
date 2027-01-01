@@ -24,6 +24,23 @@ def test_dms_provider_fails_closed_without_agent_credentials(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com",
+        "http://127.0.0.1:8080",
+        "http://user:pass@mail-provisioner.shopno-mail.svc",
+        "http://mail-provisioner.shopno-mail.svc/private-path",
+        "http://mail-provisioner.shopno-mail.svc?redirect=https://example.com",
+    ],
+)
+def test_dms_provider_rejects_non_internal_or_ambiguous_agent_urls(monkeypatch, url):
+    monkeypatch.setattr(settings, "dms_provisioner_url", url)
+    monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
+    with pytest.raises(dms.DMSProvisioningError, match="URL is invalid"):
+        dms._configured()
+
+
+@pytest.mark.parametrize(
     "address,password,quota",
     [
         ("not-an-email", "a-long-random-password-123", 512),
@@ -34,15 +51,17 @@ def test_dms_provider_fails_closed_without_agent_credentials(monkeypatch):
 def test_dms_provider_rejects_invalid_input_before_network(monkeypatch, address, password, quota):
     monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc")
     monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
+
     class NoNetwork:
         def __init__(self, *args, **kwargs):
             raise AssertionError("network must not be used")
+
     monkeypatch.setattr(dms.httpx, "AsyncClient", NoNetwork)
     with pytest.raises(dms.DMSProvisioningError):
         run(dms.create_mailbox(address, password, quota))
 
 
-def test_dms_provider_sends_authenticated_request_and_returns_no_secret(monkeypatch):
+def test_dms_provider_sends_authenticated_request_without_proxy_or_redirects(monkeypatch):
     monkeypatch.setattr(settings, "dms_provisioner_url", "http://mail-provisioner.shopno-mail.svc/")
     monkeypatch.setattr(settings, "dms_provisioner_token", "unit-test-token")
     captured = {}
@@ -50,16 +69,20 @@ def test_dms_provider_sends_authenticated_request_and_returns_no_secret(monkeypa
     class Response:
         def raise_for_status(self):
             return None
+
         def json(self):
             return {"status": "created", "address": "alice@example.test"}
 
     class Client:
         def __init__(self, **kwargs):
-            captured["timeout"] = kwargs["timeout"]
+            captured.update(kwargs)
+
         async def __aenter__(self):
             return self
+
         async def __aexit__(self, *args):
             return None
+
         async def post(self, url, headers, json):
             captured.update(url=url, headers=headers, payload=json)
             return Response()
@@ -71,6 +94,8 @@ def test_dms_provider_sends_authenticated_request_and_returns_no_secret(monkeypa
     assert captured["url"] == "http://mail-provisioner.shopno-mail.svc/v1/mailboxes"
     assert captured["headers"]["Authorization"] == "Bearer unit-test-token"
     assert captured["payload"]["password"] == "a-long-random-password-123"
+    assert captured["trust_env"] is False
+    assert captured["follow_redirects"] is False
     assert "password" not in result
 
 
@@ -81,14 +106,22 @@ def test_dms_provider_rejects_unconfirmed_response(monkeypatch):
     class Response:
         def raise_for_status(self):
             return None
+
         def json(self):
             return {"status": "created", "address": "other@example.test"}
 
     class Client:
-        def __init__(self, **kwargs): pass
-        async def __aenter__(self): return self
-        async def __aexit__(self, *args): return None
-        async def post(self, *args, **kwargs): return Response()
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, *args, **kwargs):
+            return Response()
 
     monkeypatch.setattr(dms.httpx, "AsyncClient", Client)
     with pytest.raises(dms.DMSProvisioningError, match="did not confirm"):
