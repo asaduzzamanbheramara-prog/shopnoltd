@@ -142,6 +142,7 @@ def test_password_change_provider_error_is_redacted(monkeypatch):
     async def fail(*_args):
         raise mailboxes.DMSProvisioningError("secret-containing provider error")
 
+    monkeypatch.setattr(mailboxes.settings, "dms_domain_authorization_key", "k" * 48)
     monkeypatch.setattr(mailboxes.settings, "mail_provider", "dms")
     monkeypatch.setattr(mailboxes, "change_dms_mailbox_password", fail)
 
