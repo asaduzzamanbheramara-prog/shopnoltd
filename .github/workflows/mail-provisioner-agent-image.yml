@@ -74,4 +74,4 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Report immutable image reference
         run: |
-          echo "Image: ghcr.io/${{ github.repository_owner }}/shopnoltd-mail-provisioner-agent@\${{ steps.image.outputs.digest }}"
+          echo "Image: ghcr.io/${{ github.repository_owner }}/shopnoltd-mail-provisioner-agent@${{ steps.image.outputs.digest }}"
