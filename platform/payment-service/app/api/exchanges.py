@@ -107,7 +107,8 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
 
     tenant_id = str(user.get("tenant_id", "default"))
     user_id = str(user["sub"])
-    reference = f"exchange:{body.idempotency_key}"
+    digest = hashlib.sha256(body.idempotency_key.encode("utf-8")).hexdigest()
+    reference = f"exchange:{digest}"
     existing = await s.scalar(
         select(Transaction).where(
             Transaction.tenant_id == tenant_id,
@@ -201,7 +202,6 @@ async def do_convert(body: ConvertIn, user=Depends(current_user), s: AsyncSessio
     source.balance = Decimal(str(source.balance)) - total_debit
     destination.balance = Decimal(str(destination.balance)) + to_amount
 
-    digest = hashlib.sha256(body.idempotency_key.encode("utf-8")).hexdigest()
     meta = {
         "from_amount": str(from_amount),
         "to_amount": str(to_amount),
