@@ -14,7 +14,7 @@ def issue_domain_authorization(domain: str, tenant_id: str, owner_user_id: str, 
     if len(key) < 32:
         raise RuntimeError("DMS domain authorization is not configured")
     domain = domain.strip().lower().rstrip(".")
-    if not re.fullmatch(r"(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}", domain):
+    if not re.fullmatch(r"(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain):
         raise ValueError("invalid verified domain")
     if not tenant_id or not owner_user_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", operation_id):
         raise ValueError("invalid domain authorization scope")
