@@ -119,5 +119,6 @@ def test_work_escrow_payout_posts_paired_signed_usd_entries_atomically():
     assert "fx_snapshot=fx_snapshot" in source
     assert "await s.flush()" in source
     assert "await s.commit()" in source
-    assert source.index("await post_usd_ledger_entry") < source.index("await s.commit()")
+    payout_source = ast.get_source_segment(source, payout)
+    assert payout_source.index("await post_usd_ledger_entry") < payout_source.index("await s.commit()")
     assert "a fresh live USD FX quote is required for escrow payout" in source
