@@ -46,7 +46,7 @@ class MailboxRequest(BaseModel):
     password: Password
     quota_mb: int = Field(ge=1, le=MAX_QUOTA_MB, strict=True)
     operation_id: OperationId
-    domain_authorization: str = Field(min_length=20, max_length=2048)
+    domain_authorization: str = Field(default="", min_length=0, max_length=2048)
 
 class PasswordChangeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
