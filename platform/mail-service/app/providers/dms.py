@@ -82,7 +82,7 @@ async def create_mailbox(address: str, password: str, quota_mb: int, operation_i
 
 async def change_mailbox_password(address: str, password: str, operation_id: str) -> dict:
     """Change an existing DMS mailbox password; never logs or returns the secret."""
-    if not re.fullmatch(r"[^@\\s]{1,64}@[^@\\s.]+(?:\\.[^@\\s.]+)+", address):
+    if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", address):
         raise DMSProvisioningError("mailbox address is invalid")
     if not password or len(password) < 16 or len(password) > 256 or any(ord(c) < 32 or ord(c) == 127 for c in password):
         raise DMSProvisioningError("mailbox password does not meet policy")
