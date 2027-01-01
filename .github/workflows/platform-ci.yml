@@ -403,7 +403,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
       - name: Test transfer idempotency, model compatibility and work escrow
-        run: pytest -q tests/test_transfer_idempotency.py tests/test_webhook_error_redaction.py tests/test_model_schema_compatibility.py tests/test_work_escrow.py tests/test_stripe_checkout_contract.py tests/test_accounting_ledger.py tests/test_accounting_ledger_postgres.py tests/test_fx_provider.py tests/test_internal_affiliate.py tests/test_internal_ads.py
+        run: pytest -q tests/test_transfer_idempotency.py tests/test_webhook_error_redaction.py tests/test_model_schema_compatibility.py tests/test_work_escrow.py tests/test_stripe_checkout_contract.py tests/test_accounting_ledger.py tests/test_accounting_ledger_postgres.py tests/test_fx_provider.py tests/test_internal_affiliate.py tests/test_internal_ads.py tests/test_direct_mfs_usd_ledger.py
 
   service-contract-tests:
     name: "${{ matrix.service }} isolated ASGI contract tests"
