@@ -15,9 +15,25 @@ from .config import settings
 from .db import get_db
 from .models import AdZone, Advertiser, Campaign, CampaignFunding, Creative, Publisher, PublisherSite
 from .schemas import CampaignCreate, CreativeCreate, ExternalAdPolicyUpdate, OwnerCreate, SiteCreate, ZoneCreate
-from .security import current_user, require_admin
+from .security import current_user, is_admin, require_admin
 
 router = APIRouter(prefix="/v1/ads", tags=["advertising"])
+
+
+OWN_DOMAIN = "shopnoltd.dpdns.org"
+
+
+def is_own_domain(domain: str) -> bool:
+    return domain == OWN_DOMAIN or domain.endswith("." + OWN_DOMAIN)
+
+
+async def auto_verify_own_site(db: AsyncSession, site: PublisherSite) -> None:
+    """Platform admins need no DNS proof for the platform's own hostnames."""
+    site.verification_method = "admin"
+    site.verification_status = "verified"
+    await db.flush()
+    if not await db.scalar(select(AdZone.id).where(AdZone.site_id == site.id).limit(1)):
+        db.add(AdZone(site_id=site.id, name="Main placement", width=300, height=250))
 
 
 def subject(user: dict) -> str:
@@ -136,6 +152,8 @@ async def create_site(body: SiteCreate, user=Depends(current_user), db=Depends(g
         verification_token=secrets.token_urlsafe(32),
     )
     db.add(row)
+    if is_admin(user) and is_own_domain(domain):
+        await auto_verify_own_site(db, row)
     await db.commit()
     await db.refresh(row)
     return {"id": str(row.id), "domain": row.domain, "verification_status": row.verification_status, "verification_token": row.verification_token}
@@ -150,6 +168,10 @@ async def verify_site(site_id: UUID, user=Depends(current_user), db=Depends(get_
     if publisher.status != "approved":
         raise HTTPException(403, "Publisher account must be approved before verifying inventory")
     record_name = f"_shopnoltd-verify.{site.domain}".rstrip(".")
+    if is_admin(user) and is_own_domain(site.domain):
+        await auto_verify_own_site(db, site)
+        await db.commit()
+        return {"id": str(site.id), "domain": site.domain, "verification_status": site.verification_status, "record_name": record_name}
     resolver = dns.asyncresolver.Resolver()
     resolver.timeout = 3.0
     resolver.lifetime = 5.0
