@@ -54,6 +54,17 @@ def upgrade():
 
 
 def downgrade():
-    # Forward-only: accounting records are financial evidence and must not be
-    # dropped by an automated downgrade.
-    pass
+    # Permit schema-test rollback only while no accounting evidence exists.
+    # Once populated, fail closed rather than deleting financial records.
+    bind = op.get_bind()
+    if bind.execute(
+        sa.text("SELECT EXISTS (SELECT 1 FROM public.accounting_ledger_entries LIMIT 1)")
+    ).scalar():
+        raise RuntimeError(
+            "cannot downgrade USD accounting schema while ledger entries exist"
+        )
+    op.drop_table("accounting_ledger_entries", schema="public")
+    op.drop_column("transactions", "fx_rate_fetched_at", schema="public")
+    op.drop_column("transactions", "fx_rate_source", schema="public")
+    op.drop_column("transactions", "fx_rate_to_usd", schema="public")
+    op.drop_column("transactions", "usd_amount", schema="public")
