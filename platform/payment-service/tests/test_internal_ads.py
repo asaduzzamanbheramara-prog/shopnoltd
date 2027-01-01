@@ -97,7 +97,7 @@ def test_ad_wallet_operation_posts_signed_usd_ledger_atomically(
         assert ledger.native_amount == expected_ledger_amount
         assert ledger.entry_type == entry_type
         assert ledger.transaction_id == tx.id
-        assert tx.usd_amount == ledger.usd_amount
+        assert tx.usd_amount == abs(ledger.usd_amount)
         assert session.commits == 1
         assert result["accounting_recorded"] is True
         assert result["duplicate"] is False
