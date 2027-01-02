@@ -396,6 +396,25 @@ async def publisher_earnings(user=Depends(current_user), db: AsyncSession = Depe
              "settled": str(Decimal(r["settled_micros"]) / Decimal("1000000"))} for r in rows]
 
 
+@router.get("/admin/platform-earnings")
+async def admin_platform_earnings(user=Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Admin-only, visit-level reconciled gross, publisher and platform allocations."""
+    rows = (await db.execute(text("""SELECT currency,
+            COUNT(*) AS verified_visits,
+            COALESCE(SUM(gross_micros), 0) AS gross_micros,
+            COALESCE(SUM(publisher_micros), 0) AS publisher_micros,
+            COALESCE(SUM(platform_micros), 0) AS platform_micros
+        FROM traffic_platform_earnings
+        GROUP BY currency ORDER BY currency"""))).mappings().all()
+    return [{
+        "currency": row["currency"],
+        "verified_visits": int(row["verified_visits"]),
+        "gross": str(Decimal(row["gross_micros"]) / Decimal("1000000")),
+        "publisher_earnings": str(Decimal(row["publisher_micros"]) / Decimal("1000000")),
+        "shopnoltd_revenue": str(Decimal(row["platform_micros"]) / Decimal("1000000")),
+    } for row in rows]
+
+
 @router.post("/admin/publisher-payouts/settle")
 async def settle_publisher_earnings(user=Depends(require_admin), db: AsyncSession = Depends(get_db)):
     """Create durable publisher payout batches and credit their Shopnoltd wallets."""
