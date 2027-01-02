@@ -549,11 +549,14 @@ def sync_client(token, client_id):
             f"Keycloak client {client_id} is missing redirect URIs {missing_redirects} "
             f"or web origins {missing_origins}"
         )
-    expected_device_grant = client_id == "shopnoltd-web"
-    if bool(verified_client.get("oauth2DeviceAuthorizationGrantEnabled")) != expected_device_grant:
+    expected_device_grant = "true" if client_id == "shopnoltd-web" else "false"
+    actual_device_grant = (verified_client.get("attributes") or {}).get(
+        DEVICE_AUTHORIZATION_GRANT_ATTRIBUTE, "false"
+    ).lower()
+    if actual_device_grant != expected_device_grant:
         raise RuntimeError(
-            f"Keycloak client {client_id} device authorization grant setting did not persist "
-            f"(expected {expected_device_grant})"
+            f"Keycloak client {client_id} device authorization grant attribute did not persist "
+            f"(expected {expected_device_grant}, got {actual_device_grant})"
         )
     print(f"[OK] verified persisted redirect URIs, web origins and device authorization setting for {client_id}")
 
