@@ -39,6 +39,14 @@ def sign(value: str) -> str:
     return hmac.new(settings.internal_api_key.encode(), value.encode(), hashlib.sha256).hexdigest()
 
 
+def split_visit_revenue(unit_price_minor: int, publisher_share_bps: int) -> tuple[int, int, int]:
+    """Return gross, publisher and platform shares in 1/10,000 minor-unit micros."""
+    gross_micros = max(0, int(unit_price_minor)) * 10000
+    share_bps = max(0, min(10000, int(publisher_share_bps)))
+    publisher_micros = int(unit_price_minor) * share_bps
+    return gross_micros, publisher_micros, gross_micros - publisher_micros
+
+
 def client_ip(request: Request) -> str:
     return request.headers.get("cf-connecting-ip", "")
 
