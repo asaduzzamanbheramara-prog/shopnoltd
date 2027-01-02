@@ -54,16 +54,14 @@ def upgrade():
 
     # Enforce append-only behavior in PostgreSQL as well as in application code.
     # Ordinary UPDATE, DELETE and TRUNCATE statements must not rewrite evidence.
-    op.get_bind().exec_driver_sql("""
+    op.execute("""
         CREATE FUNCTION public.shopnoltd_reject_accounting_ledger_mutation()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
-        BEGIN
-            RAISE EXCEPTION 'accounting ledger entries are append-only'
-                USING ERRCODE = '55000';
-        END;
-        $
+        AS 'BEGIN
+            RAISE EXCEPTION ''accounting ledger entries are append-only''
+                USING ERRCODE = ''55000'';
+        END;'
     """)
     op.execute("""
         CREATE TRIGGER trg_accounting_ledger_no_row_mutation
