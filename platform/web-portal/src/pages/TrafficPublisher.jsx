@@ -121,11 +121,11 @@ export default function TrafficPublisher() {
     <header style={{ marginBottom: 22 }}>
       <div style={{ color: '#0369a1', fontWeight: 800, fontSize: 13, letterSpacing: '.08em', textTransform: 'uppercase' }}>Shopnoltd Growth Marketplace</div>
       <h1 style={{ margin: '8px 0' }}>Publisher workspace</h1>
-      <p style={{ color: '#475569', lineHeight: 1.7 }}>Apply to list a website, prove domain ownership with a DNS TXT record, and define placements. Inventory is reviewed before it can be considered for campaigns.</p>
+      <p style={{ color: '#475569', lineHeight: 1.7 }}>Register a public website, prove domain ownership with a DNS TXT record, and define placements. Successful DNS verification activates your publisher account automatically; traffic quality and fraud controls continue to apply.</p>
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Publisher workspace is OPEN</strong>
-      <p style={{ color: '#475569', marginBottom: 0, lineHeight: 1.6 }}>You can apply, register websites, verify domain ownership and create placement zones here. After your site is verified, add the Shopnoltd tag to a suitable page to opt into approved, funded campaigns. Only consented, signed destination-page loads count as verified visits. Publisher click-throughs, impressions and conversions are tracked separately.</p>
+      <p style={{ color: '#475569', marginBottom: 0, lineHeight: 1.6 }}>You can register websites, verify domain ownership and create placement zones here. After DNS verification activates your account, add the Shopnoltd tag to a suitable page to opt into approved, funded campaigns. Only consented, signed destination-page loads count as verified visits. Publisher click-throughs, impressions and conversions are tracked separately.</p>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
