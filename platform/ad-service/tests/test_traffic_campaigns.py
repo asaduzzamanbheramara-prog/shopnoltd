@@ -165,3 +165,14 @@ def test_admin_platform_earnings_endpoint_is_admin_protected():
     assert 'user=Depends(require_admin)' in endpoint
     assert 'FROM traffic_platform_earnings' in endpoint
     assert '"shopnoltd_revenue"' in endpoint
+
+
+def test_admin_platform_earnings_uses_publisher_ledger_for_payout_status():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    endpoint = delivery.split('async def admin_platform_earnings', 1)[1].split(
+        '@router.post("/admin/publisher-payouts/settle")', 1
+    )[0]
+    assert "pe.payout_id IS NULL" in endpoint
+    assert "e.payout_id" not in endpoint
+    assert "LEFT JOIN traffic_publisher_payouts p ON p.id=pe.payout_id" in endpoint
