@@ -30,6 +30,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
+        # Apply the promoted immutable image through the scoped GitOps workflow.
         - name: web-portal
           image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/web-portal:e1e6837c571ccd50d3c079d447140b55d49b6ce6
           imagePullPolicy: Always
