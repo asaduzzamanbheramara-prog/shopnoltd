@@ -15,6 +15,7 @@ if str(REPO_ROOT / "shared" / "libraries" / "python") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "shared" / "libraries" / "python"))
 
 from app.api import domains
+from app.core.config import settings
 
 
 class FakeSession:
@@ -40,6 +41,7 @@ class FakeSession:
 
 
 def test_domain_is_active_only_after_mailcow_confirms_creation(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = FakeSession()
     monkeypatch.setattr(
         domains, "call_mailcow", AsyncMock(return_value=[{"type": "success", "msg": "domain added"}])
@@ -68,6 +70,7 @@ def test_domain_is_active_only_after_mailcow_confirms_creation(monkeypatch):
     ],
 )
 def test_domain_provider_failure_rolls_back_and_returns_sanitized_502(monkeypatch, provider_result):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = FakeSession()
     monkeypatch.setattr(domains, "call_mailcow", AsyncMock(return_value=provider_result))
 
@@ -88,6 +91,7 @@ def test_domain_provider_failure_rolls_back_and_returns_sanitized_502(monkeypatc
 
 
 def test_domain_provider_exception_is_not_reported_as_success(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
     session = FakeSession()
     monkeypatch.setattr(
         domains,
@@ -107,3 +111,89 @@ def test_domain_provider_exception_is_not_reported_as_success(monkeypatch):
     assert caught.value.status_code == 502
     assert session.rolled_back
     assert not session.committed
+
+
+def test_domain_provisioning_fails_closed_for_smtp_provider(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "smtp")
+    session = FakeSession()
+    provider = AsyncMock()
+    monkeypatch.setattr(domains, "call_mailcow", provider)
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(
+            domains.add(
+                body=SimpleNamespace(name="example.test"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 503
+    provider.assert_not_awaited()
+    assert session.domain is None
+    assert not session.committed
+
+
+
+def test_domain_listing_requires_admin_dependency():
+    import inspect
+    from fastapi.params import Depends
+
+    parameter = inspect.signature(domains.list_).parameters["user"]
+    assert isinstance(parameter.default, Depends)
+    assert parameter.default.dependency is domains.admin
+
+
+def test_domain_listing_is_scoped_to_authenticated_tenant():
+    class Scalars:
+        def all(self):
+            return [SimpleNamespace(id="domain-1", name="one.test", active=True)]
+
+    class Result:
+        def scalars(self):
+            return Scalars()
+
+    class ListingSession:
+        statement = None
+
+        async def execute(self, statement):
+            self.statement = statement
+            return Result()
+
+    session = ListingSession()
+    result = asyncio.run(domains.list_(user={"tenant_id": "tenant-1"}, s=session))
+
+    assert result == [{"id": "domain-1", "name": "one.test", "active": True}]
+    assert "domains.tenant_id" in str(session.statement)
+    assert "tenant-1" in session.statement.compile().params.values()
+
+
+def test_domain_creation_rejects_missing_tenant_claim(monkeypatch):
+    monkeypatch.setattr(settings, "mail_provider", "mailcow")
+    session = FakeSession()
+    provider = AsyncMock()
+    monkeypatch.setattr(domains, "call_mailcow", provider)
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(
+            domains.add(
+                body=SimpleNamespace(name="example.test"),
+                user={},
+                s=session,
+            )
+        )
+
+    assert caught.value.status_code == 401
+    provider.assert_not_awaited()
+    assert session.domain is None
+    assert not session.committed
+
+
+def test_domain_listing_rejects_missing_tenant_claim():
+    class ListingSession:
+        async def execute(self, _statement):
+            raise AssertionError("database must not be queried without tenant identity")
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(domains.list_(user={}, s=ListingSession()))
+    assert caught.value.status_code == 401

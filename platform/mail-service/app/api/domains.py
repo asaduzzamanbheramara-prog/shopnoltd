@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.config import settings
 from app.core.mailcow import call_mailcow
 from app.core.security import verify_token_admin
 from app.models.models import Domain
@@ -23,6 +24,13 @@ async def admin(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     return await verify_token_admin(creds.credentials)
 
 
+def _tenant_id(user: dict) -> str:
+    tenant_id = str(user.get("tenant_id") or "").strip()
+    if not tenant_id:
+        raise HTTPException(401, "authenticated tenant identity is required")
+    return tenant_id
+
+
 def _require_mailcow_success(response: object) -> None:
     # Mailcow may return HTTP 2xx while reporting an application-level failure.
     if not isinstance(response, list) or not response:
@@ -33,7 +41,10 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("", status_code=201)
 async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)):
-    d = Domain(tenant_id=user.get("tenant_id", "default"), name=body.name, active=False)
+    if settings.mail_provider.strip().lower() != "mailcow":
+        raise HTTPException(503, "mail domain provisioning is not configured for the active mail provider")
+    tenant_id = _tenant_id(user)
+    d = Domain(tenant_id=tenant_id, name=body.name, active=False)
     s.add(d)
     try:
         # Flush first to detect local uniqueness conflicts before mutating Mailcow.
@@ -57,6 +68,7 @@ async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)
 
 
 @router.get("")
-async def list_(s: AsyncSession = Depends(db)):
-    res = await s.execute(select(Domain))
+async def list_(user=Depends(admin), s: AsyncSession = Depends(db)):
+    tenant_id = _tenant_id(user)
+    res = await s.execute(select(Domain).where(Domain.tenant_id == tenant_id))
     return [{"id": d.id, "name": d.name, "active": d.active} for d in res.scalars().all()]

@@ -41,11 +41,11 @@ def ensure_mailbox_access(mailbox: Mailbox, user: dict) -> None:
     if _is_platform_admin(user):
         return
     user_id = str(user.get("sub", "")).strip()
-    if not user_id or mailbox.owner_user_id != user_id:
-        # Use 404 so mailbox IDs cannot be enumerated across users.
-        raise HTTPException(status_code=404, detail="mailbox not found")
-    tenant_id = user.get("tenant_id")
-    if tenant_id and mailbox.tenant_id != tenant_id:
+    tenant_id = str(user.get("tenant_id") or "").strip()
+    if not user_id or not tenant_id:
+        raise HTTPException(status_code=401, detail="authenticated user and tenant identity are required")
+    if mailbox.owner_user_id != user_id or mailbox.tenant_id != tenant_id:
+        # Use 404 so mailbox IDs cannot be enumerated across users or tenants.
         raise HTTPException(status_code=404, detail="mailbox not found")
 
 
