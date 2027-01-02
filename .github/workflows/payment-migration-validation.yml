@@ -94,7 +94,7 @@ jobs:
             echo "PASS: ledger trigger rejected $label"
           }
 
-          expect_ledger_mutation_rejected "UPDATE" "UPDATE public.accounting_ledger_entries SET meta = '{\\"changed\\":true}'::jsonb WHERE id = '00000000-0000-4000-8000-000000000010'"
+          expect_ledger_mutation_rejected "UPDATE" "UPDATE public.accounting_ledger_entries SET usd_amount = 2 WHERE id = '00000000-0000-4000-8000-000000000010'"
           expect_ledger_mutation_rejected "DELETE" "DELETE FROM public.accounting_ledger_entries WHERE id = '00000000-0000-4000-8000-000000000010'"
           expect_ledger_mutation_rejected "TRUNCATE" "TRUNCATE public.accounting_ledger_entries"
 
