@@ -69,6 +69,35 @@ jobs:
           test "$ledger_table" = "accounting_ledger_entries"
           append_only_triggers="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT count(*) FROM pg_trigger WHERE tgrelid='public.accounting_ledger_entries'::regclass AND NOT tgisinternal AND tgname IN ('trg_accounting_ledger_no_row_mutation','trg_accounting_ledger_no_truncate')")"
           test "$append_only_triggers" = "2"
+
+          # Exercise the database triggers, not just their catalog presence.
+          docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -v ON_ERROR_STOP=1 -c "INSERT INTO public.accounting_ledger_entries (id, tenant_id, user_id, entry_type, native_amount, native_currency, usd_amount, fx_rate_to_usd, fx_rate_source, fx_rate_fetched_at, idempotency_key) VALUES ('00000000-0000-4000-8000-000000000010', 'ci-tenant', 'ci-user', 'credit', 1, 'USD', 1, 1, 'ci-test', now(), 'ci-append-only-trigger-test')"
+
+          expect_ledger_mutation_rejected() {
+            local label="$1"
+            local statement="$2"
+            local output_file
+            output_file="$(mktemp)"
+            if docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -v ON_ERROR_STOP=1 -c "$statement" >"$output_file" 2>&1; then
+              echo "FAIL: ledger trigger allowed $label"
+              cat "$output_file"
+              rm -f "$output_file"
+              exit 1
+            fi
+            if ! grep -q "accounting ledger entries are append-only" "$output_file"; then
+              echo "FAIL: $label failed for an unexpected reason"
+              cat "$output_file"
+              rm -f "$output_file"
+              exit 1
+            fi
+            rm -f "$output_file"
+            echo "PASS: ledger trigger rejected $label"
+          }
+
+          expect_ledger_mutation_rejected "UPDATE" "UPDATE public.accounting_ledger_entries SET meta = '{\\"changed\\":true}'::jsonb WHERE id = '00000000-0000-4000-8000-000000000010'"
+          expect_ledger_mutation_rejected "DELETE" "DELETE FROM public.accounting_ledger_entries WHERE id = '00000000-0000-4000-8000-000000000010'"
+          expect_ledger_mutation_rejected "TRUNCATE" "TRUNCATE public.accounting_ledger_entries"
+
           usd_column="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='transactions' AND column_name='usd_amount' AND is_nullable='YES'")"
           test "$usd_column" = "1"
 
