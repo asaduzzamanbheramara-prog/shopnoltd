@@ -189,6 +189,7 @@ export default function TrafficCampaigns() {
   const [adminAdvertisers, setAdminAdvertisers] = useState([])
   const [adminPublishers, setAdminPublishers] = useState([])
   const [adminInventory, setAdminInventory] = useState([])
+  const [adminRevenue, setAdminRevenue] = useState([])
   const [candidateResults, setCandidateResults] = useState({})
   const admin = isPlatformAdmin()
   const [form, setForm] = useState(() => withDraft({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US', budget: '25', requested_visits: '2500', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' }))
