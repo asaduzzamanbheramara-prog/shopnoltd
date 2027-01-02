@@ -1532,7 +1532,7 @@ jobs:
           runtime_files=()
           for file in "${files[@]}"; do
             case "$file" in
-              k8s/services/postgres/migration/*.sql|k8s/services/postgres/migration/kustomization.yaml|k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml)
+              k8s/services/postgres/migration/037-traffic-platform-earnings.sql)
                 migration_changed=true
                 ;;
               platform/ad-service/*)
