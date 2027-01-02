@@ -40,15 +40,13 @@ export default function TrafficPublisher() {
   useEffect(() => {
     request('/publishers/me').then(async profile => {
       setPublisher(profile)
-      if (profile.status === 'approved') {
-        const [siteResult, earningsResult] = await Promise.allSettled([
-          request('/publishers/sites'),
-          request('/traffic/publishers/earnings'),
-        ])
-        if (siteResult.status === 'fulfilled') setSites(siteResult.value)
-        else setError(siteResult.reason?.message || 'Could not load registered websites')
-        if (earningsResult.status === 'fulfilled') setEarnings(earningsResult.value)
-        else setError(current => current || earningsResult.reason?.message || 'Could not load publisher earnings')
+      if (['pending', 'approved'].includes(profile.status)) {
+        const siteResult = await request('/publishers/sites')
+        setSites(siteResult)
+        if (profile.status === 'approved') {
+          const earningsResult = await request('/traffic/publishers/earnings')
+          setEarnings(earningsResult)
+        }
       }
     }).catch(e => {
       if (!(e.message || '').includes('Publisher account not found')) setError(e.message || 'Could not load publisher profile')
@@ -98,7 +96,14 @@ export default function TrafficPublisher() {
       const updatedSite = { ...siteToVerify, ...result }
       setSite(updatedSite)
       setSites(current => current.map(x => x.id === result.id ? { ...x, ...result } : x))
-      setMessage('Domain ownership verified. You can now create an ad placement zone.')
+      if (result.publisher_status) {
+        setPublisher(current => current ? { ...current, status: result.publisher_status } : current)
+        if (result.publisher_status === 'approved') {
+          const rows = await request('/traffic/publishers/earnings')
+          setEarnings(rows)
+        }
+      }
+      setMessage('Domain ownership verified. Your publisher account is activated and you can now create an ad placement zone.')
     })
   }
 
@@ -139,13 +144,12 @@ export default function TrafficPublisher() {
       <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Publisher status: {publisher.status}</h2>
         <p style={{ color: '#475569' }}>Revenue share: {publisher.revenue_share_bps == null ? 'Set after approval' : (publisher.revenue_share_bps / 100) + '%'}</p>
-        {publisher.status !== 'approved' ? <p>Your application is awaiting review. Website inventory setup unlocks after approval.</p> : <>
-          <h3>Register a website</h3>
-          <form onSubmit={addSite} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
-            <label style={{ flex: '1 1 280px' }}>Website hostname<input style={field} required value={domain} onChange={e => setDomain(e.target.value)} placeholder="example.com" /></label>
-            <button style={button} disabled={busy}>Add website</button>
-          </form>
-        </>}
+        {publisher.status !== 'approved' && <p>Register a public website and add the generated DNS TXT record. Successful DNS ownership verification automatically activates your publisher account; no manual queue is needed.</p>}
+        <h3>Register a website</h3>
+        <form onSubmit={addSite} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+          <label style={{ flex: '1 1 280px' }}>Website hostname<input style={field} required value={domain} onChange={e => setDomain(e.target.value)} placeholder="example.com" /></label>
+          <button style={button} disabled={busy}>Add website</button>
+        </form>
       </section>
       {sites.length > 0 && <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Your registered inventory</h2>
