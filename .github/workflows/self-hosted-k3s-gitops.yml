@@ -1536,7 +1536,7 @@ jobs:
             kubectl -n shopno-data get job website-traffic-campaign-migration -o json | jq -e '([.spec.template.spec.containers[]?.command[]? | strings] | join(" ") | contains("035-traffic-landing-visits.sql") and contains("036-traffic-publisher-earnings.sql") and contains("037-traffic-platform-earnings.sql"))' >/dev/null
             jq -e '.data | (has("035-traffic-landing-visits.sql") and has("036-traffic-publisher-earnings.sql") and has("037-traffic-platform-earnings.sql"))' <<<"$config" >/dev/null
             echo "done=true" >> "$GITHUB_OUTPUT"
-            echo 'Verified completed traffic migration Job and both SQL migrations.'
+            echo 'Verified completed traffic migration Job and all three visit and earnings SQL migrations.'
             exit 0
           fi
 
