@@ -9,8 +9,13 @@ class Settings(BaseSettings):
     )
     redis_url: str = "redis://redis.shopno-data.svc.cluster.local:6379/0"
     cors_origins: str = "https://*.shopnoltd.dpdns.org"
-    mailcow_api_url: str = "https://mail.shopnoltd.dpdns.org/api/v1"
-    mailcow_api_key: str = "CHANGE_ME_MAILCOW_KEY"
+    # Brevo is an outbound SMTP relay, not an IMAP mailbox host.
+    mail_provider: str = "smtp"
+    # No verified owner activation/reset flow is deployed; keep provisioning disabled.
+    mailbox_activation_enabled: bool = False
+    # Optional Mailcow settings must be supplied explicitly through secret/config management.
+    mailcow_api_url: str = ""
+    mailcow_api_key: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -28,9 +33,7 @@ class Settings(BaseSettings):
     @property
     def cors_origin_regex(self) -> str:
         # allow_origins does exact string matching in Starlette's CORSMiddleware,
-        # so a literal "*" embedded in a domain string (e.g. "https://*.shopnoltd.dpdns.org")
-        # never actually matches any real browser Origin header. This regex matches
-        # the bare root domain and any subdomain instead.
+        # so a literal "*" embedded in a domain string never matches a real Origin.
         return r"^https://([a-z0-9-]+\.)*shopnoltd\.dpdns\.org$"
 
 
