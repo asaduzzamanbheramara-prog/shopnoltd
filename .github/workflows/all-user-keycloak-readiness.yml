@@ -1,21 +1,9 @@
 name: All-user Keycloak readiness audit
 # The targeted Keycloak sync workflow reconciles password-recovery SMTP before this read-only inventory runs.
 
+
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "15 3 * * *" # Daily at 03:15 UTC
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/all-user-keycloak-readiness.yml"
-
-permissions:
-  contents: read
-
-concurrency:
-  group: all-user-keycloak-readiness
-  cancel-in-progress: false
 
 jobs:
   audit:

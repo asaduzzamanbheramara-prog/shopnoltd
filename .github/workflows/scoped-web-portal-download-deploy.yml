@@ -1,24 +1,8 @@
 name: Scoped Web Portal Download Deployment
 
+
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'platform/web-portal/**'
-      - 'k8s/services/web-portal/deployment.yaml'
-      - 'k8s/services/web-portal/ingress.yaml'
-      - 'k8s/services/web-portal/download-redirects.yaml'
-      - 'k8s/services/web-portal/kustomization.yaml'
-      - '.github/workflows/scoped-web-portal-download-deploy.yml'
   workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: shopnoltd-web-portal-download-deploy-v2
-  cancel-in-progress: false
 
 jobs:
   deploy-web-portal:
