@@ -97,7 +97,8 @@ jobs:
               'traffic_landing_visits',
               'traffic_publisher_supply',
               'traffic_publisher_payouts',
-              'traffic_publisher_earnings'
+              'traffic_publisher_earnings',
+              'traffic_platform_earnings'
             ];
             required_table text;
           BEGIN
