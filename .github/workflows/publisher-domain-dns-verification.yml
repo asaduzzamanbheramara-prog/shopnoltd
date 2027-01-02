@@ -2,6 +2,15 @@ name: Publisher domain DNS verification
 
 on:
   workflow_dispatch:
+    inputs:
+      hostname:
+        description: Site hostname (e.g. android.shopnoltd.dpdns.org)
+        required: true
+        type: string
+      token:
+        description: TXT value shown in the publisher dashboard
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,12 +24,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID || 'b91594fd560c58a09c43fdcb70752971' }}
       ZONE_NAME: shopnoltd.dpdns.org
-      RECORD_NAME: _shopnoltd-verify.shopnoltd.dpdns.org
-      RECORD_VALUE: AMBovcKxAvklfprEJljW3P9ICCLxlunmgf3DIMtby9w
+      RECORD_NAME: _shopnoltd-verify.${{ inputs.hostname }}
+      RECORD_VALUE: ${{ inputs.token }}
+      SITE_HOSTNAME: ${{ inputs.hostname }}
     steps:
+      - name: Validate inputs
+        shell: bash
+        run: |
+          [[ "$SITE_HOSTNAME" =~ ^([a-z0-9-]+\.)*shopnoltd\.dpdns\.org$ ]] || { echo "Hostname must be shopnoltd.dpdns.org or its subdomain"; exit 1; }
+          [[ "$RECORD_VALUE" =~ ^[A-Za-z0-9_-]{20,128}$ ]] || { echo "Invalid token format"; exit 1; }
+
       - name: Validate Cloudflare credential without exposing it
         shell: bash
         run: |

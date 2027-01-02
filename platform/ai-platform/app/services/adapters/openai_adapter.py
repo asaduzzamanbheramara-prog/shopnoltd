@@ -38,6 +38,9 @@ class OpenAIAdapter(BaseAdapter):
             "model": model_name,
             "messages": [{"role": "user", "content": content}],
         }
+        if self.extra_config.get("max_tokens"):
+            key = "max_completion_tokens" if base == DEFAULT_BASE_URL else "max_tokens"
+            payload[key] = self.extra_config["max_tokens"]
 
         async with httpx.AsyncClient(timeout=timeout) as client:
             r = await client.post(f"{base}/chat/completions", headers=headers, json=payload)
@@ -45,7 +48,11 @@ class OpenAIAdapter(BaseAdapter):
             data = r.json()
         text = data["choices"][0]["message"]["content"]
         tokens = data.get("usage", {}).get("total_tokens", 0)
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
+        usage = data.get("usage") or {}
+        return InferenceResult(
+            text=text, tokens_used=tokens, raw=data,
+            input_tokens=usage.get("prompt_tokens", 0), output_tokens=usage.get("completion_tokens", 0),
+        )
 
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:

@@ -9,6 +9,7 @@ on:
       - "k8s/services/postgres/migration/034-traffic-targeting-currency.sql"
       - "k8s/services/postgres/migration/035-traffic-landing-visits.sql"
       - "k8s/services/postgres/migration/036-traffic-publisher-earnings.sql"
+      - "k8s/services/postgres/migration/037-traffic-platform-earnings.sql"
       - "k8s/services/postgres/migration/kustomization.yaml"
       - "k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml"
       - ".github/workflows/traffic-ledger-migration-validation.yml"
@@ -23,6 +24,7 @@ on:
       - "k8s/services/postgres/migration/034-traffic-targeting-currency.sql"
       - "k8s/services/postgres/migration/035-traffic-landing-visits.sql"
       - "k8s/services/postgres/migration/036-traffic-publisher-earnings.sql"
+      - "k8s/services/postgres/migration/037-traffic-platform-earnings.sql"
       - "k8s/services/postgres/migration/kustomization.yaml"
       - "k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml"
       - ".github/workflows/traffic-ledger-migration-validation.yml"
@@ -61,12 +63,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'for migration in 018-ad-network.sql 019-ad-network-funding.sql 032-website-traffic-campaigns.sql 033-traffic-delivery.sql 034-traffic-targeting-currency.sql 035-traffic-landing-visits.sql 036-traffic-publisher-earnings.sql; do' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
+          grep -Fq 'for migration in 018-ad-network.sql 019-ad-network-funding.sql 032-website-traffic-campaigns.sql 033-traffic-delivery.sql 034-traffic-targeting-currency.sql 035-traffic-landing-visits.sql 036-traffic-publisher-earnings.sql 037-traffic-platform-earnings.sql; do' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
           grep -Fq '          - key: 035-traffic-landing-visits.sql' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
           grep -Fq '          - key: 036-traffic-publisher-earnings.sql' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
           grep -Fq '  - 035-traffic-landing-visits.sql' k8s/services/postgres/migration/kustomization.yaml
           grep -Fq '  - 036-traffic-publisher-earnings.sql' k8s/services/postgres/migration/kustomization.yaml
-          echo 'Production migration Job mounts and executes both landing-visit and publisher-earnings migrations.'
+          grep -Fq '          - key: 037-traffic-platform-earnings.sql' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
+          grep -Fq '  - 037-traffic-platform-earnings.sql' k8s/services/postgres/migration/kustomization.yaml
+          echo 'Production migration Job mounts and executes traffic, publisher and platform earnings migrations.'
 
       - name: Create disposable advertising schema
         run: |
@@ -79,7 +83,7 @@ jobs:
             033-traffic-delivery.sql \
             034-traffic-targeting-currency.sql \
             035-traffic-landing-visits.sql \
-            036-traffic-publisher-earnings.sql; do
+            036-traffic-publisher-earnings.sql 037-traffic-platform-earnings.sql; do
             psql -v ON_ERROR_STOP=1 -f "k8s/services/postgres/migration/$migration"
           done
 
@@ -95,7 +99,8 @@ jobs:
               'traffic_landing_visits',
               'traffic_publisher_supply',
               'traffic_publisher_payouts',
-              'traffic_publisher_earnings'
+              'traffic_publisher_earnings',
+              'traffic_platform_earnings'
             ];
             required_table text;
           BEGIN
@@ -158,7 +163,7 @@ jobs:
             033-traffic-delivery.sql \
             034-traffic-targeting-currency.sql \
             035-traffic-landing-visits.sql \
-            036-traffic-publisher-earnings.sql; do
+            036-traffic-publisher-earnings.sql 037-traffic-platform-earnings.sql; do
             psql -v ON_ERROR_STOP=1 -f "k8s/services/postgres/migration/$migration"
           done
 

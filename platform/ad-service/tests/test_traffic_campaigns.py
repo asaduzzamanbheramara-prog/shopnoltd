@@ -117,3 +117,91 @@ def test_pending_payouts_have_bounded_background_retry_without_new_traffic():
     assert "await asyncio.sleep(60)" in main
     assert "asyncio.create_task(" in main
     assert "retry_task.cancel()" in main
+
+
+def test_auto_approval_requires_owned_domain_or_shopnoltd_and_publisher_channel_only():
+    from app.traffic import can_auto_approve
+    assert can_auto_approve(["publisher_network"], "https://shop.example.com/x", ["example.com"])
+    assert can_auto_approve(["publisher_network"], "https://shopnoltd.dpdns.org/traffic", [])
+    assert can_auto_approve(["publisher_network"], "https://app.shopnoltd.dpdns.org/traffic", [])
+    assert not can_auto_approve(["publisher_network"], "https://badshopnoltd.dpdns.org/", [])
+    assert not can_auto_approve(["publisher_network"], "https://badexample.com/", ["example.com"])
+    assert not can_auto_approve(["publisher_network"], "https://example.com/", [])
+    assert not can_auto_approve(["publisher_network", "social_ads"], "https://shopnoltd.dpdns.org/", [])
+
+
+def test_visit_revenue_split_reconciles_gross_publisher_and_platform():
+    from app.delivery import split_visit_revenue
+
+    gross, publisher, platform = split_visit_revenue(1, 7000)
+    assert gross == 10000
+    assert publisher == 7000
+    assert platform == 3000
+    assert gross == publisher + platform
+
+
+def test_visit_revenue_split_clamps_invalid_publisher_share():
+    from app.delivery import split_visit_revenue
+
+    assert split_visit_revenue(1, -1) == (10000, 0, 10000)
+    assert split_visit_revenue(1, 15000) == (10000, 10000, 0)
+
+
+def test_platform_revenue_ledger_is_written_only_after_unique_verified_visit():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    landing = delivery.split("async def landing_visit", 1)[1].split(
+        '@router.get("/publishers/earnings")', 1
+    )[0]
+    assert "if added:" in landing
+    assert "INSERT INTO traffic_platform_earnings" in landing
+    assert "ON CONFLICT (campaign_id, visitor_hash, day) DO NOTHING" in landing
+    assert "gross_micros, publisher_micros, platform_micros" in landing
+
+
+def test_admin_platform_earnings_endpoint_is_admin_protected():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    endpoint = delivery.split('async def admin_platform_earnings', 1)[1].split(
+        '@router.post("/admin/publisher-payouts/settle")', 1
+    )[0]
+    assert 'user=Depends(require_admin)' in endpoint
+    assert 'FROM traffic_platform_earnings' in endpoint
+    assert '"shopnoltd_revenue"' in endpoint
+
+
+def test_admin_platform_earnings_uses_publisher_ledger_for_payout_status():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    endpoint = delivery.split('async def admin_platform_earnings', 1)[1].split(
+        '@router.post("/admin/publisher-payouts/settle")', 1
+    )[0]
+    assert "pe.payout_id IS NULL" in endpoint
+    assert "FILTER (WHERE e.payout_id" not in endpoint
+    assert "LEFT JOIN traffic_publisher_payouts p ON p.id=pe.payout_id" in endpoint
+
+
+def test_publisher_can_verify_domain_and_activate_without_manual_admin_queue():
+    from pathlib import Path
+    api = (Path(__file__).parents[1] / "app" / "api.py").read_text()
+    create_site = api.split('async def create_site', 1)[1].split(
+        '@router.post("/publishers/sites/{site_id}/verify")', 1
+    )[0]
+    verify_site = api.split('async def verify_site', 1)[1].split(
+        '@router.post("/publishers/sites/{site_id}/zones")', 1
+    )[0]
+    assert 'publisher.status not in {"pending", "approved"}' in create_site
+    assert 'publisher.status not in {"pending", "approved"}' in verify_site
+    assert 'publisher.status = "approved"' in verify_site
+    assert '"publisher_status": publisher.status' in verify_site
+    assert 'site.verification_status = "verified"' in verify_site
+
+
+def test_publisher_zones_still_require_verified_domain_and_approved_account():
+    from pathlib import Path
+    api = (Path(__file__).parents[1] / "app" / "api.py").read_text()
+    create_zone = api.split('async def create_zone', 1)[1].split(
+        '@router.post("/campaigns",', 1
+    )[0]
+    assert 'publisher.status != "approved"' in create_zone
+    assert 'site.verification_status != "verified"' in create_zone

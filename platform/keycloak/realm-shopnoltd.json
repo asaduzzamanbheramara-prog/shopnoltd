@@ -80,7 +80,8 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "https://shopnoltd.dpdns.org/*"
+        "post.logout.redirect.uris": "https://shopnoltd.dpdns.org/*",
+        "oauth2.device.authorization.grant.enabled": "true"
       }
     },
     {

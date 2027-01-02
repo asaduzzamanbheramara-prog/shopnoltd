@@ -39,6 +39,14 @@ def sign(value: str) -> str:
     return hmac.new(settings.internal_api_key.encode(), value.encode(), hashlib.sha256).hexdigest()
 
 
+def split_visit_revenue(unit_price_minor: int, publisher_share_bps: int) -> tuple[int, int, int]:
+    """Return gross, publisher and platform shares in 1/10,000 minor-unit micros."""
+    gross_micros = max(0, int(unit_price_minor)) * 10000
+    share_bps = max(0, min(10000, int(publisher_share_bps)))
+    publisher_micros = int(unit_price_minor) * share_bps
+    return gross_micros, publisher_micros, gross_micros - publisher_micros
+
+
 def client_ip(request: Request) -> str:
     return request.headers.get("cf-connecting-ip", "")
 
@@ -336,10 +344,14 @@ async def landing_visit(campaign_id: UUID, t: str, request: Request, background_
         ON CONFLICT DO NOTHING RETURNING 1"""),
         {"id": campaign_id, "zone": zone, "visitor": visitor_hash, "token": token_hash, "day": day, "country": country})
     if added:
-        # Store revenue share as 1/10,000 of a minor unit to preserve fractions.
+        # Record both sides of each verified visit using the publisher's approved
+        # revenue share. The remainder is Shopnoltd platform revenue; it is not
+        # silently discarded and is never paid to an individual admin wallet.
         unit_price_minor = int(campaign["price_minor"]) // int(campaign["visits_target"])
         revenue_share_bps = max(0, min(10000, int(zone_owner["revenue_share_bps"])))
-        earning_micros = unit_price_minor * revenue_share_bps
+        gross_micros, earning_micros, platform_micros = split_visit_revenue(
+            unit_price_minor, revenue_share_bps
+        )
         if earning_micros > 0:
             await db.execute(text("""INSERT INTO traffic_publisher_earnings
                 (campaign_id, zone_id, publisher_id, visitor_hash, day, currency, amount_micros)
@@ -349,6 +361,16 @@ async def landing_visit(campaign_id: UUID, t: str, request: Request, background_
                  "visitor": visitor_hash, "day": day, "currency": campaign["currency"], "amount": earning_micros})
             background_tasks.add_task(_auto_settle_publisher_earnings,
                                       str(zone_owner["publisher_id"]), campaign["currency"])
+        await db.execute(text("""INSERT INTO traffic_platform_earnings
+            (campaign_id, zone_id, publisher_id, visitor_hash, day, currency,
+             gross_micros, publisher_micros, platform_micros, publisher_share_bps)
+            VALUES (:campaign, :zone, :publisher, :visitor, :day, :currency,
+                    :gross, :publisher_amount, :platform_amount, :share_bps)
+            ON CONFLICT (campaign_id, visitor_hash, day) DO NOTHING"""),
+            {"campaign": campaign_id, "zone": zone, "publisher": zone_owner["publisher_id"],
+             "visitor": visitor_hash, "day": day, "currency": campaign["currency"],
+             "gross": gross_micros, "publisher_amount": earning_micros,
+             "platform_amount": platform_micros, "share_bps": revenue_share_bps})
         await db.execute(text("""UPDATE traffic_orders SET visits_delivered=visits_delivered+1,
             status=CASE WHEN visits_delivered+1 >= visits_target THEN 'completed' ELSE status END
             WHERE campaign_id=:id AND status='running' AND visits_delivered < visits_target"""), {"id": campaign_id})
@@ -361,7 +383,7 @@ async def publisher_earnings(user=Depends(current_user), db: AsyncSession = Depe
     """Return accrued, pending and settled publisher revenue by currency."""
     publisher = await owned_publisher(db, user)
     rows = (await db.execute(text("""SELECT e.currency,
-        COALESCE(SUM(e.amount_micros) FILTER (WHERE e.payout_id IS NULL), 0) AS accrued_micros,
+        COALESCE(SUM(e.amount_micros) FILTER (WHERE pe.payout_id IS NULL), 0) AS accrued_micros,
         COALESCE(SUM(e.amount_micros) FILTER (WHERE p.status IN ('pending', 'processing')), 0) AS pending_micros,
         COALESCE(SUM(e.amount_micros) FILTER (WHERE p.status='settled'), 0) AS settled_micros
         FROM traffic_publisher_earnings e
@@ -372,6 +394,34 @@ async def publisher_earnings(user=Depends(current_user), db: AsyncSession = Depe
              "accrued": str(Decimal(r["accrued_micros"]) / Decimal("1000000")),
              "pending": str(Decimal(r["pending_micros"]) / Decimal("1000000")),
              "settled": str(Decimal(r["settled_micros"]) / Decimal("1000000"))} for r in rows]
+
+
+@router.get("/admin/platform-earnings")
+async def admin_platform_earnings(user=Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Admin-only, visit-level reconciled gross, publisher and platform allocations."""
+    rows = (await db.execute(text("""SELECT e.currency,
+            COUNT(*) AS verified_visits,
+            COALESCE(SUM(e.gross_micros), 0) AS gross_micros,
+            COALESCE(SUM(e.publisher_micros), 0) AS publisher_micros,
+            COALESCE(SUM(e.platform_micros), 0) AS platform_micros,
+            COALESCE(SUM(e.publisher_micros) FILTER (WHERE pe.payout_id IS NULL), 0) AS publisher_accrued_micros,
+            COALESCE(SUM(e.publisher_micros) FILTER (WHERE p.status IN ('pending','processing')), 0) AS publisher_pending_micros,
+            COALESCE(SUM(e.publisher_micros) FILTER (WHERE p.status='settled'), 0) AS publisher_settled_micros
+        FROM traffic_platform_earnings e
+        LEFT JOIN traffic_publisher_earnings pe
+          ON pe.campaign_id=e.campaign_id AND pe.visitor_hash=e.visitor_hash AND pe.day=e.day
+        LEFT JOIN traffic_publisher_payouts p ON p.id=pe.payout_id
+        GROUP BY e.currency ORDER BY e.currency"""))).mappings().all()
+    return [{
+        "currency": row["currency"],
+        "verified_visits": int(row["verified_visits"]),
+        "gross": str(Decimal(row["gross_micros"]) / Decimal("1000000")),
+        "publisher_earnings": str(Decimal(row["publisher_micros"]) / Decimal("1000000")),
+        "publisher_accrued": str(Decimal(row["publisher_accrued_micros"]) / Decimal("1000000")),
+        "publisher_pending": str(Decimal(row["publisher_pending_micros"]) / Decimal("1000000")),
+        "publisher_settled": str(Decimal(row["publisher_settled_micros"]) / Decimal("1000000")),
+        "shopnoltd_revenue": str(Decimal(row["platform_micros"]) / Decimal("1000000")),
+    } for row in rows]
 
 
 @router.post("/admin/publisher-payouts/settle")

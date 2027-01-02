@@ -7,6 +7,8 @@ class InferenceResult:
     text: str
     tokens_used: int
     raw: dict
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 class BaseAdapter(ABC):

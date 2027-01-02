@@ -21,7 +21,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: keycloak
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/keycloak:352bae9d0595cf9bbcb4ab6e83c33ddc40114e1b
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/keycloak:79bc99fd013392086887a2da9800d40a66bd0394
           imagePullPolicy: IfNotPresent
           args:
             - start

@@ -59,7 +59,11 @@ class AnthropicAdapter(BaseAdapter):
         tokens = data.get("usage", {}).get("output_tokens", 0) + data.get("usage", {}).get(
             "input_tokens", 0
         )
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
+        usage = data.get("usage") or {}
+        return InferenceResult(
+            text=text, tokens_used=tokens, raw=data,
+            input_tokens=usage.get("input_tokens", 0), output_tokens=usage.get("output_tokens", 0),
+        )
 
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:

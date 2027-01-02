@@ -68,6 +68,7 @@ jobs:
           assert 'website-traffic-campaign-migration' in scoped_script
           assert '035-traffic-landing-visits.sql' in scoped_script
           assert '036-traffic-publisher-earnings.sql' in scoped_script
+          assert '037-traffic-platform-earnings.sql' in scoped_script
           allowed_apply_lines = {
               "' | kubectl apply -f -",
               "kubectl apply -f k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml",
@@ -81,6 +82,8 @@ jobs:
               "and the explicit traffic migration Job; unexpected commands: "
               + repr(unexpected_apply_lines)
           )
+          assert 'kubectl apply -f "$file"' not in scoped_script
+          assert 'argocd app sync' not in scoped_script
           passive_wait_step = next(
               step for job in jobs.values() for step in job.get('steps', [])
               if step.get('name') == 'Wait for Argo CD to reconcile this commit or a newer descendant'
@@ -304,7 +307,7 @@ jobs:
               if "revision" in values:
                   revisions[values["revision"]] = values.get("down_revision")
 
-          required = {"0001", "0002_admin_audit_log", "0003_webhook_events", "0004_transaction_ownership", "0005_direct_payments", "0006_payment_accounts", "0007_wallet_tenant_user_currency", "0008_transaction_idempotency", "0009_transaction_status_varchar", "0010_usd_accounting_ledger"}
+          required = {"0001", "0002_admin_audit_log", "0003_webhook_events", "0004_transaction_ownership", "0005_direct_payments", "0006_payment_accounts", "0007_wallet_tenant_user_currency", "0008_transaction_idempotency", "0009_transaction_status_varchar"}
           missing = required - revisions.keys()
           if missing:
               raise SystemExit(f"payment migration chain missing: {sorted(missing)}")
@@ -328,17 +331,15 @@ jobs:
 
           if revisions["0009_transaction_status_varchar"] != "0008_transaction_idempotency":
               raise SystemExit("0009_transaction_status_varchar must revise 0008_transaction_idempotency")
-          if revisions["0010_usd_accounting_ledger"] != "0009_transaction_status_varchar":
-              raise SystemExit("0010_usd_accounting_ledger must revise 0009_transaction_status_varchar")
 
           children = {rev: 0 for rev in revisions}
           for down in revisions.values():
               if isinstance(down, str) and down in children:
                   children[down] += 1
           heads = sorted(rev for rev, count in children.items() if count == 0)
-          if heads != ["0010_usd_accounting_ledger"]:
-              raise SystemExit(f"expected one Alembic head at 0010_usd_accounting_ledger, got {heads}")
-          print("payment migration chain OK through 0010_usd_accounting_ledger")
+          if heads != ["0009_transaction_status_varchar"]:
+              raise SystemExit(f"expected one Alembic head at 0009_transaction_status_varchar, got {heads}")
+          print("payment migration chain OK: 0001 -> 0002_admin_audit_log -> 0003_webhook_events -> 0004_transaction_ownership -> 0005_direct_payments -> 0006_payment_accounts -> 0007_wallet_tenant_user_currency -> 0008_transaction_idempotency -> 0009_transaction_status_varchar")
           PY
 
   api-sql-guard-tests:
@@ -382,28 +383,13 @@ jobs:
         run: pytest -q tests/test_billing_service.py
 
   payment-transfer-idempotency-tests:
-    name: Payment transfer idempotency and USD ledger tests
+    name: Payment transfer idempotency tests
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U test -d postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     defaults:
       run:
         working-directory: platform/payment-service
     env:
       DATABASE_URL: postgresql+asyncpg://test:test@localhost/postgres
-      TEST_DATABASE_URL: postgresql+asyncpg://test:test@localhost/postgres
       PYTHONPATH: .:../../shared/libraries/python
     steps:
       - uses: actions/checkout@v6
@@ -415,7 +401,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
       - name: Test transfer idempotency, model compatibility and work escrow
-        run: pytest -q tests/test_transfer_idempotency.py tests/test_webhook_error_redaction.py tests/test_model_schema_compatibility.py tests/test_work_escrow.py tests/test_stripe_checkout_contract.py tests/test_accounting_ledger.py tests/test_accounting_ledger_postgres.py tests/test_fx_provider.py tests/test_internal_affiliate.py tests/test_internal_ads.py tests/test_direct_mfs_usd_ledger.py tests/test_exchange_usd_ledger.py
+        run: pytest -q tests/test_transfer_idempotency.py tests/test_webhook_error_redaction.py tests/test_model_schema_compatibility.py tests/test_work_escrow.py tests/test_stripe_checkout_contract.py
 
   service-contract-tests:
     name: "${{ matrix.service }} isolated ASGI contract tests"

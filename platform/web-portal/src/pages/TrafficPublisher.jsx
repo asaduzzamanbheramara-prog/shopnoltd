@@ -40,15 +40,13 @@ export default function TrafficPublisher() {
   useEffect(() => {
     request('/publishers/me').then(async profile => {
       setPublisher(profile)
-      if (profile.status === 'approved') {
-        const [siteResult, earningsResult] = await Promise.allSettled([
-          request('/publishers/sites'),
-          request('/traffic/publishers/earnings'),
-        ])
-        if (siteResult.status === 'fulfilled') setSites(siteResult.value)
-        else setError(siteResult.reason?.message || 'Could not load registered websites')
-        if (earningsResult.status === 'fulfilled') setEarnings(earningsResult.value)
-        else setError(current => current || earningsResult.reason?.message || 'Could not load publisher earnings')
+      if (['pending', 'approved'].includes(profile.status)) {
+        const siteResult = await request('/publishers/sites')
+        setSites(siteResult)
+        if (profile.status === 'approved') {
+          const earningsResult = await request('/traffic/publishers/earnings')
+          setEarnings(earningsResult)
+        }
       }
     }).catch(e => {
       if (!(e.message || '').includes('Publisher account not found')) setError(e.message || 'Could not load publisher profile')
@@ -76,7 +74,7 @@ export default function TrafficPublisher() {
     return run(async () => {
       const result = await request('/publishers', { method: 'POST', body: JSON.stringify({ display_name: displayName.trim() }) })
       setPublisher(result)
-      setMessage('Publisher application submitted. A platform administrator must approve it before inventory can be added.')
+      setMessage('Publisher account created. Register a public website and verify its DNS TXT record to activate earning automatically.')
     })
   }
 
@@ -98,7 +96,14 @@ export default function TrafficPublisher() {
       const updatedSite = { ...siteToVerify, ...result }
       setSite(updatedSite)
       setSites(current => current.map(x => x.id === result.id ? { ...x, ...result } : x))
-      setMessage('Domain ownership verified. You can now create an ad placement zone.')
+      if (result.publisher_status) {
+        setPublisher(current => current ? { ...current, status: result.publisher_status } : current)
+        if (result.publisher_status === 'approved') {
+          const rows = await request('/traffic/publishers/earnings')
+          setEarnings(rows)
+        }
+      }
+      setMessage('Domain ownership verified. Your publisher account is activated and you can now create an ad placement zone.')
     })
   }
 
@@ -116,11 +121,11 @@ export default function TrafficPublisher() {
     <header style={{ marginBottom: 22 }}>
       <div style={{ color: '#0369a1', fontWeight: 800, fontSize: 13, letterSpacing: '.08em', textTransform: 'uppercase' }}>Shopnoltd Growth Marketplace</div>
       <h1 style={{ margin: '8px 0' }}>Publisher workspace</h1>
-      <p style={{ color: '#475569', lineHeight: 1.7 }}>Apply to list a website, prove domain ownership with a DNS TXT record, and define placements. Inventory is reviewed before it can be considered for campaigns.</p>
+      <p style={{ color: '#475569', lineHeight: 1.7 }}>Register a public website, prove domain ownership with a DNS TXT record, and define placements. Successful DNS verification activates your publisher account automatically; traffic quality and fraud controls continue to apply.</p>
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Publisher workspace is OPEN</strong>
-      <p style={{ color: '#475569', marginBottom: 0, lineHeight: 1.6 }}>You can apply, register websites, verify domain ownership and create placement zones here. After your site is verified, add the Shopnoltd tag to a suitable page to opt into approved, funded campaigns. Only consented, signed destination-page loads count as verified visits. Publisher click-throughs, impressions and conversions are tracked separately.</p>
+      <p style={{ color: '#475569', marginBottom: 0, lineHeight: 1.6 }}>You can register websites, verify domain ownership and create placement zones here. After DNS verification activates your account, add the Shopnoltd tag to a suitable page to opt into approved, funded campaigns. Only consented, signed destination-page loads count as verified visits. Publisher click-throughs, impressions and conversions are tracked separately.</p>
     </section>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     {message && <p role="status" style={{ color: '#166534' }}>{message}</p>}
@@ -139,13 +144,12 @@ export default function TrafficPublisher() {
       <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Publisher status: {publisher.status}</h2>
         <p style={{ color: '#475569' }}>Revenue share: {publisher.revenue_share_bps == null ? 'Set after approval' : (publisher.revenue_share_bps / 100) + '%'}</p>
-        {publisher.status !== 'approved' ? <p>Your application is awaiting review. Website inventory setup unlocks after approval.</p> : <>
-          <h3>Register a website</h3>
-          <form onSubmit={addSite} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
-            <label style={{ flex: '1 1 280px' }}>Website hostname<input style={field} required value={domain} onChange={e => setDomain(e.target.value)} placeholder="example.com" /></label>
-            <button style={button} disabled={busy}>Add website</button>
-          </form>
-        </>}
+        {publisher.status !== 'approved' && <p>Register a public website and add the generated DNS TXT record. Successful DNS ownership verification automatically activates your publisher account; no manual queue is needed.</p>}
+        <h3>Register a website</h3>
+        <form onSubmit={addSite} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+          <label style={{ flex: '1 1 280px' }}>Website hostname<input style={field} required value={domain} onChange={e => setDomain(e.target.value)} placeholder="example.com" /></label>
+          <button style={button} disabled={busy}>Add website</button>
+        </form>
       </section>
       {sites.length > 0 && <section style={{ ...card, marginBottom: 18 }}>
         <h2 style={{ marginTop: 0 }}>Your registered inventory</h2>

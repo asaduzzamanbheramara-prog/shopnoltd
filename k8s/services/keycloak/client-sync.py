@@ -109,6 +109,16 @@ POST_LOGOUT_REDIRECT_URIS = {
     "web-portal": "https://web-portal.shopnoltd.dpdns.org/*",
 }
 
+DEVICE_AUTHORIZATION_GRANT_ATTRIBUTE = "oauth2.device.authorization.grant.enabled"
+
+
+def device_authorization_attributes(attributes, client_id):
+    """Keycloak stores the device grant switch in client attributes, not a top-level field."""
+    result = dict(attributes or {})
+    result[DEVICE_AUTHORIZATION_GRANT_ATTRIBUTE] = "true" if client_id == "shopnoltd-web" else "false"
+    return result
+
+
 API_AUDIENCE_MAPPER_NAME = "api-service-audience"
 API_AUDIENCE_REPAIR_MAPPER_NAME = "api-service-audience-repaired"
 AI_AUDIENCE_MAPPER_NAME = "ai-platform-audience"
@@ -170,7 +180,7 @@ def request(method, path, token=None, body=None, form=False):
 
 
 def wait_for_keycloak_ready(retry_attempts=60, poll_seconds=3):
-    """Wait for Keycloak's management readiness endpoint before using its admin API."""
+    """Wait for the configured public or internal Keycloak readiness URL before admin API calls."""
     if retry_attempts < 1:
         raise ValueError("retry_attempts must be at least 1")
     last_error = "no response"
@@ -193,7 +203,7 @@ def wait_for_keycloak_ready(retry_attempts=60, poll_seconds=3):
         if attempt < retry_attempts:
             time.sleep(poll_seconds)
     raise RuntimeError(
-        f"Keycloak did not become ready at the management health endpoint "
+        f"Keycloak did not become ready at the configured readiness URL "
         f"after {retry_attempts} checks ({last_error})"
     )
 
@@ -492,8 +502,10 @@ def sync_client(token, client_id):
         client_uuid = client["id"]
         client["redirectUris"] = sorted(set((client.get("redirectUris") or []) + required_redirect_uris))
         client["webOrigins"] = sorted(set((client.get("webOrigins") or []) + required_web_origins))
-        # Explicitly reconcile existing clients created by older manifests.\n        client["directAccessGrantsEnabled"] = False
-        attributes = client.get("attributes") or {}
+        # Keep password grants disabled. Keycloak represents OAuth Device
+        # Authorization as a client attribute, not a ClientRepresentation field.
+        client["directAccessGrantsEnabled"] = False
+        attributes = device_authorization_attributes(client.get("attributes"), client_id)
         attributes["pkce.code.challenge.method"] = "S256"
         attributes["post.logout.redirect.uris"] = POST_LOGOUT_REDIRECT_URIS[client_id]
         client["attributes"] = attributes
@@ -507,7 +519,7 @@ def sync_client(token, client_id):
         sync_optional_mcp_scopes(token, client_uuid, client_id)
         print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
     else:
-        payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}}
+        payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": device_authorization_attributes({"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}, client_id)}
         code, _ = request("POST", f"/admin/realms/{REALM}/clients", token=token, body=payload)
         if code != 201:
             raise RuntimeError(f"Unable to create Keycloak client (HTTP {code})")
@@ -537,7 +549,16 @@ def sync_client(token, client_id):
             f"Keycloak client {client_id} is missing redirect URIs {missing_redirects} "
             f"or web origins {missing_origins}"
         )
-    print(f"[OK] verified persisted redirect URIs and web origins for {client_id}")
+    expected_device_grant = "true" if client_id == "shopnoltd-web" else "false"
+    actual_device_grant = (verified_client.get("attributes") or {}).get(
+        DEVICE_AUTHORIZATION_GRANT_ATTRIBUTE, "false"
+    ).lower()
+    if actual_device_grant != expected_device_grant:
+        raise RuntimeError(
+            f"Keycloak client {client_id} device authorization grant attribute did not persist "
+            f"(expected {expected_device_grant}, got {actual_device_grant})"
+        )
+    print(f"[OK] verified persisted redirect URIs, web origins and device authorization setting for {client_id}")
 
 
 

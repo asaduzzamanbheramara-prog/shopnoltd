@@ -9,9 +9,10 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .api import owned_advertiser, subject
+from .api import is_own_domain, owned_advertiser, subject
 from .db import get_db
 from .security import current_user, require_admin
+from .traffic_security import publisher_referrer_matches
 
 router = APIRouter(prefix="/v1/ads/traffic-campaigns", tags=["website-promotion"])
 CHANNELS = {"publisher_network", "search_ads", "social_ads", "creator_partnerships", "newsletter"}
@@ -89,6 +90,18 @@ class TrafficCampaignCreate(BaseModel):
         return self
 
 
+def can_auto_approve(channels: list[str], destination_url: str, verified_domains: list[str]) -> bool:
+    """Auto-approve only publisher campaigns pointing at a domain the advertiser has proven to own."""
+    host = urlsplit(destination_url).hostname or ""
+    # Shopnoltd's own site already runs the first-party landing beacon, so
+    # publisher-only campaigns targeting Shopnoltd can be approved without
+    # asking every advertiser to prove ownership of the platform domain.
+    return channels == ["publisher_network"] and (
+        is_own_domain(host)
+        or any(publisher_referrer_matches(host, d) for d in verified_domains)
+    )
+
+
 class ReviewUpdate(BaseModel):
     status: str = Field(pattern="^(approved_for_planning|awaiting_supply|paused|rejected)$")
     admin_note: str = Field(default="", max_length=2000)
@@ -99,25 +112,34 @@ async def create_traffic_campaign(body: TrafficCampaignCreate, user=Depends(curr
     advertiser = await owned_advertiser(db, user)
     if advertiser.status != "approved":
         raise HTTPException(403, "Advertiser account must be approved before submitting a promotion campaign")
+    domains = (await db.execute(text("""
+        SELECT s.domain FROM publisher_sites s JOIN publishers p ON p.id=s.publisher_id
+        WHERE p.owner_user_id=:owner AND p.status='approved' AND s.verification_status='verified'
+    """), {"owner": subject(user)})).scalars().all()
+    url = safe_destination(body.destination_url)
+    auto = can_auto_approve(body.requested_channels, url, domains)
     result = await db.execute(text("""
         INSERT INTO website_traffic_campaigns
           (advertiser_id, owner_user_id, name, destination_url, description, objective,
-           requested_channels, target_countries, budget_minor, requested_visits, currency)
+           requested_channels, target_countries, budget_minor, requested_visits, currency, status, admin_note)
         VALUES
           (:advertiser_id, :owner, :name, :url, :description, :objective,
-           :channels, :countries, :budget, :visits, :currency)
+           :channels, :countries, :budget, :visits, :currency, :status, :note)
         RETURNING id, name, destination_url, objective, requested_channels, target_countries,
                   budget_minor, requested_visits, currency, status, admin_note, created_at
     """), {
         "advertiser_id": advertiser.id, "owner": subject(user), "name": body.name.strip(),
-        "url": safe_destination(body.destination_url), "description": body.description.strip(),
+        "url": url,
+        "status": "approved_for_planning" if auto else "pending_review",
+        "note": "Auto-approved: destination domain ownership verified. Delivery starts only after wallet payment." if auto else "", "description": body.description.strip(),
         "objective": body.objective, "channels": body.requested_channels,
         "countries": body.target_countries, "budget": body.budget_minor, "visits": body.requested_visits, "currency": body.currency,
     })
     await db.commit()
     row = result.mappings().one()
     return {**dict(row), "id": str(row["id"]), "delivery_enabled": False,
-            "notice": "Submitted for review. This request does not purchase or guarantee visits."}
+            "notice": ("Approved automatically. Pay from the traffic dashboard once publisher supply is available." if auto
+                       else "Submitted for review. This request does not purchase or guarantee visits.")}
 
 
 @router.get("")

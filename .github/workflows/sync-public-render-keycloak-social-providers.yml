@@ -60,8 +60,9 @@ jobs:
                   last_error = f"HTTP {exc.code}"
                   if exc.code not in (502, 503, 504):
                       raise SystemExit("Public Render Keycloak discovery failed; no changes made.")
-              except urllib.error.URLError as exc:
-                  last_error = type(exc.reason).__name__
+              except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                  reason = getattr(exc, "reason", exc)
+                  last_error = type(reason).__name__
               if attempt < 14:
                   time.sleep(8)
           else:
@@ -95,6 +96,8 @@ jobs:
                       return response.status, json.loads(raw) if raw else None
               except urllib.error.HTTPError as exc:
                   return exc.code, None
+              except (urllib.error.URLError, TimeoutError, OSError):
+                  return None, None
 
           code, token_data = request(
               "POST", "/realms/master/protocol/openid-connect/token",

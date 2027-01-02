@@ -196,3 +196,30 @@ async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends
         "fx_rate_source": tx.fx_rate_source,
         "fx_rate_fetched_at": tx.fx_rate_fetched_at.isoformat(),
     }
+
+ai_router = APIRouter(dependencies=[Depends(require_ai_billing_key)])
+
+
+@ai_router.post("/wallet-operation")
+async def ai_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends(db)):
+    parts = body.idempotency_key.split(":")
+    step = "hold" if body.operation == "debit" else "refund"
+    if len(parts) != 3 or parts[0] != "ai" or parts[2] != step or not body.reference.startswith("ai:"):
+        raise HTTPException(403, "not an AI billing operation")
+    if body.operation == "credit":
+        hold = await s.scalar(
+            select(Transaction).where(
+                Transaction.tenant_id == body.tenant_id,
+                Transaction.user_id == body.user_id,
+                Transaction.idempotency_key == f"ai:{parts[1]}:hold",
+            )
+        )
+        if (
+            hold is None
+            or hold.type != TxType.withdrawal
+            or hold.currency != body.currency.upper()
+            or hold.reference != body.reference
+            or body.amount > Decimal(hold.amount)
+        ):
+            raise HTTPException(403, "refund does not match an AI hold")
+    return await ad_wallet_operation(body, s)

@@ -40,6 +40,8 @@ class GoogleAdapter(BaseAdapter):
             })
 
         payload = {"contents": [{"role": "user", "parts": parts}]}
+        if self.extra_config.get("max_tokens"):
+            payload["generationConfig"] = {"maxOutputTokens": self.extra_config["max_tokens"]}
 
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, params={"key": self.api_key}, json=payload)
@@ -52,7 +54,11 @@ class GoogleAdapter(BaseAdapter):
         text = "".join(str(part.get("text", "")) for part in parts)
         usage = data.get("usageMetadata") or {}
         tokens = int(usage.get("totalTokenCount") or 0)
-        return InferenceResult(text=text, tokens_used=tokens, raw=data)
+        prompt_tokens = int(usage.get("promptTokenCount") or 0)
+        return InferenceResult(
+            text=text, tokens_used=tokens, raw=data,
+            input_tokens=prompt_tokens, output_tokens=max(tokens - prompt_tokens, 0),
+        )
 
 
     async def list_models(self, timeout: int = 10) -> list[dict] | None:

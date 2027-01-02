@@ -1478,9 +1478,9 @@ jobs:
           candidate_runtime_files="$(grep -E '^(k8s|platform|services)/' <<<"$files" || true)"
           # These changes are applied by their dedicated workflows, not Argo CD:
           # Web Portal source is deployed by Cloudflare Pages/scoped image deploy;
-          # Keycloak client-sync.py is applied by sync-keycloak-clients.yml;
-          # APK redirect Ingress is applied by the scoped download workflow.
-          runtime_files="$(grep -Ev '^(platform/web-portal/|k8s/services/keycloak/(client-sync\.py|test_client_sync\.py)$|k8s/services/web-portal/download-redirects\.yaml$)' <<<"$candidate_runtime_files" || true)"
+          # Render Keycloak is deployed from platform/keycloak; client-sync files and Job
+          # are applied by sync-keycloak-clients.yml; APK redirects use their own workflow.
+          runtime_files="$(grep -Ev '^(platform/web-portal/|platform/keycloak/|k8s/services/keycloak/(client-sync\.py|test_client_sync\.py|client-sync-job\.yaml)$|k8s/services/web-portal/download-redirects\.yaml$)' <<<"$candidate_runtime_files" || true)"
           if [ -z "$runtime_files" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo 'Only independently deployed Web Portal, Keycloak client-sync, APK redirect, or non-runtime files changed; no Argo CD reconciliation is required.'
@@ -1528,24 +1528,63 @@ jobs:
           fi
           mapfile -t files < <(git diff --name-only "${GITHUB_SHA}^" "${GITHUB_SHA}" | grep -E '^(k8s|platform|services)/' | grep -Ev '^(platform/web-portal/|k8s/services/keycloak/(client-sync\.py|test_client_sync\.py)$|k8s/services/web-portal/download-redirects\.yaml$)' || true)
 
-          if [ "${#files[@]}" -eq 1 ] && [ "${files[0]}" = 'k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml' ]; then
+          migration_changed=false
+          runtime_files=()
+          for file in "${files[@]}"; do
+            case "$file" in
+              k8s/services/postgres/migration/037-traffic-platform-earnings.sql)
+                migration_changed=true
+                ;;
+              platform/ad-service/*)
+                echo "Ad Service source change is handled by the image promotion workflow: $file"
+                ;;
+              k8s/services/ad-service/deployment.yaml|k8s/services/web-portal/deployment.yaml|k8s/services/ai-platform/deployment.yaml)
+                runtime_files+=("$file")
+                ;;
+              *)
+                echo "::error::Argo auto-sync is paused; refusing unscoped runtime change: $file"
+                exit 1
+                ;;
+            esac
+          done
+
+          if [ "$migration_changed" = true ]; then
+            test -f k8s/services/postgres/migration/kustomization.yaml
+            test -f k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
+            test -f k8s/services/postgres/migration/037-traffic-platform-earnings.sql
+            echo 'Applying only the generated migration ConfigMap; no general migration Job or full Argo sync will run.'
+            kubectl kustomize k8s/services/postgres/migration | awk '
+              /^---$/ {
+                if (emit) printf "%s", document
+                document = ""
+                emit = 0
+                next
+              }
+              {
+                document = document $0 "\n"
+                if ($0 == "kind: ConfigMap") emit = 1
+              }
+              END { if (emit) printf "%s", document }
+            ' | kubectl apply -f -
+
+            echo 'Recreating only the idempotent website traffic migration Job.'
+            kubectl -n shopno-data delete job website-traffic-campaign-migration --ignore-not-found --wait=true
+            kubectl apply -f k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
+            kubectl -n shopno-data wait --for=condition=complete job/website-traffic-campaign-migration --timeout=300s
             job="$(kubectl -n shopno-data get job website-traffic-campaign-migration -o json)"
             config="$(kubectl -n shopno-data get configmap postgres-platform-migrations -o json)"
             jq -e 'any(.status.conditions[]?; .type == "Complete" and .status == "True")' <<<"$job" >/dev/null
-            jq -e '([.spec.template.spec.volumes[]?.configMap.items[]?.key] | index("035-traffic-landing-visits.sql") != null and index("036-traffic-publisher-earnings.sql") != null)' <<<"$job" >/dev/null
-            kubectl -n shopno-data get job website-traffic-campaign-migration -o json | jq -e '([.spec.template.spec.containers[]?.command[]? | strings] | join(" ") | contains("035-traffic-landing-visits.sql") and contains("036-traffic-publisher-earnings.sql"))' >/dev/null
-            jq -e '.data | has("035-traffic-landing-visits.sql") and has("036-traffic-publisher-earnings.sql")' <<<"$config" >/dev/null
-            echo "done=true" >> "$GITHUB_OUTPUT"
-            echo 'Verified completed traffic migration Job and both SQL migrations.'
-            exit 0
+            jq -e '([.spec.template.spec.volumes[]?.configMap.items[]?.key] | index("035-traffic-landing-visits.sql") != null and index("036-traffic-publisher-earnings.sql") != null and index("037-traffic-platform-earnings.sql") != null)' <<<"$job" >/dev/null
+            jq -e '([.spec.template.spec.containers[]?.command[]? | strings] | join(" ") | contains("035-traffic-landing-visits.sql") and contains("036-traffic-publisher-earnings.sql") and contains("037-traffic-platform-earnings.sql"))' <<<"$job" >/dev/null
+            jq -e '.data | (has("035-traffic-landing-visits.sql") and has("036-traffic-publisher-earnings.sql") and has("037-traffic-platform-earnings.sql"))' <<<"$config" >/dev/null
+            echo 'Verified the completed, targeted website traffic migration and all three visit/earnings schema versions.'
           fi
 
-          for file in "${files[@]}"; do
+          for file in "${runtime_files[@]}"; do
             case "$file" in
               k8s/services/ad-service/deployment.yaml) ns=shopno-platform; dep=ad-service; container=ad-service ;;
               k8s/services/web-portal/deployment.yaml) ns=shopno-platform; dep=web-portal; container=web-portal ;;
               k8s/services/ai-platform/deployment.yaml) ns=shopno-platform; dep=ai-platform; container=ai-platform ;;
-              *) echo "::error::Argo auto-sync is paused; refusing unscoped runtime change: $file"; exit 1 ;;
             esac
             image="$(awk '$1 == "image:" {print $2; exit}' "$file")"
             [[ "$image" =~ ^ghcr\.io/asaduzzamanbheramara-prog/shopnoltd/(ad-service|web-portal|ai-platform):[0-9a-f]{40}$ ]] || { echo "::error::Unexpected image in $file"; exit 1; }

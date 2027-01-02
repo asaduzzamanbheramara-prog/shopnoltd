@@ -189,6 +189,7 @@ export default function TrafficCampaigns() {
   const [adminAdvertisers, setAdminAdvertisers] = useState([])
   const [adminPublishers, setAdminPublishers] = useState([])
   const [adminInventory, setAdminInventory] = useState([])
+  const [adminRevenue, setAdminRevenue] = useState([])
   const [candidateResults, setCandidateResults] = useState({})
   const admin = isPlatformAdmin()
   const [form, setForm] = useState(() => withDraft({ name: '', destination_url: '', description: '', objective: 'website_visits', requested_channels: ['publisher_network'], target_countries: 'US', budget: '25', requested_visits: '2500', currency: 'USD', utm_source: 'shopnoltd', utm_medium: 'referral', utm_campaign: '' }))
@@ -205,11 +206,13 @@ export default function TrafficCampaigns() {
       request('/admin/publishers'),
       request('/traffic-campaigns/admin'),
       request('/admin/inventory'),
+      request('/traffic/admin/platform-earnings'),
     ])
     if (results[0].status === 'fulfilled') setAdminAdvertisers(results[0].value)
     if (results[1].status === 'fulfilled') setAdminPublishers(results[1].value)
     if (results[2].status === 'fulfilled') setAdminCampaigns(results[2].value)
     if (results[3].status === 'fulfilled') setAdminInventory(results[3].value)
+    if (results[4].status === 'fulfilled') setAdminRevenue(results[4].value)
     const failed = results.find(x => x.status === 'rejected')
     if (failed) setError(failed.reason?.message || 'One or more review queues could not be loaded')
   }
@@ -247,7 +250,7 @@ export default function TrafficCampaigns() {
     try {
       const a = await request('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: advertiserName.trim() }) })
       setAdvertiser(a)
-      setMessage('Advertiser application submitted. A platform administrator must approve it before campaign requests can be submitted.')
+      setMessage('Advertiser account created. You can submit a campaign brief now; each campaign still requires its own approval before payment and delivery.')
     } catch (e) { setError(e.message || 'Could not submit advertiser application') }
     finally { setBusy(false) }
   }
@@ -322,7 +325,7 @@ export default function TrafficCampaigns() {
     <header style={{ marginBottom: 22 }}>
       <div style={{ color: '#0369a1', fontWeight: 800, fontSize: 13, letterSpacing: '.08em', textTransform: 'uppercase' }}>Shopnoltd Growth Marketplace</div>
       <h1 style={{ margin: '8px 0', fontSize: 'clamp(28px,4vw,40px)' }}>Website traffic & promotion</h1>
-      <p style={{ color: '#475569', lineHeight: 1.7, maxWidth: 850 }}>Submit a website promotion brief, choose eligible marketing channels and target countries, and track its review status. Campaigns are manually reviewed before any supplier matching or delivery is considered.</p>
+      <p style={{ color: '#475569', lineHeight: 1.7, maxWidth: 850 }}>Submit a website promotion brief, choose eligible marketing channels and target countries, and track its review status. Publisher-only campaigns targeting Shopnoltd or a domain you have verified are approved automatically; other destinations and channels require review before delivery.</p>
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Transparent delivery policy</strong>
@@ -385,6 +388,12 @@ export default function TrafficCampaigns() {
         {campaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign</th><th style={{ padding: 9 }}>Budget / target</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Destination</th></tr></thead><tbody>{campaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}</td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)} / {(c.requested_visits || 0).toLocaleString()} visits</td><td style={{ padding: 9 }}><Progress status={c.status} /></td><td style={{ padding: 9 }}><a href={c.destination_url} target="_blank" rel="noreferrer">Open site</a></td></tr>)}</tbody></table></div> : <p>No promotion requests yet.</p>}
       </section>
     </>}
+    {admin && <section style={{ ...card, marginTop: 18 }}>
+      <h2 style={{ marginTop: 0 }}>Growth Marketplace financials</h2>
+      <p style={{ color: '#64748b', marginTop: 0 }}>Amounts are reconciled from consented, signed, deduplicated landing visits. Publisher shares follow each approved publisher's revenue-share basis points; the remainder is retained as Shopnoltd platform revenue.</p>
+      {adminRevenue.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Currency</th><th style={{ padding: 9 }}>Verified visits</th><th style={{ padding: 9 }}>Gross metered</th><th style={{ padding: 9 }}>Publisher total</th><th style={{ padding: 9 }}>Publisher accrued</th><th style={{ padding: 9 }}>Publisher pending</th><th style={{ padding: 9 }}>Publisher settled</th><th style={{ padding: 9 }}>Shopnoltd revenue</th></tr></thead><tbody>{adminRevenue.map(x => <tr key={x.currency}><td style={{ padding: 9 }}>{x.currency}</td><td style={{ padding: 9 }}>{Number(x.verified_visits).toLocaleString()}</td><td style={{ padding: 9 }}>{Number(x.gross).toFixed(6)}</td><td style={{ padding: 9 }}>{Number(x.publisher_earnings).toFixed(6)}</td><td style={{ padding: 9 }}>{Number(x.publisher_accrued).toFixed(6)}</td><td style={{ padding: 9 }}>{Number(x.publisher_pending).toFixed(6)}</td><td style={{ padding: 9 }}>{Number(x.publisher_settled).toFixed(6)}</td><td style={{ padding: 9, fontWeight: 750 }}>{Number(x.shopnoltd_revenue).toFixed(6)}</td></tr>)}</tbody></table></div> : <p>No verified paid visits have been allocated yet. This is not a wallet balance or a forecast.</p>}
+      <button type="button" style={button} disabled={busy} onClick={async () => { setBusy(true); setError(''); try { const result = await request('/traffic/admin/publisher-payouts/settle', { method: 'POST' }); setMessage('Publisher payout settlement checked: ' + (result.processed_batches || 0) + ' batch(es) processed.'); await refreshAdminQueues() } catch (e) { setError(e.message || 'Publisher payout settlement failed') } finally { setBusy(false) } }}>Process / retry publisher payouts</button>
+    </section>}
     {admin && <section style={{ ...card, marginTop: 18 }}>
       <h2 style={{ marginTop: 0 }}>Platform review queue</h2>
       {adminCampaigns.length ? <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr><th style={{ padding: 9 }}>Campaign / owner</th><th style={{ padding: 9 }}>Budget</th><th style={{ padding: 9 }}>Status</th><th style={{ padding: 9 }}>Review</th></tr></thead><tbody>{adminCampaigns.map(c => <tr key={c.id}><td style={{ padding: 9 }}>{c.name}<div style={{ fontSize: 12, color: '#64748b' }}>{c.owner_user_id}</div></td><td style={{ padding: 9 }}>{money(c.budget_minor,c.currency)}</td><td style={{ padding: 9 }}>{c.status.replaceAll('_',' ')}</td><td style={{ padding: 9, display: 'flex', gap: 6, flexWrap: 'wrap' }}>{c.status === 'pending_review' && <><button style={button} disabled={busy} onClick={() => reviewCampaign(c.id,'approved_for_planning')}>Approve for planning</button><button style={{ ...button, background: '#991b1b' }} disabled={busy} onClick={() => reviewCampaign(c.id,'rejected')}>Reject</button></>}{['approved_for_planning','awaiting_supply'].includes(c.status) && <button style={button} disabled={busy} onClick={() => loadPublisherCandidates(c.id)}>Find publisher candidates</button>}</td></tr>)}</tbody></table></div> : <p>No campaign requests awaiting review.</p>}

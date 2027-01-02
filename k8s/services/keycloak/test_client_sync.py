@@ -2,6 +2,7 @@ import importlib.util
 import urllib.error
 import urllib.parse
 from pathlib import Path
+import json
 from unittest import TestCase, main
 from unittest.mock import patch
 
@@ -319,6 +320,122 @@ class MailApiSwaggerClientTests(TestCase):
         self.assertEqual(created["config"]["included.custom.audience"], "shopno-agent-mcp")
         self.assertEqual(created["config"]["access.token.claim"], "true")
         self.assertEqual(created["config"]["id.token.claim"], "false")
+
+
+
+class TvDeviceAuthorizationTests(TestCase):
+    def test_device_authorization_is_enabled_only_for_shopnoltd_web_client(self):
+        realm_path = MODULE_PATH.parents[3] / "platform" / "keycloak" / "realm-shopnoltd.json"
+        realm = json.loads(realm_path.read_text(encoding="utf-8"))
+        clients = {item["clientId"]: item for item in realm["clients"]}
+        self.assertEqual(
+            clients["shopnoltd-web"]["attributes"].get("oauth2.device.authorization.grant.enabled"),
+            "true",
+        )
+        self.assertNotIn("oauth2DeviceAuthorizationGrantEnabled", clients["shopnoltd-web"])
+        self.assertFalse(clients["shopnoltd-web"]["directAccessGrantsEnabled"])
+
+    def test_tv_page_uses_device_code_and_never_collects_password(self):
+        tv_path = MODULE_PATH.parents[3] / "platform" / "web-portal" / "public" / "tv.html"
+        page = tv_path.read_text(encoding="utf-8")
+        self.assertIn("auth/device", page)
+        self.assertIn("urn:ietf:params:oauth:grant-type:device_code", page)
+        self.assertIn("authorization_pending", page)
+        self.assertIn("shopno_token", page)
+        self.assertNotIn('type="password"', page.lower())
+        self.assertNotIn("name=\"password\"", page.lower())
+
+
+    def test_client_sync_uses_supported_attribute_for_existing_clients(self):
+        for client_id, expected in (("shopnoltd-web", "true"), ("web-portal", "false")):
+            with self.subTest(client_id=client_id):
+                calls = []
+                existing = {
+                    "id": "client-uuid",
+                    "redirectUris": [],
+                    "webOrigins": [],
+                    "attributes": {"existing.attribute": "preserved"},
+                }
+
+                def fake_request(method, path, token=None, body=None, form=False):
+                    calls.append((method, path, body))
+                    if method == "GET" and path.endswith("/clients/client-uuid"):
+                        return 200, dict(existing)
+                    if method == "GET":
+                        return 200, [dict(existing)]
+                    if method == "PUT":
+                        existing.update(body)
+                        return 204, None
+                    self.fail("Unexpected Keycloak API call: {} {}".format(method, path))
+
+                with patch.object(client_sync, "request", side_effect=fake_request):
+                    with patch.object(client_sync, "sync_api_audience_mapper"):
+                        with patch.object(client_sync, "sync_ai_audience_mapper"):
+                            with patch.object(client_sync, "sync_storage_audience_mapper"):
+                                with patch.object(client_sync, "sync_mail_audience_mapper"):
+                                    with patch.object(client_sync, "sync_optional_mcp_scopes"):
+                                        client_sync.sync_client("test-token", client_id)
+
+                updated = next(body for method, _path, body in calls if method == "PUT")
+                self.assertNotIn("oauth2DeviceAuthorizationGrantEnabled", updated)
+                self.assertEqual(
+                    updated["attributes"]["oauth2.device.authorization.grant.enabled"],
+                    expected,
+                )
+                self.assertEqual(updated["attributes"]["existing.attribute"], "preserved")
+                self.assertFalse(updated["directAccessGrantsEnabled"])
+
+    def test_client_sync_uses_supported_attribute_when_creating_clients(self):
+        calls = []
+        get_count = 0
+
+        stored = {}
+
+        def fake_request(method, path, token=None, body=None, form=False):
+            nonlocal get_count
+            calls.append((method, path, body))
+            if method == "GET" and path.endswith("/clients/client-uuid"):
+                return 200, dict(stored)
+            if method == "GET":
+                get_count += 1
+                return (200, []) if get_count == 1 else (200, [dict(stored)])
+            if method == "POST":
+                stored.update(body)
+                stored["id"] = "client-uuid"
+                return 201, None
+            self.fail("Unexpected Keycloak API call: {} {}".format(method, path))
+
+        with patch.object(client_sync, "request", side_effect=fake_request):
+            with patch.object(client_sync, "sync_api_audience_mapper"):
+                with patch.object(client_sync, "sync_ai_audience_mapper"):
+                    with patch.object(client_sync, "sync_storage_audience_mapper"):
+                        with patch.object(client_sync, "sync_mail_audience_mapper"):
+                            with patch.object(client_sync, "sync_optional_mcp_scopes"):
+                                client_sync.sync_client("test-token", "shopnoltd-web")
+
+        created = next(body for method, _path, body in calls if method == "POST")
+        self.assertNotIn("oauth2DeviceAuthorizationGrantEnabled", created)
+        self.assertEqual(
+            created["attributes"]["oauth2.device.authorization.grant.enabled"],
+            "true",
+        )
+        self.assertFalse(created["directAccessGrantsEnabled"])
+
+
+    def test_client_sync_targets_public_render_keycloak_without_local_pod_dependency(self):
+        job_path = MODULE_PATH.with_name("client-sync-job.yaml")
+        job = job_path.read_text(encoding="utf-8")
+        self.assertIn("https://auth.shopnoltd.dpdns.org", job)
+        self.assertIn(
+            "https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration",
+            job,
+        )
+        self.assertNotIn("keycloak.shopno-identity.svc.cluster.local", job)
+
+        workflow_path = MODULE_PATH.parents[3] / ".github" / "workflows" / "keycloak-api-audience-sync.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        self.assertIn("https://auth.shopnoltd.dpdns.org", workflow)
+        self.assertNotIn("keycloak.shopno-identity.svc.cluster.local", workflow)
 
 
 if __name__ == "__main__":

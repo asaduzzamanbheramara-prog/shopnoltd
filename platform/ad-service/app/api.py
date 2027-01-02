@@ -15,9 +15,25 @@ from .config import settings
 from .db import get_db
 from .models import AdZone, Advertiser, Campaign, CampaignFunding, Creative, Publisher, PublisherSite
 from .schemas import CampaignCreate, CreativeCreate, ExternalAdPolicyUpdate, OwnerCreate, SiteCreate, ZoneCreate
-from .security import current_user, require_admin
+from .security import current_user, is_admin, require_admin
 
 router = APIRouter(prefix="/v1/ads", tags=["advertising"])
+
+
+OWN_DOMAIN = "shopnoltd.dpdns.org"
+
+
+def is_own_domain(domain: str) -> bool:
+    return domain == OWN_DOMAIN or domain.endswith("." + OWN_DOMAIN)
+
+
+async def auto_verify_own_site(db: AsyncSession, site: PublisherSite) -> None:
+    """Platform admins need no DNS proof for the platform's own hostnames."""
+    site.verification_method = "admin"
+    site.verification_status = "verified"
+    await db.flush()
+    if not await db.scalar(select(AdZone.id).where(AdZone.site_id == site.id).limit(1)):
+        db.add(AdZone(site_id=site.id, name="Main placement", width=300, height=250))
 
 
 def subject(user: dict) -> str:
@@ -43,7 +59,8 @@ async def register_advertiser(body: OwnerCreate, user=Depends(current_user), db=
     existing = await db.scalar(select(Advertiser).where(Advertiser.owner_user_id == subject(user)))
     if existing:
         raise HTTPException(409, "Advertiser account already exists")
-    row = Advertiser(owner_user_id=subject(user), legal_name=body.display_name)
+    # Registration is automatic; each campaign is still checked before it can be paid.
+    row = Advertiser(owner_user_id=subject(user), legal_name=body.display_name, status="approved")
     db.add(row)
     try:
         await db.commit()
@@ -86,7 +103,7 @@ async def get_publisher(user=Depends(current_user), db=Depends(get_db)):
 async def list_publisher_sites(user=Depends(current_user), db=Depends(get_db)):
     publisher = await owned_publisher(db, user)
     rows = (await db.execute(text("""
-        SELECT s.id, s.domain, s.verification_status, s.created_at,
+        SELECT s.id, s.domain, s.verification_status, s.verification_token, s.created_at,
                COALESCE(jsonb_agg(jsonb_build_object(
                    'id', z.id, 'name', z.name, 'width', z.width,
                    'height', z.height, 'status', z.status
@@ -123,8 +140,8 @@ async def admin_verified_inventory(user=Depends(require_admin), db=Depends(get_d
 async def create_site(body: SiteCreate, user=Depends(current_user), db=Depends(get_db)):
     publisher = await owned_publisher(db, user)
     domain = body.domain.strip().lower().rstrip(".")
-    if publisher.status != "approved":
-        raise HTTPException(403, "Publisher account must be approved before adding inventory")
+    if publisher.status not in {"pending", "approved"}:
+        raise HTTPException(403, "Publisher account is not eligible for domain verification")
     existing = await db.scalar(select(PublisherSite).where(PublisherSite.publisher_id == publisher.id, PublisherSite.domain == domain))
     if existing:
         raise HTTPException(409, "Site already registered")
@@ -136,9 +153,13 @@ async def create_site(body: SiteCreate, user=Depends(current_user), db=Depends(g
         verification_token=secrets.token_urlsafe(32),
     )
     db.add(row)
+    if is_admin(user) and is_own_domain(domain):
+        await auto_verify_own_site(db, row)
+        publisher.status = "approved"
     await db.commit()
     await db.refresh(row)
-    return {"id": str(row.id), "domain": row.domain, "verification_status": row.verification_status, "verification_token": row.verification_token}
+    return {"id": str(row.id), "domain": row.domain, "verification_status": row.verification_status,
+            "publisher_status": publisher.status, "verification_token": row.verification_token}
 
 
 @router.post("/publishers/sites/{site_id}/verify")
@@ -147,9 +168,14 @@ async def verify_site(site_id: UUID, user=Depends(current_user), db=Depends(get_
     site = await db.scalar(select(PublisherSite).where(PublisherSite.id == site_id, PublisherSite.publisher_id == publisher.id))
     if not site:
         raise HTTPException(404, "Site not found")
-    if publisher.status != "approved":
-        raise HTTPException(403, "Publisher account must be approved before verifying inventory")
+    if publisher.status not in {"pending", "approved"}:
+        raise HTTPException(403, "Publisher account is not eligible for domain verification")
     record_name = f"_shopnoltd-verify.{site.domain}".rstrip(".")
+    if is_admin(user) and is_own_domain(site.domain):
+        await auto_verify_own_site(db, site)
+        publisher.status = "approved"
+        await db.commit()
+        return {"id": str(site.id), "domain": site.domain, "verification_status": site.verification_status, "publisher_status": publisher.status, "record_name": record_name}
     resolver = dns.asyncresolver.Resolver()
     resolver.timeout = 3.0
     resolver.lifetime = 5.0
@@ -167,8 +193,11 @@ async def verify_site(site_id: UUID, user=Depends(current_user), db=Depends(get_
         raise HTTPException(422, "DNS TXT verification token does not match")
     site.verification_method = "dns"
     site.verification_status = "verified"
+    # DNS proof is the publisher ownership gate. Approve pending publisher
+    # accounts automatically only after they prove control of a public domain.
+    publisher.status = "approved"
     await db.commit()
-    return {"id": str(site.id), "domain": site.domain, "verification_status": site.verification_status, "record_name": record_name}
+    return {"id": str(site.id), "domain": site.domain, "verification_status": site.verification_status, "publisher_status": publisher.status, "record_name": record_name}
 
 
 @router.post("/publishers/sites/{site_id}/zones", status_code=201)
