@@ -33,7 +33,10 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("", status_code=201)
 async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)):
-    d = Domain(tenant_id=user.get("tenant_id", "default"), name=body.name, active=False)
+    # Match mailbox endpoints: missing or empty tenant claims resolve to the
+    # legacy default tenant, never SQL NULL on this non-nullable column.
+    tenant_id = str(user.get("tenant_id") or "default")
+    d = Domain(tenant_id=tenant_id, name=body.name, active=False)
     s.add(d)
     try:
         # Flush first to detect local uniqueness conflicts before mutating Mailcow.
@@ -57,6 +60,8 @@ async def add(body: DomainIn, user=Depends(admin), s: AsyncSession = Depends(db)
 
 
 @router.get("")
-async def list_(s: AsyncSession = Depends(db)):
-    res = await s.execute(select(Domain))
+async def list_(user=Depends(admin), s: AsyncSession = Depends(db)):
+    # Domain inventory is administrative data; never expose it anonymously.
+    tenant_id = str(user.get("tenant_id") or "default")
+    res = await s.execute(select(Domain).where(Domain.tenant_id == tenant_id))
     return [{"id": d.id, "name": d.name, "active": d.active} for d in res.scalars().all()]
