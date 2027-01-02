@@ -177,9 +177,9 @@ jobs:
                     command: ["python", "/opt/sync/sync_api_audience_only.py"]
                     env:
                       - name: KEYCLOAK_URL
-                        value: "https://auth.shopnoltd.dpdns.org"
+                        value: "https://shopnoltd-keycloak-cloud.onrender.com"
                       - name: KEYCLOAK_HEALTH_URL
-                        value: "https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration"
+                        value: "https://shopnoltd-keycloak-cloud.onrender.com/realms/shopnoltd/.well-known/openid-configuration"
                       - name: KEYCLOAK_REALM
                         value: "shopnoltd"
                       - name: KEYCLOAK_ADMIN_USER
