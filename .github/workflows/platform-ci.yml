@@ -337,9 +337,13 @@ jobs:
               if isinstance(down, str) and down in children:
                   children[down] += 1
           heads = sorted(rev for rev, count in children.items() if count == 0)
-          if heads != ["0009_transaction_status_varchar"]:
-              raise SystemExit(f"expected one Alembic head at 0009_transaction_status_varchar, got {heads}")
-          print("payment migration chain OK: 0001 -> 0002_admin_audit_log -> 0003_webhook_events -> 0004_transaction_ownership -> 0005_direct_payments -> 0006_payment_accounts -> 0007_wallet_tenant_user_currency -> 0008_transaction_idempotency -> 0009_transaction_status_varchar")
+          if "0010_usd_accounting_ledger" not in revisions:
+              raise SystemExit("0010_usd_accounting_ledger migration is missing")
+          if revisions["0010_usd_accounting_ledger"] != "0009_transaction_status_varchar":
+              raise SystemExit("0010_usd_accounting_ledger must revise 0009_transaction_status_varchar")
+          if heads != ["0010_usd_accounting_ledger"]:
+              raise SystemExit(f"expected one Alembic head at 0010_usd_accounting_ledger, got {heads}")
+          print("payment migration chain OK: 0001 -> 0002_admin_audit_log -> 0003_webhook_events -> 0004_transaction_ownership -> 0005_direct_payments -> 0006_payment_accounts -> 0007_wallet_tenant_user_currency -> 0008_transaction_idempotency -> 0009_transaction_status_varchar -> 0010_usd_accounting_ledger")
           PY
 
   api-sql-guard-tests:
