@@ -1,10 +1,16 @@
-"""Privileged, idempotent wallet operations for the advertising network."""
+"""Privileged, idempotent ad-network wallet operations.
 
+New credits and debits are recorded in the canonical USD ledger atomically
+with their native-currency wallet and transaction mutations.
+"""
 from decimal import Decimal
+from hashlib import sha256
 
 from app.core.db import SessionLocal
-from app.core.security import require_ai_billing_key, require_internal_key
+from app.core.security import require_internal_key
 from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet
+from app.services.accounting_ledger import post_usd_ledger_entry
+from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshot
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -29,6 +35,19 @@ class AdWalletOperation(BaseModel):
     reference: str = Field(min_length=1, max_length=128)
 
 
+def _duplicate_response(existing: Transaction, operation: str) -> dict:
+    return {
+        "transaction_id": str(existing.id),
+        "status": existing.status.value,
+        "amount": str(existing.amount),
+        "currency": existing.currency,
+        "operation": operation,
+        "reference": existing.reference,
+        "duplicate": True,
+        "accounting_recorded": existing.usd_amount is not None,
+    }
+
+
 @router.post("/wallet-operation")
 async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends(db)):
     currency = body.currency.upper()
@@ -49,14 +68,12 @@ async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends
             or existing.reference != body.reference
         ):
             raise HTTPException(409, "idempotency key already belongs to a different operation or amount")
-        return {
-            "transaction_id": str(existing.id),
-            "status": existing.status.value,
-            "amount": str(existing.amount),
-            "currency": existing.currency,
-            "operation": "credit" if existing.type == TxType.deposit else "debit",
-            "reference": existing.reference,
-        }
+        return _duplicate_response(existing, body.operation)
+
+    try:
+        fx_snapshot = await fetch_fx_snapshot(currency)
+    except (FxProviderUnavailableError, ValueError) as exc:
+        raise HTTPException(503, "a fresh live USD FX quote is required for this operation") from exc
 
     wallet = await s.scalar(
         select(Wallet)
@@ -91,15 +108,19 @@ async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends
             )
             if wallet is None:
                 raise HTTPException(409, "wallet creation conflict")
-    
+
     if body.operation == "debit":
         available = Decimal(wallet.balance) - Decimal(wallet.frozen or 0)
         if available < body.amount:
             raise HTTPException(409, "insufficient available wallet balance")
         wallet.balance = Decimal(wallet.balance) - body.amount
+        signed_amount = -body.amount
+        entry_type = "ad_network_debit"
         tx_type = TxType.withdrawal
     else:
         wallet.balance = Decimal(wallet.balance) + body.amount
+        signed_amount = body.amount
+        entry_type = "ad_network_credit"
         tx_type = TxType.deposit
 
     tx = Transaction(
@@ -114,10 +135,30 @@ async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends
         currency=currency,
         reference=body.reference,
         idempotency_key=body.idempotency_key,
-        meta={"source": "ad-network", "reference": body.reference},
+        meta={"source": "ad-network", "reference": body.reference, "operation": body.operation},
     )
     s.add(tx)
+
     try:
+        await s.flush()
+        ledger_entry = await post_usd_ledger_entry(
+            s,
+            tenant_id=body.tenant_id,
+            user_id=body.user_id,
+            transaction_id=tx.id,
+            entry_type=entry_type,
+            native_amount=signed_amount,
+            native_currency=currency,
+            fx_snapshot=fx_snapshot,
+            idempotency_key="ad-network-wallet:" + sha256(body.idempotency_key.encode("utf-8")).hexdigest(),
+            meta={"reference": body.reference, "operation": body.operation, "source": "ad-network"},
+        )
+        # Transaction stores the positive magnitude; the append-only ledger
+        # carries the signed debit/credit direction.
+        tx.usd_amount = abs(ledger_entry.usd_amount)
+        tx.fx_rate_to_usd = ledger_entry.fx_rate_to_usd
+        tx.fx_rate_source = ledger_entry.fx_rate_source
+        tx.fx_rate_fetched_at = ledger_entry.fx_rate_fetched_at
         await s.commit()
     except IntegrityError:
         await s.rollback()
@@ -128,16 +169,19 @@ async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends
                 Transaction.idempotency_key == body.idempotency_key,
             )
         )
-        if existing:
-            return {
-                "transaction_id": str(existing.id),
-                "status": existing.status.value,
-                "amount": str(existing.amount),
-                "currency": existing.currency,
-                "operation": "credit" if existing.type == TxType.deposit else "debit",
-                "reference": existing.reference,
-            }
-        raise HTTPException(409, "idempotency conflict")
+        if (
+            existing
+            and existing.type == expected_type
+            and existing.currency == currency
+            and Decimal(existing.amount) == body.amount
+            and existing.reference == body.reference
+        ):
+            return _duplicate_response(existing, body.operation)
+        raise HTTPException(409, "ad-network wallet operation idempotency conflict")
+    except ValueError as exc:
+        await s.rollback()
+        raise HTTPException(503, "a valid live USD FX quote is required for this operation") from exc
+
     return {
         "transaction_id": str(tx.id),
         "status": tx.status.value,
@@ -145,8 +189,13 @@ async def ad_wallet_operation(body: AdWalletOperation, s: AsyncSession = Depends
         "currency": currency,
         "operation": body.operation,
         "reference": body.reference,
+        "duplicate": False,
+        "accounting_recorded": True,
+        "usd_amount": str(tx.usd_amount),
+        "fx_rate_to_usd": str(tx.fx_rate_to_usd),
+        "fx_rate_source": tx.fx_rate_source,
+        "fx_rate_fetched_at": tx.fx_rate_fetched_at.isoformat(),
     }
-
 
 ai_router = APIRouter(dependencies=[Depends(require_ai_billing_key)])
 

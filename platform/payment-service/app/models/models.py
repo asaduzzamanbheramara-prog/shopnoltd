@@ -2,7 +2,7 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.core.db import Base
 from sqlalchemy import Column, DateTime, Enum, ForeignKey, Index, Integer, Numeric, String
@@ -92,6 +92,12 @@ class Transaction(Base):
     external_id = Column(String(128), index=True, nullable=True)
     reference = Column(String(128), nullable=True)
     idempotency_key = Column(String(128), nullable=True)
+    # Nullable until a trusted, fresh USD FX quote is captured at settlement.
+    # Existing transactions are deliberately not backfilled or re-denominated.
+    usd_amount = Column(Numeric(20, 8), nullable=True)
+    fx_rate_to_usd = Column(Numeric(24, 12), nullable=True)
+    fx_rate_source = Column(String(64), nullable=True)
+    fx_rate_fetched_at = Column(DateTime(timezone=True), nullable=True)
     meta = Column(JSONB, default=dict)
     approved_by = Column(String(64), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
@@ -187,3 +193,31 @@ class DirectPaymentSubmission(Base):
     verified_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     __table_args__ = (Index("uq_direct_submission_provider_txid", "provider", "txid", unique=True),)
+
+
+class AccountingLedgerEntry(Base):
+    """Append-only canonical USD accounting record linked to a native-currency transaction.
+
+    Native and USD values are snapshots captured by trusted application code at
+    posting time. Historical transactions remain untouched; this table is not
+    populated by schema migration.
+    """
+    __tablename__ = "accounting_ledger_entries"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    transaction_id = Column(UUID(as_uuid=True), ForeignKey("transactions.id"), nullable=True, index=True)
+    entry_type = Column(String(32), nullable=False)
+    native_amount = Column(Numeric(20, 8), nullable=False)
+    native_currency = Column(String(8), nullable=False)
+    usd_amount = Column(Numeric(20, 8), nullable=False)
+    fx_rate_to_usd = Column(Numeric(24, 12), nullable=False)
+    fx_rate_source = Column(String(64), nullable=False)
+    fx_rate_fetched_at = Column(DateTime(timezone=True), nullable=False)
+    idempotency_key = Column(String(128), nullable=False)
+    meta = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    __table_args__ = (
+        Index("uq_accounting_ledger_tenant_idempotency", "tenant_id", "idempotency_key", unique=True),
+        Index("ix_accounting_ledger_tenant_user_created", "tenant_id", "user_id", "created_at"),
+    )

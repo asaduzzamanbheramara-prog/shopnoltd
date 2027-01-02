@@ -25,10 +25,11 @@ BEGIN
            '0006_payment_accounts',
            '0007_wallet_tenant_user_currency',
            '0008_transaction_idempotency',
-           '0009_transaction_status_varchar'
+           '0009_transaction_status_varchar',
+           '0010_usd_accounting_ledger'
        ) THEN
         RAISE EXCEPTION
-            'unexpected payment Alembic version %, expected 0006, 0007, 0008, or 0009; refusing repair',
+            'unexpected payment Alembic version %, expected 0006 through 0010; refusing repair',
             current_version;
     END IF;
 

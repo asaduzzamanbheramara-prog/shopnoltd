@@ -58,12 +58,31 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://postgres:ci-only-password@127.0.0.1:5432/payment_migration_ci
         run: alembic upgrade head
 
+      - name: Create isolated database for append-only trigger behavior tests
+        env:
+          PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
+        run: docker exec "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE payment_ledger_trigger_ci"
+
+      - name: Apply payment migrations to the isolated trigger-test database
+        working-directory: platform/payment-service
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:ci-only-password@127.0.0.1:5432/payment_ledger_trigger_ci
+        run: alembic upgrade head
+
       - name: Verify fresh-install payment schema
         env:
           PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
         run: |
           version="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT version_num FROM alembic_version")"
-          test "$version" = "0009_transaction_status_varchar"
+          test "$version" = "0010_usd_accounting_ledger"
+
+          ledger_table="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT to_regclass('public.accounting_ledger_entries')")"
+          test "$ledger_table" = "accounting_ledger_entries"
+          append_only_triggers="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT count(*) FROM pg_trigger WHERE tgrelid='public.accounting_ledger_entries'::regclass AND NOT tgisinternal AND tgname IN ('trg_accounting_ledger_no_row_mutation','trg_accounting_ledger_no_truncate')")"
+          test "$append_only_triggers" = "2"
+
+          usd_column="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='transactions' AND column_name='usd_amount' AND is_nullable='YES'")"
+          test "$usd_column" = "1"
 
           old_constraint="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT count(*) FROM pg_constraint WHERE conname='ix_wallet_user_currency' AND contype='u'")"
           test "$old_constraint" = "0"
@@ -85,6 +104,39 @@ jobs:
           idempotency_index="$(docker exec "$PG_CONTAINER" psql -U postgres -d payment_migration_ci -Atqc "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname='uq_transaction_deposit_idempotency'")"
           grep -q "CREATE UNIQUE INDEX" <<<"$idempotency_index"
           grep -q "WHERE (idempotency_key IS NOT NULL)" <<<"$idempotency_index"
+
+      - name: Verify append-only ledger triggers reject UPDATE DELETE and TRUNCATE
+        env:
+          PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
+        run: |
+          # Exercise the database triggers, not just their catalog presence.
+          docker exec "$PG_CONTAINER" psql -U postgres -d payment_ledger_trigger_ci -v ON_ERROR_STOP=1 -c "INSERT INTO public.accounting_ledger_entries (id, tenant_id, user_id, entry_type, native_amount, native_currency, usd_amount, fx_rate_to_usd, fx_rate_source, fx_rate_fetched_at, idempotency_key) VALUES ('00000000-0000-4000-8000-000000000010', 'ci-tenant', 'ci-user', 'credit', 1, 'USD', 1, 1, 'ci-test', now(), 'ci-append-only-trigger-test')"
+
+          expect_ledger_mutation_rejected() {
+            local label="$1"
+            local statement="$2"
+            local output_file
+            output_file="$(mktemp)"
+            if docker exec "$PG_CONTAINER" psql -U postgres -d payment_ledger_trigger_ci -v ON_ERROR_STOP=1 -c "$statement" >"$output_file" 2>&1; then
+              echo "FAIL: ledger trigger allowed $label"
+              cat "$output_file"
+              rm -f "$output_file"
+              exit 1
+            fi
+            if ! grep -q "accounting ledger entries are append-only" "$output_file"; then
+              echo "FAIL: $label failed for an unexpected reason"
+              cat "$output_file"
+              rm -f "$output_file"
+              exit 1
+            fi
+            rm -f "$output_file"
+            echo "PASS: ledger trigger rejected $label"
+          }
+
+          expect_ledger_mutation_rejected "UPDATE" "UPDATE public.accounting_ledger_entries SET usd_amount = 2 WHERE id = '00000000-0000-4000-8000-000000000010'"
+          expect_ledger_mutation_rejected "DELETE" "DELETE FROM public.accounting_ledger_entries WHERE id = '00000000-0000-4000-8000-000000000010'"
+          expect_ledger_mutation_rejected "TRUNCATE" "TRUNCATE public.accounting_ledger_entries"
+
 
       - name: Build an existing 0006 database with the wallet index missing
         working-directory: platform/payment-service
@@ -138,12 +190,18 @@ jobs:
           PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
         run: docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/030-payment-transaction-status-width.sql
 
+      - name: Apply additive USD accounting schema to repaired legacy database
+        working-directory: platform/payment-service
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:ci-only-password@127.0.0.1:5432/payments
+        run: alembic upgrade head
+
       - name: Verify repaired legacy database reaches the current schema
         env:
           PG_CONTAINER: ${{ steps.postgres.outputs.container_id }}
         run: |
           version="$(docker exec "$PG_CONTAINER" psql -U postgres -d payments -Atqc "SELECT version_num FROM alembic_version")"
-          test "$version" = "0009_transaction_status_varchar"
+          test "$version" = "0010_usd_accounting_ledger"
           status_type="$(docker exec "$PG_CONTAINER" psql -U postgres -d payments -Atqc "SELECT data_type || ':' || character_maximum_length FROM information_schema.columns WHERE table_schema='public' AND table_name='transactions' AND column_name='status'")"
           test "$status_type" = "character varying:24"
 
@@ -156,7 +214,7 @@ jobs:
             docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < k8s/services/postgres/migration/024-payment-wallet-tenant-unique.sql
           done
           version="$(docker exec "$PG_CONTAINER" psql -U postgres -d payments -Atqc "SELECT version_num FROM alembic_version")"
-          test "$version" = "0009_transaction_status_varchar"
+          test "$version" = "0010_usd_accounting_ledger"
           tenant_wallet_index="$(docker exec "$PG_CONTAINER" psql -U postgres -d payments -Atqc "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname='ix_wallet_tenant_user_currency'")"
           grep -q "CREATE UNIQUE INDEX" <<<"$tenant_wallet_index"
           grep -q "(tenant_id, user_id, currency)" <<<"$tenant_wallet_index"

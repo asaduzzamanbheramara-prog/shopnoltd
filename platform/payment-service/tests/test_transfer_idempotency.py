@@ -56,3 +56,33 @@ def test_transaction_enums_match_existing_varchar_schema():
         assert isinstance(column_type, SqlAlchemyEnum)
         assert column_type.native_enum is False
         assert column_type.length == expected_length
+
+
+
+def test_internal_transfer_posts_paired_signed_usd_ledger_entries_in_one_session():
+    import ast
+    from pathlib import Path
+
+    source = Path("app/api/transfers.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "post_usd_ledger_entry"
+    ]
+    assert len(calls) == 2
+    assert "internal_transfer_debit" in source
+    assert "internal_transfer_credit" in source
+    assert "native_amount=-amount" in source
+    assert "native_amount=amount" in source
+    assert "idempotency_key=f\"transfer:{src_tx.id}:debit\"" in source
+    assert "idempotency_key=f\"transfer:{dst_tx.id}:credit\"" in source
+    assert "Wallet.tenant_id == tenant_id" in source
+    # Initial lookup, post-lock recheck and unique-conflict recovery must all
+    # remain tenant-scoped; a same-user ID in another tenant must never match.
+    assert source.count("Transaction.tenant_id == tenant_id") >= 3
+    assert "await s.flush()" in source
+    assert "await s.commit()" in source
+    assert source.index("await post_usd_ledger_entry") < source.index("await s.commit()")
+    assert "a fresh live USD FX quote is required to transfer funds" in source

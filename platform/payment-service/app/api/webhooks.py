@@ -6,6 +6,8 @@ from decimal import Decimal
 from app.core.db import SessionLocal
 from app.models.models import PaymentMethod, Transaction, TxStatus, Wallet, WebhookEvent
 from app.providers.registry import get_provider
+from app.services.accounting_ledger import post_usd_ledger_entry
+from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshot
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -171,15 +173,46 @@ async def webhook(provider: str, request: Request):
             raise HTTPException(400, "webhook currency does not match transaction")
 
         if status in SUCCESS_STATUSES:
+            # Capture one trusted live FX snapshot before mutating wallet state.
+            # Any failure aborts the entire webhook DB transaction, including the
+            # newly inserted webhook event, so the provider can safely retry.
+            try:
+                fx_snapshot = await fetch_fx_snapshot(tx.currency)
+            except (FxProviderUnavailableError, ValueError) as exc:
+                raise HTTPException(503, "a fresh live USD FX quote is required to settle this payment") from None
+
             tx.status = TxStatus.completed
             tx.completed_at = datetime.utcnow()
             wr = await s.execute(select(Wallet).where(Wallet.id == tx.wallet_id).with_for_update())
             w = wr.scalar_one()
             if tx.type.value == "withdrawal":
+                settled_native_amount = -Decimal(str(tx.amount))
+                ledger_entry_type = "provider_withdrawal_settlement"
                 w.balance = Decimal(str(w.balance)) - Decimal(str(tx.amount))
                 w.frozen = Decimal(str(w.frozen)) - Decimal(str(tx.amount))
             else:
-                w.balance = Decimal(str(w.balance)) + Decimal(str(tx.amount)) - Decimal(str(tx.fee))
+                settled_native_amount = Decimal(str(tx.amount)) - Decimal(str(tx.fee))
+                ledger_entry_type = "provider_deposit_settlement"
+                if settled_native_amount <= 0:
+                    raise HTTPException(400, "payment settlement amount must be greater than its fee")
+                w.balance = Decimal(str(w.balance)) + settled_native_amount
+
+            ledger_entry = await post_usd_ledger_entry(
+                s,
+                tenant_id=tx.tenant_id,
+                user_id=tx.user_id,
+                transaction_id=tx.id,
+                entry_type=ledger_entry_type,
+                native_amount=settled_native_amount,
+                native_currency=tx.currency,
+                fx_snapshot=fx_snapshot,
+                idempotency_key=f"provider-settlement:{tx.id}",
+                meta={"provider": method.value, "reference": tx.reference, "source": "provider-webhook"},
+            )
+            tx.usd_amount = abs(ledger_entry.usd_amount)
+            tx.fx_rate_to_usd = ledger_entry.fx_rate_to_usd
+            tx.fx_rate_source = ledger_entry.fx_rate_source
+            tx.fx_rate_fetched_at = ledger_entry.fx_rate_fetched_at
         elif status in FAILED_STATUSES:
             tx.status = TxStatus.cancelled if status in {"CANCELED", "CANCELLED"} else TxStatus.failed
             tx.completed_at = datetime.utcnow()

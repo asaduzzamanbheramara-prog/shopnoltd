@@ -69,7 +69,19 @@ jobs:
           assert '035-traffic-landing-visits.sql' in scoped_script
           assert '036-traffic-publisher-earnings.sql' in scoped_script
           assert '037-traffic-platform-earnings.sql' in scoped_script
-          assert 'kubectl apply -f -' in scoped_script
+          allowed_apply_lines = {
+              "' | kubectl apply -f -",
+              "kubectl apply -f k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml",
+          }
+          unexpected_apply_lines = [
+              line.strip() for line in scoped_script.splitlines()
+              if "kubectl apply" in line and line.strip() not in allowed_apply_lines
+          ]
+          assert not unexpected_apply_lines, (
+              "scoped reconciliation may apply only the filtered migration ConfigMap "
+              "and the explicit traffic migration Job; unexpected commands: "
+              + repr(unexpected_apply_lines)
+          )
           assert 'kubectl apply -f "$file"' not in scoped_script
           assert 'argocd app sync' not in scoped_script
           passive_wait_step = next(
@@ -325,9 +337,13 @@ jobs:
               if isinstance(down, str) and down in children:
                   children[down] += 1
           heads = sorted(rev for rev, count in children.items() if count == 0)
-          if heads != ["0009_transaction_status_varchar"]:
-              raise SystemExit(f"expected one Alembic head at 0009_transaction_status_varchar, got {heads}")
-          print("payment migration chain OK: 0001 -> 0002_admin_audit_log -> 0003_webhook_events -> 0004_transaction_ownership -> 0005_direct_payments -> 0006_payment_accounts -> 0007_wallet_tenant_user_currency -> 0008_transaction_idempotency -> 0009_transaction_status_varchar")
+          if "0010_usd_accounting_ledger" not in revisions:
+              raise SystemExit("0010_usd_accounting_ledger migration is missing")
+          if revisions["0010_usd_accounting_ledger"] != "0009_transaction_status_varchar":
+              raise SystemExit("0010_usd_accounting_ledger must revise 0009_transaction_status_varchar")
+          if heads != ["0010_usd_accounting_ledger"]:
+              raise SystemExit(f"expected one Alembic head at 0010_usd_accounting_ledger, got {heads}")
+          print("payment migration chain OK: 0001 -> 0002_admin_audit_log -> 0003_webhook_events -> 0004_transaction_ownership -> 0005_direct_payments -> 0006_payment_accounts -> 0007_wallet_tenant_user_currency -> 0008_transaction_idempotency -> 0009_transaction_status_varchar -> 0010_usd_accounting_ledger")
           PY
 
   api-sql-guard-tests:

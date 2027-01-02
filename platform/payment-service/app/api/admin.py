@@ -5,6 +5,8 @@ from decimal import Decimal
 from app.core.db import SessionLocal
 from app.core.security import verify_token
 from app.models.models import Transaction, TxStatus, Wallet
+from app.services.accounting_ledger import post_usd_ledger_entry
+from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshot
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
@@ -62,13 +64,46 @@ async def approve(tx_id: str, user=Depends(require_admin), s: AsyncSession = Dep
         raise HTTPException(404, "tx not found")
     if tx.status not in (TxStatus.requires_approval, TxStatus.pending):
         raise HTTPException(400, "tx not pending approval")
+    fx_snapshot = None
+    if tx.type.value in ("deposit", "withdrawal"):
+        try:
+            fx_snapshot = await fetch_fx_snapshot(tx.currency)
+        except (FxProviderUnavailableError, ValueError):
+            raise HTTPException(503, "a fresh live USD FX quote is required to approve this payment")
+
     wr = await s.execute(select(Wallet).where(Wallet.id == tx.wallet_id).with_for_update())
     w = wr.scalar_one()
     if tx.type.value == "withdrawal":
-        w.balance = Decimal(str(w.balance)) - Decimal(str(tx.amount))
-        w.frozen = Decimal(str(w.frozen)) - Decimal(str(tx.amount))
+        amount = Decimal(str(tx.amount))
+        if Decimal(str(w.frozen or 0)) < amount or Decimal(str(w.balance)) < amount:
+            raise HTTPException(409, "withdrawal funds are not fully reserved")
+        w.balance = Decimal(str(w.balance)) - amount
+        w.frozen = Decimal(str(w.frozen or 0)) - amount
     elif tx.type.value == "deposit":
-        w.balance = Decimal(str(w.balance)) + Decimal(str(tx.amount))
+        amount = Decimal(str(tx.amount))
+        w.balance = Decimal(str(w.balance)) + amount
+
+    if fx_snapshot is not None:
+        signed_amount = -amount if tx.type.value == "withdrawal" else amount
+        try:
+            ledger_entry = await post_usd_ledger_entry(
+                s,
+                tenant_id=tx.tenant_id,
+                user_id=tx.user_id,
+                entry_type=f"admin_{tx.type.value}_approval",
+                native_amount=signed_amount,
+                native_currency=tx.currency,
+                fx_snapshot=fx_snapshot,
+                idempotency_key=f"admin-approval:{tx.id}",
+                transaction_id=tx.id,
+                meta={"approved_by": str(user["sub"])},
+            )
+        except ValueError as exc:
+            raise HTTPException(503, "a valid live USD FX quote is required to approve this payment") from exc
+        tx.usd_amount = abs(ledger_entry.usd_amount)
+        tx.fx_rate_to_usd = ledger_entry.fx_rate_to_usd
+        tx.fx_rate_source = ledger_entry.fx_rate_source
+        tx.fx_rate_fetched_at = ledger_entry.fx_rate_fetched_at
     tx.status = TxStatus.completed
     tx.completed_at = datetime.utcnow()
     tx.approved_by = user["sub"]

@@ -13,6 +13,8 @@ from decimal import Decimal
 
 from app.core.db import SessionLocal
 from app.core.security import verify_token
+from app.services.accounting_ledger import post_usd_ledger_entry
+from app.services.fx_provider import FxProviderUnavailableError, fetch_fx_snapshot
 from app.models.models import (
     DirectPaymentAccount,
     DirectPaymentIntent,
@@ -395,6 +397,11 @@ async def verify_submission(
         await s.commit()
         return {"ok": True, "status": "verified", "transaction_id": str(existing_tx.id)}
 
+    try:
+        fx_snapshot = await fetch_fx_snapshot(intent.currency)
+    except (FxProviderUnavailableError, ValueError):
+        raise HTTPException(503, "fresh FX snapshot is unavailable; wallet was not credited")
+
     wallet = await s.scalar(
         select(Wallet)
         .where(
@@ -439,6 +446,27 @@ async def verify_submission(
     )
     wallet.balance = Decimal(str(wallet.balance)) + intent.amount
     s.add(tx)
+    await s.flush()
+    try:
+        ledger_entry = await post_usd_ledger_entry(
+            s,
+            tenant_id=str(intent.tenant_id),
+            user_id=str(intent.user_id),
+            entry_type="direct_payment_admin_deposit",
+            native_amount=intent.amount,
+            native_currency=intent.currency,
+            fx_snapshot=fx_snapshot,
+            idempotency_key="direct-payment-verified:" + str(sub.id),
+            transaction_id=tx.id,
+            meta={"provider": intent.provider, "provider_txid": txid, "intent_id": str(intent.id), "reviewer": user["sub"]},
+        )
+        tx.usd_amount = abs(ledger_entry.usd_amount)
+        tx.fx_rate_to_usd = ledger_entry.fx_rate_to_usd
+        tx.fx_rate_source = ledger_entry.fx_rate_source
+        tx.fx_rate_fetched_at = ledger_entry.fx_rate_fetched_at
+    except ValueError as exc:
+        await s.rollback()
+        raise HTTPException(503, "fresh FX snapshot is invalid; wallet was not credited") from exc
     sub.status = "verified"
     sub.transaction_id = tx.id
     sub.verified_at = datetime.utcnow()
