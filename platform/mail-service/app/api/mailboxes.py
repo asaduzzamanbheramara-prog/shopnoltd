@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionLocal
+from app.core.config import settings
 from app.core.mailcow import call_mailcow
 from app.core.security import oauth2_scheme, verify_token, verify_token_admin
 from app.models.models import Domain, Mailbox
@@ -32,7 +33,13 @@ async def list_mine(user=Depends(current_user), s: AsyncSession = Depends(db)):
     user_id = str(user.get("sub", "")).strip()
     if not user_id:
         raise HTTPException(401, "invalid user identity")
-    res = await s.execute(select(Mailbox).where(Mailbox.owner_user_id == user_id))
+    tenant_id = str(user.get("tenant_id") or "default")
+    res = await s.execute(
+        select(Mailbox).where(
+            Mailbox.owner_user_id == user_id,
+            Mailbox.tenant_id == tenant_id,
+        )
+    )
     return [
         {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
         for m in res.scalars().all()
@@ -50,16 +57,29 @@ def _require_mailcow_success(response: object) -> None:
 
 @router.post("/{domain_id}", status_code=201)
 async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSession = Depends(db)):
-    d = (await s.execute(select(Domain).where(Domain.id == domain_id))).scalar_one_or_none()
+    if settings.mail_provider.strip().lower() != "mailcow":
+        raise HTTPException(503, "mailbox provisioning is unavailable for the configured mail provider")
+    tenant_id = str(user.get("tenant_id") or "default")
+    d = (
+        await s.execute(
+            select(Domain).where(
+                Domain.id == domain_id,
+                Domain.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
     if not d:
         raise HTTPException(404, "domain not found")
+    if not d.active:
+        # Do not provision mailboxes on a suspended or unverified domain.
+        raise HTTPException(409, "domain is not active")
 
     if body.quota_mb <= 0:
         raise HTTPException(422, "quota_mb must be positive")
 
     full = f"{body.local_part}@{d.name}"
     mailbox = Mailbox(
-        tenant_id=user.get("tenant_id", "default"),
+        tenant_id=tenant_id,
         owner_user_id=body.owner_user_id,
         domain_id=d.id,
         local_part=body.local_part,
@@ -69,9 +89,9 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
     )
     s.add(mailbox)
 
-    # Never use a shared/default password. This credential is deliberately not
-    # returned or logged; a separate verified activation/reset flow is required
-    # before this endpoint can be used for self-service signup.
+    # Until a verified password activation/reset flow exists, create the
+    # provider mailbox disabled. A random credential is never disclosed, so
+    # marking this mailbox active would falsely promise a usable mailbox.
     password = secrets.token_urlsafe(32)
     try:
         await s.flush()
@@ -83,11 +103,11 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
                 "password": password,
                 "password2": password,
                 "quota": body.quota_mb,
-                "active": "1",
+                "active": "0",
             },
         )
         _require_mailcow_success(response)
-        mailbox.active = True
+        mailbox.active = False
         await s.commit()
         await s.refresh(mailbox)
     except IntegrityError as exc:
@@ -99,7 +119,12 @@ async def add(domain_id: str, body: MailboxIn, user=Depends(admin), s: AsyncSess
         # provider request must never be reported as a successfully-created box.
         raise HTTPException(502, "mailbox provider provisioning failed") from exc
 
-    return {"id": mailbox.id, "address": full, "active": mailbox.active}
+    return {
+        "id": mailbox.id,
+        "address": full,
+        "active": False,
+        "status": "pending_activation",
+    }
 
 
 @router.patch("/{mailbox_id}/owner")
@@ -109,18 +134,12 @@ async def assign_owner(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    owner_user_id = body.owner_user_id.strip()
-    if not owner_user_id:
-        raise HTTPException(422, "owner_user_id is required")
-    mailbox = (
-        await s.execute(select(Mailbox).where(Mailbox.id == mailbox_id))
-    ).scalar_one_or_none()
-    if not mailbox:
-        raise HTTPException(404, "mailbox not found")
-    mailbox.owner_user_id = owner_user_id
-    await s.commit()
-    await s.refresh(mailbox)
-    return {"id": mailbox.id, "address": mailbox.full_address, "owner_user_id": mailbox.owner_user_id}
+    # No trusted tenant-user directory lookup exists yet. An admin-supplied
+    # subject is not proof that the target belongs to this tenant; fail closed.
+    raise HTTPException(
+        status_code=503,
+        detail="owner assignment is unavailable until tenant membership can be verified",
+    )
 
 
 @router.get("/{domain_id}")
@@ -129,7 +148,13 @@ async def list_mb(
     user=Depends(admin),
     s: AsyncSession = Depends(db),
 ):
-    res = await s.execute(select(Mailbox).where(Mailbox.domain_id == domain_id))
+    tenant_id = str(user.get("tenant_id") or "default")
+    res = await s.execute(
+        select(Mailbox).where(
+            Mailbox.domain_id == domain_id,
+            Mailbox.tenant_id == tenant_id,
+        )
+    )
     return [
         {"id": m.id, "address": m.full_address, "quota_mb": m.quota_mb, "active": m.active}
         for m in res.scalars().all()

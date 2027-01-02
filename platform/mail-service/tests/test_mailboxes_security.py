@@ -21,16 +21,24 @@ class FakeResult:
     def scalar_one_or_none(self):
         return self.value
 
+    def scalars(self):
+        return self
+
+    def all(self):
+        return []
+
 
 class FakeSession:
     def __init__(self, domain):
         self.domain = domain
         self.added = []
+        self.statements = []
         self.committed = False
         self.rolled_back = False
         self.refreshed = False
 
-    async def execute(self, _statement):
+    async def execute(self, statement):
+        self.statements.append(str(statement))
         return FakeResult(self.domain)
 
     def add(self, value):
@@ -54,10 +62,47 @@ def run(coro):
 
 
 def setup(monkeypatch, provider):
-    domain = SimpleNamespace(id="domain-1", name="example.test")
+    domain = SimpleNamespace(id="domain-1", name="example.test", active=True)
     session = FakeSession(domain)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "mailcow")
     monkeypatch.setattr(mailboxes, "call_mailcow", provider)
     return session
+
+
+@pytest.mark.parametrize("local_part", ["Alice", ".alice", "alice.", "ali..ce", "alice@evil.test", "alice name", "-alice", "a" * 65])
+def test_invalid_mailbox_local_part_is_rejected(local_part):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        mailboxes.MailboxIn(local_part=local_part)
+
+
+def test_mailbox_local_part_accepts_safe_plus_addressing():
+    assert mailboxes.MailboxIn(local_part="alice+news").local_part == "alice+news"
+
+
+def test_inactive_domain_is_rejected_before_provider_call(monkeypatch):
+    calls = []
+
+    async def provider(action, payload):
+        calls.append((action, payload))
+        return [{"type": "success"}]
+
+    session = setup(monkeypatch, provider)
+    session.domain.active = False
+    with pytest.raises(HTTPException) as raised:
+        run(
+            mailboxes.add(
+                "domain-1",
+                mailboxes.MailboxIn(local_part="alice"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
+        )
+
+    assert raised.value.status_code == 409
+    assert calls == []
+    assert session.added == []
+    assert session.committed is False
 
 
 def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatch):
@@ -82,8 +127,11 @@ def test_mailbox_uses_random_provider_password_and_does_not_return_it(monkeypatc
     assert password != "change-me-immediately"
     assert len(password) >= 32
     assert captured["payload"]["password2"] == password
+    assert captured["payload"]["active"] == "0"
+    assert "domains.tenant_id" in session.statements[0]
     assert "password" not in result
-    assert result["active"] is True
+    assert result["active"] is False
+    assert result["status"] == "pending_activation"
     assert session.committed is True
     assert session.rolled_back is False
 
@@ -191,27 +239,21 @@ def test_mailbox_listing_requires_admin_authentication():
     assert parameter.default.dependency is mailboxes.admin
 
 
-def test_admin_can_assign_existing_mailbox_owner(monkeypatch):
-    from types import SimpleNamespace
+def test_owner_assignment_fails_closed_without_verified_tenant_membership():
     from app.schemas.schemas import MailboxOwnerIn
 
-    mailbox = SimpleNamespace(
-        id="mailbox-1",
-        full_address="alice@example.test",
-        owner_user_id=None,
-    )
-    session = FakeSession(mailbox)
-    result = run(
-        mailboxes.assign_owner(
-            "mailbox-1",
-            MailboxOwnerIn(owner_user_id="keycloak-subject-1"),
-            user={"tenant_id": "tenant-1"},
-            s=session,
+    session = FakeSession(None)
+    with pytest.raises(HTTPException) as exc:
+        run(
+            mailboxes.assign_owner(
+                "mailbox-1",
+                MailboxOwnerIn(owner_user_id="unverified-subject"),
+                user={"tenant_id": "tenant-1"},
+                s=session,
+            )
         )
-    )
-    assert mailbox.owner_user_id == "keycloak-subject-1"
-    assert result["owner_user_id"] == "keycloak-subject-1"
-    assert session.committed is True
+    assert exc.value.status_code == 503
+    assert session.committed is False
 
 
 def test_mailbox_owner_assignment_requires_admin_dependency():
@@ -221,3 +263,27 @@ def test_mailbox_owner_assignment_requires_admin_dependency():
     parameter = inspect.signature(mailboxes.assign_owner).parameters["user"]
     assert isinstance(parameter.default, Depends)
     assert parameter.default.dependency is mailboxes.admin
+
+
+def test_user_mailbox_list_is_tenant_scoped(monkeypatch):
+    session = setup(monkeypatch, None)
+    result = run(mailboxes.list_mine(user={"sub": "user-1", "tenant_id": "tenant-9"}, s=session))
+    assert result == []
+    assert "mailboxes.tenant_id" in session.statements[0]
+
+
+def test_admin_mailbox_inventory_is_tenant_scoped(monkeypatch):
+    session = setup(monkeypatch, None)
+    result = run(mailboxes.list_mb("domain-1", user={"tenant_id": "tenant-9"}, s=session))
+    assert result == []
+    assert "mailboxes.tenant_id" in session.statements[0]
+
+
+def test_mailbox_provisioning_fails_closed_when_live_provider_is_smtp(monkeypatch):
+    session = setup(monkeypatch, lambda *_: None)
+    monkeypatch.setattr(mailboxes.settings, "mail_provider", "smtp")
+    with pytest.raises(HTTPException) as raised:
+        run(mailboxes.add("domain-1", mailboxes.MailboxIn(local_part="alice"), user={"tenant_id": "tenant-1"}, s=session))
+    assert raised.value.status_code == 503
+    assert session.added == []
+    assert session.committed is False
