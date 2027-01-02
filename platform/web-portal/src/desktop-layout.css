@@ -58,14 +58,14 @@ main {
 [aria-label="Additional advertisements"] iframe {
   max-width: 100% !important;
 }
-@media (min-width: 761px) {
+@media (min-width: 1361px) {
   nav[aria-label="Main navigation"] { min-height: 84px; }
 }
-@media (min-width: 761px) and (max-width: 1120px) {
+@media (min-width: 1361px) and (max-width: 1600px) {
   nav[aria-label="Main navigation"] { align-items: flex-start !important; }
   nav[aria-label="Main navigation"] > div:nth-child(2) { justify-content: flex-start !important; }
 }
-@media (max-width: 760px) {
+@media (max-width: 1360px) {
   nav[aria-label="Main navigation"] {
     flex-direction: column !important;
     align-items: stretch !important;
