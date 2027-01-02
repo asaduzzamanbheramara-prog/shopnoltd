@@ -383,7 +383,7 @@ async def publisher_earnings(user=Depends(current_user), db: AsyncSession = Depe
     """Return accrued, pending and settled publisher revenue by currency."""
     publisher = await owned_publisher(db, user)
     rows = (await db.execute(text("""SELECT e.currency,
-        COALESCE(SUM(e.amount_micros) FILTER (WHERE e.payout_id IS NULL), 0) AS accrued_micros,
+        COALESCE(SUM(e.amount_micros) FILTER (WHERE pe.payout_id IS NULL), 0) AS accrued_micros,
         COALESCE(SUM(e.amount_micros) FILTER (WHERE p.status IN ('pending', 'processing')), 0) AS pending_micros,
         COALESCE(SUM(e.amount_micros) FILTER (WHERE p.status='settled'), 0) AS settled_micros
         FROM traffic_publisher_earnings e
