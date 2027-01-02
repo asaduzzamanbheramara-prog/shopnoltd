@@ -140,8 +140,8 @@ async def admin_verified_inventory(user=Depends(require_admin), db=Depends(get_d
 async def create_site(body: SiteCreate, user=Depends(current_user), db=Depends(get_db)):
     publisher = await owned_publisher(db, user)
     domain = body.domain.strip().lower().rstrip(".")
-    if publisher.status != "approved":
-        raise HTTPException(403, "Publisher account must be approved before adding inventory")
+    if publisher.status not in {"pending", "approved"}:
+        raise HTTPException(403, "Publisher account is not eligible for domain verification")
     existing = await db.scalar(select(PublisherSite).where(PublisherSite.publisher_id == publisher.id, PublisherSite.domain == domain))
     if existing:
         raise HTTPException(409, "Site already registered")
@@ -166,13 +166,14 @@ async def verify_site(site_id: UUID, user=Depends(current_user), db=Depends(get_
     site = await db.scalar(select(PublisherSite).where(PublisherSite.id == site_id, PublisherSite.publisher_id == publisher.id))
     if not site:
         raise HTTPException(404, "Site not found")
-    if publisher.status != "approved":
-        raise HTTPException(403, "Publisher account must be approved before verifying inventory")
+    if publisher.status not in {"pending", "approved"}:
+        raise HTTPException(403, "Publisher account is not eligible for domain verification")
     record_name = f"_shopnoltd-verify.{site.domain}".rstrip(".")
     if is_admin(user) and is_own_domain(site.domain):
         await auto_verify_own_site(db, site)
+        publisher.status = "approved"
         await db.commit()
-        return {"id": str(site.id), "domain": site.domain, "verification_status": site.verification_status, "record_name": record_name}
+        return {"id": str(site.id), "domain": site.domain, "verification_status": site.verification_status, "publisher_status": publisher.status, "record_name": record_name}
     resolver = dns.asyncresolver.Resolver()
     resolver.timeout = 3.0
     resolver.lifetime = 5.0
@@ -190,8 +191,11 @@ async def verify_site(site_id: UUID, user=Depends(current_user), db=Depends(get_
         raise HTTPException(422, "DNS TXT verification token does not match")
     site.verification_method = "dns"
     site.verification_status = "verified"
+    # DNS proof is the publisher ownership gate. Approve pending publisher
+    # accounts automatically only after they prove control of a public domain.
+    publisher.status = "approved"
     await db.commit()
-    return {"id": str(site.id), "domain": site.domain, "verification_status": site.verification_status, "record_name": record_name}
+    return {"id": str(site.id), "domain": site.domain, "verification_status": site.verification_status, "publisher_status": publisher.status, "record_name": record_name}
 
 
 @router.post("/publishers/sites/{site_id}/zones", status_code=201)
