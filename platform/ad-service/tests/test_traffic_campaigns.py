@@ -179,3 +179,29 @@ def test_admin_platform_earnings_uses_publisher_ledger_for_payout_status():
     assert "pe.payout_id IS NULL" in endpoint
     assert "e.payout_id" not in endpoint
     assert "LEFT JOIN traffic_publisher_payouts p ON p.id=pe.payout_id" in endpoint
+
+
+def test_publisher_can_verify_domain_and_activate_without_manual_admin_queue():
+    from pathlib import Path
+    api = (Path(__file__).parents[1] / "app" / "api.py").read_text()
+    create_site = api.split('async def create_site', 1)[1].split(
+        '@router.post("/publishers/sites/{site_id}/verify")', 1
+    )[0]
+    verify_site = api.split('async def verify_site', 1)[1].split(
+        '@router.post("/publishers/sites/{site_id}/zones")', 1
+    )[0]
+    assert 'publisher.status not in {"pending", "approved"}' in create_site
+    assert 'publisher.status not in {"pending", "approved"}' in verify_site
+    assert 'publisher.status = "approved"' in verify_site
+    assert '"publisher_status": publisher.status' in verify_site
+    assert 'site.verification_status = "verified"' in verify_site
+
+
+def test_publisher_zones_still_require_verified_domain_and_approved_account():
+    from pathlib import Path
+    api = (Path(__file__).parents[1] / "app" / "api.py").read_text()
+    create_zone = api.split('async def create_zone', 1)[1].split(
+        '@router.post("/campaigns",', 1
+    )[0]
+    assert 'publisher.status != "approved"' in create_zone
+    assert 'site.verification_status != "verified"' in create_zone
