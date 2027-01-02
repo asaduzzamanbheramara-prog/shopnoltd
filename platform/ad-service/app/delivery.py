@@ -344,10 +344,14 @@ async def landing_visit(campaign_id: UUID, t: str, request: Request, background_
         ON CONFLICT DO NOTHING RETURNING 1"""),
         {"id": campaign_id, "zone": zone, "visitor": visitor_hash, "token": token_hash, "day": day, "country": country})
     if added:
-        # Store revenue share as 1/10,000 of a minor unit to preserve fractions.
+        # Record both sides of each verified visit using the publisher's approved
+        # revenue share. The remainder is Shopnoltd platform revenue; it is not
+        # silently discarded and is never paid to an individual admin wallet.
         unit_price_minor = int(campaign["price_minor"]) // int(campaign["visits_target"])
         revenue_share_bps = max(0, min(10000, int(zone_owner["revenue_share_bps"])))
-        earning_micros = unit_price_minor * revenue_share_bps
+        gross_micros, earning_micros, platform_micros = split_visit_revenue(
+            unit_price_minor, revenue_share_bps
+        )
         if earning_micros > 0:
             await db.execute(text("""INSERT INTO traffic_publisher_earnings
                 (campaign_id, zone_id, publisher_id, visitor_hash, day, currency, amount_micros)
@@ -357,6 +361,16 @@ async def landing_visit(campaign_id: UUID, t: str, request: Request, background_
                  "visitor": visitor_hash, "day": day, "currency": campaign["currency"], "amount": earning_micros})
             background_tasks.add_task(_auto_settle_publisher_earnings,
                                       str(zone_owner["publisher_id"]), campaign["currency"])
+        await db.execute(text("""INSERT INTO traffic_platform_earnings
+            (campaign_id, zone_id, publisher_id, visitor_hash, day, currency,
+             gross_micros, publisher_micros, platform_micros, publisher_share_bps)
+            VALUES (:campaign, :zone, :publisher, :visitor, :day, :currency,
+                    :gross, :publisher_amount, :platform_amount, :share_bps)
+            ON CONFLICT (campaign_id, visitor_hash, day) DO NOTHING"""),
+            {"campaign": campaign_id, "zone": zone, "publisher": zone_owner["publisher_id"],
+             "visitor": visitor_hash, "day": day, "currency": campaign["currency"],
+             "gross": gross_micros, "publisher_amount": earning_micros,
+             "platform_amount": platform_micros, "share_bps": revenue_share_bps})
         await db.execute(text("""UPDATE traffic_orders SET visits_delivered=visits_delivered+1,
             status=CASE WHEN visits_delivered+1 >= visits_target THEN 'completed' ELSE status END
             WHERE campaign_id=:id AND status='running' AND visits_delivered < visits_target"""), {"id": campaign_id})
