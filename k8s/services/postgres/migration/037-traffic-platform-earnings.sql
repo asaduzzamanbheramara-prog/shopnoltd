@@ -1,5 +1,6 @@
 \connect ads
--- Per-verified-visit financial allocation. Amounts are 1/10,000 of a minor
+-- Shopnoltd admin revenue ledger: per-verified-visit financial allocation.
+-- Amounts are 1/10,000 of a minor
 -- currency unit, matching traffic_publisher_earnings precision.
 CREATE TABLE IF NOT EXISTS traffic_platform_earnings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
