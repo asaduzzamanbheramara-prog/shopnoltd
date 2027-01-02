@@ -155,9 +155,11 @@ async def create_site(body: SiteCreate, user=Depends(current_user), db=Depends(g
     db.add(row)
     if is_admin(user) and is_own_domain(domain):
         await auto_verify_own_site(db, row)
+        publisher.status = "approved"
     await db.commit()
     await db.refresh(row)
-    return {"id": str(row.id), "domain": row.domain, "verification_status": row.verification_status, "verification_token": row.verification_token}
+    return {"id": str(row.id), "domain": row.domain, "verification_status": row.verification_status,
+            "publisher_status": publisher.status, "verification_token": row.verification_token}
 
 
 @router.post("/publishers/sites/{site_id}/verify")
