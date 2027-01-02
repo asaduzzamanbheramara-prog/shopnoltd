@@ -98,5 +98,7 @@ spec:
             path: 035-traffic-landing-visits.sql
           - key: 036-traffic-publisher-earnings.sql
             path: 036-traffic-publisher-earnings.sql
+          - key: 037-traffic-platform-earnings.sql
+            path: 037-traffic-platform-earnings.sql
       - name: tmp
         emptyDir: {}
