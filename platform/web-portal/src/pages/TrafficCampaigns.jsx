@@ -325,7 +325,7 @@ export default function TrafficCampaigns() {
     <header style={{ marginBottom: 22 }}>
       <div style={{ color: '#0369a1', fontWeight: 800, fontSize: 13, letterSpacing: '.08em', textTransform: 'uppercase' }}>Shopnoltd Growth Marketplace</div>
       <h1 style={{ margin: '8px 0', fontSize: 'clamp(28px,4vw,40px)' }}>Website traffic & promotion</h1>
-      <p style={{ color: '#475569', lineHeight: 1.7, maxWidth: 850 }}>Submit a website promotion brief, choose eligible marketing channels and target countries, and track its review status. Campaigns for a domain you have verified are approved automatically; others are reviewed before delivery.</p>
+      <p style={{ color: '#475569', lineHeight: 1.7, maxWidth: 850 }}>Submit a website promotion brief, choose eligible marketing channels and target countries, and track its review status. Publisher-only campaigns targeting Shopnoltd or a domain you have verified are approved automatically; other destinations and channels require review before delivery.</p>
     </header>
     <section role="note" style={{ ...card, borderColor: '#f59e0b', marginBottom: 18 }}>
       <strong>Transparent delivery policy</strong>
