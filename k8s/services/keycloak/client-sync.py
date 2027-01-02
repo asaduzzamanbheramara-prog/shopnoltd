@@ -109,6 +109,16 @@ POST_LOGOUT_REDIRECT_URIS = {
     "web-portal": "https://web-portal.shopnoltd.dpdns.org/*",
 }
 
+DEVICE_AUTHORIZATION_GRANT_ATTRIBUTE = "oauth2.device.authorization.grant.enabled"
+
+
+def device_authorization_attributes(attributes, client_id):
+    """Keycloak stores the device grant switch in client attributes, not a top-level field."""
+    result = dict(attributes or {})
+    result[DEVICE_AUTHORIZATION_GRANT_ATTRIBUTE] = "true" if client_id == "shopnoltd-web" else "false"
+    return result
+
+
 API_AUDIENCE_MAPPER_NAME = "api-service-audience"
 API_AUDIENCE_REPAIR_MAPPER_NAME = "api-service-audience-repaired"
 AI_AUDIENCE_MAPPER_NAME = "ai-platform-audience"
@@ -492,12 +502,10 @@ def sync_client(token, client_id):
         client_uuid = client["id"]
         client["redirectUris"] = sorted(set((client.get("redirectUris") or []) + required_redirect_uris))
         client["webOrigins"] = sorted(set((client.get("webOrigins") or []) + required_web_origins))
-        # Keep password grants disabled. Enable OAuth Device Authorization only
-        # for the public Shopnoltd web client so legacy TV browsers can approve
-        # sign-in on a phone without entering credentials on the TV.
+        # Keep password grants disabled. Keycloak represents OAuth Device
+        # Authorization as a client attribute, not a ClientRepresentation field.
         client["directAccessGrantsEnabled"] = False
-        client["oauth2DeviceAuthorizationGrantEnabled"] = client_id == "shopnoltd-web"
-        attributes = client.get("attributes") or {}
+        attributes = device_authorization_attributes(client.get("attributes"), client_id)
         attributes["pkce.code.challenge.method"] = "S256"
         attributes["post.logout.redirect.uris"] = POST_LOGOUT_REDIRECT_URIS[client_id]
         client["attributes"] = attributes
@@ -511,7 +519,7 @@ def sync_client(token, client_id):
         sync_optional_mcp_scopes(token, client_uuid, client_id)
         print(f"[OK] synchronized {client_id} with api-service, ai-platform, storage-service, mail-service and shopno-agent-mcp JWT audiences")
     else:
-        payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "oauth2DeviceAuthorizationGrantEnabled": client_id == "shopnoltd-web", "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}}
+        payload = {"clientId": client_id, "publicClient": True, "protocol": "openid-connect", "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "redirectUris": required_redirect_uris, "webOrigins": required_web_origins, "attributes": device_authorization_attributes({"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": POST_LOGOUT_REDIRECT_URIS[client_id]}, client_id)}
         code, _ = request("POST", f"/admin/realms/{REALM}/clients", token=token, body=payload)
         if code != 201:
             raise RuntimeError(f"Unable to create Keycloak client (HTTP {code})")
