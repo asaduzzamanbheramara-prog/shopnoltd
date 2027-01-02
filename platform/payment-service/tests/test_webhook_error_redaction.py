@@ -36,3 +36,22 @@ def test_webhook_transaction_identity_fails_closed_when_ambiguous():
     assert '"ambiguous transaction identity"' in source
     assert "tx = matches[0]" in source
     assert "res.scalar_one_or_none()" not in source
+
+
+def test_shopnoltd_pay_webhook_requires_local_transaction_and_owner_metadata():
+    source = Path("app/api/webhooks.py").read_text(encoding="utf-8")
+    assert 'if method == PaymentMethod.shopnoltd_pay and not local_transaction_id:' in source
+    assert 'identity_filters.append(Transaction.id == UUID(str(local_transaction_id)))' in source
+    assert 'tx.type != TxType.deposit' in source
+    assert 'metadata.get("shopnoltd_tenant_id")' in source
+    assert 'metadata.get("shopnoltd_user_id")' in source
+    assert 'tx.external_id = str(external)' in source
+
+
+def test_shopnoltd_pay_success_requires_verified_amount_and_currency():
+    source = Path("app/api/webhooks.py").read_text(encoding="utf-8")
+    assert 'if method == PaymentMethod.shopnoltd_pay and status in SUCCESS_STATUSES:' in source
+    assert '"verified Shopnoltd Pay amount and currency are required"' in source
+    assert "provider_amount.is_finite()" in source
+    assert "provider_amount != Decimal(str(tx.amount))" in source
+    assert 'str(event_currency).upper() != str(tx.currency).upper()' in source

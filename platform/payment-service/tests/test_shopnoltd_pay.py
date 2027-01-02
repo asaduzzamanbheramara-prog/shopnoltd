@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import time
+from decimal import Decimal
 
 import pytest
 
@@ -133,3 +134,108 @@ def test_shopnoltd_pay_disables_malformed_port_configuration(monkeypatch):
     assert provider.enabled is False
     with pytest.raises(RuntimeError, match="Shopnoltd-owned subdomain"):
         provider._url("/api/verify-payment")
+
+
+def test_shopnoltd_pay_create_deposit_matches_profess0rpay_api_contract(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "profess0rpay_api_url", "https://pay.shopnoltd.dpdns.org")
+    monkeypatch.setattr(settings, "profess0rpay_api_key", "test-api-key")
+    monkeypatch.setattr(settings, "profess0rpay_webhook_secret", "test-webhook-secret")
+    monkeypatch.setattr(settings, "profess0rpay_webhook_url", "https://payment-service.shopnoltd.dpdns.org/api/v1/webhooks/shopnoltd_pay")
+    monkeypatch.setattr(settings, "customer_return_url_base", "https://shopnoltd.dpdns.org")
+    provider = ShopnoltdPayProvider()
+    transaction_id = uuid4()
+    tx = SimpleNamespace(
+        id=transaction_id,
+        tenant_id="tenant-test",
+        user_id="user-test",
+        currency="BDT",
+        amount=Decimal("125.50"),
+    )
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "status": True,
+                "pp_id": "pp_test_create",
+                "checkout_url": "https://pay.shopnoltd.dpdns.org/checkout/pp_test_create",
+            }
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, url, headers, json):
+            captured.update(url=url, headers=headers, payload=json)
+            return FakeResponse()
+
+    monkeypatch.setattr("app.providers.shopnoltd_pay.httpx.AsyncClient", lambda **_kwargs: FakeClient())
+    result = asyncio.run(provider.create_deposit(
+        tx,
+        return_url="https://shopnoltd.dpdns.org/checkout/complete",
+        customer_name="Test Customer",
+        customer_email="test@example.invalid",
+        customer_phone="01700000000",
+    ))
+
+    assert captured["url"] == "https://pay.shopnoltd.dpdns.org/api/create-payment"
+    assert captured["headers"]["Authorization"] == "Bearer test-api-key"
+    assert captured["payload"]["amount"] == 125.5
+    assert captured["payload"]["currency"] == "BDT"
+    assert captured["payload"]["return_url"] == "https://shopnoltd.dpdns.org/checkout/complete"
+    assert captured["payload"]["webhook_url"] == settings.profess0rpay_webhook_url
+    assert captured["payload"]["metadata"] == {
+        "shopnoltd_transaction_id": str(transaction_id),
+        "shopnoltd_tenant_id": "tenant-test",
+        "shopnoltd_user_id": "user-test",
+    }
+    assert result["external_id"] == "pp_test_create"
+    assert result["redirect_url"] == "https://pay.shopnoltd.dpdns.org/checkout/pp_test_create"
+
+
+def test_shopnoltd_pay_rejects_untrusted_checkout_host(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    monkeypatch.setattr(settings, "profess0rpay_api_url", "https://pay.shopnoltd.dpdns.org")
+    monkeypatch.setattr(settings, "profess0rpay_api_key", "test-api-key")
+    monkeypatch.setattr(settings, "profess0rpay_webhook_secret", "test-webhook-secret")
+    provider = ShopnoltdPayProvider()
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "status": True,
+                "pp_id": "pp_test_untrusted",
+                "checkout_url": "https://attacker.example/checkout/pp_test_untrusted",
+            }
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, *_args, **_kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr("app.providers.shopnoltd_pay.httpx.AsyncClient", lambda **_kwargs: FakeClient())
+    tx = SimpleNamespace(
+        id=uuid4(), tenant_id="tenant-test", user_id="user-test",
+        currency="BDT", amount=Decimal("10.00"),
+    )
+    with pytest.raises(RuntimeError, match="untrusted checkout URL"):
+        asyncio.run(provider.create_deposit(tx))

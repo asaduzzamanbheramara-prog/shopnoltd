@@ -1,10 +1,11 @@
 import hashlib
 import json
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from uuid import UUID
 
 from app.core.db import SessionLocal
-from app.models.models import PaymentMethod, Transaction, TxStatus, Wallet, WebhookEvent
+from app.models.models import PaymentMethod, Transaction, TxStatus, TxType, Wallet, WebhookEvent
 from app.providers.registry import get_provider
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import or_, select
@@ -71,8 +72,12 @@ async def webhook(provider: str, request: Request):
             or data.get("payment_transaction_id")
             or stripe_object.get("id")
         )
+        metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
         order_reference = data.get("order_id") or event.get("order_id")
-        if not external and not order_reference:
+        local_transaction_id = metadata.get("shopnoltd_transaction_id") if method == PaymentMethod.shopnoltd_pay else None
+        if method == PaymentMethod.shopnoltd_pay and not local_transaction_id:
+            return {"received": True, "warning": "missing Shopnoltd transaction metadata"}
+        if not external and not order_reference and not local_transaction_id:
             return {"received": True, "warning": "missing transaction identity"}
 
         identity_filters = []
@@ -80,6 +85,14 @@ async def webhook(provider: str, request: Request):
             identity_filters.append(Transaction.external_id == str(external))
         if order_reference:
             identity_filters.append(Transaction.reference == str(order_reference))
+        # Profess0rPay must echo the Shopnoltd-owned transaction UUID from the
+        # server-verified metadata. This is the authoritative correlation key,
+        # including callbacks that arrive before external_id is persisted.
+        if local_transaction_id:
+            try:
+                identity_filters.append(Transaction.id == UUID(str(local_transaction_id)))
+            except (ValueError, TypeError, AttributeError):
+                return {"received": True, "warning": "invalid Shopnoltd transaction metadata"}
 
         res = await s.execute(
             select(Transaction)
@@ -98,6 +111,22 @@ async def webhook(provider: str, request: Request):
         if len(matches) != 1:
             return {"received": True, "warning": "ambiguous transaction identity"}
         tx = matches[0]
+        if method == PaymentMethod.shopnoltd_pay:
+            # Shopnoltd Pay is deposit-only. Require the exact tenant/user
+            # ownership metadata on every callback, even when an external ID
+            # happens to match a row, so an ID collision cannot credit another
+            # ledger operation or tenant.
+            if (
+                tx.type != TxType.deposit
+                or str(metadata.get("shopnoltd_tenant_id") or "") != str(tx.tenant_id)
+                or str(metadata.get("shopnoltd_user_id") or "") != str(tx.user_id)
+            ):
+                return {"received": True, "warning": "Shopnoltd transaction ownership metadata mismatch"}
+        if external:
+            if tx.external_id and str(tx.external_id) != str(external):
+                return {"received": True, "warning": "provider payment ID does not match transaction"}
+            if not tx.external_id:
+                tx.external_id = str(external)
 
         supplied_event_id = event.get("event_id") or headers.get("x-webhook-event-id")
         if supplied_event_id:
@@ -158,16 +187,39 @@ async def webhook(provider: str, request: Request):
                 await s.commit()
                 return {"received": True, "status": "pending", "verification": verified}
 
-        event_amount = data.get("amount") or data.get("order_amount") or event.get("amount") or stripe_object.get("amount")
+        event_amount = next(
+            (
+                value
+                for value in (
+                    data.get("amount"),
+                    data.get("order_amount"),
+                    event.get("amount"),
+                    stripe_object.get("amount"),
+                )
+                if value is not None
+            ),
+            None,
+        )
+        event_currency = next(
+            (value for value in (data.get("currency"), event.get("currency")) if value is not None),
+            None,
+        )
+        if method == PaymentMethod.shopnoltd_pay and status in SUCCESS_STATUSES:
+            if event_amount is None or event_currency is None:
+                raise HTTPException(400, "verified Shopnoltd Pay amount and currency are required")
         if event_amount is not None:
-            provider_amount = Decimal(str(event_amount))
-            if method == PaymentMethod.stripe:
-                provider_amount = provider_amount / Decimal("100")
-            if provider_amount != Decimal(str(tx.amount)):
-                raise HTTPException(400, "webhook amount does not match transaction")
+            try:
+                provider_amount = Decimal(str(event_amount))
+                if not provider_amount.is_finite():
+                    raise InvalidOperation
+                if method == PaymentMethod.stripe:
+                    provider_amount = provider_amount / Decimal("100")
+                if provider_amount != Decimal(str(tx.amount)):
+                    raise HTTPException(400, "webhook amount does not match transaction")
+            except (InvalidOperation, ValueError, TypeError):
+                raise HTTPException(400, "webhook amount is invalid") from None
 
-        event_currency = data.get("currency") or event.get("currency")
-        if event_currency and str(event_currency).upper() != str(tx.currency).upper():
+        if event_currency is not None and str(event_currency).upper() != str(tx.currency).upper():
             raise HTTPException(400, "webhook currency does not match transaction")
 
         if status in SUCCESS_STATUSES:
