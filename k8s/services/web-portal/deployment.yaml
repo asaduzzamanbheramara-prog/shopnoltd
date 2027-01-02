@@ -32,7 +32,7 @@ spec:
       containers:
         # Apply the promoted immutable image through the scoped GitOps workflow.
         - name: web-portal
-          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/web-portal:e1e6837c571ccd50d3c079d447140b55d49b6ce6
+          image: ghcr.io/asaduzzamanbheramara-prog/shopnoltd/web-portal:79bc99fd013392086887a2da9800d40a66bd0394
           imagePullPolicy: Always
           ports:
             - name: http
