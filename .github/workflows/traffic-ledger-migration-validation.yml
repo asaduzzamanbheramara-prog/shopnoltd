@@ -68,7 +68,9 @@ jobs:
           grep -Fq '          - key: 036-traffic-publisher-earnings.sql' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
           grep -Fq '  - 035-traffic-landing-visits.sql' k8s/services/postgres/migration/kustomization.yaml
           grep -Fq '  - 036-traffic-publisher-earnings.sql' k8s/services/postgres/migration/kustomization.yaml
-          echo 'Production migration Job mounts and executes both landing-visit and publisher-earnings migrations.'
+          grep -Fq '          - key: 037-traffic-platform-earnings.sql' k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml
+          grep -Fq '  - 037-traffic-platform-earnings.sql' k8s/services/postgres/migration/kustomization.yaml
+          echo 'Production migration Job mounts and executes traffic, publisher and platform earnings migrations.'
 
       - name: Create disposable advertising schema
         run: |
