@@ -68,7 +68,19 @@ jobs:
           assert 'website-traffic-campaign-migration' in scoped_script
           assert '035-traffic-landing-visits.sql' in scoped_script
           assert '036-traffic-publisher-earnings.sql' in scoped_script
-          assert 'kubectl apply' not in scoped_script
+          allowed_apply_lines = {
+              "' | kubectl apply -f -",
+              "kubectl apply -f k8s/services/postgres/migration/traffic-campaigns-migrate-job.yaml",
+          }
+          unexpected_apply_lines = [
+              line.strip() for line in scoped_script.splitlines()
+              if "kubectl apply" in line and line.strip() not in allowed_apply_lines
+          ]
+          assert not unexpected_apply_lines, (
+              "scoped reconciliation may apply only the filtered migration ConfigMap "
+              "and the explicit traffic migration Job; unexpected commands: "
+              + repr(unexpected_apply_lines)
+          )
           passive_wait_step = next(
               step for job in jobs.values() for step in job.get('steps', [])
               if step.get('name') == 'Wait for Argo CD to reconcile this commit or a newer descendant'
