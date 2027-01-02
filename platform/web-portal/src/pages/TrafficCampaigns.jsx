@@ -250,7 +250,7 @@ export default function TrafficCampaigns() {
     try {
       const a = await request('/advertisers', { method: 'POST', body: JSON.stringify({ display_name: advertiserName.trim() }) })
       setAdvertiser(a)
-      setMessage('Advertiser application submitted. A platform administrator must approve it before campaign requests can be submitted.')
+      setMessage('Advertiser account created. You can submit a campaign brief now; each campaign still requires its own approval before payment and delivery.')
     } catch (e) { setError(e.message || 'Could not submit advertiser application') }
     finally { setBusy(false) }
   }
