@@ -180,7 +180,7 @@ def request(method, path, token=None, body=None, form=False):
 
 
 def wait_for_keycloak_ready(retry_attempts=60, poll_seconds=3):
-    """Wait for Keycloak's management readiness endpoint before using its admin API."""
+    """Wait for the configured public or internal Keycloak readiness URL before admin API calls."""
     if retry_attempts < 1:
         raise ValueError("retry_attempts must be at least 1")
     last_error = "no response"
@@ -203,7 +203,7 @@ def wait_for_keycloak_ready(retry_attempts=60, poll_seconds=3):
         if attempt < retry_attempts:
             time.sleep(poll_seconds)
     raise RuntimeError(
-        f"Keycloak did not become ready at the management health endpoint "
+        f"Keycloak did not become ready at the configured readiness URL "
         f"after {retry_attempts} checks ({last_error})"
     )
 
