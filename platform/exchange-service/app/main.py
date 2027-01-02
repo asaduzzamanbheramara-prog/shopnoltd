@@ -22,8 +22,9 @@ updater = RateUpdater()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async def _check_database():
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+        if settings.auto_create_schema:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
     await wait_for_dependencies("exchange-service", _check_database, redis_client)
     await updater.start()
     log.info("exchange-service.started", env=settings.env)

@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     fcm_server_key: str = ""
     twilio_sid: str = ""
     twilio_token: str = ""
+    auto_create_schema: bool = False
 
     @property
     def cors_origins_list(self) -> list[str]:

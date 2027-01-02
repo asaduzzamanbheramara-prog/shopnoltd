@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     rate_refresh_seconds: int = 60
     supported_fiat: str = "USD,EUR,GBP,BDT,INR,PKR,MYR,NGN,ZAR"
     supported_crypto: str = "BTC,ETH,USDT,BNB,SOL,TRX,XRP,ADA,DOGE,USDC"
+    auto_create_schema: bool = False
 
     @property
     def cors_origins_list(self) -> list[str]:
