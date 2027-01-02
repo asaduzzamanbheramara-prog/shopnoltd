@@ -119,12 +119,15 @@ def test_pending_payouts_have_bounded_background_retry_without_new_traffic():
     assert "retry_task.cancel()" in main
 
 
-def test_auto_approval_requires_owned_domain_and_publisher_channel_only():
+def test_auto_approval_requires_owned_domain_or_shopnoltd_and_publisher_channel_only():
     from app.traffic import can_auto_approve
     assert can_auto_approve(["publisher_network"], "https://shop.example.com/x", ["example.com"])
+    assert can_auto_approve(["publisher_network"], "https://shopnoltd.dpdns.org/traffic", [])
+    assert can_auto_approve(["publisher_network"], "https://app.shopnoltd.dpdns.org/traffic", [])
+    assert not can_auto_approve(["publisher_network"], "https://badshopnoltd.dpdns.org/", [])
     assert not can_auto_approve(["publisher_network"], "https://badexample.com/", ["example.com"])
     assert not can_auto_approve(["publisher_network"], "https://example.com/", [])
-    assert not can_auto_approve(["publisher_network", "social_ads"], "https://example.com/", ["example.com"])
+    assert not can_auto_approve(["publisher_network", "social_ads"], "https://shopnoltd.dpdns.org/", [])
 
 
 def test_visit_revenue_split_reconciles_gross_publisher_and_platform():
