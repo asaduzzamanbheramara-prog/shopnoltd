@@ -1478,9 +1478,9 @@ jobs:
           candidate_runtime_files="$(grep -E '^(k8s|platform|services)/' <<<"$files" || true)"
           # These changes are applied by their dedicated workflows, not Argo CD:
           # Web Portal source is deployed by Cloudflare Pages/scoped image deploy;
-          # Keycloak client-sync.py is applied by sync-keycloak-clients.yml;
-          # APK redirect Ingress is applied by the scoped download workflow.
-          runtime_files="$(grep -Ev '^(platform/web-portal/|k8s/services/keycloak/(client-sync\.py|test_client_sync\.py)$|k8s/services/web-portal/download-redirects\.yaml$)' <<<"$candidate_runtime_files" || true)"
+          # Render Keycloak is deployed from platform/keycloak; client-sync files and Job
+          # are applied by sync-keycloak-clients.yml; APK redirects use their own workflow.
+          runtime_files="$(grep -Ev '^(platform/web-portal/|platform/keycloak/|k8s/services/keycloak/(client-sync\.py|test_client_sync\.py|client-sync-job\.yaml)$|k8s/services/web-portal/download-redirects\.yaml$)' <<<"$candidate_runtime_files" || true)"
           if [ -z "$runtime_files" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo 'Only independently deployed Web Portal, Keycloak client-sync, APK redirect, or non-runtime files changed; no Argo CD reconciliation is required.'

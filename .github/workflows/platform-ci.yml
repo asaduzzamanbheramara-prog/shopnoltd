@@ -68,7 +68,10 @@ jobs:
           assert 'website-traffic-campaign-migration' in scoped_script
           assert '035-traffic-landing-visits.sql' in scoped_script
           assert '036-traffic-publisher-earnings.sql' in scoped_script
-          assert 'kubectl apply' not in scoped_script
+          assert '037-traffic-platform-earnings.sql' in scoped_script
+          assert 'kubectl apply -f -' in scoped_script
+          assert 'kubectl apply -f "$file"' not in scoped_script
+          assert 'argocd app sync' not in scoped_script
           passive_wait_step = next(
               step for job in jobs.values() for step in job.get('steps', [])
               if step.get('name') == 'Wait for Argo CD to reconcile this commit or a newer descendant'

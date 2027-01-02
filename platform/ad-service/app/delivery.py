@@ -404,7 +404,7 @@ async def admin_platform_earnings(user=Depends(require_admin), db: AsyncSession 
             COALESCE(SUM(e.gross_micros), 0) AS gross_micros,
             COALESCE(SUM(e.publisher_micros), 0) AS publisher_micros,
             COALESCE(SUM(e.platform_micros), 0) AS platform_micros,
-            COALESCE(SUM(e.publisher_micros) FILTER (WHERE e.payout_id IS NULL), 0) AS publisher_accrued_micros,
+            COALESCE(SUM(e.publisher_micros) FILTER (WHERE pe.payout_id IS NULL), 0) AS publisher_accrued_micros,
             COALESCE(SUM(e.publisher_micros) FILTER (WHERE p.status IN ('pending','processing')), 0) AS publisher_pending_micros,
             COALESCE(SUM(e.publisher_micros) FILTER (WHERE p.status='settled'), 0) AS publisher_settled_micros
         FROM traffic_platform_earnings e
