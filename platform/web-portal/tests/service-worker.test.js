@@ -95,7 +95,7 @@ test('a missing optional shell asset does not prevent service worker installatio
 
 test('activation removes only old Shopnoltd shell caches', async () => {
   const worker = createWorker({
-    initialCaches: ['shopnoltd-shell-v1', 'another-app-cache'],
+    initialCaches: ['shopnoltd-shell-v1', 'shopnoltd-shell-v2', 'another-app-cache'],
   })
   let activationPromise
   worker.handlers.get('activate')({ waitUntil(promise) { activationPromise = promise } })
