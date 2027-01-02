@@ -159,7 +159,7 @@ jobs:
           landing_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_landing_visits' AND column_name IN ('campaign_id','zone_id','visitor_hash','click_token_hash','day','country','created_at')")"
           test "$landing_columns" = "7"
 
-          earnings_tables="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('traffic_publisher_earnings','traffic_publisher_payouts')")"
+          earnings_tables="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('traffic_publisher_earnings','traffic_publisher_payouts','traffic_platform_earnings')")"
           test "$earnings_tables" = "2"
 
           payout_processing_column="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_publisher_payouts' AND column_name='processing_at'")"
