@@ -422,5 +422,21 @@ class TvDeviceAuthorizationTests(TestCase):
         self.assertFalse(created["directAccessGrantsEnabled"])
 
 
+    def test_client_sync_targets_public_render_keycloak_without_local_pod_dependency(self):
+        job_path = MODULE_PATH.with_name("client-sync-job.yaml")
+        job = job_path.read_text(encoding="utf-8")
+        self.assertIn("https://auth.shopnoltd.dpdns.org", job)
+        self.assertIn(
+            "https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration",
+            job,
+        )
+        self.assertNotIn("keycloak.shopno-identity.svc.cluster.local", job)
+
+        workflow_path = MODULE_PATH.parents[3] / ".github" / "workflows" / "keycloak-api-audience-sync.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        self.assertIn("https://auth.shopnoltd.dpdns.org", workflow)
+        self.assertNotIn("keycloak.shopno-identity.svc.cluster.local", workflow)
+
+
 if __name__ == "__main__":
     main()
