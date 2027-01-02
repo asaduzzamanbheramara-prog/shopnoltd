@@ -30,7 +30,11 @@ export default function CheckoutCurrencySafe() {
 
   useEffect(() => {
     getPaymentGateways().then(data => {
-      const live = (data?.gateways || []).filter(g => g.live && g.available !== false)
+      // /api/v1/billing/gateways exposes `available` after checking the
+      // payment-service runtime configuration and manual receiving accounts.
+      // It does not expose a `live` property; filtering on that nonexistent
+      // field hid every gateway and made the customer checkout unusable.
+      const live = (data?.gateways || []).filter(g => g.available === true)
       setGateways(live)
       const available = [...new Set(live.flatMap(g => (g.currencies || []).map(x => String(x).toUpperCase())))]
       if (available.length) {
@@ -125,17 +129,18 @@ export default function CheckoutCurrencySafe() {
         try {
           sessionStorage.setItem('shopno_pending_checkout', JSON.stringify({
             transaction_id: String(data.id),
-            plan,
+            purpose: 'wallet_topup',
+            preset: plan,
             currency,
             value: numeric,
             gateway,
           }))
         } catch {}
       }
-      trackEvent('begin_checkout', {
+      trackEvent('begin_add_funds', {
         currency,
         value: numeric,
-        items: [{ item_id: plan, item_name: PLAN_NAMES[plan], quantity: 1, price: numeric }],
+        method: gateway,
       }, { dedupeKey: data?.id || data?.deposit_id || data?.reference || (plan + ':' + currency + ':' + numeric) })
       const redirect = data?.redirect_url || data?.checkout_url
       if (redirect) window.location.assign(redirect)
@@ -148,16 +153,17 @@ export default function CheckoutCurrencySafe() {
 
   return (
     <main style={{ maxWidth: 760, margin: '0 auto', padding: 28 }}>
-      <h1>Checkout — {PLAN_NAMES[plan]}</h1>
+      <h1>Wallet top-up</h1>
       <p>
-        Secure hosted checkout. For BDT, the Moneybag checkout can present bKash,
-        Nagad, Rocket and supported cards without asking the customer for a
-        Shopnoltd merchant number.
+        This payment adds funds to your Shopnoltd wallet. The selected plan is
+        used only as an amount preset; this flow does not purchase or activate
+        a paid subscription. Paid-plan activation remains unavailable until the
+        secure entitlement flow is implemented.
       </p>
 
       <form onSubmit={submitOnline} style={{ display: 'grid', gap: 16, border: '1px solid #e2e8f0', borderRadius: 14, padding: 20 }}>
         <label>
-          Base price (USD)
+          Suggested amount (USD)
           <input value={baseAmount.toFixed(2)} readOnly style={input} />
         </label>
 

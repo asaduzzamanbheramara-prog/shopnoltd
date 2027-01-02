@@ -284,7 +284,46 @@ test('advertising-only consent does not load or configure the GA4 library', asyn
 })
 
 
-test('purchase conversion is emitted only after the payment API confirms completion', async ({ page }) => {
+test('checkout lists only configured gateways using the billing API availability contract', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('shopno_token', 'e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig')
+  })
+  await page.route('**/api/v1/users/me', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 'checkout-gateway-test', email: 'checkout-gateway@example.invalid', roles: ['customer'] }),
+  }))
+  await page.route('**/api/v1/billing/gateways', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      gateways: [
+        { name: 'shopnoltd_pay', display_name: 'Shopnoltd Pay', available: true, currencies: ['BDT'], payment_methods: ['bkash', 'nagad', 'rocket', 'bank', 'bangla_qr'] },
+        { name: 'stripe', display_name: 'Stripe', available: false, currencies: ['USD', 'EUR'] },
+      ],
+      payout_providers: {},
+    }),
+  }))
+  await page.route('**/api/v1/exchanges/rate**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ rate: 120, base: 'USD', quote: 'BDT', source: 'test' }),
+  }))
+
+  const response = await page.goto(`${baseURL}/checkout?plan=starter`, { waitUntil: 'domcontentloaded' })
+  await dismissConsentBanner(page)
+  expect(response?.status()).toBeLessThan(400)
+
+  const currency = page.getByLabel('Currency')
+  await expect(currency).toHaveValue('BDT')
+  const gateway = page.getByLabel('Secure payment gateway')
+  await expect(gateway.locator('option').filter({ hasText: 'Shopnoltd Pay' })).toHaveCount(1)
+  await expect(gateway.locator('option').filter({ hasText: 'Stripe' })).toHaveCount(0)
+  await expect(gateway).toHaveValue('shopnoltd_pay')
+  await expect(page.getByRole('button', { name: 'Continue to secure payment' })).toBeEnabled()
+})
+
+test('wallet top-up conversion is emitted only after the payment API confirms completion', async ({ page }) => {
   const transactionId = '00000000-0000-4000-8000-000000000001'
   await page.route('**/api/v1/users/me', route => route.fulfill({
     status: 200,
@@ -296,7 +335,8 @@ test('purchase conversion is emitted only after the payment API confirms complet
     localStorage.setItem('shopno_consent_preferences', JSON.stringify({ analytics: true, advertising: false }))
     sessionStorage.setItem('shopno_pending_checkout', JSON.stringify({
       transaction_id: transactionId,
-      plan: 'pro',
+      purpose: 'wallet_topup',
+      preset: 'pro',
       currency: 'USD',
       value: 29,
       gateway: 'stripe',
@@ -320,12 +360,12 @@ test('purchase conversion is emitted only after the payment API confirms complet
   await expect(page.getByText('Payment confirmed.')).toBeVisible({ timeout: 12000 })
   await expect.poll(() => page.evaluate(() => {
     const events = (window.dataLayer || []).map(item => Array.from(item || []))
-    return events.filter(item => item[0] === 'event' && item[1] === 'purchase').length
+    return events.filter(item => item[0] === 'event' && item[1] === 'add_funds').length
   })).toBe(1)
 
   const purchase = await page.evaluate(() => {
     const events = (window.dataLayer || []).map(item => Array.from(item || []))
-    return events.find(item => item[0] === 'event' && item[1] === 'purchase')
+    return events.find(item => item[0] === 'event' && item[1] === 'add_funds')
   })
   expect(purchase[2]).toMatchObject({
     transaction_id: transactionId,
@@ -374,4 +414,38 @@ test('mobile navigation scrolls independently and privacy control stays outside 
     }
   })
   expect(layers.drawerZ).toBeGreaterThan(layers.privacyZ)
+})
+
+
+test('checkout return verifies the transaction reference when session storage is unavailable', async ({ page }) => {
+  const transactionId = '00000000-0000-4000-8000-000000000099'
+  const depositRequests = []
+  await page.addInitScript(() => {
+    localStorage.setItem('shopno_token', 'e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig')
+    sessionStorage.removeItem('shopno_pending_checkout')
+  })
+  await page.route('**/api/v1/users/me', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 'checkout-return-test', email: 'checkout-return@example.invalid', roles: ['customer'] }),
+  }))
+  await page.route('**/api/v1/deposits/**', route => {
+    depositRequests.push(route.request().url())
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: transactionId,
+        status: 'completed',
+        amount: '25.00',
+        currency: 'BDT',
+        method: 'shopnoltd_pay',
+      }),
+    })
+  })
+
+  await page.goto(`${baseURL}/checkout/complete?ref=${transactionId}`, { waitUntil: 'domcontentloaded' })
+  await expect(page.getByRole('status')).toContainText('Payment confirmed. Funds have been added to your wallet.')
+  expect(depositRequests).toHaveLength(1)
+  expect(depositRequests[0]).toContain(encodeURIComponent(transactionId))
 })
