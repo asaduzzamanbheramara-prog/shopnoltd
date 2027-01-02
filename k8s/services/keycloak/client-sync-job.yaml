@@ -26,9 +26,9 @@ spec:
             - /opt/sync/client-sync.py
           env:
             - name: KEYCLOAK_URL
-              value: "http://keycloak.shopno-identity.svc.cluster.local"
+              value: "https://auth.shopnoltd.dpdns.org"
             - name: KEYCLOAK_HEALTH_URL
-              value: "http://keycloak.shopno-identity.svc.cluster.local:9000/health/ready"
+              value: "https://auth.shopnoltd.dpdns.org/realms/shopnoltd/.well-known/openid-configuration"
             - name: KEYCLOAK_REALM
               value: "shopnoltd"
             - name: KEYCLOAK_ADMIN_USER
