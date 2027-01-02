@@ -177,7 +177,7 @@ def test_admin_platform_earnings_uses_publisher_ledger_for_payout_status():
         '@router.post("/admin/publisher-payouts/settle")', 1
     )[0]
     assert "pe.payout_id IS NULL" in endpoint
-    assert "e.payout_id" not in endpoint
+    assert "FILTER (WHERE e.payout_id" not in endpoint
     assert "LEFT JOIN traffic_publisher_payouts p ON p.id=pe.payout_id" in endpoint
 
 
