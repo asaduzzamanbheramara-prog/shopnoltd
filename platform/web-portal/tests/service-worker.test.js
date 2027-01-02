@@ -1,12 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
 const source = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8')
 
-function createWorker({ fetchImpl = async () => { throw new Error('offline') }, initialCaches = [] } = {}) {
+function createWorker({
+  fetchImpl = async () => { throw new Error('offline') },
+  initialCaches = [],
+  cacheOpenError = false,
+  cachePutError = false,
+} = {}) {
   const handlers = new Map()
   const stores = new Map(initialCaches.map((name) => [name, new Map()]))
   let skipWaitingCalled = false
@@ -14,10 +18,14 @@ function createWorker({ fetchImpl = async () => { throw new Error('offline') }, 
 
   const caches = {
     async open(name) {
+      if (cacheOpenError) throw new Error('Cache Storage unavailable')
       if (!stores.has(name)) stores.set(name, new Map())
       const store = stores.get(name)
       return {
-        async put(key, value) { store.set(typeof key === 'string' ? key : key.url, value) },
+        async put(key, value) {
+          if (cachePutError) throw new Error('Quota exceeded')
+          store.set(typeof key === 'string' ? key : key.url, value)
+        },
         async match(key) { return store.get(typeof key === 'string' ? key : key.url) },
       }
     },
@@ -73,10 +81,7 @@ test('offline navigation without a cached shell returns a valid 503 Response', a
 
 test('offline navigation serves the cached app shell', async () => {
   const worker = createWorker()
-  const cache = await (async () => {
-    const values = new Map()
-    return values
-  })()
+  const cache = new Map()
   worker.stores.set('shopnoltd-shell-v2', cache)
   cache.set('/index.html', new Response('<main>cached app</main>', { status: 200 }))
 
@@ -102,4 +107,32 @@ test('activation removes only old Shopnoltd shell caches', async () => {
   await activationPromise
   assert.deepEqual([...worker.stores.keys()].sort(), ['another-app-cache', 'shopnoltd-shell-v2'])
   assert.equal(worker.clientsClaimed, true)
+})
+
+test('a successful network response is returned when cache opening fails', async () => {
+  const worker = createWorker({
+    fetchImpl: async () => new Response('<main>online</main>', { status: 200 }),
+    cacheOpenError: true,
+  })
+  const response = await dispatchFetch(worker)
+  assert.equal(response.status, 200)
+  assert.match(await response.text(), /online/)
+})
+
+test('a successful network response is returned when cache writing fails', async () => {
+  const worker = createWorker({
+    fetchImpl: async () => new Response('<main>online</main>', { status: 200 }),
+    cachePutError: true,
+  })
+  const response = await dispatchFetch(worker)
+  assert.equal(response.status, 200)
+  assert.match(await response.text(), /online/)
+})
+
+test('cache opening failure during offline navigation returns a valid 503 Response', async () => {
+  const worker = createWorker({ cacheOpenError: true })
+  const response = await dispatchFetch(worker)
+  assert.ok(response instanceof Response)
+  assert.equal(response.status, 503)
+  assert.match(await response.text(), /no cached app shell/i)
 })

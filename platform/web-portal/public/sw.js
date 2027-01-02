@@ -38,11 +38,18 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
 
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE_NAME)
+    let response
 
+    // Network success is authoritative. Cache availability and writes are
+    // best-effort so quota/storage failures never replace a valid response.
     try {
-      const response = await fetch(event.request)
-      if (response && response.ok) {
+      response = await fetch(event.request)
+    } catch {
+      response = null
+    }
+
+    if (response) {
+      if (response.ok) {
         const shouldCache = event.request.mode === 'navigate'
           ? true
           : url.pathname.startsWith('/assets/') ||
@@ -50,29 +57,41 @@ self.addEventListener('fetch', (event) => {
             url.pathname === '/logo.svg'
 
         if (shouldCache) {
-          await cache.put(
-            event.request.mode === 'navigate' ? '/index.html' : event.request,
-            response.clone()
-          )
+          try {
+            const cache = await caches.open(CACHE_NAME)
+            await cache.put(
+              event.request.mode === 'navigate' ? '/index.html' : event.request,
+              response.clone()
+            )
+          } catch {
+            // Return the successful network response even if caching fails.
+          }
         }
       }
       return response
-    } catch {
+    }
+
+    // Only consult Cache Storage after a network failure. Cache failures are
+    // handled as a normal cache miss, preserving the guaranteed 503 fallback.
+    try {
+      const cache = await caches.open(CACHE_NAME)
       const cached = event.request.mode === 'navigate'
         ? await cache.match('/index.html')
         : await cache.match(event.request)
-
-      // FetchEvent.respondWith must always resolve to a valid Response.
-      return cached || new Response(
-        event.request.mode === 'navigate'
-          ? 'Shopnoltd is offline and no cached app shell is available. Reconnect and reload.'
-          : 'Shopnoltd resource is unavailable while offline.',
-        {
-          status: 503,
-          statusText: 'Service Unavailable',
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        }
-      )
+      if (cached) return cached
+    } catch {
+      // Cache Storage can be unavailable or blocked; use the fallback below.
     }
+
+    return new Response(
+      event.request.mode === 'navigate'
+        ? 'Shopnoltd is offline and no cached app shell is available. Reconnect and reload.'
+        : 'Shopnoltd resource is unavailable while offline.',
+      {
+        status: 503,
+        statusText: 'Service Unavailable',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      }
+    )
   })())
 })
