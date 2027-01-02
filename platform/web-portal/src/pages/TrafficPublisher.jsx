@@ -74,7 +74,7 @@ export default function TrafficPublisher() {
     return run(async () => {
       const result = await request('/publishers', { method: 'POST', body: JSON.stringify({ display_name: displayName.trim() }) })
       setPublisher(result)
-      setMessage('Publisher application submitted. A platform administrator must approve it before inventory can be added.')
+      setMessage('Publisher account created. Register a public website and verify its DNS TXT record to activate earning automatically.')
     })
   }
 
