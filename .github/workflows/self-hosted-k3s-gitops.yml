@@ -1534,7 +1534,7 @@ jobs:
             jq -e 'any(.status.conditions[]?; .type == "Complete" and .status == "True")' <<<"$job" >/dev/null
             jq -e '([.spec.template.spec.volumes[]?.configMap.items[]?.key] | index("035-traffic-landing-visits.sql") != null and index("036-traffic-publisher-earnings.sql") != null and index("037-traffic-platform-earnings.sql") != null)' <<<"$job" >/dev/null
             kubectl -n shopno-data get job website-traffic-campaign-migration -o json | jq -e '([.spec.template.spec.containers[]?.command[]? | strings] | join(" ") | contains("035-traffic-landing-visits.sql") and contains("036-traffic-publisher-earnings.sql") and contains("037-traffic-platform-earnings.sql"))' >/dev/null
-            jq -e '.data | has("035-traffic-landing-visits.sql") and has("036-traffic-publisher-earnings.sql")' <<<"$config" >/dev/null
+            jq -e '.data | has("035-traffic-landing-visits.sql") and has("036-traffic-publisher-earnings.sql") and .data | has("037-traffic-platform-earnings.sql")' <<<"$config" >/dev/null
             echo "done=true" >> "$GITHUB_OUTPUT"
             echo 'Verified completed traffic migration Job and both SQL migrations.'
             exit 0
