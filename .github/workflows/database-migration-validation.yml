@@ -170,6 +170,7 @@ jobs:
 
           grep -Fq -- '  - 035-traffic-landing-visits.sql' k8s/services/postgres/migration/kustomization.yaml
           grep -Fq -- '  - 036-traffic-publisher-earnings.sql' k8s/services/postgres/migration/kustomization.yaml
+          grep -Fq -- '  - 037-traffic-platform-earnings.sql' k8s/services/postgres/migration/kustomization.yaml
 
           supply_columns="$(docker exec "$PG_CONTAINER" psql -U postgres -d ads -Atqc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='traffic_publisher_supply' AND column_name IN ('zone_id','country','day','request_count','created_at')")"
           test "$supply_columns" = "5"
