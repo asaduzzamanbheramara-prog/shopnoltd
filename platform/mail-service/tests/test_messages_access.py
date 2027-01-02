@@ -47,7 +47,7 @@ def test_unrelated_client_admin_role_does_not_grant_mailbox_access():
     with pytest.raises(HTTPException) as caught:
         ensure_mailbox_access(
             mailbox(),
-            {"sub": "user-1", "resource_access": {"unrelated-client": {"roles": ["admin"]}}},
+            {"sub": "user-1", "tenant_id": "tenant-1", "resource_access": {"unrelated-client": {"roles": ["admin"]}}},
         )
     assert caught.value.status_code == 404
 
@@ -176,3 +176,9 @@ def test_send_endpoint_rejects_subject_header_injection(monkeypatch):
         ))
     assert caught.value.status_code == 422
 
+
+
+def test_regular_user_without_tenant_claim_cannot_access_mailbox():
+    with pytest.raises(HTTPException) as caught:
+        ensure_mailbox_access(mailbox(owner_user_id="user-1"), {"sub": "user-1"})
+    assert caught.value.status_code == 401
