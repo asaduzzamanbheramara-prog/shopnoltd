@@ -206,6 +206,7 @@ export default function TrafficCampaigns() {
       request('/admin/publishers'),
       request('/traffic-campaigns/admin'),
       request('/admin/inventory'),
+      request('/traffic/admin/platform-earnings'),
     ])
     if (results[0].status === 'fulfilled') setAdminAdvertisers(results[0].value)
     if (results[1].status === 'fulfilled') setAdminPublishers(results[1].value)
