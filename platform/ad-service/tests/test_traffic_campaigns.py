@@ -125,3 +125,43 @@ def test_auto_approval_requires_owned_domain_and_publisher_channel_only():
     assert not can_auto_approve(["publisher_network"], "https://badexample.com/", ["example.com"])
     assert not can_auto_approve(["publisher_network"], "https://example.com/", [])
     assert not can_auto_approve(["publisher_network", "social_ads"], "https://example.com/", ["example.com"])
+
+
+def test_visit_revenue_split_reconciles_gross_publisher_and_platform():
+    from app.delivery import split_visit_revenue
+
+    gross, publisher, platform = split_visit_revenue(1, 7000)
+    assert gross == 10000
+    assert publisher == 7000
+    assert platform == 3000
+    assert gross == publisher + platform
+
+
+def test_visit_revenue_split_clamps_invalid_publisher_share():
+    from app.delivery import split_visit_revenue
+
+    assert split_visit_revenue(1, -1) == (10000, 0, 10000)
+    assert split_visit_revenue(1, 15000) == (10000, 10000, 0)
+
+
+def test_platform_revenue_ledger_is_written_only_after_unique_verified_visit():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    landing = delivery.split("async def landing_visit", 1)[1].split(
+        '@router.get("/publishers/earnings")', 1
+    )[0]
+    assert "if added:" in landing
+    assert "INSERT INTO traffic_platform_earnings" in landing
+    assert "ON CONFLICT (campaign_id, visitor_hash, day) DO NOTHING" in landing
+    assert "gross_micros, publisher_micros, platform_micros" in landing
+
+
+def test_admin_platform_earnings_endpoint_is_admin_protected():
+    from pathlib import Path
+    delivery = (Path(__file__).parents[1] / "app" / "delivery.py").read_text()
+    endpoint = delivery.split('async def admin_platform_earnings', 1)[1].split(
+        '@router.post("/admin/publisher-payouts/settle")', 1
+    )[0]
+    assert 'user=Depends(require_admin)' in endpoint
+    assert 'FROM traffic_platform_earnings' in endpoint
+    assert '"shopnoltd_revenue"' in endpoint
