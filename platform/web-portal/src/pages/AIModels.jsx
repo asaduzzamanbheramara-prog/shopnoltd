@@ -15,9 +15,9 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { aiPlatformRequest } from '../lib/aiPlatformApi'
+import { authenticatedRequest } from '../lib/financialApi'
 
-const API = '/api/ai'
+const API = '/api/v1/ai'
 
 const PROVIDER_TYPES = [
   ['google', 'Google Gemini'],
@@ -29,7 +29,7 @@ const PROVIDER_TYPES = [
 ]
 
 async function request(path, options = {}) {
-  return aiPlatformRequest(`${API}${path}`, options)
+  return authenticatedRequest(`${API}${path}`, options)
 }
 
 function jsonHeaders() {

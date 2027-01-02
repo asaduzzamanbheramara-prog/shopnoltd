@@ -219,6 +219,7 @@ test('authenticated AI model catalog request succeeds', async ({ page }) => {
   )
   await page.goto(`${baseURL}/ai`, { waitUntil: 'domcontentloaded' })
   const response = await modelResponse
+  expect(new URL(response.url()).origin, 'AI model catalog must use the unified API origin').toBe(new URL(apiBaseURL).origin)
   expect(response.status(), 'AI model catalog GET must succeed').toBeGreaterThanOrEqual(200)
   expect(response.status(), 'AI model catalog GET must not return an error').toBeLessThan(300)
 })
