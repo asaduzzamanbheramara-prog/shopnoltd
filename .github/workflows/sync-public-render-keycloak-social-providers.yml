@@ -178,7 +178,8 @@ jobs:
           realm = urllib.parse.quote(os.environ["KEYCLOAK_REALM"], safe="")
           expected_hosts = {
               "google": ("accounts.google.com",),
-              "facebook": ("www.facebook.com", "m.facebook.com", "web.facebook.com"),
+              # Keycloak's built-in Facebook provider uses graph.facebook.com/oauth/authorize.
+              "facebook": ("graph.facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"),
               "github": ("github.com",),
           }
           class NoRedirect(urllib.request.HTTPRedirectHandler):
