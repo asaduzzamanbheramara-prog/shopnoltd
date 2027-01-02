@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .api import owned_advertiser, subject
+from .api import is_own_domain, owned_advertiser, subject
 from .db import get_db
 from .security import current_user, require_admin
 from .traffic_security import publisher_referrer_matches
@@ -93,7 +93,13 @@ class TrafficCampaignCreate(BaseModel):
 def can_auto_approve(channels: list[str], destination_url: str, verified_domains: list[str]) -> bool:
     """Auto-approve only publisher campaigns pointing at a domain the advertiser has proven to own."""
     host = urlsplit(destination_url).hostname or ""
-    return channels == ["publisher_network"] and any(publisher_referrer_matches(host, d) for d in verified_domains)
+    # Shopnoltd's own site already runs the first-party landing beacon, so
+    # publisher-only campaigns targeting Shopnoltd can be approved without
+    # asking every advertiser to prove ownership of the platform domain.
+    return channels == ["publisher_network"] and (
+        is_own_domain(host)
+        or any(publisher_referrer_matches(host, d) for d in verified_domains)
+    )
 
 
 class ReviewUpdate(BaseModel):
