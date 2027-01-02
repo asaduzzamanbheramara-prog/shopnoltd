@@ -1,0 +1,120 @@
+name: Deploy Shopnoltd LiteLLM catalog safely
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_ai_gateway_deploy:
+        description: "Deploy only the LiteLLM catalog ConfigMap and restart the LiteLLM pod"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k3s-gitops
+  cancel-in-progress: false
+
+jobs:
+  deploy-ai-gateway:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_ai_gateway_deploy == true }}
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout trusted main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Prepare kubectl
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kubectl >/dev/null 2>&1; then
+            echo "kubectl available: $(command -v kubectl)"
+          elif [ -x /usr/local/bin/k3s ]; then
+            wrapper_dir="$RUNNER_TEMP/shopnoltd-ai-gateway-kubectl"
+            mkdir -p "$wrapper_dir"
+            cat > "$wrapper_dir/kubectl" <<'KUBECTL_WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /usr/local/bin/k3s kubectl "$@"
+          KUBECTL_WRAPPER
+            chmod 0755 "$wrapper_dir/kubectl"
+            echo "$wrapper_dir" >> "$GITHUB_PATH"
+          else
+            echo "::error::kubectl and /usr/local/bin/k3s are unavailable."
+            exit 1
+          fi
+          kubectl --request-timeout=20s get namespace shopno-ai >/dev/null
+          kubectl --request-timeout=20s -n shopno-ai get deployment litellm-proxy >/dev/null
+          kubectl --request-timeout=20s -n shopno-ai get secret litellm-provider-keys >/dev/null
+          echo "Existing LiteLLM deployment and provider Secret are present."
+
+      - name: Validate the catalog generator before changing the cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          script="k8s/services/ai-gateway/model-catalog-sync.sh"
+          test -s "$script"
+          grep -Fq 'AUTO_EXCLUDED_MODELS' "$script"
+          grep -Fq 'gemini-2.5-flash-lite' "$script"
+          if grep -Eq 'fallbacks:' "$script"; then
+            echo "::error::The generator still emits fallback mappings; refusing deployment."
+            exit 1
+          fi
+          echo "Catalog generator contains the retired-model exclusion and no paid fallback mappings."
+
+      - name: Apply only the LiteLLM catalog ConfigMap
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n shopno-ai create configmap ai-model-catalog-sync \
+            --from-file=sync.sh=k8s/services/ai-gateway/model-catalog-sync.sh \
+            --dry-run=client -o yaml | kubectl -n shopno-ai apply -f -
+          echo "Only shopno-ai/ai-model-catalog-sync was updated; provider Secrets and other workloads were not applied."
+
+      - name: Trigger the catalog-specific LiteLLM rollout
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n shopno-ai patch deployment litellm-proxy --type=merge \
+            -p '{"spec":{"template":{"metadata":{"annotations":{"shopnoltd.ai/model-catalog-sync-revision":"catalog-routing-v2"}}}}}'
+          kubectl -n shopno-ai rollout status deployment/litellm-proxy --timeout=600s
+          kubectl -n shopno-ai get deployment litellm-proxy
+          kubectl -n shopno-ai get pods -l app.kubernetes.io/name=litellm-proxy -o wide
+
+      - name: Verify the generated live model configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n shopno-ai exec deployment/litellm-proxy -c litellm -- python -c '
+          import yaml
+          with open("/app/config.yaml", encoding="utf-8") as stream:
+              config = yaml.safe_load(stream) or {}
+          models = config.get("model_list", [])
+          auto = [item for item in models if item.get("model_name") == "auto"]
+          auto_models = [item.get("litellm_params", {}).get("model", "") for item in auto]
+          fallbacks = config.get("router_settings", {}).get("fallbacks", [])
+          retired = any("gemini-2.5-flash-lite" in str(item) for item in models)
+          print("Total model deployments:", len(models))
+          print("Auto model deployments:", len(auto))
+          print("Auto models:", auto_models)
+          print("Fallback mappings:", fallbacks)
+          print("Retired Gemini model present:", retired)
+          assert auto, "Auto model group is empty"
+          assert not retired, "Retired Gemini model is still present"
+          assert not fallbacks, "Unexpected fallback mappings remain"
+          assert all("gemini-2.5-flash-lite" not in name for name in auto_models)
+          '
+          echo "Live LiteLLM config passed the catalog-routing assertions."
+
+      - name: Refresh Argo CD observation without syncing unrelated resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl --request-timeout=20s -n argocd annotate application shopnoltd \
+            argocd.argoproj.io/refresh=hard --overwrite
+          echo "Requested an Argo CD refresh only; no full-application sync or prune was requested."

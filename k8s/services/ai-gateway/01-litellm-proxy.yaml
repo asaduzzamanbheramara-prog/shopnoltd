@@ -71,6 +71,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: litellm-proxy
+      annotations:
+        shopnoltd.ai/model-catalog-sync-revision: "catalog-routing-v2"
     spec:
       initContainers:
         - name: sync-active-ai-models
