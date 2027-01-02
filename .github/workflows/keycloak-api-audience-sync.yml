@@ -183,7 +183,7 @@ jobs:
                       - name: KEYCLOAK_REALM
                         value: "shopnoltd"
                       - name: KEYCLOAK_ADMIN_USER
-                        value: "shopnoltd-admin"
+                        value: "admin"
                       - name: KEYCLOAK_ADMIN_PASSWORD
                         valueFrom:
                           secretKeyRef:
