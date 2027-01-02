@@ -359,9 +359,12 @@ class TvDeviceAuthorizationTests(TestCase):
 
                 def fake_request(method, path, token=None, body=None, form=False):
                     calls.append((method, path, body))
+                    if method == "GET" and path.endswith("/clients/client-uuid"):
+                        return 200, dict(existing)
                     if method == "GET":
                         return 200, [dict(existing)]
                     if method == "PUT":
+                        existing.update(body)
                         return 204, None
                     self.fail("Unexpected Keycloak API call: {} {}".format(method, path))
 
@@ -386,13 +389,19 @@ class TvDeviceAuthorizationTests(TestCase):
         calls = []
         get_count = 0
 
+        stored = {}
+
         def fake_request(method, path, token=None, body=None, form=False):
             nonlocal get_count
             calls.append((method, path, body))
+            if method == "GET" and path.endswith("/clients/client-uuid"):
+                return 200, dict(stored)
             if method == "GET":
                 get_count += 1
-                return (200, []) if get_count == 1 else (200, [{"id": "client-uuid"}])
+                return (200, []) if get_count == 1 else (200, [dict(stored)])
             if method == "POST":
+                stored.update(body)
+                stored["id"] = "client-uuid"
                 return 201, None
             self.fail("Unexpected Keycloak API call: {} {}".format(method, path))
 
