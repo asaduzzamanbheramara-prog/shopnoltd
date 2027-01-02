@@ -1,13 +1,8 @@
 name: Sync Keycloak OIDC Clients
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "k8s/services/keycloak/client-sync.py"
-      - "k8s/services/keycloak/client-sync-job.yaml"
-      - ".github/workflows/sync-keycloak-clients.yml"
+  # This job talks to the PC-1 K3s Keycloak; run only by explicit operator request.
+  workflow_dispatch:
 
 permissions:
   contents: read
