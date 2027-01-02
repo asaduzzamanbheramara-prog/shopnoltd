@@ -101,8 +101,9 @@
   </div>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/keycloak-js@26.2.2/lib/keycloak.min.js"></script>
-<script>
+<script type="module">
+import Keycloak from 'https://cdn.jsdelivr.net/npm/keycloak-js@26.2.2/lib/keycloak.js';
+window.createProfile = createProfile;
 const keycloak = new Keycloak({
   url: 'https://auth.shopnoltd.dpdns.org',
   realm: 'shopnoltd',
