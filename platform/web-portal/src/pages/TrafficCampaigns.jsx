@@ -212,6 +212,7 @@ export default function TrafficCampaigns() {
     if (results[1].status === 'fulfilled') setAdminPublishers(results[1].value)
     if (results[2].status === 'fulfilled') setAdminCampaigns(results[2].value)
     if (results[3].status === 'fulfilled') setAdminInventory(results[3].value)
+    if (results[4].status === 'fulfilled') setAdminRevenue(results[4].value)
     const failed = results.find(x => x.status === 'rejected')
     if (failed) setError(failed.reason?.message || 'One or more review queues could not be loaded')
   }
