@@ -1,0 +1,143 @@
+# Cloud deployment blueprint for the dedicated Payment Service.
+#
+# SAFETY / RELEASE GATES:
+# - This blueprint is intentionally separate from render.yaml and render-api.yaml.
+# - It does not deploy automatically. Review and apply it manually only after
+#   provisioning a dedicated Neon "payments" database and managed Redis.
+# - Do not point this service at the shared shopnoltd_db database.
+# - Run the canonical Alembic migration chain with a separate migration-owner
+#   credential before starting the app; DATABASE_URL must be a least-privilege
+#   runtime role with no schema/DDL privileges.
+# - Configure provider credentials and webhook DNS/URLs before enabling live
+#   payments. Sandbox defaults below keep providers in test mode.
+# - Free plan is for validation only; upgrade to a paid plan before production
+#   financial traffic because free instances may sleep and are not production SLA.
+services:
+  - type: web
+    name: shopnoltd-payment-service-cloud
+    runtime: docker
+    repo: https://github.com/asaduzzamanbheramara-prog/shopnoltd
+    branch: main
+    region: singapore
+    plan: free
+    dockerfilePath: ./platform/payment-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: ENV
+        value: production
+      # Runtime role: least-privilege read/write only; no DDL.
+      - key: DATABASE_URL
+        sync: false
+      # Separate database-owner URL, used only by a one-off migration job.
+      - key: ALEMBIC_DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://shopnoltd.dpdns.org,https://www.shopnoltd.dpdns.org
+      - key: KEYCLOAK_ISSUER
+        value: https://auth.shopnoltd.dpdns.org/realms/shopnoltd
+      - key: KEYCLOAK_JWKS_URL
+        sync: false
+      - key: KEYCLOAK_AUDIENCE
+        value: payment-service
+      - key: KEYCLOAK_WEB_AUDIENCE
+        value: api-service
+      - key: JWT_AUDIENCE
+        value: shopnoltd
+      - key: INTERNAL_API_KEY
+        sync: false
+      - key: AFFILIATE_INTERNAL_API_KEY
+        sync: false
+      - key: WORK_ESCROW_INTERNAL_API_KEY
+        sync: false
+      - key: EXCHANGE_SERVICE_URL
+        sync: false
+      - key: BILLING_ENGINE_URL
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: PAYPAL_CLIENT_ID
+        sync: false
+      - key: PAYPAL_SECRET
+        sync: false
+      - key: PAYPAL_WEBHOOK_ID
+        sync: false
+      - key: PAYPAL_MODE
+        value: sandbox
+      - key: PAYONEER_PROGRAM_ID
+        sync: false
+      - key: PAYONEER_API_USERNAME
+        sync: false
+      - key: PAYONEER_API_PASSWORD
+        sync: false
+      - key: PAYONEER_SANDBOX
+        value: "true"
+      - key: BINANCE_PAY_KEY
+        sync: false
+      - key: BINANCE_PAY_SECRET
+        sync: false
+      - key: PAYEER_ACCOUNT
+        sync: false
+      - key: PAYEER_API_KEY
+        sync: false
+      - key: BKASH_APP_KEY
+        sync: false
+      - key: BKASH_APP_SECRET
+        sync: false
+      - key: BKASH_USERNAME
+        sync: false
+      - key: BKASH_PASSWORD
+        sync: false
+      - key: NAGAD_MERCHANT_ID
+        sync: false
+      - key: NAGAD_MERCHANT_KEY
+        sync: false
+      - key: NAGAD_MERCHANT_PRIVATE_KEY
+        sync: false
+      - key: NAGAD_PG_PUBLIC_KEY
+        sync: false
+      - key: NAGAD_SANDBOX
+        value: "true"
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: SSLCOMMERZ_STORE_ID
+        sync: false
+      - key: SSLCOMMERZ_STORE_PASSWORD
+        sync: false
+      - key: SSLCOMMERZ_SANDBOX
+        value: "true"
+      - key: SSLCOMMERZ_IPN_URL
+        value: https://payment-service.shopnoltd.dpdns.org/api/v1/webhooks/sslcommerz
+      - key: MONEYBAG_API_KEY
+        sync: false
+      - key: MONEYBAG_WEBHOOK_SECRET
+        sync: false
+      - key: MONEYBAG_MODE
+        value: sandbox
+      - key: MONEYBAG_WEBHOOK_TOLERANCE_SECONDS
+        value: "300"
+      - key: MONEYBAG_WEBHOOK_URL
+        value: https://payment-service.shopnoltd.dpdns.org/api/v1/webhooks/moneybag
+      - key: BASE_CALLBACK_URL
+        value: https://payment-service.shopnoltd.dpdns.org
+      - key: CUSTOMER_RETURN_URL_BASE
+        value: https://shopnoltd.dpdns.org
+      - key: ROCKET_MERCHANT_ID
+        sync: false
+      - key: ROCKET_MERCHANT_KEY
+        sync: false
+      - key: DIRECT_PAYMENT_FEED_ENABLED
+        value: "false"
+      - key: DIRECT_PAYMENT_FEED_SECRET
+        sync: false
+      - key: DIRECT_PAYMENT_FEED_MAX_SKEW_SECONDS
+        value: "300"
+      - key: ADMIN_APPROVAL_REQUIRED
+        value: "true"
