@@ -399,18 +399,27 @@ async def publisher_earnings(user=Depends(current_user), db: AsyncSession = Depe
 @router.get("/admin/platform-earnings")
 async def admin_platform_earnings(user=Depends(require_admin), db: AsyncSession = Depends(get_db)):
     """Admin-only, visit-level reconciled gross, publisher and platform allocations."""
-    rows = (await db.execute(text("""SELECT currency,
+    rows = (await db.execute(text("""SELECT e.currency,
             COUNT(*) AS verified_visits,
-            COALESCE(SUM(gross_micros), 0) AS gross_micros,
-            COALESCE(SUM(publisher_micros), 0) AS publisher_micros,
-            COALESCE(SUM(platform_micros), 0) AS platform_micros
-        FROM traffic_platform_earnings
-        GROUP BY currency ORDER BY currency"""))).mappings().all()
+            COALESCE(SUM(e.gross_micros), 0) AS gross_micros,
+            COALESCE(SUM(e.publisher_micros), 0) AS publisher_micros,
+            COALESCE(SUM(e.platform_micros), 0) AS platform_micros,
+            COALESCE(SUM(e.publisher_micros) FILTER (WHERE e.payout_id IS NULL), 0) AS publisher_accrued_micros,
+            COALESCE(SUM(e.publisher_micros) FILTER (WHERE p.status IN ('pending','processing')), 0) AS publisher_pending_micros,
+            COALESCE(SUM(e.publisher_micros) FILTER (WHERE p.status='settled'), 0) AS publisher_settled_micros
+        FROM traffic_platform_earnings e
+        LEFT JOIN traffic_publisher_earnings pe
+          ON pe.campaign_id=e.campaign_id AND pe.visitor_hash=e.visitor_hash AND pe.day=e.day
+        LEFT JOIN traffic_publisher_payouts p ON p.id=pe.payout_id
+        GROUP BY e.currency ORDER BY e.currency"""))).mappings().all()
     return [{
         "currency": row["currency"],
         "verified_visits": int(row["verified_visits"]),
         "gross": str(Decimal(row["gross_micros"]) / Decimal("1000000")),
         "publisher_earnings": str(Decimal(row["publisher_micros"]) / Decimal("1000000")),
+        "publisher_accrued": str(Decimal(row["publisher_accrued_micros"]) / Decimal("1000000")),
+        "publisher_pending": str(Decimal(row["publisher_pending_micros"]) / Decimal("1000000")),
+        "publisher_settled": str(Decimal(row["publisher_settled_micros"]) / Decimal("1000000")),
         "shopnoltd_revenue": str(Decimal(row["platform_micros"]) / Decimal("1000000")),
     } for row in rows]
 
