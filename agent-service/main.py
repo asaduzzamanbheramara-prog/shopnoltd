@@ -1051,7 +1051,31 @@ def trim(hist: list) -> None:
             hist.pop(0)
 
 
-def rate_ok(user: str) -> bool:
+async def rate_ok(user: str) -> bool:
+    """Enforce a per-account hourly limit across Agent replicas using shared Redis."""
+    if redis_client is not None:
+        now_ms = int(time.time() * 1000)
+        member = f"{now_ms}:{uuid.uuid4().hex}"
+        key = f"shopno-agent:rate:{user}"
+        script = (
+            "local now=tonumber(ARGV[1]); "
+            "local window=tonumber(ARGV[2]); "
+            "local limit=tonumber(ARGV[3]); "
+            "redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-window); "
+            "local count=redis.call('ZCARD',KEYS[1]); "
+            "if count >= limit then return 0 end; "
+            "redis.call('ZADD',KEYS[1],now,ARGV[4]); "
+            "redis.call('EXPIRE',KEYS[1],math.ceil(window/1000)); "
+            "return 1"
+        )
+        try:
+            allowed = await redis_client.eval(script, 1, key, now_ms, 3_600_000, RATE_PER_HOUR, member)
+        except Exception as exc:
+            # Fail closed: never let a Redis outage bypass shared-key fair-use protection.
+            raise RuntimeError("shared usage protection is temporarily unavailable") from exc
+        return int(allowed) == 1
+
+    # Local development fallback only; production deployments configure AGENT_REDIS_URL.
     dq = recent_goals.setdefault(user, deque())
     now = time.time()
     while dq and now - dq[0] > 3600:
@@ -1308,8 +1332,13 @@ async def ui_socket(ws: WebSocket):
                 await ws.send_json({"type": "error", "text": "model not active or not permitted"}); continue
             if user in running:
                 await ws.send_json({"type": "error", "text": "a task is already running"}); continue
-            if not rate_ok(user):
-                await ws.send_json({"type": "error", "text": "too many tasks this hour"}); continue
+            try:
+                allowed = await rate_ok(user)
+            except RuntimeError:
+                await ws.send_json({"type": "error", "text": "Shared usage protection is temporarily unavailable. Please retry shortly."})
+                continue
+            if not allowed:
+                await ws.send_json({"type": "error", "text": "Hourly task limit reached for this account. Please try again later."}); continue
             running.add(user)
             if attached: attached.detach(ws)
             sink = TaskSink(user, store=task_store)
